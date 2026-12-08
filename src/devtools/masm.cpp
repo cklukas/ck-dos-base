@@ -5939,6 +5939,11 @@ class Assembler {
                 }
                 if (wants_short ||
                     (backward && target - (segment().location + 2) >= -128)) {
+                    const long rel = target - (segment().location + 2);
+                    // An explicit SHORT that cannot reach is MASM's A2053;
+                    // truncating the displacement silently sends the jump
+                    // somewhere else (EXEC's load-overlay path did that).
+                    if (pass_ == 2 && (rel < -128 || rel > 127)) fail("relative jump out of range");
                     emit_byte(0xEB);
                     emit_byte(static_cast<std::uint8_t>(target - (segment().location + 1)));
                     return;

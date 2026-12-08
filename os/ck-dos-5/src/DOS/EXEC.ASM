@@ -339,11 +339,8 @@ exec_save_start:
 	MOV	exec_dma,AX
 	MOV	AX,ES:[DI].exec3_reloc_fac
 	MOV	exec_rel_fac,AX
-IF DEBUG
+;	The UMB allocation code below put exec_find_res out of SHORT range.
 	JMP	exec_find_res
-ELSE
-	JMP	SHORT exec_find_res
-ENDIF
 
 exec_no_mem:
 	MOV	AL,error_not_enough_memory

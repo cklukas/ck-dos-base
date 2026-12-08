@@ -447,7 +447,7 @@ GOTEXECEMES:
 ASSUME	ES:RESGROUP				;AN000;
 	MOV	DX,BX				;AN000; get message number in DX
 	INVOKE	RPRINT
-	JMP	SHORT NOEXEC
+	JMP	NOEXEC
 ;
 ; The transient has set up everything for an EXEC system call.	For
 ; cleanliness, we issue the EXEC here in the resident so that we may be able
