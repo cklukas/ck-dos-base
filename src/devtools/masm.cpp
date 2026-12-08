@@ -11,6 +11,8 @@
 #include "dosbase/devtools/omf_record.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <functional>
 #include <set>
@@ -5576,6 +5578,17 @@ class Assembler {
             const int default_segment = bp_based ? 2 : 3;
             if (mem.segment_override != default_segment ||
                 mem.kind != Operand::mem) {
+                // DOSBASE_MASM_CSREFS=<file>: append every source line that
+                // addresses memory through CS. That is the worklist for
+                // separating a kernel's code from its data.
+                if (pass_ == 2 && mem.segment_override == 1) {
+                    if (const char* log = std::getenv("DOSBASE_MASM_CSREFS")) {
+                        if (std::FILE* out = std::fopen(log, "a")) {
+                            std::fprintf(out, "%s\n", current_line_.c_str());
+                            std::fclose(out);
+                        }
+                    }
+                }
                 emit_byte(static_cast<std::uint8_t>(
                     0x26 | (mem.segment_override << 3)));
             }
