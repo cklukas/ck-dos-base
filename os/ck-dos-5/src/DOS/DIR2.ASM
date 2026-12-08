@@ -1279,7 +1279,8 @@ BREAK <InsertPath - call fastopen to insert dir entry info>
 
 	PUSHF
 	TEST   [FastOpenFlg],FastOpen_Set     ;only DOSOPEN can take advantage of
-	JZ     GET_NEXT_ELEMENT 	      ; the FastOpen
+	JNZ	$+5		; (out of short range)
+	JMP	GET_NEXT_ELEMENT
 	TEST   [FastOpenFlg],Lookup_Success   ; Lookup just happened
 	JZ     INSERT_DIR_INFO		      ; no
 	AND    [FastOpenFlg],Lookup_Reset     ; we got dir info from fastopen so
@@ -1298,7 +1299,7 @@ INSERT_DIR_INFO:			      ; save registers
 ASSUME DS:NOTHING
 	MOV    SI,OFFSET DOSGROUP:FastOpen_Ext_Info
 	MOV    AX,WORD PTR [DI.buf_sector]  ; get directory sector
-	MOV    WORD PTR CS:[SI.FEI_dirsec],AX ;AN000; >32mb save dir sector
+	DosData <MOV	WORD PTR DS:[SI.FEI_dirsec],AX>	;AN000; >32mb save dir sector
 	MOV    AX,WORD PTR [DI.buf_sector+2]  ;AN000; >32mb
 	context DS
 	MOV    WORD PTR [SI.FEI_dirsec+2],AX  ;AN000;>32mb save high dir sector

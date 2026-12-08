@@ -325,10 +325,8 @@ Noname: 			;AN000;
 doset:					       ;AN000;
 	MOV	DI,DX		;AN000;;>32mb
 	ADD	DI,MEDIA_LABEL	;AN000;;>32mb
-	PUSH	CS		;AN000;;>32mb  move new volume id to packet
-	POP	DS		;AN000;;>32mb
-	PUSH	CS		;AN000;;>32mb
-	POP	ES		;AN000;;>32mb
+	getdseg <DS>		; DOS data segment
+	getdseg <ES>		; DOS data segment
 	MOV	CX,11		;AN000;;>32mb
 	REP	MOVSB		;AN000;;>32mb
 	MOV	CX,0846H	;AN001;;>32mb
@@ -336,8 +334,7 @@ doset:					       ;AN000;
 	XOR	BH,BH		;AN000;;>32mb
 	invoke	$IOCTL		;AN000;;>32mb  set volume id
 geterr: 			;AN000;
-	PUSH	CS		;AN000;>32mb
-	POP	DS		;AN000;>32mb   ds= dosgroup
+	getdseg <DS>		; DOS data segment
 
 	POP	DI		;AN000;;>32mb
 	POP	ES		;AN000;;>32mb

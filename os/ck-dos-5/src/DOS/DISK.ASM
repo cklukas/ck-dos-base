@@ -113,7 +113,7 @@ EndProc SWAPBACK
 	ASSUME	ES:NOTHING
 	SaveReg <ES,DI>
 	MOV	BYTE PTR [CONSWAP],1	;   CONSwap = TRUE;
-	LES	DI,ThisSFT
+	DosData <LES	DI,DS:ThisSFT>
 	Assert	ISSFT,<ES,DI>,"SwapCon"
 	MOV	WORD PTR CONSFT,DI
 	MOV	WORD PTR CONSFT+2,ES
@@ -211,7 +211,7 @@ LOCAL_READ:
 FS_no:
 	invoke	DISKREAD
 	PUSHF				      ; save flag
-	AND	CS:[FastSeekflg],FS_end       ; reset fastseek mode
+	DosData <AND	DS:[FastSeekflg],FS_end>	; reset fastseek mode
 	POPF				      ; retore flag
 critexit:
 	LeaveCrit   critDisk
@@ -514,7 +514,8 @@ ENDIF
 
 LOCAL_WRITE:
 	TEST	ES:[DI.sf_flags],devid_device  ; Check for named device I/O
-	JNZ	WRTDEV
+	JZ	$+5		; (out of short range)
+	JMP	WRTDEV
 	MOV	[EXTERR_LOCUS],errLOC_Disk
 	EnterCrit   critDisk
 	TEST	[FastSeekflg],Fast_yes	       ;AN000;FO. FastSeek installed ?
@@ -523,7 +524,7 @@ LOCAL_WRITE:
 FS_no2: 				       ;AN000;
 	invoke	DISKWRITE
 	PUSHF				       ;AN000;FO. save flag
-	AND	CS:[FastSeekflg],FS_end        ;AN000;FO. reset fastseek mode
+	DosData <AND	DS:[FastSeekflg],FS_end>	;AN000;FO. reset fastseek mode
 	POPF				       ;AN000;FO. restore flag
 ;; Extended Open
 	JC	nocommit		       ;AN000;EO.
@@ -600,7 +601,8 @@ ASSUME	DS:NOTHING
 
 TEST_DEV_CON:
 	TEST	AL,devid_device_con_out ; Console output device?
-	JNZ	WRITECON
+	JZ	$+5		; (out of short range)
+	JMP	WRITECON
 	TEST	AL,devid_device_null
 	JNZ	WRTNUL
 	MOV	AX,DX
@@ -611,7 +613,7 @@ TEST_DEV_CON:
 	invoke	SETWRITE
 	POP	CX
 	LDS	SI,[THISSFT]
-	OR	CS:[DOS34_FLAG],X25_Special;AN000;;PTM. bad x25 driver
+	DosData <OR	DS:[DOS34_FLAG],X25_Special>	;AN000;;PTM. bad x25 driver
 	MOV	AH,3			;AN000;;PTM. prompt critical error ASAP
 	invoke	IOFUNC			;AN000;;PTM.
 	Assert	ISSFT,<DS,SI>,"DosWrite/TestDevCon"

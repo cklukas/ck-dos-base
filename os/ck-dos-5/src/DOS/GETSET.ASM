@@ -110,15 +110,15 @@ ASSUME	DS:NOTHING
 getver_store_bx:
 	MOV	[SI.user_BX],BX
 	MOV	[SI.user_CX],CX
-	CMP	CS:[Fake_Count],0FFH		   ;AN008;
+	DosData <CMP	DS:[Fake_Count],0FFH>	;AN008;
 	JZ	reg				   ;AN008;
-	CMP	CS:[Fake_Count],0		   ;AN008;
+	DosData <CMP	DS:[Fake_Count],0>	;AN008;
 	JZ	usual				   ;AN008;
-	DEC	CS:[Fake_Count] 		   ;AN008;
+	DosData <DEC	DS:[Fake_Count]>	;AN008;
 reg:						   ;AN008;
-	CMP	CS:[Special_version],0		   ;AN006;
+	DosData <CMP	DS:[Special_version],0>	;AN006;
 	JZ	usual				   ;AN006;
-	MOV	AX,CS:[Special_version] 	   ;AN006;
+	DosData <MOV	AX,DS:[Special_version]>	;AN006;
 usual:						   ;AN006;
 	MOV	[SI.user_AX],AX 	; AL=major, AH=minor
 	return
@@ -826,7 +826,7 @@ BREAK <$Get_Global_CdPg  - Return Global Code Page>
 	ASSUME	DS:NOTHING,ES:NOTHING
 	PUSH	SI
 	MOV	SI,OFFSET DOSGROUP:COUNTRY_CDPG
-	MOV	AX,CS:[SI.ccDosCodePage]
+	DosData <MOV	AX,DS:[SI.ccDosCodePage]>
 	POP	SI
 	return
 EndProc Get_Global_CdPg
@@ -911,7 +911,7 @@ get_lbt:						       ;AN000;
 	invoke	get_user_stack				       ;AN000;
  assume ds:nothing					       ;AN000;
 	MOV	[SI.user_SI], Offset Dosgroup:DBCS_TAB+2       ;AN000;
-	MOV	[SI.user_DS], CS			       ;AN000;
+	MOV	[SI.user_DS],SS			       ;AN000;
 okok:							       ;AN000;
 	transfer SYS_RET_OK		;		       ;AN000;
 

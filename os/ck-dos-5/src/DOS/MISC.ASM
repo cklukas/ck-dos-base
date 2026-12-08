@@ -108,7 +108,7 @@ ASSUME	DS:NOTHING
 	MOV	[SI.user_CX],CX
 	MOV	[SI.user_DX],BX
 	MOV	[SI.user_BX],DI
-	MOV	[SI.user_DS],CS 	; stash correct pointer
+	MOV	[SI.user_DS],SS 	; stash correct pointer
 	return
 BADSLDRIVE:
 	transfer    FCB_Ret_ERR
@@ -364,8 +364,11 @@ BREAK <$Create_Process_Data_Block,SetMem -- Set up process data block>
 ;
 	procedure   $Dup_PDB,NEAR
 ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
-	MOV	CreatePDB,0FFH		; indicate a new process
-	MOV	DS,CurrentPDB
+	getdseg <DS>
+ASSUME	DS:DOSGROUP
+	MOV	DS:CreatePDB,0FFH	; indicate a new process
+	MOV	DS,DS:[CurrentPDB]
+ASSUME	DS:NOTHING
 	PUSH	SI
 	JMP	SHORT	CreateCopy
 EndProc $Dup_PDB
@@ -400,14 +403,13 @@ CreateCopy:
 	POP	DS
 
 ; DOS 3.3 7/9/86
-	TEST	CreatePDB,0FFh		; Shall we create a process?
+	DosData <TEST	DS:CreatePDB,0FFh>	; Shall we create a process?
 	JZ	Create_PDB_cont 	; nope, old style call
 ;
 ; Here we set up for a new process...
 ;
 
-	PUSH	CS			; Called at DOSINIT time, NO SS
-	POP	DS
+	getdseg <DS>		; DOS data segment
 	DOSAssume   CS,<DS>,"MISC/Create_Copy"
 	XOR	BX,BX			; dup all jfns
 	MOV	CX,FilPerProc		; only 20 of them
@@ -456,7 +458,7 @@ CreateStash:
 ; end of new process create
 ;
 Create_PDB_cont:
-	MOV	BYTE PTR [CreatePDB],0h ; reset flag
+	DosData <MOV	BYTE PTR DS:[CreatePDB],0h>	; reset flag
 	POP	AX
 
 	entry	SETMEM

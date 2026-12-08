@@ -608,7 +608,7 @@ device_err:
 	AND	DI,STECODE		; mask out irrelevant bits
 	MOV	AX,DI
 	invoke	SET_I24_EXTENDED_ERROR
-	mov	ax, cs:extErr
+	DosData <MOV	ax, DS:extErr>
 	transfer    SYS_RET_ERR
 
 Get_Driver_BL:

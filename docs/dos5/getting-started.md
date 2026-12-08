@@ -35,7 +35,7 @@ Every `ckdist release` build emits five ready-to-use `CK-DOS 5.0` media formats:
 
 ## Default Startup Configuration
 
-Out of the box on 286/386+ machines, `CK-DOS 5.0` uses a lean high-memory configuration that leaves **615.7 KB (`630,480` bytes)** of conventional RAM free for applications:
+Out of the box on 286/386+ machines, `CK-DOS 5.0` uses a lean high-memory configuration that leaves **610.0 KB (`624,672` bytes)** of conventional RAM free for applications:
 
 ```ini
 ; C:\CONFIG.SYS

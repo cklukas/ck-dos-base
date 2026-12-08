@@ -544,7 +544,7 @@ Procedure   ResetLRU,NEAR
 	Assert	ISSFT,<ES,DI>,"ResetLRU"
 	MOV	AX,8000h
 	SaveReg <ES,DI>
-	LES	DI,sftFCB		; get pointer to head
+	DosData <LES	DI,DS:sftFCB>	; get pointer to head
 	MOV	CX,ES:[DI].sfCount
 	LEA	DI,[DI].sfTable 	; point at table
 ovScan:
@@ -576,14 +576,14 @@ Break	<SetOpenAge - update the open age of a SFT>
 Procedure   SetOpenAge,NEAR
 	ASSUME CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	Assert	ISSFT,<ES,DI>,"SetOpenAge"
-	MOV	AX,OpenLRU
+	DosData <MOV	AX,DS:OpenLRU>
 	INC	AX
 	MOV	ES:[DI].sf_OpenAge,AX
 	JNZ	SetDone
 	MOV	BX,sf_Position+2
 	invoke	ResetLRU
 SetDone:
-	MOV	OpenLRU,AX
+	DosData <MOV	DS:OpenLRU,AX>
 	return
 EndProc SetOpenAge
 
@@ -614,7 +614,7 @@ Procedure   LRUFCB,NEAR
 ;   BP is the count of times we need to go through this loop.
 ;   AX is the current acceptable minimum age to consider
 ;
-	mov	bp,KeepCount		; k = keepcount;
+	DosData <MOV	bp,DS:KeepCount>	; k = keepcount;
 	XOR	AX,AX			; low = 0;
 ;
 ; If we've scanned the table n times, then we are done.
@@ -632,7 +632,7 @@ lru1:
 ;
 	MOV	BX,-1			;     min = 0xffff;
 	MOV	si,BX			;     pos = 0xffff;
-	LES	DI,SFTFCB		;     for (CX=FCBCount; CX>0; CX--)
+	DosData <LES	DI,DS:SFTFCB>	;     for (CX=FCBCount; CX>0; CX--)
 	MOV	CX,ES:[DI].sfCount
 	LEA	DI,[DI].sfTable
 ;
@@ -696,7 +696,7 @@ lru6:	cmp	si,-1			; position not -1?
 	lea	ax,[bx+1]		; set new threshold age
 	jmp	lru1			; go and loop for more
 lru65:	stc
-	jmp	short	lruDead 	;	  return -1;
+	jmp	lruDead 	;	  return -1;
 ;
 ; Main loop is done.  We have AX being the age+1 of the nth oldest sharer or
 ; network entry.  We now make a second pass through to find the LRU entry
@@ -705,7 +705,7 @@ lru65:	stc
 lru75:
 	mov	bx,-1			; min = 0xffff;
 	mov	si,bx			; pos = 0xffff;
-	LES	DI,SFTFCB		; for (CX=FCBCount; CX>0; CX--)
+	DosData <LES	DI,DS:SFTFCB>	; for (CX=FCBCount; CX>0; CX--)
 	MOV	CX,ES:[DI].sfCount
 	LEA	DI,[DI].sfTable
 ;
@@ -748,8 +748,8 @@ lru10:
 	jz	lru65			;     return -1;
 lru11:
 	mov	di,si
-	MOV	WORD PTR ThisSFT,DI	; set thissft
-	MOV	WORD PTR ThisSFT+2,ES
+	DosData <MOV	WORD PTR DS:ThisSFT,DI>	; set thissft
+	DosData <MOV	WORD PTR DS:ThisSFT+2,ES>
 ;
 ; If we have sharing or thisSFT is a net sft, then close it until ref count
 ; is 0.
@@ -765,7 +765,7 @@ ENDIF
 ;
 LRUClose:
 	Context DS
-	LES	DI,ThisSFT
+	DosData <LES	DI,DS:ThisSFT>
 	CMP	ES:[DI].sf_ref_count,0	; is ref count still <> 0?
 	JZ	LRUDone 		; nope, all done
 
@@ -786,7 +786,7 @@ LRUDone:
 LRUDead:
 	Invoke	Restore_World
 	ASSUME	DS:NOTHING
-	LES	DI,ThisSFT
+	DosData <LES	DI,DS:ThisSFT>
 	Assert	ISSFT,<ES,DI>,"LRUFCB return"
 	retnc
 	MOV	AL,error_FCB_unavailable
@@ -833,7 +833,7 @@ Procedure   FCBRegen,NEAR
 	OR	AL,AL			; is it there?
 	JZ	RegenDead		; no, just fail the operation
 RegenFail:
-	MOV	AX,User_In_AX
+	DosData <MOV	AX,DS:User_In_AX>
 	cmp	AH,fcb_close
 	jz	RegenDead
 	invoke	FCBHardErr		; massive hard error.
@@ -867,7 +867,7 @@ RegenNoSharing:
 	AND	CL,access_mask		; get the mode bits
 	MOV	BYTE PTR ES:[DI].sf_mode,CL
 	MOV	ES:[DI].sf_flags,AX	; initial flags
-	MOV	AX,Proc_ID
+	DosData <MOV	AX,DS:Proc_ID>
 	MOV	ES:[DI].sf_PID,AX
 	SaveReg <DS,SI,ES,DI>
 	Context ES
@@ -907,7 +907,10 @@ DoneNam2:
 ;
 	MOV	BYTE PTR ES:[DI].sf_flags,BH   ; device parms
 	MOV	ES:[DI].sf_attr,0	; attribute
-	LDS	SI,DEVPT		; get device driver
+	getdseg <DS>
+ASSUME	DS:DOSGROUP
+	LDS	SI,DS:DEVPT		; get device driver
+ASSUME	DS:NOTHING
 	MOV	WORD PTR ES:[DI].sf_devptr,SI
 	MOV	WORD PTR ES:[DI].sf_devptr+2,DS
 	return				; carry is clear
@@ -1002,14 +1005,14 @@ Break	<CheckFCB - see if the SFT pointed to by the FCB is still OK>
 
 Procedure   CheckFCB,NEAR
 	ASSUME DS:NOTHING,ES:NOTHING
-	LES	DI,sftFCB
+	DosData <LES	DI,DS:sftFCB>
 	CMP	BYTE PTR ES:[DI].SFCount,AL
 	JC	BadSFT
 	MOV	BL,SIZE sf_entry
 	MUL	BL
 	LEA	DI,[DI].sftable
 	ADD	DI,AX
-	MOV	AX,Proc_ID
+	DosData <MOV	AX,DS:Proc_ID>
 	CMP	ES:[DI].sf_PID,AX
 	JNZ	BadSFT			; must match process
 	CMP	ES:[DI].sf_ref_count,0
@@ -1030,7 +1033,9 @@ Procedure   CheckFCB,NEAR
 ;----- In share support -----
 ;
 if installed
-	Call	JShare + 11 * 4
+ASSUME	SS:DOSGROUP
+	Call	DWORD PTR SS:[JShare + 11 * 4]	; SS is DOS data inside DOS
+ASSUME	SS:NOTHING
 else
 	Call	ShChk
 endif
@@ -1154,8 +1159,8 @@ Procedure   SFTFromFCB,NEAR
 	MOV	AL,[SI].fcb_sfn 	; set SFN for check
 	invoke	CheckFCB
 	RestoreReg  <BX,AX>
-	MOV	WORD PTR ThisSFT,DI	; set thissft
-	MOV	WORD PTR ThisSFT+2,ES
+	DosData <MOV	WORD PTR DS:ThisSFT,DI>	; set thissft
+	DosData <MOV	WORD PTR DS:ThisSFT+2,ES>
 	JNC	SetSFT			; no problems, just set thissft
 
 	fmt	typFCB,LevCheck,<"FCB $x:$x does not match SFT $x:$x\n">,<DS,SI,ES,DI>
@@ -1163,13 +1168,17 @@ Procedure   SFTFromFCB,NEAR
 	Invoke	Save_World
 	invoke	FCBRegen
 	Invoke	Restore_World		; restore world
-	MOV	AX,EXTERR
+	DosData <MOV	AX,DS:EXTERR>
 	retc
 
 ;	Message 1,<"FCBRegen Succeeded",13,10>
 
-SetSFT: LES	DI,ThisSFT
-	PUSH	Proc_ID 		; set process id
+ASSUME	SS:DOSGROUP
+SetSFT: LES	DI,SS:ThisSFT
+ASSUME	SS:NOTHING
+ASSUME	SS:DOSGROUP
+	PUSH	SS:Proc_ID		; set process id
+ASSUME	SS:NOTHING
 	POP	ES:[DI].sf_PID
 	return				; carry is clear
 EndProc SFTFromFCB
@@ -1188,8 +1197,8 @@ Break	<FCBHardErr - generate INT 24 for hard errors on FCBS>
 Procedure   FCBHardErr,NEAR
 	ASSUME	DS:NOTHING,ES:NOTHING
 	MOV	AX,error_FCB_Unavailable
-	MOV	[ALLOWED],allowed_FAIL
-	LES	BP,[THISDPB]
+	DosData <MOV	DS:[ALLOWED],allowed_FAIL>
+	DosData <LES	BP,DS:[THISDPB]>
 	MOV	DI,1				; Fake some registers
 	MOV	CX,DI
 	MOV	DX,ES:[BP.dpb_first_sector]

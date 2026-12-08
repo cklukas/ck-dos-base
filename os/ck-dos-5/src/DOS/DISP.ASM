@@ -16,6 +16,11 @@ AsmVars <Kanji, Debug>
 BREAK   <Copyright notice and version>
 CODE    SEGMENT BYTE PUBLIC 'CODE'
 
+;
+; DosDSeg (MSINIT.ASM) holds the segment of the DOS data; the code reaches
+; its data through it (getdseg, DosData in DOSMAC.INC) and never through CS.
+;
+	EXTRN	DosDSeg:WORD
 
         I_need  CurrentPDB,WORD
         I_need  CntCFlag,BYTE
@@ -90,7 +95,7 @@ BREAK <$Set_CTRL_C_Trapping -- En/Disable ^C check in dispatcher>
 ASSUME  DS:NOTHING,ES:NOTHING,SS:NOTHING
         OR      AL,AL
         JNZ     Check1
-        MOV     DL,CntCFlag
+        DosData <MOV	DL,DS:CntCFlag>
         IRET
 Check1:
         CMP     AL,2
@@ -98,12 +103,12 @@ Check1:
         JZ      SetAndRet
         PUSH    DX
         AND     DL,01h
-        MOV     [CNTCFLAG],DL
+        DosData <MOV	DS:[CNTCFLAG],DL>
         POP     DX
         IRET
 SetAndRet:
         AND     DL,01h
-        XCHG    CntCFlag,DL
+        DosData <XCHG	DS:CntCFlag,DL>
         IRET
 BadVal:
         MOV     AL,0FFH
@@ -134,14 +139,14 @@ CPSWset:                                ;AN000;
 QueryDOSboot:                            ;AN000;
         CMP     AL,5                ;AN000;MS.
         JA      QueryTrueVer        ; check AX=3306h Get True DOS Version
-        MOV     DL,[BOOTDRIVE]      ;AN000;;MS. put boot drive in DL
+        DosData <MOV	DL,DS:[BOOTDRIVE]>	;AN000;;MS. put boot drive in DL
         IRET                        ;AN000;;MS.
 QueryTrueVer:
         CMP     AL,6
         JA      BadVal
         MOV     BX,(MINOR_VERSION SHL 8) + MAJOR_VERSION ; BL=5, BH=0
         XOR     DL,DL               ; DL=0 revision
-        MOV     DH,[DOS_FLAG]       ; DH=10h when DOS is in HMA, else 00h
+        DosData <MOV	DH,DS:[DOS_FLAG]>	; DH=10h when DOS is in HMA, else 00h
         PUSH    BP
         MOV     BP,SP
         AND     BYTE PTR [BP+6],NOT 1 ; clear CF in caller flags
@@ -165,7 +170,7 @@ BREAK <$Get_current_PDB -- Set/Get PDB value>
 ;
         procedure   $SET_CURRENT_PDB,NEAR
         ASSUME  DS:NOTHING,ES:NOTHING,SS:NOTHING
-        MOV     [CurrentPDB],BX
+        DosData <MOV	DS:[CurrentPDB],BX>
         IRET
 EndProc $SET_CURRENT_PDB
 
@@ -175,7 +180,7 @@ EndProc $SET_CURRENT_PDB
 ;
 procedure   $GET_CURRENT_PDB,NEAR
         ASSUME  DS:NOTHING,ES:NOTHING,SS:NOTHING
-        MOV     BX,[CurrentPDB]
+        DosData <MOV	BX,DS:[CurrentPDB]>
         IRET
 EndProc $GET_CURRENT_PDB
 ;            C  A  V  E  A  T     P  R  O  G  R  A  M  M  E  R             ;
@@ -188,7 +193,7 @@ EndProc $GET_CURRENT_PDB
 ;
 Procedure $Set_Printer_Flag
 ASSUME DS:NOTHING, ES:NOTHING, SS:NOTHING
-        mov     [Printer_Flag],al
+        DosData <MOV	DS:[Printer_Flag],al>
         IRET
 EndProc $Set_Printer_Flag
 
@@ -220,14 +225,14 @@ BADCALL:
         entry   CALL_ENTRY              ; System call entry point and dispatcher
         POP     AX                      ; IP from the long call at 5
         POP     AX                      ; Segment from the long call at 5
-        POP     [User_SP]               ; IP from the CALL 5
+        DosPop  User_SP                 ; IP from the CALL 5
 ;
 ; Re order the stack to simulate an interrupt 21.
 ;
         PUSHF                           ; Start re-ordering the stack
         CLI
         PUSH    AX                      ; Save segment
-        PUSH    [User_SP]               ; Stack now ordered as if INT had been used
+        DosPush User_SP                 ; Stack now ordered as if INT had been used
         CMP     CL,MAXCALL              ; This entry point doesn't get as many calls
         JA      BADCALL
         MOV     AH,CL
@@ -272,10 +277,11 @@ chkprt:
 ; Preserve all user's registers on his own stack.
 ;
         CALL    save_world
-        MOV     [SaveDS],DS
-        MOV     [SaveBX],BX
-        MOV     BX,CS
-        MOV     DS,BX
+        PUSH    DS
+        getdseg <DS>                    ; DOS data, wherever the code runs
+ASSUME	DS:DOSGROUP
+        POP     DS:[SaveDS]
+        MOV     DS:[SaveBX],BX
         ASSUME  DS:DOSGROUP
         INC     [INDOS]                 ; Flag that we're in the DOS
         TEST    [WIN386_FLAGS],WIN386_KEEP_UID ; DOSMGR owns USER_ID while
@@ -304,10 +310,9 @@ ASSUME  DS:NOTHING
         MOV     WORD PTR DS:[PDB_User_stack],SP
         MOV     WORD PTR DS:[PDB_User_stack+2],SS
 
-        MOV     fSharing,0              ; allow redirection
+        DosData <MOV	DS:fSharing,0>	; allow redirection
 
-        MOV     BX,CS                   ; no holes here.
-        MOV     SS,BX
+        getdseg <SS>                    ; no holes here.
 ASSUME  SS:DOSGROUP
 
 entry   REDISP
@@ -317,8 +322,8 @@ entry   REDISP
         MOV     BH, BYTE PTR DS:[PDB_InterCon]  ;AN000;; get interim mode  2/13/KK
         MOV     SS:[InterCon], BH               ;AN000;; 2/13/KK
  ENDIF                                          ;AN000;
-        MOV     BX,CS
-        MOV     DS,BX
+        PUSH    SS
+        POP     DS
         DOSAssume   CS,<DS>,"MSCODE/ReDisp"
 ;; DOS 3.4 INIT
 ;       MOV     BL,[CPSWSAVE]           ;AN000;;FT. DOS 3.4
@@ -421,15 +426,18 @@ ENDIF
         entry   LEAVEDOS
 ASSUME  SS:NOTHING                      ; User routines may misbehave
         CLI
-        DEC     [INDOS]
-        MOV     SS,[user_SS]
-        MOV     SP,[user_SP]
+        getdseg <DS>                    ; DS is restored from the user frame below
+ASSUME	DS:DOSGROUP
+        DEC     DS:[INDOS]
+        MOV     SS,DS:[user_SS]
+        MOV     SP,DS:[user_SP]
         MOV     BP,SP
         MOV     BYTE PTR [BP.user_AX],AL
-        MOV     AX,[NSP]
-        MOV     [user_SP],AX
-        MOV     AX,[NSS]
-        MOV     [user_SS],AX
+        MOV     AX,DS:[NSP]
+        MOV     DS:[user_SP],AX
+        MOV     AX,DS:[NSS]
+        MOV     DS:[user_SS],AX
+ASSUME	DS:NOTHING
         CALL    restore_world
         IRET
 EndProc SYSTEM_CALL
@@ -440,7 +448,7 @@ EndProc SYSTEM_CALL
 ;
         ASSUME  DS:NOTHING,ES:NOTHING,SS:NOTHING
         procedure   restore_world,NEAR
-        POP     restore_tmp             ; POP     restore_tmp
+        DosPop  restore_tmp             ; POP     restore_tmp
         POP     AX                      ; PUSH    ES
         POP     BX                      ; PUSH    DS
         POP     CX                      ; PUSH    BP
@@ -450,7 +458,8 @@ EndProc SYSTEM_CALL
         POP     BP                      ; PUSH    CX
         POP     DS                      ; PUSH    BX
         POP     ES                      ; PUSH    AX
-        JMP     restore_tmp             ; PUSH    restore_tmp
+        DosPush restore_tmp             ; PUSH    restore_tmp
+        RET
 EndProc restore_world
 
 ;
@@ -458,7 +467,7 @@ EndProc restore_world
 ;
         ASSUME  DS:NOTHING,ES:NOTHING,SS:NOTHING
         procedure   save_world,NEAR
-        POP     restore_tmp
+        DosPop  restore_tmp
         PUSH    ES
         PUSH    DS
         PUSH    BP
@@ -468,7 +477,8 @@ EndProc restore_world
         PUSH    CX
         PUSH    BX
         PUSH    AX
-        JMP     restore_tmp             ; PUSH    restore_tmp
+        DosPush restore_tmp             ; PUSH    restore_tmp
+        RET
 EndProc save_world
 
 IF BUFFERFLAG
@@ -499,10 +509,8 @@ Procedure   SAVE_USER_MAP,NEAR							 ;AN000;
 	MOV	SI,OFFSET DOSGROUP:BUF_EMS_SEG_CNT     ;LB.			;AN000;
 	MOV	DI,OFFSET DOSGROUP:BUF_EMS_MAP_USER     ;LB.			;AN000;
 
-	PUSH	CS
-	POP	ES
-	PUSH	CS			  ;LB. ds:si -> ems seg cnt 		;AN000;
-	POP	DS			  ;LB.					;AN000;
+	getdseg <ES>		; DOS data segment
+	getdseg <DS>		; DOS data segment
 
 	MOV	AX,4F00H		  ;LB. save map 			;AN000;
 	EnterCrit  critDisk		  ;LB. enter critical section		;AN000;
@@ -539,8 +547,7 @@ Procedure   RESTORE_USER_MAP,NEAR							 ;AN000;
 	PUSH	SI			  ;LB.					;AN000;
 	MOV	SI,OFFSET DOSGROUP:BUF_EMS_MAP_USER     ;LB.			;AN000;
 
-	PUSH	CS
-	POP	DS
+	getdseg <DS>		; DOS data segment
 
 	MOV	AX,4F01H		  ;LB. restore map			;AN000;
 	EnterCrit  critDisk		  ;LB. enter critical section		;AN000;
@@ -559,7 +566,10 @@ ENDIF
 ; get_user_stack returns the user's stack (and hence registers) in DS:SI
 ;
         procedure   get_user_stack,NEAR
-        LDS     SI,DWORD PTR [user_SP]
+        getdseg <DS>
+ASSUME	DS:DOSGROUP
+        LDS     SI,DWORD PTR DS:[user_SP]
+ASSUME	DS:NOTHING
         return
 EndProc get_user_stack
 

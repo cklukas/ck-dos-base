@@ -2273,6 +2273,10 @@ Try_Relocate_DOS_To_HMA proc near
 	pop	ds
 	assume	ds:SYSINITSEG
 
+	cmp	[Dos_In_HMA], 0 	; placed already?
+	jne	TRH_Done
+	cmp	byte ptr [Dos_Low_Placed], 0
+	jne	TRH_Done
 	cmp	[Dos_High_Flag], 0
 	je	TRH_Done
 	cmp	word ptr [Xms_Entry_Ptr+2], 0
@@ -2291,6 +2295,12 @@ Try_Relocate_DOS_To_HMA proc near
 	mov	ah, 05h
 	call	dword ptr [Xms_Entry_Ptr]
 
+	; The DOS data stays in conventional memory, at [MEMHI], as one
+	; sub-block of the system data; only the code runs in the HMA.
+	call	ROUND
+	mov	al, DEVMARK_KERNEL
+	call	SetDevMark
+
 	; Compute final ENDMEM (Conv_End_Seg if UMBs, else MEMORY_SIZE)
 	mov	bx, [MEMORY_SIZE]
 	cmp	[Conv_End_Seg], 0
@@ -2298,14 +2308,19 @@ Try_Relocate_DOS_To_HMA proc near
 	mov	bx, [Conv_End_Seg]
 TRH_Got_End:
 	mov	ax, 0FFFFh
+	mov	es, [MEMHI]
 	mov	dx, word ptr [Xms_Entry_Ptr]
 	mov	cx, word ptr [Xms_Entry_Ptr+2]
 	mov	si, [Umb_Head_Seg]
 	mov	di, [Conv_End_Seg]
-	call	dword ptr [Reloc_Target_Entry]
+	call	dword ptr [Reloc_Target_Entry]	; returns CX = byte size of the DOS data
 
-	mov	word ptr [dosinfo+2], 0FFFFh
-	mov	word ptr [SYSI_Country+2], 0FFFFh
+	mov	ax, [MEMHI]
+	mov	word ptr [dosinfo+2], ax
+	mov	word ptr [SYSI_Country+2], ax
+	mov	[MEMLO], cx
+	or	[SetDevMarkFlag], FOR_DEVMARK
+	call	ROUND
 	mov	[Dos_In_HMA], 1
 
 TRH_Done:
@@ -2442,14 +2457,14 @@ Try_Alloc_Buffers_In_HMA endp
 
 ; ---------------------------------------------------------------------------
 ; Place_DOS_Low_Early: called after pass 0 of CONFIG.SYS (DOS= and the XMS
-; driver), before any other device driver is loaded.  When DOSGROUP is not
-; going to the HMA (no DOS=HIGH, or no XMS driver) it is moved to its final
-; conventional address here, directly behind the BIOS and the XMS driver.
-; The DOS data then lies in the first 64 KB whatever CONFIG.SYS loads later.
-; Windows 3.x 386 enhanced mode requires that: the DOSMGR device of WIN386
-; refuses a DOS whose INT 21h AH=52h pointer is not below 64 KB linear.
-; With DOS=HIGH and an XMS driver the decision stays with
-; Try_Relocate_DOS_To_HMA, which runs when the drivers are loaded.
+; driver), before any other device driver is loaded.  It gives the DOS data
+; its final conventional address, directly behind the BIOS and the XMS
+; driver, so the data lies in the first 64 KB whatever CONFIG.SYS loads
+; later.  Windows 3.x 386 enhanced mode requires that: the DOSMGR device of
+; WIN386 refuses a DOS whose INT 21h AH=52h pointer is not below 64 KB
+; linear.  With DOS=HIGH and an XMS driver Try_Relocate_DOS_To_HMA moves
+; only the DOS code to the HMA and leaves the data here; otherwise (or when
+; the HMA is refused) Relocate_DOS_Low places code and data together.
 ; ---------------------------------------------------------------------------
 Place_DOS_Low_Early proc near
 	push	ds
@@ -2459,7 +2474,10 @@ Place_DOS_Low_Early proc near
 	cmp	[Dos_High_Flag], 0
 	je	PDLE_Place
 	cmp	word ptr [Xms_Entry_Ptr+2], 0
-	jne	PDLE_Done
+	je	PDLE_Place
+	call	Try_Relocate_DOS_To_HMA ; code to the HMA, data to [MEMHI]
+	cmp	[Dos_In_HMA], 0
+	jne	PDLE_Done		; else the HMA was refused: all of it low
 PDLE_Place:
 	call	Relocate_DOS_Low
 PDLE_Done:

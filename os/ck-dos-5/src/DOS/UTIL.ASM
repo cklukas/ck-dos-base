@@ -58,7 +58,7 @@ BREAK   <pJFNFromHandle - return pointer to JFN table entry>
 ;       at DOSINIT time with SS NOT DOSGROUP
 procedure   pJFNFromHandle,NEAR
 	ASSUME  CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
-	MOV     ES,[CurrentPDB]         ; get user process data block
+	DosData <MOV	ES,DS:[CurrentPDB]>	; get user process data block
 	CMP     BX,ES:[PDB_JFN_Length]  ; is handle greater than allocated
 	JB      JFNAdd                  ; no, get offset
 	fmt     TypAccess,LevSFN,<"$p: Illegal JFN %x\n">,<BX>
@@ -118,7 +118,7 @@ BREAK <SFFromSFN - index into SF table for SFN>
 ;       at DOSINIT time with SS NOT DOSGROUP
 procedure   SFFromSFN,NEAR
 	ASSUME  CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
-	LES     DI,[SFT_Addr]           ; get pointer to beginning of table
+	DosData <LES	DI,DS:[SFT_Addr]>	; get pointer to beginning of table
 ScanLoop:
 	CMP     BX,ES:[DI].SFCount      ; is handle in this table?
 	JB      GetOffset               ; yes, go grab it

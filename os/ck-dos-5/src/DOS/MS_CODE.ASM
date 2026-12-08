@@ -48,18 +48,28 @@ ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
     I_need  WIN386_DOSVARS,BYTE 	; DOSMGR patch table
     I_need  WIN386_INFO,BYTE		; Windows startup information structure
     I_need  WIN386_INSTANCE,BYTE	; instance data list
-	I_need	WIN386_HIGHMSG,BYTE
 	I_need	WIN386_UMB_HEAD,WORD
 	I_need	UMB_HEAD,WORD
 
 BREAK <NullDev -- Driver for null device>
 
+;
+; The NUL device header is DOS data, and a device's strategy and interrupt
+; entries are offsets in the segment of its header.  With the DOS code in the
+; HMA they have to stay with the data, so the few bytes of the driver are
+; assembled into the data.
+;
+CODE	ENDS
+DATA	SEGMENT
 procedure   SNULDEV,FAR
 ASSUME DS:NOTHING,ES:NOTHING,SS:NOTHING
 	OR	ES:[BX.REQSTAT],STDON	; Set done bit
 entry INULDEV
 	RET				; MUST NOT BE A RETURN!
 EndProc SNULDEV
+DATA	ENDS
+CODE	SEGMENT
+ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
 BREAK <AbsDRD, AbsDWRT -- INT int_disk_read, int_disk_write handlers>
 
@@ -147,10 +157,15 @@ EndProc AbsSetup
 	ASSUME	CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
 	CLI
-	MOV	[user_SS],SS
-	MOV	[user_SP],SP
-	PUSH	CS
-	POP	SS
+	PUSH	DS
+	getdseg <DS>
+ASSUME	DS:DOSGROUP
+	MOV	DS:[user_SS],SS
+	MOV	DS:[user_SP],SP
+	ADD	DS:[user_SP],2		; the caller's SP, without the DS pushed here
+	POP	DS
+ASSUME	DS:NOTHING
+	getdseg <SS>
 ASSUME	SS:DOSGROUP
 	MOV	SP,OFFSET DOSGROUP:DSKSTACK
 	invoke	Save_World		      ;>32mb save all regs		;AN000;
@@ -193,10 +208,10 @@ ILEAVE:
 	invoke	Restore_World		     ;>32mb				;AN000;
 	CLI
 	DEC	INDOS
+	MOV	AX,[IFS_DRIVER_ERR]	;>32mb restore error		;AN000;
+	MOV	SP,[user_SP]		; both through SS; interrupts are off
 	MOV	SS,[user_SS]
 ASSUME	SS:NOTHING
-	MOV	SP,[user_SP]
-	MOV	AX,[IFS_DRIVER_ERR]	     ;>32mb restore error		;AN000;
 	STI
 	RET				; This must not be a RETURN!
 EndProc ABSDRD
@@ -215,10 +230,15 @@ EndProc ABSDRD
 ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
 
 	CLI
-	MOV	[user_SS],SS
-	MOV	[user_SP],SP
-	PUSH	CS
-	POP	SS
+	PUSH	DS
+	getdseg <DS>
+ASSUME	DS:DOSGROUP
+	MOV	DS:[user_SS],SS
+	MOV	DS:[user_SP],SP
+	ADD	DS:[user_SP],2		; the caller's SP, without the DS pushed here
+	POP	DS
+ASSUME	DS:NOTHING
+	getdseg <SS>
 ASSUME	SS:DOSGROUP
 	MOV	SP,OFFSET DOSGROUP:DSKSTACK
 	invoke	Save_World		      ;>32mb save all regs		;AN000;
@@ -459,7 +479,7 @@ IF installed
 Procedure   SetBad,NEAR
 	ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	MOV	AX,error_invalid_function	; ALL NET REQUESTS get inv func
-	MOV	ExtErr_LOCUS,errLoc_UNK
+	DosData <MOV	DS:ExtErr_LOCUS,errLoc_UNK>
 	STC
 	ret
 EndProc SetBad
@@ -549,8 +569,7 @@ BREAK <Windows 386 enhanced mode: INT 2Fh AX=1605h, 1606h, 1607h>
 ;		CX=5  size of the device driver at ES:DI: not known, AX=CX=DX=0
 ;
 ; Everything else on this multiplex number returns unchanged.  DS is not
-; DOSGROUP here; the DOS data is addressed through CS, which is the same
-; segment in this kernel.
+; DOSGROUP here; the DOS data is addressed through DosDSeg.
 ;
 WIN386_SIG_AX	EQU	0B97Ch
 WIN386_SIG_DX	EQU	0A2ABh
@@ -571,55 +590,41 @@ Win386_Done:
 Win386_Startup:
 	TEST	DL,1			; standard mode has no virtual machines
 	JNZ	Win386_Done
-	PUSH	AX
-	MOV	AX,CS
-	CMP	AX,0FF0h		; DOS data in the first 64 KB?
-	POP	AX
-	JB	Win386_Low
-	PUSH	AX			; no (DOS=HIGH): DOSMGR cannot use it.
-	PUSH	DX			; Say why and keep Windows from loading.
 	PUSH	DS
-	PUSH	CS
-	POP	DS
-	MOV	DX,OFFSET DOSGROUP:WIN386_HIGHMSG
-	MOV	AH,STD_CON_STRING_OUTPUT
-	INT	int_command
-	POP	DS
-	POP	DX
-	POP	AX
-	MOV	CX,0FFFFh
-	IRET
-Win386_Low:
-	OR	CS:[WIN386_FLAGS],WIN386_RUNNING
-	MOV	WORD PTR CS:[WIN386_INFO+2],BX	; SIS_Next_Dev_Ptr
-	MOV	WORD PTR CS:[WIN386_INFO+4],ES
-	MOV	WORD PTR CS:[WIN386_INFO+16],CS ; SIS_Instance_Data_Ptr segment
+	getdseg <DS>
+ASSUME	DS:DOSGROUP
+	OR	DS:[WIN386_FLAGS],WIN386_RUNNING
+	MOV	WORD PTR DS:[WIN386_INFO+2],BX	; SIS_Next_Dev_Ptr
+	MOV	WORD PTR DS:[WIN386_INFO+4],ES
+	MOV	WORD PTR DS:[WIN386_INFO+16],DS	; SIS_Instance_Data_Ptr segment
 	PUSH	SI
 	PUSH	CX
 	MOV	SI,OFFSET DOSGROUP:WIN386_INSTANCE
 	MOV	CX,WIN386_INSTANCE_COUNT
 Win386_SegLoop:
-	MOV	CS:[SI+2],CS		; items live in the DOS data segment
+	MOV	DS:[SI+2],DS		; items live in the DOS data segment
 	ADD	SI,6
 	LOOP	Win386_SegLoop
 	POP	CX
 	POP	SI
-	PUSH	CS
+	PUSH	DS
 	POP	ES
 	MOV	BX,OFFSET DOSGROUP:WIN386_INFO
+	POP	DS
+ASSUME	DS:NOTHING
 	IRET
 
 Win386_Exit:
 	TEST	DL,1
 	JNZ	Win386_Done
-	TEST	CS:[WIN386_FLAGS],WIN386_CRIT
+	DosData <TEST	DS:[WIN386_FLAGS],WIN386_CRIT>
 	JZ	Win386_ExitFlags
 	PUSH	AX
-	MOV	AL,CS:[WIN386_CRIT_SAVE]
+	DosData <MOV	AL,DS:[WIN386_CRIT_SAVE]>
 	CALL	Win386_SetCrit
 	POP	AX
 Win386_ExitFlags:
-	MOV	CS:[WIN386_FLAGS],0
+	DosData <MOV	DS:[WIN386_FLAGS],0>
 	IRET
 
 Win386_DOSMGR:
@@ -627,14 +632,13 @@ Win386_DOSMGR:
 	JNZ	Win386_Not0
 	INC	CX			; DOS supplies instance data and offsets
 	XOR	DX,DX
-	MOV	BX,CS:[UMB_HEAD]
+	DosData <MOV	BX,DS:[UMB_HEAD]>
 	OR	BX,BX
 	JNZ	Win386_HaveUMB
 	DEC	BX			; no upper memory arenas: FFFFh
 Win386_HaveUMB:
-	MOV	CS:[WIN386_UMB_HEAD],BX
-	PUSH	CS
-	POP	ES
+	DosData <MOV	DS:[WIN386_UMB_HEAD],BX>
+	getdseg <ES>
 	MOV	BX,OFFSET DOSGROUP:WIN386_DOSVARS
 	IRET
 Win386_Not0:
@@ -650,20 +654,20 @@ Win386_Not0:
 ;
 	TEST	DL,1
 	JZ	Win386_NoCrit
-	TEST	CS:[WIN386_FLAGS],WIN386_CRIT
+	DosData <TEST	DS:[WIN386_FLAGS],WIN386_CRIT>
 	JNZ	Win386_NoCrit
 	PUSH	BX
-	MOV	BX,WORD PTR CS:[CritPatch]
-	MOV	AL,CS:[BX]
+	DosData <MOV	BX,WORD PTR DS:[CritPatch]>
+	MOV	AL,CS:[BX]		; the patch points are code
 	POP	BX
-	MOV	CS:[WIN386_CRIT_SAVE],AL
+	DosData <MOV	DS:[WIN386_CRIT_SAVE],AL>
 	MOV	AL,50h			; PUSH AX
 	CALL	Win386_SetCrit
-	OR	CS:[WIN386_FLAGS],WIN386_CRIT
+	DosData <OR	DS:[WIN386_FLAGS],WIN386_CRIT>
 Win386_NoCrit:
 	TEST	DL,2
 	JZ	Win386_NoUID
-	OR	CS:[WIN386_FLAGS],WIN386_KEEP_UID
+	DosData <OR	DS:[WIN386_FLAGS],WIN386_KEEP_UID>
 Win386_NoUID:
 	MOV	BX,DX
 	AND	BX,001Fh
@@ -702,10 +706,10 @@ Win386_SetCrit:
 	PUSH	SI
 	MOV	SI,OFFSET DOSGROUP:CritPatch
 Win386_CritLoop:
-	MOV	BX,CS:[SI]
+	DosData <MOV	BX,DS:[SI]>
 	OR	BX,BX
 	JZ	Win386_CritEnd
-	MOV	CS:[BX],AL
+	MOV	CS:[BX],AL		; code, where it runs
 	INC	SI
 	INC	SI
 	JMP	Win386_CritLoop
@@ -736,8 +740,7 @@ DispatchDOS:
 
 Procedure   INT2F_etcetera,NEAR
 	entry	DosGetGroup
-	PUSH	CS
-	POP	DS
+	getdseg <DS>
 	return
 
 	entry	DOSInstall
@@ -770,12 +773,12 @@ letold:
 	POP	DX			     ;>32mb  retore dx			;AN000;
 	POP	AX			     ;>32mb  restore ax 		;AN000;
 	JZ	old_style		     ;>32mb  no 			;AN000;
-	MOV	[IFS_DRIVER_ERR],0207H	     ;>32mb  error			;AN000;
+	DosData <MOV	DS:[IFS_DRIVER_ERR],0207H>	;>32mb  error			;AN000;
 	STC				     ;>32mb				;AN000;
 	return				     ;>32mb				;AN000;
 new32format:
 	MOV	DX,WORD PTR [BX.SECTOR_RBA+2];>32mb				;AN000;
-	MOV	[HIGH_SECTOR],DX	     ;>32mb				;AN000;
+	DosData <MOV	DS:[HIGH_SECTOR],DX>	;>32mb				;AN000;
 	MOV	DX,WORD PTR [BX.SECTOR_RBA]  ;>32mb				;AN000;
 	MOV	CX,[BX.ABS_RW_COUNT]	     ;>32mb				;AN000;
 	LDS	BX,[BX.BUFFER_ADDR]	     ;>32mb				;AN000;
@@ -795,12 +798,12 @@ Procedure   Fastxxx_Purge,NEAR
 	PUSH	AX			      ; save regs.			;AN000;
 	PUSH	SI								;AN000;
 	PUSH	DX								;AN000;
-	TEST	FastSeekflg,Fast_yes	      ; fastseek installed ?		;AN000;
+	DosData <TEST	DS:FastSeekflg,Fast_yes>	; fastseek installed ?		;AN000;
 	JZ	topen			      ; no				;AN000;
 	MOV	AH,FastSeek_ID		      ; set fastseek id 		;AN000;
 	JMP	SHORT dofast		      ; 				;AN000;
 topen:
-	TEST	FastOpenflg,Fast_yes	      ; fastopen installed ?		;AN000;
+	DosData <TEST	DS:FastOpenflg,Fast_yes>	; fastopen installed ?		;AN000;
 	JZ	nofast			      ; no				;AN000;
 	MOV	AH,FastOpen_ID		      ; set fastseek installed		;AN000;
 dofast:

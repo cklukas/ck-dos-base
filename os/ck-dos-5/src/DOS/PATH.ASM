@@ -69,11 +69,13 @@ BREAK <$CURRENT_DIR - dump the current directory into user space>
 	JNC	CurrentValidate 	; no error -> go and validate dir
 CurdirErr:
 	LeaveCrit   critDisk
-	MOV	AL,[DrvErr]		;IFS.					;AN000;
+	DosData <MOV	AL,DS:[DrvErr]>	;IFS.					;AN000;
 	transfer SYS_RET_ERR		;IFS. make noise			;AN000;
 CurrentValidate:
 	SaveReg <DS,SI> 		; save destination
-	LDS	SI,ThisCDS
+ASSUME	SS:DOSGROUP
+	LDS	SI,SS:ThisCDS
+ASSUME	SS:NOTHING
 	TEST	[SI].curdir_flags,curdir_isnet
 	JNZ	DoCheck
 ; Random optimization nuked due to some utilities using GetCurrentDir to do
@@ -81,7 +83,7 @@ CurrentValidate:
 ;	CMP	[SI].curdir_id,0
 ;	JZ	GetDst
 DoCheck:
-	MOV	NoSetDir,0		; interested only in contents
+	DosData <MOV	DS:NoSetDir,0>	; interested only in contents
 	MOV	DI,OFFSET DOSGroup:OpenBuf
 	Invoke	ValidateCDS		; output is ES:DI -> CDS
 	SaveReg <ES,DI> 		; swap source and destination

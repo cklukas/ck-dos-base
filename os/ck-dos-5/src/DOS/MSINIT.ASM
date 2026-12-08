@@ -68,6 +68,17 @@ CODE		SEGMENT BYTE PUBLIC 'CODE'
 	Extrn	DIVOV:NEAR,Stay_resident:NEAR
 	PUBLIC	DOS_RELOC_ENTRY
 
+;
+; First bytes of the DOS code.  Everything below DosCodeStart is DOS data
+; (START, CONSTANTS, DATA, TABLE); with DOS=HIGH that part stays in
+; conventional memory and only the code runs in the HMA.  DosDSeg holds the
+; segment of the DOS data; the code reaches its data through it (getdseg,
+; DosData in DOSMAC.INC) and never through CS.
+;
+	PUBLIC	DosCodeStart, DosDSeg
+DosCodeStart	LABEL	BYTE
+DosDSeg 	DW	0
+
 ; ---------------------------------------------------------------------------
 ; Permanent 196-byte Low-Memory Interrupt & HMA Entry Stub (copied to 028Ch:0)
 ; ---------------------------------------------------------------------------
@@ -81,25 +92,40 @@ LOW_STUB_TEMPLATE LABEL BYTE
 LS_ENSURE_A20:
 	CMP	BYTE PTR CS:[0000h],0
 	JE	LS_A20_RET
+;
+; A20 state by wrap test, as MS-DOS 5 does: with A20 off FFFF:0090 is
+; 0000:0080.  A port 92h read is no evidence here: Windows 386 enhanced
+; mode wraps the HMA of a virtual machine by paging and expects DOS to ask
+; the XMS driver (which Windows hooks) for a local enable.
+;
 	PUSH	AX
-	IN	AL,92h
-	TEST	AL,02h
-	JNZ	LS_A20_POP
-	OR	AL,02h
-	AND	AL,0FEh
-	OUT	92h,AL
-	IN	AL,92h
-	TEST	AL,02h
-	JNZ	LS_A20_POP
+	PUSH	DS
+	PUSH	ES
+	XOR	AX,AX
+	MOV	DS,AX
+	DEC	AX
+	MOV	ES,AX
+	MOV	AX,DS:[0080h]
+	CMP	AX,ES:[0090h]
+	JNE	LS_A20_POP
+	MOV	AX,DS:[0082h]
+	CMP	AX,ES:[0092h]
+	JNE	LS_A20_POP
+	MOV	AX,DS:[0084h]
+	CMP	AX,ES:[0094h]
+	JNE	LS_A20_POP
+	MOV	AX,DS:[0086h]
+	CMP	AX,ES:[0096h]
+	JNE	LS_A20_POP
 	CMP	WORD PTR CS:[0006h],0
 	JE	LS_A20_POP
 	PUSH	BX
-	PUSH	DX
-	MOV	AH,03h
+	MOV	AH,05h			; XMS local enable A20
 	CALL	DWORD PTR CS:[0004h]
-	POP	DX
 	POP	BX
 LS_A20_POP:
+	POP	ES
+	POP	DS
 	POP	AX
 LS_A20_RET:
 	RET
@@ -232,19 +258,31 @@ LS_SEG_INT2F_REL   EQU (LS_SEG_INT2F - LOW_STUB_TEMPLATE)
 LOW_STUB_LEN       EQU (LOW_STUB_END - LOW_STUB_TEMPLATE)
 
 ; ---------------------------------------------------------------------------
-; DOS_RELOC_ENTRY -- Far-called via TEMP_DOS_SEG:0003h from SYSINIT EndFile
+; DOS_RELOC_ENTRY -- Far-called via TEMP_DOS_SEG:0003h from SYSINIT
 ;   In:  AX    = target DOSGROUP segment (0FFFFh for HMA, else low MEMHI)
 ;        BX    = final ENDMEM paragraph
 ;        CX:DX = XMS entry point (seg:off, 0:0 if none)
 ;        SI    = UMB_HEAD (0 if none)
 ;        DI    = CONV_END_ARENA (0 if none)
-;   Out: CX    = DOS_TEMP_SIZE_BYTES
+;        ES    = with AX = 0FFFFh: conventional segment for the DOS data
+;   Out: CX    = bytes used at the conventional segment: all of DOSGROUP
+;                and the boot DPBs, or with AX = 0FFFFh the DOS data only
+;
+; With AX = 0FFFFh the kernel is split.  All of it is copied to the HMA and
+; its code runs there, but the DOS data (everything below DosCodeStart) is
+; used from the copy at ES:0000.  A program that follows INT 21h AH=52h, the
+; NUL device header or the swappable data area then stays below 1 MB, and
+; Windows 386 enhanced mode finds the DOS data where it can instance it.
+; The boot DPBs behind the kernel are used in the HMA.
+;
+; Every far pointer of the kernel into itself is corrected here by its
+; offset: below DosCodeStart it gets the data segment, else the code segment.
 ; ---------------------------------------------------------------------------
 DOS_RELOC_ENTRY PROC FAR
 	ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	PUSH	BP
 	PUSH	DS
-	PUSH	ES
+	PUSH	ES			; [BP+12] segment for the DOS data (HMA)
 	PUSH	SI			; [BP+10] UMB_HEAD
 	PUSH	DI			; [BP+8]  CONV_END_ARENA
 	PUSH	CX			; [BP+6]  XMS seg
@@ -271,89 +309,99 @@ DOS_RELOC_ENTRY PROC FAR
 DRE_COPY:
 	REP	MOVSB
 
-	; Relocate internal DOSGROUP segment words from DX=CS to AX=NEW_DOS_SEG
-	MOV	DX,CS
-	MOV	AX,[BP]
+	; BX = segment of the DOS data, AX = segment of the DOS code
+	MOV	BX,AX
+	CMP	AX,0FFFFh
+	JNE	DRE_HAVE_DATA
+	MOV	BX,[BP+12]
+	MOV	ES,BX			; the DOS data again, to conventional memory
+	XOR	SI,SI
+	XOR	DI,DI
+	MOV	CX,OFFSET DOSGROUP:DosCodeStart
+	REP	MOVSB
+DRE_HAVE_DATA:
 	MOV	ES,AX
+	MOV	ES:[DosDSeg],BX 	; the code finds its data through this
 
-	MOV	WORD PTR ES:[DPBHEAD+2],AX
+	; Relocate internal DOSGROUP segment words from DX=CS.  ES = DOS data
+	; from here on; DS = the new code segment while the DPBs are walked.
+	MOV	DX,CS
+	MOV	ES,BX
+
+	MOV	SI,OFFSET DOSGROUP:DPBHEAD
+	CALL	DRE_SETPTR
+	PUSH	DS
+	MOV	DS,AX
+	ASSUME	DS:NOTHING
 	MOV	SI,WORD PTR ES:[DPBHEAD]
 DRE_DPB_LP:
 	CMP	SI,0FFFFh
 	JE	DRE_DPB_DONE
-	CMP	WORD PTR ES:[SI+dpb_next_dpb+2],DX
+	CMP	WORD PTR DS:[SI+dpb_next_dpb+2],DX
 	JNE	DRE_DPB_DONE
-	MOV	WORD PTR ES:[SI+dpb_next_dpb+2],AX
-	MOV	SI,WORD PTR ES:[SI+dpb_next_dpb]
+	MOV	WORD PTR DS:[SI+dpb_next_dpb+2],AX
+	MOV	SI,WORD PTR DS:[SI+dpb_next_dpb]
 	JMP	SHORT DRE_DPB_LP
 DRE_DPB_DONE:
-	MOV	WORD PTR ES:[sft_addr+2],AX
-	MOV	WORD PTR ES:[BUFFHEAD+2],AX
-	CMP	WORD PTR ES:[BUF_HASH_PTR+2],DX
-	JNE	DRE_SKIP_BHASH
-	MOV	WORD PTR ES:[BUF_HASH_PTR+2],AX
-DRE_SKIP_BHASH:
-	CMP	WORD PTR ES:[SETVER_TAB+2],DX
-	JNE	DRE_SKIP_SVER
-	MOV	WORD PTR ES:[SETVER_TAB+2],AX
-DRE_SKIP_SVER:
-	CMP	WORD PTR ES:[THISDPB+2],DX
-	JNE	DRE_SKIP_TDPB
-	MOV	WORD PTR ES:[THISDPB+2],AX
-DRE_SKIP_TDPB:
-	CMP	WORD PTR ES:[THISSFT+2],DX
-	JNE	DRE_SKIP_TSFT
-	MOV	WORD PTR ES:[THISSFT+2],AX
-DRE_SKIP_TSFT:
-	CMP	WORD PTR ES:[CURBUF+2],DX
-	JNE	DRE_SKIP_CBUF
-	MOV	WORD PTR ES:[CURBUF+2],AX
-DRE_SKIP_CBUF:
-	CMP	WORD PTR ES:[LastBuffer+2],DX
-	JNE	DRE_SKIP_LBUF
-	MOV	WORD PTR ES:[LastBuffer+2],AX
-DRE_SKIP_LBUF:
-	CMP	WORD PTR ES:[DEVPT+2],DX
-	JNE	DRE_SKIP_DVPT
-	MOV	WORD PTR ES:[DEVPT+2],AX
-DRE_SKIP_DVPT:
-	CMP	WORD PTR ES:[PJFN+2],DX
-	JNE	DRE_SKIP_PJFN
-	MOV	WORD PTR ES:[PJFN+2],AX
-DRE_SKIP_PJFN:
-	CMP	WORD PTR ES:[CONSft+2],DX
-	JNE	DRE_SKIP_CSFT
-	MOV	WORD PTR ES:[CONSft+2],AX
-DRE_SKIP_CSFT:
-	MOV	WORD PTR ES:[DSKCHRET+3],AX
+	POP	DS
+	ASSUME	DS:DOSGROUP
+	MOV	SI,OFFSET DOSGROUP:sft_addr
+	CALL	DRE_SETPTR
+	MOV	SI,OFFSET DOSGROUP:BUFFHEAD
+	CALL	DRE_SETPTR
+	MOV	SI,OFFSET DOSGROUP:BUF_HASH_PTR
+	CALL	DRE_FIXPTR
+	MOV	SI,OFFSET DOSGROUP:SETVER_TAB
+	CALL	DRE_FIXPTR
+	MOV	SI,OFFSET DOSGROUP:THISDPB
+	CALL	DRE_FIXPTR
+	MOV	SI,OFFSET DOSGROUP:THISSFT
+	CALL	DRE_FIXPTR
+	MOV	SI,OFFSET DOSGROUP:CURBUF
+	CALL	DRE_FIXPTR
+	MOV	SI,OFFSET DOSGROUP:LastBuffer
+	CALL	DRE_FIXPTR
+	MOV	SI,OFFSET DOSGROUP:DEVPT
+	CALL	DRE_FIXPTR
+	MOV	SI,OFFSET DOSGROUP:PJFN
+	CALL	DRE_FIXPTR
+	MOV	SI,OFFSET DOSGROUP:CONSft
+	CALL	DRE_FIXPTR
+	MOV	SI,OFFSET DOSGROUP:DSKCHRET+1
+	CALL	DRE_SETPTR
 
 	MOV	SI,OFFSET DOSGROUP:JShare
 	MOV	CX,15
 DRE_JSH_LP:
-	CMP	WORD PTR ES:[SI+2],DX
-	JNE	DRE_JSH_NX
-	MOV	WORD PTR ES:[SI+2],AX
-DRE_JSH_NX:
+	CALL	DRE_FIXPTR
 	ADD	SI,4
 	LOOP	DRE_JSH_LP
 
-	MOV	SI,OFFSET DOSGROUP:COUNTRY_CDPG
-	MOV	WORD PTR ES:[SI+ccUcase_ptr+2],AX
-	MOV	WORD PTR ES:[SI+ccFileUcase_ptr+2],AX
-	MOV	WORD PTR ES:[SI+ccFileChar_ptr+2],AX
-	MOV	WORD PTR ES:[SI+ccCollate_ptr+2],AX
-	MOV	WORD PTR ES:[SI+ccMono_ptr+2],AX
-	MOV	WORD PTR ES:[SI+ccDBCS_ptr+2],AX
+	MOV	SI,OFFSET DOSGROUP:COUNTRY_CDPG+ccUcase_ptr
+	CALL	DRE_SETPTR
+	MOV	SI,OFFSET DOSGROUP:COUNTRY_CDPG+ccFileUcase_ptr
+	CALL	DRE_SETPTR
+	MOV	SI,OFFSET DOSGROUP:COUNTRY_CDPG+ccFileChar_ptr
+	CALL	DRE_SETPTR
+	MOV	SI,OFFSET DOSGROUP:COUNTRY_CDPG+ccCollate_ptr
+	CALL	DRE_SETPTR
+	MOV	SI,OFFSET DOSGROUP:COUNTRY_CDPG+ccMono_ptr
+	CALL	DRE_SETPTR
+	MOV	SI,OFFSET DOSGROUP:COUNTRY_CDPG+ccDBCS_ptr
+	CALL	DRE_SETPTR
 
-	MOV	SI,OFFSET DOSGROUP:SysInitTable
-	MOV	WORD PTR ES:[SI+SYSI_Country_Tab+2],AX
-	MOV	WORD PTR ES:[SI+SYSI_InitVars+2],AX
+	MOV	SI,OFFSET DOSGROUP:SysInitTable+SYSI_Country_Tab
+	CALL	DRE_SETPTR
+	MOV	SI,OFFSET DOSGROUP:SysInitTable+SYSI_InitVars
+	CALL	DRE_SETPTR
 
-	MOV	SI,OFFSET DOSGROUP:FastOpenTable
-	MOV	WORD PTR ES:[SI+FASTOPEN_NAME_CACHING+2],AX
+	MOV	SI,OFFSET DOSGROUP:FastOpenTable+FASTOPEN_NAME_CACHING
+	CALL	DRE_SETPTR
 
-	MOV	WORD PTR ES:[SWAP_ALWAYS_AREA+2],AX
-	MOV	WORD PTR ES:[SWAP_IN_DOS+2],AX
+	MOV	SI,OFFSET DOSGROUP:SWAP_ALWAYS_AREA
+	CALL	DRE_SETPTR
+	MOV	SI,OFFSET DOSGROUP:SWAP_IN_DOS
+	CALL	DRE_SETPTR
 
 	CMP	WORD PTR ES:[CDSADDR+2],0
 	JE	DRE_CDS_DONE
@@ -366,7 +414,7 @@ DRE_JSH_NX:
 DRE_CDS_LP:
 	CMP	WORD PTR DS:[SI+curdir_devptr+2],DX
 	JNE	DRE_CDS_NX
-	MOV	WORD PTR DS:[SI+curdir_devptr+2],AX
+	MOV	WORD PTR DS:[SI+curdir_devptr+2],AX	; a DPB: behind the code
 DRE_CDS_NX:
 	ADD	SI,SIZE curdir_list
 	LOOP	DRE_CDS_LP
@@ -374,8 +422,8 @@ DRE_CDS_NX:
 	ASSUME	DS:DOSGROUP
 DRE_CDS_DONE:
 
-	MOV	BX,[BP+2]
-	MOV	ES:[ENDMEM],BX
+	MOV	CX,[BP+2]
+	MOV	ES:[ENDMEM],CX
 	MOV	SI,[BP+10]
 	MOV	ES:[UMB_HEAD],SI
 	MOV	DI,[BP+8]
@@ -387,14 +435,15 @@ DRE_CDS_DONE:
 	MOV	WORD PTR ES:[A20_FIXUP_OFF],OFFSET DOSGROUP:IRETT
 
 DRE_PATCH_STUB:
+	MOV	CX,ES:[DOS_TEMP_SIZE_BYTES]	; bytes used at a conventional target
+	MOV	DI,CX				; all of the kernel, for the HMA mark
+	MOV	ES,ES:[LOW_STUB_SEG]
 	ASSUME	ES:NOTHING
-	MOV	SI,OFFSET DOSGROUP:LOW_STUB_SEG
-	MOV	ES,DS:[SI]
 	MOV	ES:[0002h],AX
-	MOV	BX,[BP+4]
-	MOV	ES:[0004h],BX
-	MOV	BX,[BP+6]
-	MOV	ES:[0006h],BX
+	MOV	SI,[BP+4]
+	MOV	ES:[0004h],SI
+	MOV	SI,[BP+6]
+	MOV	ES:[0006h],SI
 	MOV	WORD PTR ES:[LS_SEG_DIVOV_REL],AX
 	MOV	WORD PTR ES:[LS_SEG_QUIT_REL],AX
 	MOV	WORD PTR ES:[LS_SEG_CMD_REL],AX
@@ -406,21 +455,37 @@ DRE_PATCH_STUB:
 	CMP	AX,0FFFFh
 	JNE	DRE_FINISH
 	MOV	BYTE PTR ES:[0000h],1
-	MOV	SI,OFFSET DOSGROUP:DOS_TEMP_SIZE_BYTES
-	MOV	BX,DS:[SI]
-	ADD	BX,15
-	AND	BX,0FFF0h
-	MOV	ES:[0008h],BX
+	ADD	DI,15
+	AND	DI,0FFF0h
+	MOV	ES:[0008h],DI
+	MOV	CX,OFFSET DOSGROUP:DosCodeStart ; only the DOS data stays low
 
 DRE_FINISH:
-	MOV	SI,OFFSET DOSGROUP:DOS_TEMP_SIZE_BYTES
-	MOV	CX,DS:[SI]
 	ADD	SP,12
 	POP	ES
 	POP	DS
 	POP	BP
 	RET
 DOS_RELOC_ENTRY ENDP
+
+;
+; DRE_FIXPTR: correct the far pointer at ES:SI if it points into the old
+; DOSGROUP (segment DX).  DRE_SETPTR: correct it in any case.
+; BX = new DOS data segment, AX = new DOS code segment.
+;
+DRE_FIXPTR PROC NEAR
+	CMP	WORD PTR ES:[SI+2],DX
+	JNE	DRE_PTR_RET
+DRE_SETPTR:
+	CMP	WORD PTR ES:[SI],OFFSET DOSGROUP:DosCodeStart
+	JAE	DRE_PTR_CODE
+	MOV	WORD PTR ES:[SI+2],BX
+	RET
+DRE_PTR_CODE:
+	MOV	WORD PTR ES:[SI+2],AX
+DRE_PTR_RET:
+	RET
+DRE_FIXPTR ENDP
 CODE		ENDS
 
 DATA	SEGMENT WORD PUBLIC 'DATA'
@@ -570,7 +635,8 @@ INITIRET:			; Temp IRET instruction
 	entry	DOSINIT
 	CLI
 	CLD
-	MOV	[ENDMEM],DX
+	MOV	CS:[DosDSeg],CS 	; data and code are one segment for now
+	DosData <MOV	DS:[ENDMEM],DX>
 	MOV	[INITSP],SP
 	MOV	[INITSS],SS
 	MOV	AX,CS
@@ -778,6 +844,7 @@ ASSUME	ES:DOSGROUP
 NOTODD:
 	ENDIF
 
+	MOV	ES:[DosDSeg],ES 	; the moved DOS: data and code in one segment
 	MOV	WORD PTR ES:[DSKCHRET+3],ES
 	MOV	AX,CS
 	MOV	WORD PTR ES:[LOW_STUB_SEG],AX

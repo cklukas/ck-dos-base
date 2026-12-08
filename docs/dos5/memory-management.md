@@ -1,10 +1,10 @@
 ---
 title: High Memory, UMBs & Kernel Architecture
-description: How CK-DOS 5.0 achieves 615.7 KB of free conventional RAM using HIMEM.SYS, DOS=HIGH, DOS=UMB, DEVICEHIGH=, LOADHIGH, and kernel slimming.
+description: How CK-DOS 5.0 achieves 610.0 KB of free conventional RAM using HIMEM.SYS, DOS=HIGH, DOS=UMB, DEVICEHIGH=, LOADHIGH, and kernel slimming.
 ---
 # High Memory, UMBs & Kernel Architecture
 
-The defining upgrade of `CK-DOS 5.0` over 1988-era DOS 4 is **conventional-memory liberation**: booting `CK-DOS 5.0` on a 286/386+ system with `HIMEM.SYS` and `DOS=HIGH,UMB` leaves **`630,480` bytes (`615.7 KB`)** for the largest executable program block while keeping `ANSI.SYS` and `DOSKEY.COM` resident in Upper Memory.
+The defining upgrade of `CK-DOS 5.0` over 1988-era DOS 4 is **conventional-memory liberation**: booting `CK-DOS 5.0` on a 286/386+ system with `HIMEM.SYS` and `DOS=HIGH,UMB` leaves **`624,672` bytes (`610.0 KB`)** for the largest executable program block while keeping `ANSI.SYS` and `DOSKEY.COM` resident in Upper Memory.
 
 ## 1. Kernel Slimming over MS-DOS 4.00
 
@@ -28,7 +28,8 @@ Before relocating a single byte to high memory, `os/ck-dos-5/` removes three maj
 When `CONFIG.SYS` specifies `DEVICE=C:\DOS\HIMEM.SYS` and `DOS=HIGH`:
 
 - `SYSCONF.ASM` initializes `HIMEM.SYS` in Pass 0 so XMS and A20 services are live before final kernel placement.
-- `MSDOS.SYS` keeps only `DOSDATA` plus tiny `INT 20h–28h` A20-gating entry stubs in low conventional RAM, relocating `DOSGROUP` code and `BUFFERS=20` disk sector buffers to `FFFF:0010h`.
+- `MSDOS.SYS` keeps its data (about 6.2 KB, everything below `DosCodeStart`) plus tiny `INT 20h–28h` entry stubs in low conventional RAM, directly behind the BIOS and `HIMEM.SYS`, and relocates the `DOSGROUP` code and `BUFFERS=20` disk sector buffers to `FFFF:0010h`. The code reaches its data through `DosDSeg`, never through `CS`. The entry stubs test A20 by address wrap (`0000:0080h` against `FFFF:0090h`) and ask the XMS driver for a local enable when it is off.
+- Because the data (including the `INT 21h AH=52h` list of lists) stays in the first 64 KB, Windows 3.1 and Windows for Workgroups 3.11 run in 386 Enhanced mode with `DOS=HIGH`.
 - `BIOS/MSDISK.ASM` transparently bounces disk transfers targeting `ES >= F000h` through a low sector buffer so ISA DMA/BIOS `INT 13h` never wraps across the 1 MB boundary, while allowing direct transfers into `D000h` UMBs.
 - Unused HMA bytes (~`19 KB` after kernel + 20 buffers) are exposed via the standard DOS 5 **`INT 2Fh AX=4A01h / 4A02h`** suballocator.
 

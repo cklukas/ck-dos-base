@@ -583,9 +583,9 @@ exec_com_file:
 ; CS=DS=ES=SS=PDB pointer, IP=100, SP=max size of block.
 ;
 exec_alloc_com_file:
-	TEST	BYTE PTR CS:[AllocMethod],80h
+	DosData <TEST	BYTE PTR DS:[AllocMethod],80h>
 	JZ	exec_com_std_max
-	CMP	BYTE PTR CS:[UMB_LINK_STATE],0
+	DosData <CMP	BYTE PTR DS:[UMB_LINK_STATE],0>
 	JZ	exec_com_std_max
 	MOV	BX,exec_fh
 	XOR	CX,CX
@@ -886,7 +886,7 @@ EndProc exec_dealloc
 
 procedure   exec_alloc,near
 	PUSH	    BX
-	MOV	    BX,CurrentPDB
+	DosData <MOV	BX,DS:CurrentPDB>
 	CALL	    ChangeOwners
 	LeaveCrit   CritMEM
 	POP	    BX
@@ -947,7 +947,7 @@ Procedure    Scan_Setver_Entries,near
 	DEC	CX
 	JZ	sv_done
 	MOV	DX,ES			; DX = child PSP segment
-	LES	DI,CS:[SETVER_TAB]
+	DosData <LES	DI,DS:[SETVER_TAB]>
 	MOV	AX,ES
 	OR	AX,DI
 	JZ	sv_done
@@ -1006,9 +1006,9 @@ EndProc Scan_Setver_Entries
 
 Procedure    Reset_Version,near 	;AN008;MS.
 
-	CMP    CS:[Fake_Count],0FFH	;AN008;MS.
+	DosData <CMP	DS:[Fake_Count],0FFH>	;AN008;MS.
 	JNZ    dont_reset		;AN008;MS.
-	MOV    CS:[Special_Version],0	;AN008;MS. reset to current version
+	DosData <MOV	DS:[Special_Version],0>	;AN008;MS. reset to current version
 dont_reset:
 	return
 EndProc Reset_Version,near		;AN008;;MS.
@@ -1018,8 +1018,7 @@ Procedure    Query_Max_UMB_Paras,near
 	PUSH   ES
 	PUSH   DI
 	PUSH   CX
-	PUSH   CS
-	POP    DS
+	getdseg <DS>		; DOS data segment
 	ASSUME DS:DOSGROUP
 	MOV    AL,[AllocMethod]
 	PUSH   AX
@@ -1029,7 +1028,7 @@ Procedure    Query_Max_UMB_Paras,near
 	MOV    BX,0FFFFh
 	invoke $ALLOC			; returns BX = largest free UMB block
 	POP    AX
-	MOV    CS:[AllocMethod],AL
+	DosData <MOV	DS:[AllocMethod],AL>
 	POP    CX
 	POP    DI
 	POP    ES

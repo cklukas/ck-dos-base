@@ -99,8 +99,7 @@ ASSUME	DS:NOTHING,ES:NOTHING
 	PUSH	BX
 	PUSH	DS
 	PUSH	SI
-	PUSH	CS
-	POP	ES
+	getdseg <ES>		; DOS data segment
 	Context DS
 	DOSAssume   CS,<DS>,"DskStatChk"
 	MOV	BYTE PTR [DSKSTCOM],DEVRDND
@@ -293,14 +292,15 @@ around_deadlock:			      ;AN002;
 	invoke	SWAPBACK
 NOSWAP:
 	CLI				; Prepare to play with stack
+	MOV	AX,[user_SP]		; through SS, while it is still DOS data
 	MOV	SS,[user_SS]		; User stack now restored
 ASSUME	SS:NOTHING
-	MOV	SP,[user_SP]
+	MOV	SP,AX
 	invoke	restore_world		; User registers now restored
 ASSUME	DS:NOTHING
-	MOV	BYTE PTR [INDOS],0	; Go to known state
-	MOV	BYTE PTR [ERRORMODE],0
-	MOV	[ConC_spsave],SP	; save his SP
+	DosData <MOV	BYTE PTR DS:[INDOS],0>	; Go to known state
+	DosData <MOV	BYTE PTR DS:[ERRORMODE],0>
+	DosData <MOV	DS:[ConC_spsave],SP>	; save his SP (as it is inside DosData)
 	CLC
 	INT	int_ctrl_c		; Execute user Ctrl-C handler
 ;
@@ -314,19 +314,19 @@ ASSUME	DS:NOTHING
 ; sure
 ;
 	CLI
-	MOV	[user_IN_AX],ax 	; save the AX
+	DosData <MOV	DS:[user_IN_AX],ax>	; save the AX
 	PUSHF				; and the flags (maybe new call)
 	POP	AX
 ;
 ; See if the input stack is identical to the output stack
 ;
-	CMP	SP,[ConC_spsave]
+	DosData <CMP	SP,DS:[ConC_spsave]>	; compared the way it was saved
 	JNZ	ctrlc_try_new		; current SP not the same as saved SP
 ;
 ; Repeat the operation by redispatching the system call.
 ;
 ctrlc_repeat:
-	MOV	AX,User_In_AX
+	DosData <MOV	AX,DS:User_In_AX>
 	transfer    COMMAND
 ;
 ; The current SP is NOT the same as the input SP.  Presume that he RETF'd
@@ -342,7 +342,7 @@ ctrlc_try_new:
 ;
 ctrlc_abort:
 	MOV	AX,(EXIT SHL 8) + 0
-	MOV	DidCTRLC,-1
+	DosData <MOV	DS:DidCTRLC,-1>
 	transfer    COMMAND		; give up by faking $EXIT
 
 EndProc CNTCHAND
@@ -354,7 +354,7 @@ Break	<DIVISION OVERFLOW INTERRUPT>
 ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
 	MOV	SI,OFFSET DOSGROUP:DIVMES
 	MOV	BX,DivMesLen
-	MOV	AX,CS
+	getdseg <AX>		; DOS data segment
 	MOV	SS,AX
 	MOV	SP,OFFSET DOSGROUP:AUXSTACK ; Enough stack for interrupts
 	CALL	OutMes
@@ -687,8 +687,7 @@ reset_to_parent:
 	POP	[CurrentPDB]		; set up process as parent
 
 reset_return:				; come here for normal return
-	PUSH	CS
-	POP	DS
+	getdseg <DS>		; DOS data segment
 	ASSUME	DS:DOSGROUP
 	MOV	AL,-1
 ;
@@ -722,15 +721,15 @@ ENDIF
 	ASSUME	SS:NOTHING
 	invoke	restore_world
 	ASSUME	ES:NOTHING
-	MOV	User_SP,AX
+	DosData <MOV	DS:User_SP,AX>
 	POP	AX			; suck off CS:IP of interrupt...
 	POP	AX
 	POP	AX
 	MOV	AX,0F202h		; STI
 	PUSH	AX
-	PUSH	WORD PTR [EXITHOLD+2]
-	PUSH	WORD PTR [EXITHOLD]
-	MOV	AX,User_SP
+	DosPush EXITHOLD+2
+	DosPush EXITHOLD
+	DosData <MOV	AX,DS:User_SP>
 	IRET				; Long return back to user terminate address
 EndProc HardErr
 
@@ -753,7 +752,7 @@ Procedure SET_I24_EXTENDED_ERROR,NEAR
 	MOV	AL,ErrMap24[DI]
 	XOR	AH,AH
 NoTrans:
-	MOV	[EXTERR],AX
+	DosData <MOV	DS:[EXTERR],AX>
 	POP	AX
 ;
 ; Now Extended error is set correctly.	Translate it to get correct error

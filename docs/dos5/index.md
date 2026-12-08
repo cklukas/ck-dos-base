@@ -5,10 +5,10 @@ description: High-memory 16-bit operating system with 615+ KB free conventional 
 hero:
   name: CK-DOS 5.0
   text: High-Memory 16-Bit DOS & Full-Screen Suite
-  tagline: Clean-room DOS 5.0 kernel extensions (HIMEM.SYS, DOS=HIGH,UMB, 615.7 KB free RAM) paired with CK Basic, CK Edit, and CK Help — compiled 100% from C and assembly source under the MIT License.
+  tagline: Clean-room DOS 5.0 kernel extensions (HIMEM.SYS, DOS=HIGH,UMB, 610.0 KB free RAM) paired with CK Basic, CK Edit, and CK Help — compiled 100% from C and assembly source under the MIT License.
   image:
     src: ../images/hero-dos5.jpg
-    alt: CK-DOS 5.0 workstation running CK Basic IDE with DOS=HIGH and 615 KB FREE conventional memory
+    alt: CK-DOS 5.0 workstation running CK Basic IDE with DOS=HIGH and 610 KB FREE conventional memory
   actions:
     - text: Getting Started
       link: getting-started.md
@@ -20,7 +20,7 @@ hero:
       link: command-reference.md
       theme: alt
 features:
-  - title: 615.7 KB Free Conventional RAM
+  - title: 610.0 KB Free Conventional RAM
     details: Relocates the kernel and disk buffers into the High Memory Area (DOS=HIGH) and loads TSRs and drivers into Upper Memory Blocks (DOS=UMB, DEVICEHIGH=, LH).
     link: memory-management.md
   - title: CK Basic (QBASIC.EXE)
@@ -48,7 +48,7 @@ features:
 flowchart LR
     subgraph LowRAM["Conventional RAM (0–640 KB)"]
         IVT["IVT + BIOS + DOSDATA Stub (~18 KB)"]
-        FREE["615.7 KB (630,480 B) Free Application Arena"]
+        FREE["610.0 KB (624,672 B) Free Application Arena"]
     end
     subgraph UMB["Upper Memory (D000h–DFFFh)"]
         ANSI["DEVICEHIGH=ANSI.SYS"]

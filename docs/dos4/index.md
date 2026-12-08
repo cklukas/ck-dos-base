@@ -53,4 +53,4 @@ flowchart LR
     MEDIA --> QEMU["Headless QEMU Boot Verification"]
 ```
 
-Looking for high-memory `DOS=HIGH,UMB` (`615.7 KB` free RAM), **CK Basic (`QBASIC.EXE`)**, **CK Edit (`EDIT.COM`)**, and **CK Help (`HELP.COM`)**? Switch to **[CK-DOS 5.0](../dos5/index.md)** using the site selector in the header.
+Looking for high-memory `DOS=HIGH,UMB` (`610.0 KB` free RAM), **CK Basic (`QBASIC.EXE`)**, **CK Edit (`EDIT.COM`)**, and **CK Help (`HELP.COM`)**? Switch to **[CK-DOS 5.0](../dos5/index.md)** using the site selector in the header.

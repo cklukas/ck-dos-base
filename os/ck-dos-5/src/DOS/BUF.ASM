@@ -190,10 +190,8 @@ Procedure   SAVE_MAP,NEAR							 ;AN000;
 	MOV	SI,OFFSET DOSGROUP:BUF_EMS_SEG_CNT     ;LB.			;AN000;
 	MOV	DI,OFFSET DOSGROUP:BUF_EMS_MAP_BUF     ;LB.			;AN000;
 
-	PUSH	CS
-	POP	ES
-	PUSH	CS			  ;LB.					;AN000;
-	POP	DS			  ;LB. ds:si -> ems seg count		;AN000;
+	getdseg <ES>		; DOS data segment
+	getdseg <DS>		; DOS data segment
 
 	MOV	AX,4F00H		  ;LB. save map 			;AN000;
 	EnterCrit  critDisk		  ;LB. enter critical section		;AN000;
@@ -228,8 +226,7 @@ Procedure   RESTORE_MAP,NEAR							 ;AN000;
 	PUSH	SI			  ;LB.					;AN000;
 	MOV	SI,OFFSET DOSGROUP:BUF_EMS_MAP_BUF     ;LB.			;AN000;
 
-	PUSH	CS
-	POP	DS
+	getdseg <DS>		; DOS data segment
 	MOV	AX,4F01H		  ;LB. restore map			;AN000;
 	EnterCrit  critDisk		  ;LB. enter critical section		;AN000;
 	INT	67H			  ;LB.					;AN000;
@@ -463,8 +460,7 @@ if	bufferflag
 	jz	normread
 	push	bx
 	push	ds		; save ds:bx --> ems_buffer
-	push	cs
-	pop	ds
+	getdseg <DS>		; DOS data segment
 	mov	bx, offset dosgroup:low_ems_buf	; ds:bx --> low_ems_buffer
 normread:
 endif
@@ -496,8 +492,7 @@ if	bufferflag
 	push	ds		
 	pop	es		; es:di --> ems_buf
 	mov	si, offset dosgroup:low_ems_buf
-	push	cs
-	pop	ds		; ds:si --> low_ems_buf
+	getdseg <DS>		; DOS data segment
 	mov	cx, 512/2
 	rep movsw
 
@@ -696,8 +691,7 @@ if	bufferflag
 
 	mov	si, bx		; ds:si --> ems_buffer
 	mov	di, offset dosgroup:low_ems_buf
-	push	cs
-	pop	es		; es:di --> low_ems_buffer
+	getdseg <ES>		; DOS data segment
 	mov	cx, 512/2
 	rep	movsw
 
@@ -709,8 +703,7 @@ if	bufferflag
 	push	ds
 	push	bx
 	mov	bx, offset dosgroup:low_ems_buf
-	push	cs
-	pop	ds		; ds:bx --> low_ems_buffer
+	getdseg <DS>		; DOS data segment
 skipwritetrans:
 endif
 

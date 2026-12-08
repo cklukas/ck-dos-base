@@ -50,7 +50,7 @@ BREAK <DOS_DUP -- DUP SFT across network>
 	procedure   DOS_DUP,NEAR
 	ASSUME	ES:NOTHING,SS:NOTHING
 
-	LES	DI,ThisSFT
+	DosData <LES	DI,DS:ThisSFT>
 	Entry	Dos_Dup_Direct
 	Assert	ISSFT,<ES,DI>,"DOSDup"
 	invoke	IsSFTNet

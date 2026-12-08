@@ -257,7 +257,7 @@ OpenCritLeave:
 	MOV	SFN,-1			; remove mark.
 	fmt TypSysCall,LevLog,<"Open/CreateXX: error $x\n">,<AX>
 ;; File Tagging DOS 4.00
-	CMP	CS:[EXTERR],error_Code_Page_Mismatched	;AN000;;FT. code page mismatch
+	DosData <CMP	DS:[EXTERR],error_Code_Page_Mismatched>	;AN000;;FT. code page mismatch
 	JNZ	NORERR					;AN000;;FT. no
 	transfer From_GetSet				;AN000;;FT. yes
 NORERR: 						;AN000;

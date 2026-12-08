@@ -272,7 +272,7 @@ procedure   TableDispatch,NEAR
 	MOV	BP,SP
 	PUSH	BX			; save BX
 	MOV	BX,[BP.Tab]		; get pointer to table
-	MOV	BL,CS:[BX]		; maximum index
+	MOV	BL,CS:[BX]		; maximum index (the tables are constants)
 	CMP	[BP.Index],BL		; table error?
 	JAE	TableError		; yes
 	MOV	BL,[BP.Index]		; get desired table index
@@ -306,7 +306,7 @@ Break	<TestNet - determine if a CDS is for the network>
 
 Procedure   TestNet,NEAR
 	ASSUME	CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING
-	LES	DI,ThisCDS
+	DosData <LES	DI,DS:ThisCDS>
 	CMP	DI,-1
 	JZ	CMCRet			; UNC? carry is clear
 	TEST	ES:[DI].curdir_flags,curdir_isnet
@@ -358,7 +358,7 @@ Procedure   FastInit,NEAR				      ;AN000;
 	SHL	BX,1		  ;AN000;FO.;; times 4 , each entry is DWORD
 	SHL	BX,1		  ;AN000;FO.
 	ADD	DI,BX		  ;AN000;FO. index to the entry
-	MOV	AX,WORD PTR CS:[DI+2] ;AN000;FO. get entry segment
+	DosData <MOV	AX,WORD PTR DS:[DI+2]>	;AN000;FO. get entry segment
 fcheck: 			      ;AN000;
 	MOV	CX,CS		  ;AN000;FO.;; get DOS segment
 	CMP	AX,CX		  ;AN000;FO.;; first time installed ?
@@ -372,11 +372,11 @@ ok_install:			      ;AN000;
 	JZ	FSret		      ;AN000;FO.;  yes
 	MOV	CX,DS		      ;AN000;FO.;  get FASTXXX entry segment
 	MOV	CX,DS		      ;AN000;FO.;;  get FASTXXX entry segment
-	MOV	WORD PTR CS:[DI+2],CX ;AN000;FO.;;  initialize routine entry
-	MOV	WORD PTR CS:[DI],SI   ;AN000;FO.;;  initialize routine offset
+	DosData <MOV	WORD PTR DS:[DI+2],CX>	;AN000;FO.;;  initialize routine entry
+	DosData <MOV	WORD PTR DS:[DI],SI>	;AN000;FO.;;  initialize routine offset
 	MOV	DI,OFFSET DOSGROUP:FastFlg ;AN000;FO.; get addr of FASTXXX flags
 	ADD	DI,DX			   ;AN000;FO.;	index to a FASTXXX flag
-	OR	byte ptr CS:[DI],Fast_yes  ;AN000;FO.;	indicate installed
+	DosData <OR	byte ptr DS:[DI],Fast_yes>	;AN000;FO.;	indicate installed
 
 FSret:					     ;AN000;
 	return				     ;AN000;FO.
@@ -435,13 +435,13 @@ Break	<NLS_LSEEK - do $LSEEK for NLSFUNC   >
 Procedure   NLS_LSEEK,NEAR
 	ASSUME	CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
-	PUSH	[user_SP]	 ; save user stack
-	PUSH	[user_SS]
+	DosPush user_SP	 ; save user stack
+	DosPush user_SS
 	CALL	Fake_User_Stack
 	MOV	AX,BP	     ; set up correct interface for $LSEEK
 	invoke	$LSEEK
-	POP	[user_SS]	 ; restore user stack
-	POP	[user_SP]
+	DosPop	user_SS	 ; restore user stack
+	DosPop	user_SP
 	RET
 EndProc NLS_LSEEK
 
@@ -456,11 +456,14 @@ Break	<Fake_User_Stack - save uesr stack >
 Procedure   Fake_User_Stack,NEAR
 	ASSUME	CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
-	MOV	AX,[User_SP_2F] 	      ; replace with INT 2F stack
-	MOV	[user_SP],AX
-
-	MOV	AX,CS
-	MOV	[user_SS],AX		      ; DOSGROUP
+	PUSH	DS
+	getdseg <DS>
+ASSUME	DS:DOSGROUP
+	MOV	AX,DS:[User_SP_2F]	; replace with INT 2F stack
+	MOV	DS:[user_SP],AX
+	MOV	DS:[user_SS],DS		; DOSGROUP data
+	POP	DS
+ASSUME	DS:NOTHING
 
 	RET
 EndProc Fake_User_Stack
@@ -478,7 +481,7 @@ Procedure   GetDevList,NEAR
 	ASSUME	CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:DOSGROUP
 
 	MOV	SI,OFFSET DOSGROUP:SysInitTable
-	LDS	SI,CS:[SI.SYSI_InitVars]
+	LDS	SI,SS:[SI.SYSI_InitVars]
 
 	MOV	AX,WORD PTR DS:[SI.SYSI_DEV]
 	MOV	BX,WORD PTR DS:[SI.SYSI_DEV+2]
@@ -498,13 +501,13 @@ Break	<NLS_IOCTL - do $IOCTL for NLSFUNC   >
 Procedure   NLS_IOCTL,NEAR
 	ASSUME	CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
-	PUSH	[user_SP]	 ; save user stack
-	PUSH	[user_SS]
+	DosPush user_SP	 ; save user stack
+	DosPush user_SS
 	CALL	Fake_User_Stack
 	MOV	AX,BP	     ; set up correct interface for $LSEEK
 	invoke	$IOCTL
-	POP	[user_SS]	 ; restore user stack
-	POP	[user_SP]
+	DosPop	user_SS	 ; restore user stack
+	DosPop	user_SP
 	RET
 EndProc NLS_IOCTL
 
@@ -520,7 +523,7 @@ Break	<NLS_GETEXT- get extended error for NLSFUNC>
 Procedure   NLS_GETEXT,NEAR
 	ASSUME	CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
-	MOV	AX,CS:[EXTERR]	 ; return extended error
+	DosData <MOV	AX,DS:[EXTERR]>	; return extended error
 	RET
 EndProc NLS_GETEXT
 
@@ -558,11 +561,11 @@ toget:				    ;AN000;
 	ADD	SI,AX		    ;AN000;;MS. position to the entry
 	TEST	DL,1		    ;AN000;;MS. get ?
 	JZ	getget			     ;AN000;;MS. yes
-	MOV	WORD PTR CS:[SI],DI    ;AN000;;MS. set MSG
-	MOV	WORD PTR CS:[SI+2],ES  ;AN000;;MS. address to ES:DI
+	DosData <MOV	WORD PTR DS:[SI],DI>	;AN000;;MS. set MSG
+	DosData <MOV	WORD PTR DS:[SI+2],ES>	;AN000;;MS. address to ES:DI
 	JMP	SHORT MSGret		     ;AN000;;MS. exit
 getget: 				     ;AN000;
-	LES	DI,DWORD PTR CS:[SI]	     ;AN000;;MS. get msg addr
+	DosData <LES	DI,DWORD PTR DS:[SI]>	;AN000;;MS. get msg addr
 MSGret: 				     ;AN000;
 	POP	SI			     ;AN000;;MS.
 	POP	AX			     ;AN000;;MS.
@@ -583,7 +586,7 @@ Break	<Fake_version - set/reset version flag>
 Procedure   Fake_version,NEAR					  ;AN000;
 	ASSUME	CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING	  ;AN000;
 
-	MOV	[Special_version],DX   ;AN006;MS.
+	DosData <MOV	DS:[Special_version],DX>	;AN006;MS.
 	return			       ;AN006;;MS. exit
 
 EndProc Fake_version		       ;AN006;;MS.

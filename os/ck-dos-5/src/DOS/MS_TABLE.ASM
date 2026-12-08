@@ -750,12 +750,6 @@ WIN386_INSTANCE LABEL WORD
         DW      OFFSET DOSGROUP:CARPOS,0,1+1+128+131 ; CARPOS STARTPOS INBUF CONBUF
         DW      OFFSET DOSGROUP:PFLAG,0,3       ; PFLAG VERFLG CharCo
         DW      0,0
-; Shown by INT 2Fh AX=1605h when 386 enhanced mode starts while the DOS data
-; is not in the first 64 KB (DOS=HIGH); the DOSMGR device cannot use that.
-        PUBLIC  WIN386_HIGHMSG
-WIN386_HIGHMSG  DB      13,10,"CK-DOS: Windows 386 enhanced mode needs DOS in conventional memory."
-                DB      13,10,"Remove DOS=HIGH from CONFIG.SYS and restart, or start Windows with WIN /S."
-                DB      13,10,"$"
 ; First upper memory arena as MS-DOS 5 states it: FFFFh when there is none
 ; (UMB_HEAD uses 0).  Refreshed by every AX=1607h BX=0015h CX=0 query.
         I_am    WIN386_UMB_HEAD,WORD,<0FFFFh>

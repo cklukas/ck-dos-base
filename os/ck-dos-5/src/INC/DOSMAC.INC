@@ -339,6 +339,81 @@ context macro   r
 endm
 .xcref  context
 
+BREAK <DOS data segment access from the code segment>
+
+;
+; The kernel's code can run in the HMA while its data stays in conventional
+; memory, so CS no longer addresses DOS data.  DosDSeg, a word in the code
+; segment, holds the data segment.  Nothing in the code segment is written
+; after the kernel has been placed.
+;
+;   getdseg <ds>            load a segment register with the DOS data segment
+;   DosData <stmt>          one statement with DS = DOS data; DS and the
+;                           statement's flags are preserved.  DS is
+;                           assumed NOTHING afterwards: these macros are
+;                           for code that does not have DS = DOS data
+;   DosDataES <stmt>        the same through ES, for statements that use DS
+;   DosPush var / DosPop var  PUSH/POP of a DOS data word, flags preserved
+;
+getdseg macro   r
+IFNDEF  DosDSeg
+	EXTRN   DosDSeg:WORD
+ENDIF
+	MOV     r,CS:[DosDSeg]
+endm
+
+DosData macro   stmt
+	PUSH    DS
+	getdseg <DS>
+	ASSUME  DS:DOSGROUP
+	stmt
+	POP     DS
+	ASSUME  DS:NOTHING
+endm
+
+DosDataES macro stmt
+	PUSH    ES
+	getdseg <ES>
+	ASSUME  ES:DOSGROUP
+	stmt
+	POP     ES
+	ASSUME  ES:NOTHING
+endm
+
+DosPush macro   var
+	PUSH    AX                      ;; slot for the value
+	PUSH    BP
+	MOV     BP,SP
+	PUSH    DS
+	PUSH    AX
+	getdseg <DS>
+	ASSUME  DS:DOSGROUP
+	MOV     AX,DS:[var]
+	MOV     [BP+2],AX
+	POP     AX
+	POP     DS
+	ASSUME  DS:NOTHING
+	POP     BP
+endm
+
+DosPop  macro   var
+	PUSH    BP
+	MOV     BP,SP
+	PUSH    DS
+	PUSH    AX
+	getdseg <DS>
+	ASSUME  DS:DOSGROUP
+	MOV     AX,[BP+2]
+	MOV     DS:[var],AX
+	MOV     AX,[BP]                 ;; saved BP over the popped slot
+	MOV     [BP+2],AX
+	POP     AX
+	POP     DS
+	ASSUME  DS:NOTHING
+	POP     BP
+	POP     BP
+endm
+
 BREAK <SaveReg - save a set of registers>
 
 SaveReg MACRO   reglist                 ;; push those registers

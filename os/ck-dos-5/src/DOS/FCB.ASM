@@ -353,7 +353,10 @@ CHK1:
 	JB	GOTIT		; DOS 3.3
 	SUB	AL,80H		;translate to upper case with this index
 ;
-	XLAT	BYTE PTR CS:[BX]
+	PUSH	DS
+	getdseg <DS>		; the table follows the country
+	XLAT	BYTE PTR DS:[BX]
+	POP	DS
 If TableLook
 GOTIT:
 	PUSH	AX

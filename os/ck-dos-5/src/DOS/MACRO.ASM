@@ -381,7 +381,7 @@ GetMap:
 	JZ	Not_SRVC		; Logical
 	SaveReg <AX,ES,DI>
 	MOV	WORD PTR ThisCDS,OFFSET DOSGroup:DummyCDS
-	MOV	WORD PTR ThisCDS+2,CS	;	ThisCDS = &DummyCDS;
+	MOV	WORD PTR ThisCDS+2,SS	;	ThisCDS = &DummyCDS;
 	ADD	AL,'A'
 	CALL	InitCDS 		;	InitCDS(c);
 	TEST	ES:[DI.curdir_flags],curdir_inuse	; Clears carry

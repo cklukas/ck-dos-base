@@ -202,7 +202,7 @@ LOCAL_OPEN:
 OpenFNF:
 	MOV	AX,error_file_not_found
 OpenBadRet:
-	AND	BYTE PTR CS:[FastOpenFlg],Fast_yes    ;; DOS 3.3
+	DosData <AND	BYTE PTR DS:[FastOpenFlg],Fast_yes>	;; DOS 3.3
 	STC
 	LeaveCrit   critDisk
 	JMP	Clear_FastOpen
@@ -287,7 +287,7 @@ NORM0:
 
 ;;; File Tagging DOS 4.00
 	invoke	DOOPEN			; Fill in SFT
-	AND	BYTE PTR CS:[FastOpenFlg],Fast_yes    ;; DOS 3.3
+	DosData <AND	BYTE PTR DS:[FastOpenFlg],Fast_yes>	;; DOS 3.3
 	CALL	DO_SHARE_CHECK		;
 	JNC	Share_Ok
 	LeaveCrit   critDisk

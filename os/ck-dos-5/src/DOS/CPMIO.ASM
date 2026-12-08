@@ -146,8 +146,7 @@ no_sys_wait:
 	PUSH	DX			; at that time, DEVCALL is used by
 					; other's READ or WRITE
 	PUSH	DS			; save DS = SFT's sgement
-	PUSH	CS			; READTIME must use DS=CS
-	POP	DS
+	getdseg <DS>		; DOS data segment
 
 	MOV	AX,0			; therefore, we save DEVCALL
 	CALL	Save_Restore_Packet	; save DEVCALL packet
@@ -158,7 +157,7 @@ no_sys_wait:
 	PUSH	BX			; the follwing code is to
 	MOV	BX,OFFSET DOSGROUP:DATE_FLAG
 	ADD	BX,2			; check the TAG
-	CMP	word ptr CS:[BX],22642
+	DosData <CMP	word ptr DS:[BX],22642>
 	JZ	check_ok
 	invoke	DOSINIT 		; should never come here
 check_ok:
@@ -431,7 +430,7 @@ save_packet:
 	MOV	DI,OFFSET DOSGROUP:Packet_Temp	 ;destination
 	MOV	SI,OFFSET DOSGROUP:DEVCALL	 ;source
 set_seg:
-	MOV	AX,CS		; set DS,ES to DOSGROUP
+	getdseg <AX>		; DOS data segment
 	MOV	DS,AX
 	MOV	ES,AX
 	MOV	CX,11		; 11 words to move

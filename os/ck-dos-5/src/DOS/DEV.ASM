@@ -233,7 +233,7 @@ GOOD:					;AN000;
 ;------------------------------ End of DBCS 2/13/KK
  ENDIF					;AN000;
 DevErr:
-	TEST	CS:[DOS34_FLAG],X25_Special ;AN000; from disk.asm
+	DosData <TEST	DS:[DOS34_FLAG],X25_Special>	;AN000; from disk.asm
 	JZ	notx25			 ;AN000; no
 	PUSH	AX			 ;AN000; unknown command ?
 	MOV	AX,DI			 ;AN000;

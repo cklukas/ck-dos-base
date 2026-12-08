@@ -124,8 +124,7 @@ old_33:
 	MOV	WORD PTR [BP.Lock_length],CX	;AN000;;MS. set low length
 	MOV	WORD PTR [BP.Lock_length+2],SI	;AN000;;MS. set high length
 	MOV	CX,1				;AN000;;MS. one range
-	PUSH	CS				;AN000;;MS.
-	POP	DS				;AN000;;MS. DS:DX points to
+	getdseg <DS>		; DOS data segment
 	MOV	DX,BP				;AN000;;MS.   Lock_Buffer
 	TEST	AL,Unlock_all			;AN000;;MS. function 1
 	JNZ	DOS_Unlock			;AN000;;MS. yes
@@ -363,7 +362,7 @@ IF  INSTALLED
 ;
 Procedure   CheckShare,NEAR
 	ASSUME	CS:DOSGROUP,ES:NOTHING,DS:NOTHING,SS:NOTHING
-	CMP	fShare,0
+	DosData <CMP	DS:fShare,0>
 	return
 EndProc CheckShare
 ENDIF

@@ -541,7 +541,7 @@ ASSUME	DS:NOTHING,ES:NOTHING							;AN000;
 	MOV	SI,OFFSET DOSGROUP:FastTable + 2	; index to the		;AN000;
 	ADD	SI,AX					; fastxxxx entry	;AN000;
 	POP	AX					; restore ax		;AN000;
-	CALL	DWORD PTR CS:[SI]			; call fastseek 	;AN000;
+	CALL	DWORD PTR SS:[SI]			; call fastseek (table in DOS data)	;AN000;
 	return
 EndProc FSeek_dispatch
 

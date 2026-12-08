@@ -10,7 +10,7 @@ compilers, assemblers, or Python build scripts:
   in `docs/build-manifest.json` (`ckdos-4.00-*` release media).
 - **CK-DOS 5.0 (`os/ck-dos-5`)** — Independent MIT-licensed evolution of the
   open-source MS-DOS 4.00 codebase combined with clean-room, first-party
-  CK-DOS 5.0 high-memory extensions (`HIMEM.SYS`, `DOS=HIGH,UMB` with **615.7 KB**
+  CK-DOS 5.0 high-memory extensions (`HIMEM.SYS`, `DOS=HIGH,UMB` with **610.0 KB**
   free conventional RAM, `DEVICEHIGH=`, `LOADHIGH`/`LH`), full-screen `DOSUI`
   applications (**CK Basic** shipped as `QBASIC.EXE`, **CK Edit** shipped as
   `EDIT.COM`, and **CK Help** shipped as `HELP.COM`), and CLI utilities

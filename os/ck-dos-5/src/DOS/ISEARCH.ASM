@@ -135,7 +135,7 @@ getdone:
 find_no_more:
 	MOV	AX,error_no_more_files
 BadBye:
-	AND	CS:[FastOpenflg],Fast_yes  ;AN000;;FO. reset fastopen
+	DosData <AND	DS:[FastOpenflg],Fast_yes>	;AN000;;FO. reset fastopen
 
 	STC
 	LeaveCrit   critDisk
@@ -230,7 +230,7 @@ DOSREL:
 NO05:
 
 ;;;;; 7/29/86
-	AND	CS:[FastOpenflg],Fast_yes  ;AN000;;FO. reset fastopen
+	DosData <AND	DS:[FastOpenflg],Fast_yes>	;AN000;;FO. reset fastopen
 	context DS
 	CLC
 	LeaveCrit   critDisk
@@ -276,7 +276,7 @@ LOCAL_SEARCH_NEXT:
 	MOV	[EXTERR_LOCUS],errLOC_Disk
 	EnterCrit   critDisk
 	MOV	WORD PTR ThisCDS,OFFSET DOSGROUP:DummyCDS
-	MOV	WORD PTR ThisCDS+2,CS
+	MOV	WORD PTR ThisCDS+2,SS
 	ADD	AL,'A'-1
 	invoke	InitCDS
 
@@ -345,8 +345,7 @@ EndProc DOS_SEARCH_NEXT
 	procedure   CHECK_QUESTION,NEAR ;AN000;
 	ASSUME	ES:NOTHING,DS:NOTHING	;AN000;
 
-	PUSH	CS			;AN000;;FO.
-	POP	DS			;AN000;;FO. ds:si -> final path
+	getdseg <DS>		; DOS data segment
 	MOV	SI,[WFP_START]		;AN000;;FO.
 getnext:				;AN000;
 	LODSB				;AN000;;FO. get char

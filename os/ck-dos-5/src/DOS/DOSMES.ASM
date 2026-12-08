@@ -237,8 +237,7 @@ Map1:
 	PUSH	BX
 	MOV	BX,OFFSET DOSGROUP:UCASE_TAB + 2
 FINISH:
-	PUSH	CS		;Move to DS
-	POP	DS
+	getdseg <DS>		; DOS data segment
 	XLAT	ds:[bx] 	;Get upper case character
 	POP	BX
 	POP	DS
