@@ -29,6 +29,7 @@ CODE    SEGMENT BYTE PUBLIC 'CODE'
         I_need  SaveBX,WORD
         I_need  INDOS,BYTE
         I_need  User_ID,WORD
+        I_need  WIN386_FLAGS,BYTE
         I_need  Proc_ID,WORD
         I_need  AuxStack,BYTE
         I_need  IOSTACK,BYTE
@@ -277,8 +278,11 @@ chkprt:
         MOV     DS,BX
         ASSUME  DS:DOSGROUP
         INC     [INDOS]                 ; Flag that we're in the DOS
+        TEST    [WIN386_FLAGS],WIN386_KEEP_UID ; DOSMGR owns USER_ID while
+        JNZ     keep_user_id            ; Windows enhanced mode runs
         XOR     AX,AX
         MOV     [USER_ID],AX
+keep_user_id:
         MOV     AX,CurrentPDB           ; current process
         MOV     [PROC_ID],AX            ; Assume local machine for the moment
 ;

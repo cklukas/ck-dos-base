@@ -704,6 +704,64 @@ SWAP_AREA_TABLE  label byte                                                     
         I_am    FAKE_COUNT,<255>                 ;AN008; fake version count
         I_am    OLD_FIRSTCLUS,WORD               ;AN011; save old first cluster for fastopen
 
+
+;
+; Windows 386 enhanced mode (INT 2Fh AX=1605h-1607h, MS_CODE.ASM).
+;
+; WIN386_DOSVARS is the patch table INT 2Fh AX=1607h BX=0015h CX=0 hands to
+; DOSMGR: the DOS version, then offsets within the DOS data segment.
+;
+        PUBLIC  WIN386_DOSVARS,WIN386_INFO,WIN386_INSTANCE
+        I_need  SaveDS,WORD
+        I_need  SaveBX,WORD
+        I_need  INDOS,BYTE
+        I_need  USER_ID,WORD
+        I_need  CritPatch,WORD
+        I_need  UMB_HEAD,WORD
+        I_need  CONTPOS,WORD
+        I_need  BCON,DWORD
+        I_need  CARPOS,BYTE
+        I_need  PFLAG,BYTE
+WIN386_DOSVARS  LABEL BYTE
+        DB      MAJOR_VERSION,MINOR_VERSION
+        DW      OFFSET DOSGROUP:SaveDS
+        DW      OFFSET DOSGROUP:SaveBX
+        DW      OFFSET DOSGROUP:INDOS
+        DW      OFFSET DOSGROUP:USER_ID
+        DW      OFFSET DOSGROUP:CritPatch
+        DW      OFFSET DOSGROUP:WIN386_UMB_HEAD
+;
+; Win386_Startup_Info_Struc, version 3.0.  The next pointer and the segments
+; are filled in by each AX=1605h broadcast.
+;
+WIN386_INFO     LABEL BYTE
+        DB      3,0                             ; SIS_Version
+        DD      0                               ; SIS_Next_Dev_Ptr
+        DD      0                               ; SIS_Virt_Dev_File_Ptr
+        DD      0                               ; SIS_Reference_Data
+        DW      OFFSET DOSGROUP:WIN386_INSTANCE,0 ; SIS_Instance_Data_Ptr
+;
+; Kernel data outside the swappable data area that belongs to one virtual
+; machine: the console device and the state of buffered console input.
+;
+WIN386_INSTANCE LABEL WORD
+        DW      OFFSET DOSGROUP:CONTPOS,0,2
+        DW      OFFSET DOSGROUP:BCON,0,4
+        DW      OFFSET DOSGROUP:CARPOS,0,1+1+128+131 ; CARPOS STARTPOS INBUF CONBUF
+        DW      OFFSET DOSGROUP:PFLAG,0,3       ; PFLAG VERFLG CharCo
+        DW      0,0
+; Shown by INT 2Fh AX=1605h when 386 enhanced mode starts while the DOS data
+; is not in the first 64 KB (DOS=HIGH); the DOSMGR device cannot use that.
+        PUBLIC  WIN386_HIGHMSG
+WIN386_HIGHMSG  DB      13,10,"CK-DOS: Windows 386 enhanced mode needs DOS in conventional memory."
+                DB      13,10,"Remove DOS=HIGH from CONFIG.SYS and restart, or start Windows with WIN /S."
+                DB      13,10,"$"
+; First upper memory arena as MS-DOS 5 states it: FFFFh when there is none
+; (UMB_HEAD uses 0).  Refreshed by every AX=1607h BX=0015h CX=0 query.
+        I_am    WIN386_UMB_HEAD,WORD,<0FFFFh>
+        I_am    WIN386_FLAGS,BYTE,<0>           ; WIN386_RUNNING, _CRIT, _KEEP_UID
+        I_am    WIN386_CRIT_SAVE,BYTE,<0>       ; critical section opcode to restore
+
 TABLE   ENDS
 
 

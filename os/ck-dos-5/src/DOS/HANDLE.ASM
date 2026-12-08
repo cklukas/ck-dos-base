@@ -58,6 +58,7 @@ ENDIF
 	I_Need	EXTERR_LOCUS,byte	; Extended Error Locus
 	I_need	FailErr,BYTE		; failed error flag
 	I_need	User_ID,WORD		; current effective user_id
+	I_need	WIN386_FLAGS,BYTE	; Windows enhanced mode state
 	i_need	JShare,DWORD		; jump table
 	I_need	CurrentPDB,WORD 	; current process data block
 	I_need	EXTOPEN_ON,BYTE 	;AN000;FT. flag for extended open
@@ -704,6 +705,17 @@ Procedure   CheckOwner,NEAR
 	ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:DOSGROUP
 	invoke	SFFromHandle
 	retc
+;
+; Under Windows 386 enhanced mode USER_ID is the virtual machine DOSMGR is
+; running, and a handle opened in one machine is inherited by the programs of
+; another (the console handles of every DOS box were opened before Windows
+; started).  The owner check applies to redirector machines only.
+;
+	test	[WIN386_FLAGS],WIN386_RUNNING
+	jz	CheckOwner_UID
+	clc
+	return
+CheckOwner_UID:
 	push	ax
 	mov	ax,user_id
 	cmp	ax,es:[di].sf_UID

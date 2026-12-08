@@ -42,6 +42,15 @@ ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
     I_need  FastOpenFlg,BYTE		;
     I_need  FastSeekFlg,BYTE		;
     I_need  CURSC_DRIVE,BYTE		;
+    I_need  CritPatch,WORD		; critical section patch list
+    I_need  WIN386_FLAGS,BYTE		; Windows enhanced mode state
+    I_need  WIN386_CRIT_SAVE,BYTE	; critical section opcode before Windows
+    I_need  WIN386_DOSVARS,BYTE 	; DOSMGR patch table
+    I_need  WIN386_INFO,BYTE		; Windows startup information structure
+    I_need  WIN386_INSTANCE,BYTE	; instance data list
+	I_need	WIN386_HIGHMSG,BYTE
+	I_need	WIN386_UMB_HEAD,WORD
+	I_need	UMB_HEAD,WORD
 
 BREAK <NullDev -- Driver for null device>
 
@@ -504,10 +513,206 @@ INT2FNLS:
 INT2FDOS:
 	ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	CMP	AH,multDOS
-	JZ	DispatchDOS
+	JNZ	INT2FWIN
+	JMP	DispatchDOS
+INT2FWIN:
+	CMP	AH,multWIN386		; Windows startup/exit broadcasts and
+	JNZ	INT2FEND		; the DOSMGR callouts
+	JMP	Win386_2F
+INT2FEND:
 	IRET				; This assume that we are at the head
 					; of the list
 INT2F	ENDP
+
+BREAK <Windows 386 enhanced mode: INT 2Fh AX=1605h, 1606h, 1607h>
+
+;
+; WIN386's DOSMGR virtual device patches an MS-DOS 3.x/4.x kernel by byte
+; pattern.  A kernel that reports version 5 is instead asked to cooperate:
+;
+;   AX=1605h	Windows startup broadcast.  DX bit 0 clear announces 386
+;		enhanced mode.	Every handler links the ES:BX it was handed into
+;		its own startup-information structure and answers with that, so
+;		DOS, the last handler, ends up at the head of the chain.  The
+;		structure names the kernel data that belongs to one virtual
+;		machine rather than to the system (WIN386_INSTANCE).
+;   AX=1606h	Windows exit broadcast.  Undoes what AX=1607h CX=1 changed.
+;   AX=1607h	BX=0015h (the DOSMGR device identifier):
+;		CX=0  query instance processing: CX=1, DX=0, ES:BX = patch
+;		      table (WIN386_DOSVARS)
+;		CX=1  set the patches DX asks for: BX = patches applied,
+;		      DX:AX = A2AB:B97C
+;		CX=2  remove patches: CX=0, nothing else
+;		CX=3  size of a DOS structure; DX bit 0 asks for one CDS entry
+;		CX=4  instanced structures: not answered, CX=DX=0, which leaves
+;		      DOSMGR to instance the CDS, SFT links and the SDA itself
+;		CX=5  size of the device driver at ES:DI: not known, AX=CX=DX=0
+;
+; Everything else on this multiplex number returns unchanged.  DS is not
+; DOSGROUP here; the DOS data is addressed through CS, which is the same
+; segment in this kernel.
+;
+WIN386_SIG_AX	EQU	0B97Ch
+WIN386_SIG_DX	EQU	0A2ABh
+
+Win386_2F:
+	ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
+	CMP	AL,05h
+	JE	Win386_Startup
+	CMP	AL,06h
+	JE	Win386_Exit
+	CMP	AL,07h
+	JNE	Win386_Done
+	CMP	BX,0015h
+	JE	Win386_DOSMGR
+Win386_Done:
+	IRET
+
+Win386_Startup:
+	TEST	DL,1			; standard mode has no virtual machines
+	JNZ	Win386_Done
+	PUSH	AX
+	MOV	AX,CS
+	CMP	AX,0FF0h		; DOS data in the first 64 KB?
+	POP	AX
+	JB	Win386_Low
+	PUSH	AX			; no (DOS=HIGH): DOSMGR cannot use it.
+	PUSH	DX			; Say why and keep Windows from loading.
+	PUSH	DS
+	PUSH	CS
+	POP	DS
+	MOV	DX,OFFSET DOSGROUP:WIN386_HIGHMSG
+	MOV	AH,STD_CON_STRING_OUTPUT
+	INT	int_command
+	POP	DS
+	POP	DX
+	POP	AX
+	MOV	CX,0FFFFh
+	IRET
+Win386_Low:
+	OR	CS:[WIN386_FLAGS],WIN386_RUNNING
+	MOV	WORD PTR CS:[WIN386_INFO+2],BX	; SIS_Next_Dev_Ptr
+	MOV	WORD PTR CS:[WIN386_INFO+4],ES
+	MOV	WORD PTR CS:[WIN386_INFO+16],CS ; SIS_Instance_Data_Ptr segment
+	PUSH	SI
+	PUSH	CX
+	MOV	SI,OFFSET DOSGROUP:WIN386_INSTANCE
+	MOV	CX,WIN386_INSTANCE_COUNT
+Win386_SegLoop:
+	MOV	CS:[SI+2],CS		; items live in the DOS data segment
+	ADD	SI,6
+	LOOP	Win386_SegLoop
+	POP	CX
+	POP	SI
+	PUSH	CS
+	POP	ES
+	MOV	BX,OFFSET DOSGROUP:WIN386_INFO
+	IRET
+
+Win386_Exit:
+	TEST	DL,1
+	JNZ	Win386_Done
+	TEST	CS:[WIN386_FLAGS],WIN386_CRIT
+	JZ	Win386_ExitFlags
+	PUSH	AX
+	MOV	AL,CS:[WIN386_CRIT_SAVE]
+	CALL	Win386_SetCrit
+	POP	AX
+Win386_ExitFlags:
+	MOV	CS:[WIN386_FLAGS],0
+	IRET
+
+Win386_DOSMGR:
+	OR	CX,CX
+	JNZ	Win386_Not0
+	INC	CX			; DOS supplies instance data and offsets
+	XOR	DX,DX
+	MOV	BX,CS:[UMB_HEAD]
+	OR	BX,BX
+	JNZ	Win386_HaveUMB
+	DEC	BX			; no upper memory arenas: FFFFh
+Win386_HaveUMB:
+	MOV	CS:[WIN386_UMB_HEAD],BX
+	PUSH	CS
+	POP	ES
+	MOV	BX,OFFSET DOSGROUP:WIN386_DOSVARS
+	IRET
+Win386_Not0:
+	CMP	CX,1
+	JNE	Win386_Not1
+;
+; Set patches.	Bit 0: signal the critical sections (INT 2Ah AH=80h/81h), by
+; the same patch the sharer and the redirector apply.  Bit 1: leave USER_ID
+; alone on INT 21h entry, so every virtual machine keeps the identity DOSMGR
+; gave it.  Bits 2-4 (polling console read, stack-fault trap, disk change
+; notification) need no change here: console input already polls through
+; STATCHK with INT 28h, and there is no code to patch for the other two.
+;
+	TEST	DL,1
+	JZ	Win386_NoCrit
+	TEST	CS:[WIN386_FLAGS],WIN386_CRIT
+	JNZ	Win386_NoCrit
+	PUSH	BX
+	MOV	BX,WORD PTR CS:[CritPatch]
+	MOV	AL,CS:[BX]
+	POP	BX
+	MOV	CS:[WIN386_CRIT_SAVE],AL
+	MOV	AL,50h			; PUSH AX
+	CALL	Win386_SetCrit
+	OR	CS:[WIN386_FLAGS],WIN386_CRIT
+Win386_NoCrit:
+	TEST	DL,2
+	JZ	Win386_NoUID
+	OR	CS:[WIN386_FLAGS],WIN386_KEEP_UID
+Win386_NoUID:
+	MOV	BX,DX
+	AND	BX,001Fh
+	XOR	CX,CX
+Win386_Signed:
+	MOV	AX,WIN386_SIG_AX
+	MOV	DX,WIN386_SIG_DX
+	IRET
+Win386_Not1:
+	CMP	CX,3
+	JNE	Win386_Not3
+	TEST	DL,1
+	JZ	Win386_Zero
+	MOV	CX,SIZE curdir_list
+	JMP	Win386_Signed
+Win386_Not3:
+	CMP	CX,2
+	JE	Win386_Zero
+	CMP	CX,4
+	JE	Win386_ZeroDX
+	CMP	CX,5
+	JNE	Win386_Ret
+	XOR	AX,AX
+Win386_ZeroDX:
+	XOR	DX,DX
+Win386_Zero:
+	XOR	CX,CX
+Win386_Ret:
+	IRET
+
+;
+; Store AL at every address CritPatch lists.
+;
+Win386_SetCrit:
+	PUSH	BX
+	PUSH	SI
+	MOV	SI,OFFSET DOSGROUP:CritPatch
+Win386_CritLoop:
+	MOV	BX,CS:[SI]
+	OR	BX,BX
+	JZ	Win386_CritEnd
+	MOV	CS:[BX],AL
+	INC	SI
+	INC	SI
+	JMP	Win386_CritLoop
+Win386_CritEnd:
+	POP	SI
+	POP	BX
+	RET
 
 DispatchDOS:
 	PUSH	FOO			; push return address

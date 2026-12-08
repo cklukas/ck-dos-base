@@ -80,6 +80,19 @@ MultSHARE   EQU     10h 		; sharer
     ;	12  ShCol
     ;	13  ShCloseFile
 
+;
+; Windows 386 enhanced mode.  DOS answers the startup and exit broadcasts and
+; the DOSMGR callouts (MS_CODE.ASM, Win386_2F).
+;
+MultWIN386  EQU     16h 		; Windows communications
+    ;	5   Windows startup broadcast (DX bit 0 clear: 386 enhanced mode)
+    ;	6   Windows exit broadcast
+    ;	7   virtual device callout; BX=0015h is DOSMGR
+WIN386_RUNNING	EQU	01h		; WIN386_FLAGS: enhanced mode is running
+WIN386_KEEP_UID EQU	02h		;   INT 21h entry leaves USER_ID alone
+WIN386_CRIT	EQU	04h		;   critical sections patched in for DOSMGR
+WIN386_INSTANCE_COUNT EQU 4		; entries in WIN386_INSTANCE
+
 MultNET     EQU     11h 		; Network support
 MultIFS     EQU     11h 		; Network support
     ;	1   IFS_RMDIR

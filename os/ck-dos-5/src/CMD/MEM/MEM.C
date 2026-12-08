@@ -450,7 +450,9 @@ void    DisplayBaseDetail()                                                     
         FP_OFF(ThisArenaPtr) = 0;
 
         Out_Var1 = 0x700l;
-        if (FP_SEG(SysVarsPtr) >= 0xA000u)
+        /* The kernel is in the HMA, or inside the system data block (loaded
+           low without DOS=HIGH, DEVMARK 'K'): the BIOS ends at the arena. */
+        if (FP_SEG(SysVarsPtr) >= 0xA000u || FP_SEG(SysVarsPtr) > *ArenaHeadPtr)
             Out_Var2 = (long) (*ArenaHeadPtr - 0x70u) * 16l;
         else
             Out_Var2 = (long) (FP_SEG(SysVarsPtr) - 0x70u) * 16l;
@@ -471,7 +473,7 @@ void    DisplayBaseDetail()                                                     
                 kbhit();
                 }
 
-        if (FP_SEG(SysVarsPtr) < 0xA000u) {
+        if (FP_SEG(SysVarsPtr) <= *ArenaHeadPtr) {
             Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
             Out_Var1 = (long) FP_SEG(SysVarsPtr) * 16l;
             Out_Var2 = (long) ((AddressOf((char far *)ThisArenaPtr)) - Out_Var1);
@@ -541,6 +543,10 @@ void    DisplayBaseDetail()                                                     
                                         case 'T':                                        /* gga */                               /* ;an000; */
                                                 SystemDataType = ConfigInstallMsg;       /* gga */                               /* ;an000; */
                                                 break;                                   /* gga */                               /* ;an000; */
+                                        case 'K':
+                                                SystemDataType = SystemProgramMsg;
+                                                strcpy(SystemDataOwner,"MSDOS");
+                                                break;
                                         case 'X':                                                                                /* ;an000; */
                                                 SystemDataType = ConfigFcbsMsg;                                                  /* ;an000; */
                                                 break;                                                                           /* ;an000; */

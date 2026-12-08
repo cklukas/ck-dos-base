@@ -660,6 +660,7 @@ ASSUME	DS:NOTHING
 NODRVSET:
 	CALL	DOCONF			;DO THE CONFIG STUFF (Pass 0: DOS= and HIMEM.SYS)
 	CALL	Init_XMS_And_UMBs
+	CALL	Place_DOS_Low_Early
 	inc	cs:Multi_Pass_Id	;AN027;
 	call	Multi_Pass		;AN027;
 	inc	cs:Multi_Pass_Id	;AN024;
@@ -1666,6 +1667,14 @@ Set_Sysinit_Base:
 ;program.  If SYSINIT module has been broken, then "Memory error..." message
 ;is displayed by SYSINIT_BASE.
 ;------------------------------------------------------------------------------
+;
+; A DOS that does not go to the HMA is moved down to [MEMHI] here, before the
+; size of the permanent system block is recorded: DoLast shrinks the block to
+; Impossible_owner_size to drop SYSINIT_BASE, and everything placed after
+; that point is released to the first program.
+;
+	CALL	Finalize_DOS_And_Arena_Top
+	INVOKE	ROUND
 	push	ax				 ;AN013; Set DEVMARK for MEM command
 	mov	ax, [memhi]			 ;AN013;
 	sub	ax, [area]			 ;AN013;
@@ -1698,7 +1707,6 @@ Set_Sysinit_Base:
 ;------------------------------------------------------------------------------
 ;Skip_SYSINIT_BASE:				;AN021;
 
-	CALL	Finalize_DOS_And_Arena_Top
 	INVOKE	ROUND
 	MOV	BX,[MEMHI]
 	MOV	AX,[AREA]
@@ -2433,6 +2441,87 @@ TABH_Fail_Exit:
 Try_Alloc_Buffers_In_HMA endp
 
 ; ---------------------------------------------------------------------------
+; Place_DOS_Low_Early: called after pass 0 of CONFIG.SYS (DOS= and the XMS
+; driver), before any other device driver is loaded.  When DOSGROUP is not
+; going to the HMA (no DOS=HIGH, or no XMS driver) it is moved to its final
+; conventional address here, directly behind the BIOS and the XMS driver.
+; The DOS data then lies in the first 64 KB whatever CONFIG.SYS loads later.
+; Windows 3.x 386 enhanced mode requires that: the DOSMGR device of WIN386
+; refuses a DOS whose INT 21h AH=52h pointer is not below 64 KB linear.
+; With DOS=HIGH and an XMS driver the decision stays with
+; Try_Relocate_DOS_To_HMA, which runs when the drivers are loaded.
+; ---------------------------------------------------------------------------
+Place_DOS_Low_Early proc near
+	push	ds
+	push	cs
+	pop	ds
+	assume	ds:SYSINITSEG
+	cmp	[Dos_High_Flag], 0
+	je	PDLE_Place
+	cmp	word ptr [Xms_Entry_Ptr+2], 0
+	jne	PDLE_Done
+PDLE_Place:
+	call	Relocate_DOS_Low
+PDLE_Done:
+	pop	ds
+	assume	ds:nothing
+	ret
+Place_DOS_Low_Early endp
+
+Dos_Low_Placed	db	0
+
+; ---------------------------------------------------------------------------
+; Relocate_DOS_Low: moves DOSGROUP from its temporary place at the top of
+; conventional memory down to [MEMHI] and advances [MEMHI] past it.
+; ---------------------------------------------------------------------------
+Relocate_DOS_Low proc near
+	push	ax
+	push	bx
+	push	cx
+	push	dx
+	push	si
+	push	di
+	push	ds
+	push	es
+
+	push	cs
+	pop	ds
+	assume	ds:SYSINITSEG
+
+	call	ROUND
+	mov	al, DEVMARK_KERNEL	; one sub-block of the system data, so
+	call	SetDevMark		; that MEM can walk past the kernel
+	mov	bx, [MEMORY_SIZE]
+	cmp	[Conv_End_Seg], 0
+	je	RDL_Low_End
+	mov	bx, [Conv_End_Seg]
+RDL_Low_End:
+	mov	ax, [MEMHI]
+	mov	dx, word ptr [Xms_Entry_Ptr]
+	mov	cx, word ptr [Xms_Entry_Ptr+2]
+	mov	si, [Umb_Head_Seg]
+	mov	di, [Conv_End_Seg]
+	call	dword ptr [Reloc_Target_Entry]	; returns CX = byte size of DOSGROUP
+	mov	word ptr [dosinfo+2], ax
+	mov	word ptr [SYSI_Country+2], ax
+	mov	[MEMLO], cx
+	or	[SetDevMarkFlag], FOR_DEVMARK
+	call	ROUND
+	mov	[Dos_Low_Placed], 1
+
+	pop	es
+	pop	ds
+	assume	ds:nothing
+	pop	di
+	pop	si
+	pop	dx
+	pop	cx
+	pop	bx
+	pop	ax
+	ret
+Relocate_DOS_Low endp
+
+; ---------------------------------------------------------------------------
 ; Finalize_DOS_And_Arena_Top:
 ;   - If DOS was not moved to HMA, moves DOSGROUP from Temp_Dos_Seg_Save down
 ;     to [MEMHI] and advances [MEMHI].
@@ -2456,27 +2545,12 @@ Finalize_DOS_And_Arena_Top proc near
 
 	cmp	[Dos_In_HMA], 0
 	jne	FDAT_Fix_Arena
+	cmp	[Dos_Low_Placed], 0
+	jne	FDAT_Fix_Arena
 
-	; Relocate DOSGROUP down to [MEMHI] (DOS=LOW or no HMA)
-	involved_round_lbl:
-	call	ROUND
-	mov	al, 'D'
-	; Allocate low space for DOSGROUP at [MEMHI]
-	mov	bx, [MEMORY_SIZE]
-	cmp	[Conv_End_Seg], 0
-	je	FDAT_Low_End
-	mov	bx, [Conv_End_Seg]
-FDAT_Low_End:
-	mov	ax, [MEMHI]
-	mov	dx, word ptr [Xms_Entry_Ptr]
-	mov	cx, word ptr [Xms_Entry_Ptr+2]
-	mov	si, [Umb_Head_Seg]
-	mov	di, [Conv_End_Seg]
-	call	dword ptr [Reloc_Target_Entry]	; returns CX = byte size of DOSGROUP
-	mov	word ptr [dosinfo+2], ax
-	mov	word ptr [SYSI_Country+2], ax
-	mov	[MEMLO], cx
-	call	ROUND
+	; DOS=HIGH was asked for but the HMA was not granted: DOSGROUP goes
+	; down to [MEMHI] now, behind the device drivers.
+	call	Relocate_DOS_Low
 
 FDAT_Fix_Arena:
 	mov	dx, [MEMORY_SIZE]
