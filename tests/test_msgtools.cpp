@@ -221,3 +221,18 @@ DOSBASE_TEST(buildmsg_comments_are_stripped_outside_quotes_only) {
     DOSBASE_TEST_EXPECT(result.files[2].second.find("\"Bare text\",CR,LF") !=
                            std::string::npos);
 }
+
+DOSBASE_TEST(buildmsg_id_table_blank_line_comes_with_its_first_entry) {
+    // After the class header's separator the seed writes one blank line, and
+    // a second one only when an id entry follows (COMMAND.CL1); an empty
+    // class goes straight on to the sentinel's separator (MORE.CL1/CL2).
+    const std::string sep = "; ----------------------------------------------------------\r\n";
+    const BuildMsgResult result = buildmsg(kServerSkl, database());
+    const std::string& cl2 = result.files[0].second;  // undeclared: empty
+    const std::string& cl1 = result.files[1].second;  // one :use
+    DOSBASE_TEST_EXPECT(cl2.find("Class_2_MessageCount>\r\n\r\n" + sep + "\r\n\r\n" + sep +
+                                 "\r\n$M_2_FF_STRUC LABEL BYTE\r\n") != std::string::npos);
+    DOSBASE_TEST_EXPECT(cl1.find("Class_1_MessageCount>\r\n\r\n" + sep +
+                                 "\r\n\r\n$M_1_00007H_STRUC LABEL BYTE\r\n") !=
+                        std::string::npos);
+}

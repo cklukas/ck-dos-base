@@ -629,7 +629,13 @@ int ck_buildmsg_core(const char *skl_raw,
         }
         if (str_append_line(&out, linebuf) != 0) goto cls_oom;
         if (str_append_sep(&out) != 0) goto cls_oom;
-        if (str_append_n(&out, k_crlf, 2u) != 0) goto cls_oom;
+        /* The id table's extra blank line comes with its first entry: a
+           class without entries (the undeclared transient pair) goes from
+           this separator straight to the next, as the seed BUILDMSG writes
+           MORE.CL1/CL2 and the other utilities' empty transient classes. */
+        if (sc->count > 0) {
+            if (str_append_n(&out, k_crlf, 2u) != 0) goto cls_oom;
+        }
 
         for (j = 0; j < sc->count; ++j) {
             char mtag[32];
