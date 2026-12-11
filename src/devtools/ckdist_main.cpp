@@ -1548,6 +1548,7 @@ OsMediaSpec make_dos5_media_spec(const std::string& version) {
         "SETVER.EXE, LOADFIX.COM, and EXPAND.EXE.\r\n\r\n"
         "Included Release Media:\r\n"
         "  - ckdos-5.00-floppy-1440k.img : 3.5\" 1.44M Boot + Install Floppy (CKDOS500)\r\n"
+        "  - ckdos-5.00-floppy-1440k-disk2.img : 1.44M Disk 2 (CK Basic, CK-DOS Shell)\r\n"
         "  - ckdos-5.00-floppy-720k-disk1..3.img : 3x720K XT/PS2 Set (+CK Basic Disk 3)\r\n"
         "  - ckdos-5.00-hdd-32m.vhd      : Ready-to-Boot 32MB Hard Disk (+DEVTOOLS)\r\n"
         "  - ckdos-5.00-boot.iso         : El-Torito Bootable CD-ROM Image\r\n"
@@ -1598,8 +1599,21 @@ void build_os_media_set(const fs::path& stage,
         ? "FILES=30\r\nBUFFERS=20\r\nDEVICE=C:\\DOS\\HIMEM.SYS\r\nDOS=HIGH,UMB\r\nDEVICEHIGH=C:\\DEV\\ANSI.SYS\r\n"
         : "FILES=40\r\nBUFFERS=25\r\nDEVICE=C:\\DEV\\ANSI.SYS\r\n";
 
-    // 1. Build 1.44 MB All-in-One Boot + Install Floppy
+    // CK Basic and the CK-DOS Shell ride a supplemental diskette in every
+    // floppy set. The CK-DOS 5 payload outgrew one 1.44 MB disk (2847
+    // clusters of 512 bytes, the capacity DOS FORMAT gives it); without
+    // these three files it fits.
+    const auto supplemental = [&spec](const std::string& name) {
+        return spec.is_dos5 &&
+               (name == "QBASIC.EXE" || name == "DOSSHELL.EXE" || name == "DOSSHELL.COM");
+    };
+    const std::string supplemental_readme =
+        "CK-DOS 5.00 Disk 2 (CK Basic / Supplemental Diskette)\r\n"
+        "Copy DOS\\*.* to C:\\DOS.\r\n";
+
+    // 1. Build 1.44 MB Boot + Install Floppy (CK-DOS 5: plus a supplemental Disk 2)
     const fs::path img_1440 = dist_dir / (spec.prefix + "-floppy-1440k.img");
+    const fs::path img_1440_2 = dist_dir / (spec.prefix + "-floppy-1440k-disk2.img");
     {
         std::vector<MemOrFileItem> items = {
             {"IO.SYS", io_sys, {}, false, 0x07u, 0100644u},
@@ -1612,7 +1626,12 @@ void build_os_media_set(const fs::path& stage,
             {"HDAUTO.BAT", {}, spec.auto_hdd, true, 0x20u, 0100644u},
             {"README.TXT", {}, spec.readme_txt, true, 0x20u, 0100644u},
         };
-        for (const auto& [name, p] : cmd_files) items.push_back({"DOS/" + name, p, {}, false, 0x20u, 0100644u});
+        std::vector<MemOrFileItem> disk2 = {
+            {"README.TXT", {}, supplemental_readme, true, 0x20u, 0100644u},
+        };
+        for (const auto& [name, p] : cmd_files) {
+            (supplemental(name) ? disk2 : items).push_back({"DOS/" + name, p, {}, false, 0x20u, 0100644u});
+        }
         for (const auto& [name, p] : dev_files) items.push_back({"DEV/" + name, p, {}, false, 0x20u, 0100644u});
 
         ck_fat_geom g{};
@@ -1625,6 +1644,17 @@ void build_os_media_set(const fs::path& stage,
         }
         out.close();
         std::cout << "Built " << img_1440.filename().string() << " (" << fs::file_size(img_1440) << " bytes)\n";
+        if (disk2.size() > 1u) {
+            ck_fat_geom g2{};
+            ck_diskimg_floppy_geom(CK_FLOPPY_1440K, "CKDOS5 DSK2", &g2);
+            const auto bound2 = bind_img_files(disk2);
+            std::ofstream out2(img_1440_2, std::ios::binary | std::ios::trunc);
+            if (ck_diskimg_write_fat_volume(&g2, nullptr, bound2.data(), bound2.size(), ofstream_write_cb, &out2, &err) != 0) {
+                throw std::runtime_error("failed building " + img_1440_2.filename().string() + ": " + err.message);
+            }
+            out2.close();
+            std::cout << "Built " << img_1440_2.filename().string() << " (" << fs::file_size(img_1440_2) << " bytes)\n";
+        }
     }
 
     // 2. Build 2x 720 KB Vintage XT/PS2 Floppy Set (Disk 1: Boot+Setup, Disk 2: Utilities+EMS)
@@ -1674,8 +1704,7 @@ void build_os_media_set(const fs::path& stage,
             {"README.TXT", {}, disk3_readme, true, 0x20u, 0100644u},
         };
         for (const auto& [name, p] : cmd_files) {
-            if (spec.is_dos5 &&
-                (name == "QBASIC.EXE" || name == "DOSSHELL.EXE" || name == "DOSSHELL.COM")) {
+            if (supplemental(name)) {
                 d3.push_back({"DOS/" + name, p, {}, false, 0x20u, 0100644u});
             } else {
                 (d1_cmds.count(name) ? d1 : d2).push_back({"DOS/" + name, p, {}, false, 0x20u, 0100644u});
@@ -1822,8 +1851,8 @@ void write_pages_site(const fs::path& pages_dir,
                       const std::vector<std::pair<std::string, std::pair<std::string, std::uint64_t>>>& sums) {
     fs::create_directories(pages_dir);
     for (const char* pub_asset : {
-             "ckdos-5.00-floppy-1440k.img", "ckdos-5.00-files.zip",
-             "ckdos-4.00-floppy-1440k.img", "ckdos-4.00-files.zip",
+             "ckdos-5.00-floppy-1440k.img", "ckdos-5.00-floppy-1440k-disk2.img",
+             "ckdos-5.00-files.zip", "ckdos-4.00-floppy-1440k.img", "ckdos-4.00-files.zip",
              "SHA256SUMS"}) {
         const fs::path src = dist_dir / pub_asset;
         if (fs::is_regular_file(src)) {
@@ -1856,6 +1885,7 @@ void write_pages_site(const fs::path& pages_dir,
          << "    <ul>\n";
     if (has_dos5) {
         html << "      <li><a href=\"ckdos-5.00-floppy-1440k.img\"><code>ckdos-5.00-floppy-1440k.img</code></a> — CK-DOS 5.0 3.5&quot; 1.44 MB Boot &amp; Install Diskette (<code>CKDOS500</code>)</li>\n"
+             << "      <li><a href=\"ckdos-5.00-floppy-1440k-disk2.img\"><code>ckdos-5.00-floppy-1440k-disk2.img</code></a> — CK-DOS 5.0 1.44 MB Disk 2: CK Basic and CK-DOS Shell</li>\n"
              << "      <li><a href=\"ckdos-5.00-files.zip\"><code>ckdos-5.00-files.zip</code></a> — CK-DOS 5.0 + 16-bit <code>DEVTOOLS</code> file archive (DOSBox-X / XT-IDE CF / SD)</li>\n";
     }
     if (has_dos4) {

@@ -217,3 +217,24 @@ DOSBASE_TEST(diskimg_compiles_for_16bit_dos_with_ckcl) {
         DOSBASE_TEST_EXPECT_EQ(obj[0], std::uint8_t{0x80});
     }
 }
+
+DOSBASE_TEST(diskimg_floppy_1440k_holds_what_dos_format_leaves_free) {
+    // A 1.44 MB disk formatted by DOS (or mformat -f 1440) has 2847 clusters
+    // of 512 bytes, 1,457,664 bytes free. ckmkimg's 1.44 MB volume holds
+    // exactly that: one file of 2847 clusters fits, one byte more does not.
+    // The CK-DOS 5 release payload outgrew this, not the calculation.
+    ck_fat_geom geom{};
+    ck_diskimg_floppy_geom(CK_FLOPPY_1440K, "CAPACITY", &geom);
+    const std::vector<std::uint8_t> payload(2847u * 512u + 1u, 0xE5);
+    for (const ck_u32 size : {2847u * 512u, 2847u * 512u + 1u}) {
+        ck_img_file file{};
+        file.dos_path = "FULL.BIN";
+        file.attr = 0x20u;
+        file.size = size;
+        file.mem_data = payload.data();
+        std::vector<std::uint8_t> img;
+        ck_error err{};
+        const int rc = ck_diskimg_write_fat_volume(&geom, nullptr, &file, 1, vec_write_cb, &img, &err);
+        DOSBASE_TEST_EXPECT_EQ(rc, size == 2847u * 512u ? 0 : -1);
+    }
+}

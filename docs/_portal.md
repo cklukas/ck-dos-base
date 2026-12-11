@@ -6,6 +6,6 @@ Welcome to **CK-DOS Base** — an open-source, MIT-licensed 16-bit DOS platform 
 | **Free Conventional RAM** | **610.0 KB (`624,672` B)** with `HIMEM.SYS` + `DOS=HIGH,UMB` | ~540–572 KB conventional memory |
 | **Full-Screen TUI Apps** | **CK Basic** (`QBASIC.EXE`), **CK Edit** (`EDIT.COM`), **CK Help** (`HELP.COM`) | Classic line-oriented `EDLIN.COM` & `SELECT` installer |
 | **Memory & CLI Tools** | `HIMEM.SYS`, `DOS=HIGH,UMB`, `DEVICEHIGH=`, `LH`, `DOSKEY.COM`, `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`, universal `/?` | `XMA2EMS.SYS` / `XMAEM.SYS` EMS 4.0, `SHARE.EXE`, `FASTOPEN.EXE`, `APPEND.EXE`, **654/654** SHA-256 build gate |
-| **Bootable Media** | `1.44 MB` floppy, `3×720 KB` set (+CK Basic Disk 3), `32 MB` VHD, El-Torito ISO, ZIP | `1.44 MB` floppy, `2×720 KB` set, `32 MB` VHD, El-Torito ISO, ZIP |
+| **Bootable Media** | `2×1.44 MB` set (+CK Basic Disk 2), `3×720 KB` set (+CK Basic Disk 3), `32 MB` VHD, El-Torito ISO, ZIP | `1.44 MB` floppy, `2×720 KB` set, `32 MB` VHD, El-Torito ISO, ZIP |
 
 Choose a manual below — or switch between **CK-DOS 5.0** and **CK-DOS 4.0 & SDK** at any time using the site selector next to the **CK-DOS** emblem in the header.

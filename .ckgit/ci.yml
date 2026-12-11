@@ -59,7 +59,7 @@ jobs:
           rm -rf "$PWD/public"
           ckdocs build --root "$PWD" --out "$PWD/public" --clean --strict
           mkdir -p "$PWD/public/downloads"
-          for asset in ckdos-5.00-floppy-1440k.img ckdos-5.00-files.zip ckdos-4.00-floppy-1440k.img ckdos-4.00-files.zip SHA256SUMS; do
+          for asset in ckdos-5.00-floppy-1440k.img ckdos-5.00-floppy-1440k-disk2.img ckdos-5.00-files.zip ckdos-4.00-floppy-1440k.img ckdos-4.00-files.zip SHA256SUMS; do
             if [ -f "$PWD/dist/$asset" ]; then
               cp "$PWD/dist/$asset" "$PWD/public/downloads/$asset"
             fi

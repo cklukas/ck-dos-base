@@ -27,7 +27,7 @@ Every `ckdist release` build emits five ready-to-use `CK-DOS 5.0` media formats:
 
 | Artifact | Format | Contents |
 |---|---|---|
-| `ckdos-5.00-floppy-1440k.img` | 3.5" 1.44 MB FAT12 floppy | Bootable all-in-one setup & rescue disk (`IO.SYS`, `MSDOS.SYS`, `COMMAND.COM`, `HIMEM.SYS`, `EDIT.COM`, `HELP.COM`, `QBASIC.EXE`, `INSTALL.BAT`, and all `DOS/` + `DEV/` utilities) |
+| `ckdos-5.00-floppy-1440k.img` / `disk2.img` | 2×1.44 MB FAT12 floppy set | **Disk 1**: bootable setup & rescue disk (`IO.SYS`, `MSDOS.SYS`, `COMMAND.COM`, `HIMEM.SYS`, `EDIT.COM`, `HELP.COM`, `INSTALL.BAT`, and all other `DOS/` + `DEV/` utilities); **Disk 2**: `QBASIC.EXE` (CK Basic) and the CK-DOS Shell (`DOSSHELL.COM`, `DOSSHELL.EXE`), which no longer fit on Disk 1 |
 | `ckdos-5.00-floppy-720k-disk1..3.img` | 3×720 KB FAT12 floppy set | Vintage XT/PS2 3-diskette distribution: **Disk 1** (Boot + Setup + DOSUI), **Disk 2** (Utilities & Drivers), **Disk 3** (`QBASIC.EXE` — CK Basic / Supplemental) |
 | `ckdos-5.00-hdd-32m.vhd` | 32 MB Fixed VHD hard disk | Pre-installed bootable `C:` drive with `DOS=HIGH,UMB`, `C:\DOS` (all 62 utilities including **CK Basic**, **CK Edit**, **CK Help**), and `C:\DEVTOOLS` (16-bit self-hosting SDK + `MLIBCE.LIB`) |
 | `ckdos-5.00-boot.iso` | El-Torito ISO-9660 CD-ROM | Bootable CD-ROM image carrying the 1.44 MB boot image plus the full `DOS/`, `DEV/`, and `DEVTOOLS/` trees |
@@ -59,6 +59,7 @@ VER
 1. Boot `ckdos-5.00-floppy-1440k.img` in drive `A:` alongside a target hard disk.
 2. If the hard disk has no active FAT partition yet, run `FDISK`, create a Primary DOS Partition, mark it active, and reboot onto `A:`.
 3. Run `INSTALL` at the `A:\>` prompt — `INSTALL.BAT` formats `C:` if needed, transfers `IO.SYS`, `MSDOS.SYS`, and `COMMAND.COM`, copies `C:\DOS` and `C:\DEV`, and writes `CONFIG.SYS` and `AUTOEXEC.BAT`.
+   For CK Basic and the CK-DOS Shell, insert `ckdos-5.00-floppy-1440k-disk2.img` and run `XCOPY A:\DOS\*.* C:\DOS\`.
 4. Eject floppy `A:` and boot directly from `C:`.
 
 ## Staging Bare Boot Payloads for Virtual Machine Bundles

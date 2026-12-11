@@ -186,6 +186,7 @@ jobs:
             echo "Includes \`HIMEM.SYS\` + \`DOS=HIGH,UMB\` (615+ KB free conventional RAM), **CK Basic** (\`QBASIC.EXE\`), **CK Edit** (\`EDIT.COM\`), **CK Help** (\`HELP.COM\`), \`DOSKEY.COM\`, \`SETVER.EXE\`, \`LOADFIX.COM\`, and \`EXPAND.EXE\`:"
             echo
             echo "- \`ckdos-5.00-floppy-1440k.img\` — 3.5\" 1.44 MB Boot + Install Diskette (\`CKDOS500\`)"
+            echo "- \`ckdos-5.00-floppy-1440k-disk2.img\` — 1.44 MB Disk 2: CK Basic and the CK-DOS Shell"
             echo "- \`ckdos-5.00-floppy-720k-disk1.img\`..\`disk3.img\` — 3x720 KB Floppy Set (+CK Basic Disk 3) for vintage XT/PS2 systems"
             echo "- \`ckdos-5.00-hdd-32m.vhd\` — Pre-installed 32 MB Fixed VHD hard disk with \`C:\\DOS\` and 16-bit \`C:\\DEVTOOLS\` SDK"
             echo "- \`ckdos-5.00-boot.iso\` — El-Torito bootable CD-ROM ISO-9660 image"
