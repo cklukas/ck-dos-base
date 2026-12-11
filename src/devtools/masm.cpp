@@ -626,6 +626,36 @@ class Assembler {
                             current_line_);
     }
 
+    // An instruction takes the operands it has room for; MASM warns about
+    // the rest (A4001) and assembles without them: `NOP 5` is 90 and
+    // `RET 4,5` is C2 0400.
+    void warn_extra_operands(const std::vector<Operand>& operands, std::size_t takes) {
+        if (operands.size() > takes) warn("extra characters on line");
+    }
+
+    void warn(const std::string& message) {
+        if (pass_ == 2) warnings_.push_back(message + " | " + current_line_);
+    }
+
+    // RET's pop count, INT's vector and ENTER's frame size are numbers
+    // fixed at assembly time; a register, label or relocatable value is
+    // A2042. Pass 1 cannot tell yet: a forward EQU still reads as a label.
+    bool constant_operand(const Operand& operand) {
+        if (pass_ == 1 || (operand.kind == Operand::imm && operand.fixup_loc == 0 &&
+                           operand.fixup_group == 0)) {
+            return true;
+        }
+        fail("constant expected");
+        return false;
+    }
+
+    // A forward-referenced constant keeps the form pass 1 had to reserve
+    // for an unknown value: MASM 5.10 writes `RET FWD` with FWD EQU 0 as
+    // C2 0000 and `INT FWD` with FWD EQU 3 as CD 03.
+    static bool sized_before_known(const Operand& operand) {
+        return operand.kind != Operand::imm || operand.forward_const;
+    }
+
     // --------------------------------------------------------- statements
     void process(const std::string& text) {
         if (comment_delimiter_ != '\0') {
@@ -3813,6 +3843,10 @@ class Assembler {
             if (tokens[at].kind == Token::punct && tokens[at].text == ",") ++at;
             else break;
         }
+        // Two operands with no comma between them (`INT 21H 5`, `MOV
+        // AX,BX CX`) are MASM's A2028. Pass 1 lets it go: the line may be a
+        // macro call that is not collected yet.
+        if (pass_ == 2 && tokens[at].kind != Token::end) fail("operator expected");
         return operands;
     }
 
@@ -5697,8 +5731,8 @@ class Assembler {
             {"POPF", 0x9D}, {"SAHF", 0x9E}, {"LAHF", 0x9F},  {"MOVSB", 0xA4},
             {"MOVSW", 0xA5}, {"CMPSB", 0xA6}, {"CMPSW", 0xA7}, {"STOSB", 0xAA},
             {"STOSW", 0xAB}, {"LODSB", 0xAC}, {"LODSW", 0xAD}, {"SCASB", 0xAE},
-            {"SCASW", 0xAF}, {"RET", 0x00},  {"RETN", 0xC3},  {"RETF", 0xCB},
-            {"INT3", 0xCC}, {"IRET", 0xCF}, {"XLAT", 0xD7},  {"HLT", 0xF4},  {"CMC", 0xF5},
+            {"SCASW", 0xAF},
+            {"IRET", 0xCF}, {"XLAT", 0xD7},  {"HLT", 0xF4},  {"CMC", 0xF5},
             {"CLC", 0xF8},  {"STC", 0xF9},  {"CLI", 0xFA},   {"STI", 0xFB},  {"CLD", 0xFC},
             {"STD", 0xFD},
             {"DAA", 0x27},  {"DAS", 0x2F},  {"AAA", 0x37},   {"AAS", 0x3F},
@@ -5775,20 +5809,59 @@ class Assembler {
             }
         }
 
+        // `RETF ,4` and `NOP ,` give no operand at all; MASM assembles the
+        // bare instruction and warns about the rest (A4001).
+        if (rest[0].kind == Token::punct && rest[0].text == ",") {
+            warn("extra characters on line");
+            rest.erase(rest.begin(), rest.end() - 1);
+        }
         std::vector<Operand> operands = parse_operands(rest);
 
-        if (op == "RET") {
-            if (operands.empty()) {
-                emit_byte(proc_far_ ? 0xCB : 0xC3);
-            } else {
-                emit_byte(proc_far_ ? 0xCA : 0xC2);
-                emit_word(static_cast<std::uint16_t>(operands[0].value));
+        if (op == "RET" || op == "RETN" || op == "RETF") {
+            // RET takes the distance of the innermost PROC (near outside
+            // one); RETN and RETF name theirs. A pop count of 0 is the bare
+            // form: MASM 5.10 assembles `RETF 0` as CB.
+            const bool far = op == "RETF" || (op == "RET" && proc_far_);
+            warn_extra_operands(operands, 1);
+            if (operands.empty()) return emit_byte(far ? 0xCB : 0xC3);
+            const Operand& count = operands[0];
+            if (!constant_operand(count)) return;
+            if (pass_ == 2 && (count.value > 0xFFFF || count.value < -0xFFFF)) {
+                return fail("division by 0 or overflow");
             }
+            if (count.value == 0 && !sized_before_known(count)) {
+                return emit_byte(far ? 0xCB : 0xC3);
+            }
+            emit_byte(far ? 0xCA : 0xC2);
+            emit_word(static_cast<std::uint16_t>(count.value));
+            return;
+        }
+        if (cpu_186_ && op == "LEAVE") {
+            warn_extra_operands(operands, 0);
+            return emit_byte(0xC9);
+        }
+        if (cpu_186_ && op == "ENTER") {  // C8 iw ib: frame size, nesting level
+            if (operands.size() < 2) return fail("expected: comma");
+            warn_extra_operands(operands, 2);
+            if (!constant_operand(operands[0]) || !constant_operand(operands[1])) return;
+            if (pass_ == 2 && (operands[0].value > 0xFFFF || operands[0].value < -0xFFFF)) {
+                return fail("division by 0 or overflow");
+            }
+            // MASM 5.10 truncates the level without a word (`ENTER 8,256`).
+            emit_byte(0xC8);
+            emit_word(static_cast<std::uint16_t>(operands[0].value));
+            emit_byte(static_cast<std::uint8_t>(operands[1].value));
+            return;
+        }
+        if (op == "AAM" || op == "AAD") {  // base 10 only: MASM 5.10 takes no operand
+            warn_extra_operands(operands, 0);
+            emit_byte(op == "AAM" ? 0xD4 : 0xD5);
+            emit_byte(0x0A);
             return;
         }
         if (const auto simple = zero_operand.find(op);
-            simple != zero_operand.end() && op != "RET" &&
-            !(op == "XLAT" && !operands.empty())) {
+            simple != zero_operand.end() && !(op == "XLAT" && !operands.empty())) {
+            warn_extra_operands(operands, 0);
             emit_byte(simple->second);
             return;
         }
@@ -5801,6 +5874,7 @@ class Assembler {
                 {"POPFD", 0x9D}, {"PUSHAD", 0x60},{"POPAD", 0x61}, {"IRETD", 0xCF},
                 {"CWDE", 0x98},  {"CDQ", 0x99}};
             if (const auto s = string32.find(op); s != string32.end()) {
+                warn_extra_operands(operands, 0);
                 emit_byte(0x66);
                 emit_byte(s->second);
                 return;
@@ -5875,6 +5949,7 @@ class Assembler {
         if (op == "XLAT" && !operands.empty()) {
             // `xlat es:[bx]`: the operand only contributes a prefix
             // (PARSE.ASM's case-map table is 26 D7).
+            warn_extra_operands(operands, 1);
             Operand& probe = operands[0];
             if (probe.kind == Operand::lab) probe = label_as_memory(probe);
             emit_override(probe);
@@ -5913,12 +5988,24 @@ class Assembler {
             }
         }
         if (op == "INT") {
-            if (operands.size() == 1) {
-                emit_byte(0xCD);
-                emit_byte(static_cast<std::uint8_t>(operands[0].value));
-                return;
+            // `INT 3` is the one-byte breakpoint CC. MASM 5.10 reads a
+            // negative vector by its magnitude (`INT -3` is CC as well) and
+            // a missing one as zero, with A4101.
+            warn_extra_operands(operands, 1);
+            long vector = 0;
+            bool known = true;
+            if (operands.empty()) {
+                warn("missing data; zero assumed");
+            } else {
+                if (!constant_operand(operands[0])) return;
+                vector = std::labs(operands[0].value);
+                known = !sized_before_known(operands[0]);
+                if (pass_ == 2 && vector > 0xFF) return fail("value out of range");
             }
-            return fail("unsupported INT form");
+            if (vector == 3 && known) return emit_byte(0xCC);
+            emit_byte(0xCD);
+            emit_byte(static_cast<std::uint8_t>(vector));
+            return;
         }
         if (const auto conditional = jcc.find(op); conditional != jcc.end()) {
             if (operands.size() == 1 &&
@@ -6953,6 +7040,7 @@ class Assembler {
         // ARPL ride the 0F escape; the single-operand forms take a /digit in
         // the reg field over an r/m16 (register-direct or memory).
         if (op == "CLTS") {  // 0F 06, no operand
+            warn_extra_operands(operands, 0);
             emit_byte(0x0F);
             emit_byte(0x06);
             return;

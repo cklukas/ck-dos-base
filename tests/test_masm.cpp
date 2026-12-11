@@ -899,3 +899,159 @@ DOSBASE_TEST(masm_refuses_a_label_or_endp_that_names_nothing) {
                                  "        end\n");
     DOSBASE_TEST_EXPECT_EQ(hex(code_bytes(object)), std::string{"90"});
 }
+
+DOSBASE_TEST(masm_encodes_every_ret_form_like_masm) {
+    // Real MASM 5.10's bytes for this source. RETF and RETN name their
+    // distance, RET takes the innermost PROC's (near outside one), and a pop
+    // count of 0 is the bare form. ckmasm used to drop the count of RETF
+    // and RETN: `RETF 4` came out as CB.
+    const auto object = assemble("retforms.asm",
+                                 "        .186\n"
+                                 "code    segment\n"
+                                 "        assume cs:code\n"
+                                 "n4      equ 4\n"
+                                 "        ret\n"
+                                 "        ret 4\n"
+                                 "        ret 0\n"
+                                 "        ret n4\n"
+                                 "        ret n4*2+1\n"
+                                 "        retf\n"
+                                 "        retf 4\n"
+                                 "        retf 0\n"
+                                 "        retn\n"
+                                 "        retn 4\n"
+                                 "        retn 0\n"
+                                 "np      proc near\n"
+                                 "        ret\n"
+                                 "        ret 6\n"
+                                 "        retf\n"
+                                 "        retf 6\n"
+                                 "        retn 6\n"
+                                 "np      endp\n"
+                                 "fp      proc far\n"
+                                 "        ret\n"
+                                 "        ret 8\n"
+                                 "        ret 0\n"
+                                 "        retn\n"
+                                 "        retn 8\n"
+                                 "        retf 8\n"
+                                 "        retf 0\n"
+                                 "np2     proc near\n"
+                                 "        ret 2\n"
+                                 "np2     endp\n"
+                                 "        ret 2\n"
+                                 "fp      endp\n"
+                                 "        ret 10\n"
+                                 "        ret 0ffffh\n"
+                                 "        int 3\n"
+                                 "        int 21h\n"
+                                 "        int n4\n"
+                                 "        int n4-1\n"
+                                 "        xlat [bx]\n"
+                                 "        enter 8,0\n"
+                                 "        leave\n"
+                                 "        aam\n"
+                                 "        aad\n"
+                                 "        pusha\n"
+                                 "code    ends\n"
+                                 "        end\n");
+    DOSBASE_TEST_EXPECT_EQ(
+        hex(code_bytes(object)),
+        std::string{"c3c20400c3c20400c20900cbca0400cbc3c20400c3c3c20600cbca0600c20600"
+                    "cbca0800cbc3c20800ca0800cbc20200ca0200c20a00c2ffffcccd21cd04ccd7"
+                    "c8080000c9d40ad50a60"});
+}
+
+DOSBASE_TEST(masm_warns_about_operands_an_instruction_does_not_take) {
+    // Real MASM 5.10 assembles from the operands an instruction takes and
+    // warns about the rest (A4001 "Extra characters on line"); ckmasm
+    // used to drop them without a word. The bytes are MASM's.
+    const std::vector<std::string> lines{
+        "ret 4,5", "retf 4,5", "nop 5",   "nop ax",  "cbw ax", "pushf 1",
+        "iret 4",  "clts 1",   "movsb 1", "pusha 1", "into 1", "int 3,4",
+        "aam 10",  "leave 1",  "hlt x",   "ret ,",   "retf ,4", "enter 1,2,3"};
+    std::string source = ".286p\ncode segment\n        assume cs:code\nx dw 0\n";
+    for (const std::string& line : lines) source += "        " + line + "\n";
+    const MasmResult result = assemble_result("extra.asm", source + "code ends\n        end\n");
+    DOSBASE_TEST_EXPECT(result.errors.empty());
+    DOSBASE_TEST_EXPECT_EQ(hex(code_bytes(result.object)),
+                           std::string{"0000c20400ca0400909098" "9ccf0f06a460cecc"
+                                       "d40ac9f4c3cbc8010002"});
+    DOSBASE_TEST_EXPECT_EQ(result.warnings.size(), lines.size());
+    for (const std::string& warning : result.warnings) {
+        DOSBASE_TEST_EXPECT(warning.rfind("extra characters on line |", 0) == 0);
+    }
+    // The 386 forms behind a 66 prefix take no operand either.
+    const MasmResult wide = assemble_result(
+        "extra386.asm", ".386\ncode segment use16\n        assume cs:code\n"
+                        "        cdq 1\n        movsd 1\n        pushad 1\n        iretd 1\n"
+                        "code ends\n        end\n");
+    DOSBASE_TEST_EXPECT_EQ(hex(code_bytes(wide.object)), std::string{"669966a5666066cf"});
+    DOSBASE_TEST_EXPECT_EQ(wide.warnings.size(), std::size_t{4});
+}
+
+DOSBASE_TEST(masm_reads_ret_int_and_enter_operands_like_masm) {
+    // Real MASM 5.10: a count is a constant (A2042) within 16 bits either
+    // sign (A2029), an INT vector's magnitude fits a byte (A2050) and a
+    // missing one is zero (A4101), and two operands without a comma are
+    // A2028. A forward-referenced constant keeps the form pass 1 reserved.
+    const std::vector<std::pair<std::string, std::string>> rejected{
+        {"retf x", "constant expected"},
+        {"retf x+1", "constant expected"},
+        {"ret ax", "constant expected"},
+        {"retf 10000h", "division by 0 or overflow"},
+        {"ret -65536", "division by 0 or overflow"},
+        {"retn 4 5", "operator expected"},
+        {"int 21h 5", "operator expected"},
+        {"mov ax,bx cx", "operator expected"},
+        {"add ax,1 2", "operator expected"},
+        {"int ax", "constant expected"},
+        {"int 256", "value out of range"},
+        {"int -256", "value out of range"},
+        {"enter 1", "expected: comma"},
+        {"enter x,0", "constant expected"},
+        {"enter 10000h,0", "division by 0 or overflow"}};
+    for (const auto& [line, message] : rejected) {
+        const MasmResult result = assemble_result(
+            "badcount.asm", ".186\ncode segment\n        assume cs:code\nx dw 0\n        " +
+                                line + "\ncode ends\n        end\n");
+        DOSBASE_TEST_EXPECT(!result.errors.empty() &&
+                            result.errors.front().rfind(message + " |", 0) == 0);
+    }
+    const MasmResult result = assemble_result("counts.asm",
+                                              ".186\n"
+                                              "code segment\n"
+                                              "        assume cs:code\n"
+                                              "        ret -1\n"
+                                              "        ret -65535\n"
+                                              "        int -2\n"
+                                              "        int -3\n"
+                                              "        int\n"
+                                              "        enter 8,256\n"
+                                              "        int fwd3\n"
+                                              "        ret fwd0\n"
+                                              "        ret fwdm\n"
+                                              "        enter fwd3,1\n"
+                                              "fwd3    equ 3\n"
+                                              "fwd0    equ 0\n"
+                                              "fwdm    equ -1\n"
+                                              "code ends\n"
+                                              "        end\n");
+    DOSBASE_TEST_EXPECT(result.errors.empty());
+    DOSBASE_TEST_EXPECT_EQ(hex(code_bytes(result.object)),
+                           std::string{"c2ffffc20100cd02cccd00c8080000cd03c20000c2ffffc8030001"});
+    DOSBASE_TEST_EXPECT_EQ(result.warnings.size(), std::size_t{1});
+    DOSBASE_TEST_EXPECT(!result.warnings.empty() &&
+                        result.warnings.front().rfind("missing data; zero assumed |", 0) == 0);
+}
+
+DOSBASE_TEST(masm_knows_enter_and_leave_only_from_186_on) {
+    // Real MASM 5.10 rejects both under the default .8086 (A2105), and has
+    // no INT3 mnemonic at all; INT 3 is how MASM spells the breakpoint.
+    for (const std::string line : {"enter 8,0", "leave", "int3"}) {
+        const MasmResult result = assemble_result(
+            "no186.asm", "code segment\n        assume cs:code\n        " + line +
+                             "\ncode ends\n        end\n");
+        DOSBASE_TEST_EXPECT(!result.errors.empty());
+    }
+}
