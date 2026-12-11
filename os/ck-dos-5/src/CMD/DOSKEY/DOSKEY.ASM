@@ -844,7 +844,10 @@ PNH_LP:
         CALL    CON_PUTC
         MOV     DI,[HIST_OFS]
 PNH_CH:
-        MOV     AL,[DI+SI]
+        PUSH    BX                      ; [DI+SI] has no encoding
+        MOV     BX,DI
+        MOV     AL,[BX+SI]
+        POP     BX
         INC     SI
         OR      AL,AL
         JZ      PNH_NL

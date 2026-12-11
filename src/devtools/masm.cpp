@@ -334,6 +334,62 @@ const std::map<std::string, int>& sreg() {
     return table;
 }
 
+// The CPU select from which MASM 5.10 reserves `word` -- 0 always, else
+// 186, 286 or 386 -- or -1 for a free name. Measured by defining every
+// name as data under each of .8086 to .386P: each draws A4016 from its
+// select on and not before. (The CR/DR/TR registers draw it only under
+// .386P; .386 alone takes them for a phase error.)
+int reserved_from(const std::string& word) {
+    static const std::map<std::string, int> table = [] {
+        std::map<std::string, int> words;
+        const auto add = [&words](int cpu, std::string_view list) {
+            while (!list.empty()) {
+                const std::size_t end = std::min(list.find(' '), list.size());
+                if (end > 0) words.emplace(std::string(list.substr(0, end)), cpu);
+                list.remove_prefix(std::min(end + 1, list.size()));
+            }
+        };
+        add(0,
+            "AAA AAD AAM AAS ADC ADD AND CALL CBW CLC CLD CLI CMC CMP CMPS CMPSB "
+            "CMPSW CWD DAA DAS DEC DIV ESC HLT IDIV IMUL IN INC INT INTO IRET JA "
+            "JAE JB JBE JC JCXZ JE JG JGE JL JLE JMP JNA JNAE JNB JNBE JNC JNE JNG "
+            "JNGE JNL JNLE JNO JNP JNS JNZ JO JP JPE JPO JS JZ LAHF LDS LEA LES "
+            "LOCK LODS LODSB LODSW LOOP LOOPE LOOPNE LOOPNZ LOOPZ MOV MOVS MOVSB "
+            "MOVSW MUL NEG NOP NOT OR OUT POP POPF PUSH PUSHF RCL RCR REP REPE "
+            "REPNE REPNZ REPZ RET RETF RETN ROL ROR SAHF SAL SAR SBB SCAS SCASB "
+            "SCASW SHL SHR STC STD STI STOS STOSB STOSW SUB TEST WAIT XCHG XLAT "
+            "XLATB XOR "
+            "F2XM1 FABS FADD FADDP FBLD FBSTP FCHS FCLEX FCOM FCOMP FCOMPP "
+            "FDECSTP FDISI FDIV FDIVP FDIVR FDIVRP FENI FFREE FIADD FICOM FICOMP "
+            "FIDIV FIDIVR FILD FIMUL FINCSTP FINIT FIST FISTP FISUB FISUBR FLD "
+            "FLD1 FLDCW FLDENV FLDL2E FLDL2T FLDLG2 FLDLN2 FLDPI FLDZ FMUL FMULP "
+            "FNCLEX FNDISI FNENI FNINIT FNOP FNSAVE FNSTCW FNSTENV FNSTSW FPATAN "
+            "FPREM FPTAN FRNDINT FRSTOR FSAVE FSCALE FSQRT FST FSTCW FSTENV FSTP "
+            "FSTSW FSUB FSUBP FSUBR FSUBRP FTST FWAIT FXAM FXCH FXTRACT FYL2X "
+            "FYL2XP1 "
+            "AL AH BL BH CL CH DL DH AX BX CX DX SP BP SI DI CS DS ES SS ST "
+            "BYTE WORD DWORD FWORD QWORD TBYTE NEAR FAR PROC PTR OFFSET SEG TYPE "
+            "SIZE LENGTH MASK WIDTH DUP SHORT THIS HIGH LOW EQ NE LT LE GT GE MOD "
+            "NOTHING");
+        add(186, "BOUND ENTER INS INSB INSW LEAVE OUTS OUTSB OUTSW POPA PUSHA");
+        add(286,
+            "ARPL CLTS LAR LGDT LIDT LLDT LMSW LSL LTR SGDT SIDT SLDT SMSW STR "
+            "VERR VERW FSETPM");
+        add(386,
+            "BSF BSR BT BTC BTR BTS CDQ CMPSD CWDE INSD IRETD JECXZ LFS LGS LSS "
+            "LODSD MOVSD MOVSX MOVZX OUTSD POPAD POPFD PUSHAD PUSHFD SCASD SETA "
+            "SETAE SETB SETBE SETC SETE SETG SETGE SETL SETLE SETNA SETNAE SETNB "
+            "SETNBE SETNC SETNE SETNG SETNGE SETNL SETNLE SETNO SETNP SETNS SETNZ "
+            "SETO SETP SETPE SETPO SETS SETZ SHLD SHRD STOSD "
+            "FCOS FSIN FSINCOS FPREM1 FUCOM FUCOMP FUCOMPP "
+            "FS GS EAX EBX ECX EDX ESP EBP ESI EDI "
+            "CR0 CR2 CR3 DR0 DR1 DR2 DR3 DR6 DR7 TR6 TR7");
+        return words;
+    }();
+    const auto found = table.find(word);
+    return found == table.end() ? -1 : found->second;
+}
+
 struct Operand {
     enum Kind { none, r16, r8, seg, imm, mem, lab } kind = none;
     int reg = 0;          // register number / segment register
@@ -402,7 +458,7 @@ class Assembler {
         try {
             raw = read_file(source.string());
         } catch (const std::exception& error) {
-            return {{}, {error.what()}, {}};
+            return {{}, {error.what()}, {}, {}};
         }
         root_lines_ = split_source(raw);
         for (pass_ = 1; pass_ <= 2 && errors_.empty(); ++pass_) {
@@ -455,6 +511,7 @@ class Assembler {
         MasmResult result;
         result.errors = errors_;
         result.console = console_;
+        result.warnings = warnings_;
         if (errors_.empty()) result.object = emit();
         return result;
     }
@@ -518,7 +575,7 @@ class Assembler {
         current_segment_ = -1;
         segment_stack_.clear();
         proc_far_ = false;
-        proc_far_stack_.clear();
+        open_procs_.clear();
         assumes_[0] = assumes_[1] = assumes_[2] = assumes_[3] = -1;
         assume_group_[0] = assume_group_[1] = assume_group_[2] = assume_group_[3] = 0;
         sticky_assumes_[0] = sticky_assumes_[1] = sticky_assumes_[2] =
@@ -554,6 +611,19 @@ class Assembler {
     void fail(const std::string& message) {
         errors_.push_back(current_line_.empty() ? message
                                                 : message + " | " + current_line_);
+    }
+
+    // A statement naming a symbol with a reserved word still defines it:
+    // MASM only warns (A4016). `MOV RECORD,AL` is a record named MOV with
+    // a field AL, and no instruction at all.
+    void warn_if_reserved(const std::string& name) {
+        const int cpu = reserved_from(name);
+        if (pass_ != 2 || cpu < 0 || (cpu == 186 && !cpu_186_) ||
+            (cpu == 286 && !cpu_286_) || (cpu == 386 && !cpu_386_)) {
+            return;
+        }
+        warnings_.push_back("reserved word used as symbol: " + name + " | " +
+                            current_line_);
     }
 
     // --------------------------------------------------------- statements
@@ -801,6 +871,7 @@ class Assembler {
         }
         if (tokens[at].kind == Token::ident && tokens[at + 1].kind == Token::punct &&
             tokens[at + 1].text == ":") {
+            warn_if_reserved(upper(tokens[at].text));
             define_label(tokens[at].text, false);
             at += 2;
             if (tokens[at].kind == Token::end) return;
@@ -825,6 +896,7 @@ class Assembler {
                 !never_labels.contains(upper(tokens[at].text))) {
                 name_spelling = tokens[at].text;
                 name = upper(name_spelling);
+                if (second != "ENDS" && second != "ENDP") warn_if_reserved(name);
                 ++at;
             }
         } else if (tokens[at].kind == Token::ident && tokens[at + 1].kind == Token::punct &&
@@ -832,6 +904,7 @@ class Assembler {
             // `symbol = expression` -- the redefinable equate.
             name_spelling = tokens[at].text;
             name = upper(name_spelling);
+            warn_if_reserved(name);
             ++at;
         }
 
@@ -1098,6 +1171,7 @@ class Assembler {
             if (op == ".186" || op == ".286" || op == ".286P" || op == ".286C" ||
                 op == ".386" || op == ".386P") {
                 cpu_186_ = true;  // imm-count shifts exist (MSHARD's SHR BX,4)
+                if (op != ".186") cpu_286_ = true;  // reserves LGDT, STR, ...
             }
             if (op == ".386" || op == ".386P") {
                 cpu_386_ = true;  // near conditional jumps (0F 8x) exist
@@ -1287,7 +1361,7 @@ class Assembler {
             return true;
         }
         if (op == "PROC") {
-            proc_far_stack_.push_back(proc_far_);
+            open_procs_.emplace_back(name, proc_far_);
             proc_far_ = !rest.empty() && rest[0].kind == Token::ident &&
                         upper(rest[0].text) == "FAR";
             define_label(name_spelling, proc_far_);
@@ -1296,13 +1370,15 @@ class Assembler {
         if (op == "ENDP") {
             // MASM permits nested PROC blocks. Restore the enclosing
             // procedure's distance after ENDP; at top level a bare RET is
-            // near again (PRINTF's helper after its far proc ends).
-            if (proc_far_stack_.empty()) {
-                proc_far_ = false;
-            } else {
-                proc_far_ = proc_far_stack_.back();
-                proc_far_stack_.pop_back();
+            // near again (PRINTF's helper after its far proc ends). An
+            // ENDP must close the innermost open PROC by name -- else
+            // `MOV ENDP,AX` would silently end the procedure (MASM's A2000).
+            if (open_procs_.empty() || open_procs_.back().first != name) {
+                fail("block nesting error");
+                return true;
             }
+            proc_far_ = open_procs_.back().second;
+            open_procs_.pop_back();
             return true;
         }
         if (op == "EQU" || op == "=") {
@@ -1777,7 +1853,14 @@ class Assembler {
             const std::string type =
                 !rest.empty() && rest[0].kind == Token::ident ? upper(rest[0].text) : "";
             const int size = type == "BYTE" ? 1 : type == "WORD" ? 2 : type == "DWORD" ? 4 : 0;
-            define_label(name_spelling, type == "FAR", size);
+            // MASM's A2003: `MOV LABEL,AX` names no type and defines nothing.
+            static const std::set<std::string> types{"BYTE", "WORD",  "DWORD", "FWORD", "QWORD",
+                                                     "TBYTE", "NEAR", "FAR",   "PROC"};
+            if (types.contains(type) || strucs_.contains(type) || records_.contains(type)) {
+                define_label(name_spelling, type == "FAR", size);
+            } else {
+                fail("unknown type specifier");
+            }
             return true;
         }
         if (op == "COMMENT") {
@@ -4537,6 +4620,20 @@ class Assembler {
         return 0;
     }
 
+    // Adds BX, BP, SI or DI to a 16-bit address; false for any other word.
+    // One base and one index at most: [BX+BP] and [SI+DI] have no encoding
+    // (MASM's A2046 and A2047), so they must never collapse to one register.
+    bool address_register(Operand& operand, const std::string& word) {
+        const bool base = word == "BX" || word == "BP";
+        if (!base && word != "SI" && word != "DI") return false;
+        if (base ? operand.has_base_bx || operand.has_base_bp : operand.has_si || operand.has_di) {
+            fail(base ? "multiple base registers" : "multiple index registers");
+        }
+        (word == "BX" ? operand.has_base_bx : word == "BP" ? operand.has_base_bp
+         : word == "SI" ? operand.has_si : operand.has_di) = true;
+        return true;
+    }
+
     void memory_brackets(Operand& operand, std::vector<Token>& tokens, std::size_t& at) {
         operand.kind = Operand::mem;
         ++at;  // '['
@@ -4544,10 +4641,7 @@ class Assembler {
                tokens[at].kind != Token::end) {
             if (tokens[at].kind == Token::ident) {
                 const std::string word = upper(tokens[at].text);
-                if (word == "BX") { operand.has_base_bx = true; ++at; continue; }
-                if (word == "BP") { operand.has_base_bp = true; ++at; continue; }
-                if (word == "SI") { operand.has_si = true; ++at; continue; }
-                if (word == "DI") { operand.has_di = true; ++at; continue; }
+                if (address_register(operand, word)) { ++at; continue; }
                 if (reg32().contains(word)) {
                     operand.base32 = reg32().at(word);
                     operand.address_wide = true;
@@ -4644,12 +4738,7 @@ class Assembler {
                 tokens[at + 1].kind == Token::ident) {
                 // `[DI.BX]` is [DI+BX] -- a dot before a register adds it
                 // (FCBIO's `MOV WORD PTR ES:[DI.BX],AX`).
-                const std::string reg = upper(tokens[at + 1].text);
-                if (reg == "BX" || reg == "BP" || reg == "SI" || reg == "DI") {
-                    if (reg == "BX") operand.has_base_bx = true;
-                    if (reg == "BP") operand.has_base_bp = true;
-                    if (reg == "SI") operand.has_si = true;
-                    if (reg == "DI") operand.has_di = true;
+                if (address_register(operand, upper(tokens[at + 1].text))) {
                     at += 2;
                     continue;
                 }
@@ -7617,6 +7706,7 @@ class Assembler {
     // from instruction operands (TDATA vs CHKDISK).
     bool data_use_ = false;
     bool cpu_186_ = false;
+    bool cpu_286_ = false;
     bool cpu_386_ = false;
     bool dosseg_ = false;       // .DOSSEG / DOSSEG: emit OMF COMENT class 0x9E
     bool alpha_order_ = false;  // .ALPHA: SEGDEFs sort by name at emission
@@ -7633,6 +7723,7 @@ class Assembler {
     std::set<std::string> forward_labels_;  // relocated by a forward JMP/CALL
     std::set<std::string> defined_this_pass_;  // labels defined in this pass flow
     std::vector<std::string> errors_;
+    std::vector<std::string> warnings_;
     std::vector<std::string> console_;
 
     std::map<std::string, Symbol> symbols_;
@@ -7673,7 +7764,8 @@ class Assembler {
     int current_segment_ = -1;
     std::vector<int> segment_stack_;
     bool proc_far_ = false;
-    std::vector<bool> proc_far_stack_;
+    // Open PROC blocks: name and the enclosing procedure's distance.
+    std::vector<std::pair<std::string, bool>> open_procs_;
     int assumes_[4] = {-1, -1, -1, -1};  // ES CS SS DS -> segment index
     int assume_group_[4] = {0, 0, 0, 0};  // ES CS SS DS -> 1-based GRPDEF
     int sticky_assumes_[4] = {-1, -1, -1, -1};  // last non-NOTHING segment

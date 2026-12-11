@@ -27,6 +27,7 @@ struct MasmResult {
     std::vector<std::uint8_t> object;
     std::vector<std::string> errors;   // empty on success
     std::vector<std::string> console;  // %OUT lines, in pass order
+    std::vector<std::string> warnings;  // assembled anyway, as MASM does
 };
 
 // Assembles `source_spelling` (the path exactly as the command line wrote

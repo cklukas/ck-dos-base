@@ -86,6 +86,9 @@ int main(int argc, char** argv) {
 
     const MasmResult result = masm_assemble(source, options);
     for (const std::string& line : result.console) std::cout << line << "\n";
+    for (const std::string& warning : result.warnings) {
+        std::cerr << "ckmasm: " << source << ": warning: " << warning << "\n";
+    }
     if (!result.errors.empty()) {
         for (const std::string& error : result.errors) {
             std::cerr << "ckmasm: " << source << ": " << error << "\n";
@@ -100,6 +103,8 @@ int main(int argc, char** argv) {
         std::cerr << "ckmasm: cannot write " << path.string() << "\n";
         return 1;
     }
-    if (!terse) std::cout << "  0 Warning Errors\n  0 Severe  Errors\n";
+    if (!terse) {
+        std::cout << "  " << result.warnings.size() << " Warning Errors\n  0 Severe  Errors\n";
+    }
     return 0;
 }

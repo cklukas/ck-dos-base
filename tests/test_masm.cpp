@@ -27,8 +27,8 @@ std::filesystem::path fixture_dir() {
     return dir;
 }
 
-// Writes `source`, assembles it as `name`, and returns the object bytes.
-std::vector<std::uint8_t> assemble(const std::string& name, const std::string& source) {
+// Writes `source` and assembles it as `name`.
+MasmResult assemble_result(const std::string& name, const std::string& source) {
     const std::filesystem::path dir = fixture_dir();
     std::ofstream stream(dir / name, std::ios::binary | std::ios::trunc);
     stream << source;
@@ -37,8 +37,14 @@ std::vector<std::uint8_t> assemble(const std::string& name, const std::string& s
     options.preserve_public_case = true;
     const std::filesystem::path previous = std::filesystem::current_path();
     std::filesystem::current_path(dir);
-    const MasmResult result = masm_assemble(name, options);
+    MasmResult result = masm_assemble(name, options);
     std::filesystem::current_path(previous);
+    return result;
+}
+
+// The object bytes of `source`; any error fails the test.
+std::vector<std::uint8_t> assemble(const std::string& name, const std::string& source) {
+    const MasmResult result = assemble_result(name, source);
     for (const std::string& error : result.errors) {
         throw std::runtime_error("ckmasm: " + error);
     }
@@ -793,4 +799,103 @@ DOSBASE_TEST(masm_encodes_386_mul_div_bsr_shld_shrd) {
                     "660fa5c2"     // shld edx, eax, cl
                     "660facd007"   // shrd eax, edx, 7
                     "660fadd0"});  // shrd eax, edx, cl
+}
+
+DOSBASE_TEST(masm_defines_a_reserved_word_named_by_a_directive_and_warns) {
+    // Real MASM 5.10: a reserved word before a naming directive is still
+    // the name -- `mov record,al` is a record MOV with a field AL and no
+    // instruction, `push dw` a word label without data, `add dw 5` a data
+    // word -- each with A4016 "Reserved word used as symbol". So is a
+    // `mov:` label. ckmasm used to define them without saying so, which
+    // silently lost the instruction the line looked like.
+    const MasmResult result = assemble_result("resword.asm",
+                                              std::string(kPrologue) +
+                                                  "        mov record,al\n"
+                                                  "        push dw\n"
+                                                  "        add dw 5\n"
+                                                  "mov:    nop\n" +
+                                                  kEpilogue);
+    DOSBASE_TEST_EXPECT(result.errors.empty());
+    DOSBASE_TEST_EXPECT_EQ(hex(code_bytes(result.object)), std::string{"050090"});
+    const std::vector<std::string> names{"MOV", "PUSH", "ADD", "MOV"};
+    DOSBASE_TEST_EXPECT_EQ(result.warnings.size(), names.size());
+    for (std::size_t i = 0; i < names.size() && i < result.warnings.size(); ++i) {
+        DOSBASE_TEST_EXPECT(result.warnings[i].rfind(
+                                "reserved word used as symbol: " + names[i] + " |", 0) == 0);
+    }
+}
+
+DOSBASE_TEST(masm_reserves_mnemonics_from_their_cpu_select_on) {
+    // STR is a 286 instruction: a free name under .8086 and .186, a
+    // reserved one from .286 on (real MASM 5.10 warns only there).
+    const std::string body = std::string(kPrologue) + "str     db 0\n" + kEpilogue;
+    DOSBASE_TEST_EXPECT(assemble_result("cpu86.asm", body).warnings.empty());
+    DOSBASE_TEST_EXPECT(assemble_result("cpu186.asm", ".186\n" + body).warnings.empty());
+    DOSBASE_TEST_EXPECT_EQ(assemble_result("cpu286.asm", ".286p\n" + body).warnings.size(),
+                           std::size_t{1});
+}
+
+DOSBASE_TEST(masm_refuses_two_base_or_two_index_registers) {
+    // A 16-bit address takes one base (BX or BP) and one index (SI or DI).
+    // Real MASM 5.10 rejects the rest with A2046/A2047, in every spelling;
+    // ckmasm used to encode [BX+BP] as [BP] and [SI+DI] as [SI].
+    const std::vector<std::pair<std::string, std::string>> cases{
+        {"mov ax,[bx+bp]", "multiple base registers"},
+        {"mov ax,[bp][bx]", "multiple base registers"},
+        {"mov ax,[bx+bx]", "multiple base registers"},
+        {"mov ax,[bx.bp]", "multiple base registers"},
+        {"lea ax,[bx+bp+2]", "multiple base registers"},
+        {"mov ax,bxa[bp]", "multiple base registers"},
+        {"mov [bx+bp],al", "multiple base registers"},
+        {"mov ax,[si+di]", "multiple index registers"},
+        {"mov ax,[di][si]", "multiple index registers"},
+        {"mov ax,[bx+si+di]", "multiple index registers"}};
+    for (const auto& [line, message] : cases) {
+        const MasmResult result = assemble_result(
+            "twobase.asm", "bxa equ [bx]\n" + std::string(kPrologue) + "        " + line +
+                               "\n" + kEpilogue);
+        DOSBASE_TEST_EXPECT(!result.errors.empty());
+        DOSBASE_TEST_EXPECT(!result.errors.empty() &&
+                            result.errors.front().rfind(message + " |", 0) == 0);
+    }
+    // Any one base with any one index, in either order (MASM's bytes).
+    const auto object = assemble("onebase.asm", std::string(kPrologue) +
+                                                    "        mov ax,[bx+si]\n"
+                                                    "        mov ax,[bp+di+2]\n"
+                                                    "        mov ax,[di][bx]\n"
+                                                    "        mov ax,[si][bp]\n" +
+                                                    kEpilogue);
+    DOSBASE_TEST_EXPECT_EQ(hex(code_bytes(object)), std::string{"8b008b43028b018b02"});
+}
+
+DOSBASE_TEST(masm_refuses_a_label_or_endp_that_names_nothing) {
+    // Real MASM 5.10: `mov label,ax` is LABEL with an unknown type (A2003)
+    // and `mov endp,ax` does not close the open procedure START (A2000).
+    // ckmasm used to accept both without a byte or a word. Every real
+    // LABEL type still works, a STRUC's and a RECORD's name included.
+    const std::vector<std::pair<std::string, std::string>> cases{
+        {"        mov label,ax\n", "unknown type specifier"},
+        {"x       label\n", "unknown type specifier"},
+        {"        mov endp,ax\n", "block nesting error"}};
+    for (const auto& [line, message] : cases) {
+        const MasmResult result =
+            assemble_result("noname.asm", std::string(kPrologue) + line + kEpilogue);
+        DOSBASE_TEST_EXPECT(!result.errors.empty() &&
+                            result.errors.front().rfind(message + " |", 0) == 0);
+    }
+    const auto object = assemble("labels.asm",
+                                 "foo struc\n"
+                                 "f1 db ?\n"
+                                 "foo ends\n"
+                                 "myrec record ra:4,rb:4\n"
+                                 "code segment byte public 'code'\n"
+                                 "        assume cs:code\n"
+                                 "a label foo\n"
+                                 "b label myrec\n"
+                                 "c label fword\n"
+                                 "d label proc\n"
+                                 "        nop\n"
+                                 "code ends\n"
+                                 "        end\n");
+    DOSBASE_TEST_EXPECT_EQ(hex(code_bytes(object)), std::string{"90"});
 }
