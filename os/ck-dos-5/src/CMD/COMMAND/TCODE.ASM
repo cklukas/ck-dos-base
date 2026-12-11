@@ -359,9 +359,21 @@ REGCOM:
 
 	PUSH	CS
 	POP	DS				; Need local segment to point to buffer
+	PUSH	ES				; DOSKEY reads the command line
+	MOV	AX,4800h			;  when it is resident, as with
+	INT	2Fh				;  MS-DOS 5's COMMAND.COM (the
+	POP	ES				;  check returns its segment in ES)
 	MOV	DX,OFFSET TRANGROUP:UCOMBUF
+	OR	AL,AL
+	JZ	READ_BY_DOS
+	MOV	AX,4810h
+	INT	2Fh
+	OR	AX,AX
+	JZ	GOT_COMMAND
+READ_BY_DOS:
 	MOV	AH,STD_CON_STRING_INPUT
 	INT	int_command			; Get a command
+GOT_COMMAND:
 	MOV	CL,[UCOMBUF]
 	XOR	CH,CH
 	ADD	CX,3

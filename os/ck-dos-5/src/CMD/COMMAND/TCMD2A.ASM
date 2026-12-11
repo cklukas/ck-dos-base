@@ -87,7 +87,8 @@ assume	ds:trangroup,es:trangroup
 VERSION:
 	call	crlf2
 	call	print_version
-	jmp	crlf2
+	call	crlf2			; MS-DOS 5 leaves a blank line
+	jmp	crlf2			;  after the version
 
 print_version:
 	mov	ah,Get_version

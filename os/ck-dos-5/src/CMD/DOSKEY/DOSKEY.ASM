@@ -6,8 +6,9 @@
 ; Implements:
 ;   - Dual-mode host multiplex fast path (INT 2Fh AX=0D700h / AX=0D701h, BX=1)
 ;   - INT 2Fh AX=4800h (installation check -> AL=0FFh, BX=0500h, ES=resident seg)
-;   - INT 2Fh AX=4810h (read line with history recall and macro expansion)
-;   - INT 21h AH=0Ah   (buffered console input line editor + history + macros)
+;   - INT 2Fh AX=4810h (COMMAND.COM's command line: edited with history
+;                       recall and macros from the keyboard; read by DOS and
+;                       still recorded when standard input is redirected)
 ;   - Switches: /?, /REINSTALL, /BUFSIZE=n, /MACROS (/M), /HISTORY (/H),
 ;               /INSERT, /OVERSTRIKE, and macro definitions NAME=[TEXT]
 
@@ -69,12 +70,10 @@ STANDALONE_ENTRY:
 ; ===========================================================================
 
 RES_SIG         DW      4B44h           ; 'DK' signature at resident offset
-OLD_INT21       DD      0
 OLD_INT2F       DD      0
 
 DEF_INSERT      DB      1               ; 1 = insert, 0 = overstrike
 CUR_INSERT      DB      1
-IN_EDIT_BUSY    DB      0               ; re-entrancy guard
 
 HIST_CAP        DW      512             ; history buffer capacity (bytes)
 HIST_USED       DW      0               ; bytes currently stored in HIST_BUF
@@ -112,49 +111,76 @@ I2F_CHECK:
 
 I2F_READLINE:
         STI
-        CALL    DO_BUFFERED_EDIT
+        PUSH    BX
+        CALL    READ_COMMAND_LINE
+        POP     BX
         XOR     AX,AX
         IRET
 NEW_INT2F       ENDP
 
 ; ---------------------------------------------------------------------------
-; INT 21h Handler (intercepts AH=0Ah when STDIN is console char device)
+; READ_COMMAND_LINE: DS:DX -> DOS 0Ah buffer. Only COMMAND.COM asks, through
+; INT 2Fh AX=4810h; a program's own INT 21h AH=0Ah is DOS's, as under MS-DOS 5.
+; Redirected standard input is read by DOS, and its lines still join the
+; history, as MS-DOS 5's do.
 ; ---------------------------------------------------------------------------
-NEW_INT21       PROC    FAR
-        CMP     AH,0Ah
-        JE      I21_CHK_0A
-I21_CHAIN:
-        JMP     DWORD PTR CS:[OLD_INT21]
-
-I21_CHK_0A:
-        CMP     BYTE PTR CS:[IN_EDIT_BUSY],0
-        JNE     I21_CHAIN
-
-        ; Verify handle 0 is console device (IOCTL AX=4400h, BX=0 -> DX bit 7 & bit 0)
-        PUSH    AX
-        PUSH    BX
+READ_COMMAND_LINE PROC NEAR
+        CMP     BYTE PTR CS:[PEND_LEN],0
+        JNE     RCL_EDIT                ; a macro's next part is waiting
         PUSH    DX
         MOV     AX,4400h
         XOR     BX,BX
-        PUSHF
-        CALL    DWORD PTR CS:[OLD_INT21]
-        JC      I21_NOT_CON
-        AND     DX,0081h
-        CMP     DX,0081h
-        JNE     I21_NOT_CON
+        INT     21h                     ; DX bit 7: device, bit 0: console input
+        MOV     AX,DX
         POP     DX
-        POP     BX
-        POP     AX
-        STI
-        CALL    DO_BUFFERED_EDIT
-        IRET
+        JC      RCL_REDIRECTED
+        AND     AL,81h
+        CMP     AL,81h
+        JNE     RCL_REDIRECTED
+RCL_EDIT:
+        JMP     DO_BUFFERED_EDIT
 
-I21_NOT_CON:
-        POP     DX
-        POP     BX
-        POP     AX
-        JMP     DWORD PTR CS:[OLD_INT21]
-NEW_INT21       ENDP
+RCL_REDIRECTED:
+        MOV     AH,0Ah
+        INT     21h
+        PUSH    CX
+        PUSH    SI
+        PUSH    DI
+        PUSH    DS
+        PUSH    ES
+        MOV     SI,DX
+        MOV     CL,[SI+1]
+        XOR     CH,CH
+        ADD     SI,2
+        PUSH    CS
+        POP     ES
+        MOV     DI,OFFSET WORK_LINE
+        REP     MOVSB
+        MOV     BYTE PTR ES:[DI],0
+        PUSH    CS
+        POP     DS
+        ASSUME  DS:CODE
+        MOV     CX,DI
+        SUB     CX,OFFSET WORK_LINE     ; CL = line length
+        JCXZ    RCL_DONE
+        CALL    APPEND_HISTORY
+        CALL    TRY_EXPAND_MACRO
+        JNC     RCL_DONE
+        CALL    QUEUE_EXPANSION
+        MOV     BX,SP
+        MOV     ES,SS:[BX+2]            ; the caller's DS: its buffer
+        MOV     DI,DX
+        MOV     BYTE PTR ES:[DI+1],0
+        MOV     BYTE PTR ES:[DI+2],0Dh
+RCL_DONE:
+        ASSUME  DS:NOTHING
+        POP     ES
+        POP     DS
+        POP     DI
+        POP     SI
+        POP     CX
+        RET
+READ_COMMAND_LINE ENDP
 
 ; ---------------------------------------------------------------------------
 ; DO_BUFFERED_EDIT: DS:DX -> DOS 0Ah buffer [max_len, actual_len, data...]
@@ -170,7 +196,6 @@ DO_BUFFERED_EDIT PROC   NEAR
         PUSH    DS
         PUSH    ES
 
-        MOV     BYTE PTR CS:[IN_EDIT_BUSY],1
         CLD
 
         ; Save caller buffer pointer DS:DX in ES_USER / BP
@@ -484,13 +509,11 @@ EK_LH_CP:
         JMP     EK_LH_CP
 
 EK_F7:
+        ; The typed text goes and the list follows; the empty line handed
+        ; back makes COMMAND.COM prompt again below it, as under MS-DOS 5.
         CALL    CLEAR_SCREEN_LINE
-        MOV     AL,0Dh
-        CALL    CON_PUTC
-        MOV     AL,0Ah
-        CALL    CON_PUTC
         CALL    PRINT_NUMBERED_HIST
-        JMP     ED_KEY_LOOP
+        JMP     ED_FINISH_EMPTY
 
 EK_F8:
         ; Search backwards from HIST_IDX for entry matching WORK_LINE[0..CH-1]
@@ -558,10 +581,7 @@ ED_ECHO_CR:
         CALL    TRY_EXPAND_MACRO
         JNC     ED_USE_WORK
 
-        ; Macro matched! EXP_LINE holds expanded text (possibly with CR from $T)
-        MOV     SI,OFFSET EXP_LINE
-        CALL    STORE_WITH_CHAIN
-        JMP     DBE_EXIT
+        CALL    QUEUE_EXPANSION
 
 ED_FINISH_EMPTY:
         XOR     CL,CL
@@ -584,7 +604,6 @@ DBE_DONE_RAW:
         MOV     BYTE PTR DS:[BP+2],0Dh
 
 DBE_EXIT:
-        MOV     BYTE PTR CS:[IN_EDIT_BUSY],0
         POP     ES
         POP     DS
         POP     BP
@@ -754,28 +773,6 @@ APPEND_HISTORY  PROC    NEAR
         RET
 AH_CAP_OK:
 
-        ; Skip duplicate if identical to most recent entry
-        CMP     WORD PTR [HIST_USED],0
-        JE      AH_ENSURE_ROOM
-        MOV     SI,[HIST_USED]
-        CALL    PREV_HIST_ENTRY
-        ADD     SI,[HIST_OFS]
-        MOV     DI,OFFSET WORK_LINE
-        PUSH    CX
-        XOR     CH,CH
-        INC     CX                      ; compare CL chars + NUL!
-AH_DUP_LP:
-        MOV     BL,[SI]
-        CMP     BL,[DI]
-        JNE     AH_NOT_DUP
-        INC     SI
-        INC     DI
-        LOOP    AH_DUP_LP
-        POP     CX
-        JMP     AH_SET_END        ; identical to last command -> keep as-is
-AH_NOT_DUP:
-        POP     CX
-
 AH_ENSURE_ROOM:
         MOV     BX,[HIST_USED]
         ADD     BX,AX
@@ -830,11 +827,16 @@ AH_RET:
 APPEND_HISTORY  ENDP
 
 PRINT_NUMBERED_HIST PROC NEAR
+        ; Each entry on a new line, the last one left unterminated
         XOR     SI,SI
         MOV     BX,1                    ; 1-based line number
 PNH_LP:
         CMP     SI,[HIST_USED]
         JAE     PNH_DONE
+        MOV     AL,0Dh
+        CALL    CON_PUTC
+        MOV     AL,0Ah
+        CALL    CON_PUTC
         ; Print BX in decimal + ": "
         MOV     AX,BX
         CALL    CON_PRINT_UINT
@@ -850,14 +852,10 @@ PNH_CH:
         POP     BX
         INC     SI
         OR      AL,AL
-        JZ      PNH_NL
+        JZ      PNH_NEXT
         CALL    CON_PUTC
         JMP     PNH_CH
-PNH_NL:
-        MOV     AL,0Dh
-        CALL    CON_PUTC
-        MOV     AL,0Ah
-        CALL    CON_PUTC
+PNH_NEXT:
         INC     BX
         JMP     PNH_LP
 PNH_DONE:
@@ -1145,48 +1143,29 @@ TEM_EB_DONE:
 TRY_EXPAND_MACRO ENDP
 
 ; Copies first command from DS:SI (up to 0Dh or NUL) into ES:BP, queues any tail after 0Dh into PEND_BUF
-STORE_WITH_CHAIN PROC   NEAR
-        XOR     CL,CL
-        MOV     BX,BP
-        ADD     BX,2
-SWC_LP:
-        LODSB
-        OR      AL,AL
-        JZ      SWC_NO_MORE
-        CMP     AL,0Dh
-        JE      SWC_QUEUE_REST
-        CMP     CL,DL
-        JAE     SWC_LP
-        MOV     ES:[BX],AL
-        INC     BX
-        INC     CL
-        JMP     SWC_LP
-
-SWC_NO_MORE:
-        MOV     BYTE PTR [PEND_LEN],0
-        JMP     SWC_FIN
-
-SWC_QUEUE_REST:
+QUEUE_EXPANSION PROC    NEAR
+        ; EXP_LINE (ASCIIZ, $T parts split by CR) becomes the pending
+        ; command. Its caller hands COMMAND.COM an empty line, which prompts
+        ; again; each part then arrives echoed at its own prompt, as under
+        ; MS-DOS 5.
+        MOV     SI,OFFSET EXP_LINE
         MOV     DI,OFFSET PEND_BUF
         XOR     CH,CH
-SWC_Q_LP:
+QE_LP:
         LODSB
-        MOV     [DI],AL
         OR      AL,AL
-        JZ      SWC_Q_DONE
+        JZ      QE_DONE
+        CMP     CH,126
+        JAE     QE_DONE
+        MOV     [DI],AL
         INC     DI
         INC     CH
-        CMP     CH,126
-        JB      SWC_Q_LP
+        JMP     QE_LP
+QE_DONE:
         MOV     BYTE PTR [DI],0
-SWC_Q_DONE:
         MOV     [PEND_LEN],CH
-
-SWC_FIN:
-        MOV     ES:[BP+1],CL
-        MOV     BYTE PTR ES:[BX],0Dh
         RET
-STORE_WITH_CHAIN ENDP
+QUEUE_EXPANSION ENDP
 
 DEQUEUE_AND_RETURN PROC NEAR
         ; Echo queued command so user sees it on console, then return first segment
@@ -1368,20 +1347,11 @@ INSTALL_TSR_NOW:
         MOV     WORD PTR DS:[002Ch],0
 
 TSR_HOOK_VECS:
-        ; Save and hook INT 21h and INT 2Fh
-        MOV     AX,3521h
-        INT     21h
-        MOV     WORD PTR [OLD_INT21],BX
-        MOV     WORD PTR [OLD_INT21+2],ES
-
+        ; Save and hook INT 2Fh
         MOV     AX,352Fh
         INT     21h
         MOV     WORD PTR [OLD_INT2F],BX
         MOV     WORD PTR [OLD_INT2F+2],ES
-
-        MOV     DX,OFFSET NEW_INT21
-        MOV     AX,2521h
-        INT     21h
 
         MOV     DX,OFFSET NEW_INT2F
         MOV     AX,252Fh
