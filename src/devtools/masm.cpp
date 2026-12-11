@@ -553,6 +553,7 @@ class Assembler {
                 segment.fixups.clear();
             }
             emit_sequence_ = 0;
+            wide_records_from_ = 0;
         }
         // note_fixup is a no-op in pass 1 and leaves the hint set, so a
         // stale frame must not leak into pass 2's first fixup (TBATCH's
@@ -637,16 +638,38 @@ class Assembler {
         if (pass_ == 2) warnings_.push_back(message + " | " + current_line_);
     }
 
-    // RET's pop count, INT's vector and ENTER's frame size are numbers
-    // fixed at assembly time; a register, label or relocatable value is
-    // A2042. Pass 1 cannot tell yet: a forward EQU still reads as a label.
-    bool constant_operand(const Operand& operand) {
-        if (pass_ == 1 || (operand.kind == Operand::imm && operand.fixup_loc == 0 &&
-                           operand.fixup_group == 0)) {
+    // RET's pop count, INT's vector and ENTER's operands are numbers, but
+    // MASM 5.10 also takes an address for one: `RETF OFFSET X` is CA with an
+    // offset fixup, and a code label without OFFSET counts as its offset
+    // with A4057. A segment or group (`RETF SEG X`, `RETF CODE`) reads as
+    // 0. A variable, register or memory operand is A2042, and so is an
+    // address that is not a plain offset (`OFFSET X*2`). Pass 1 cannot tell
+    // a forward label yet: it, like a forward EQU, reserves the counted form.
+    bool count_operand(Operand& operand) {
+        if (operand.kind == Operand::lab && operand.size == 0 && !operand.size_explicit &&
+            (operand.fixup_segment > 0 || operand.fixup_extern > 0)) {
+            warn("illegal size for operand");
+            operand.kind = Operand::imm;
+            operand.fixup_loc = 1;
+            operand.forward_const = operand.forward_ref;
+        }
+        if (operand.kind == Operand::imm &&
+            (operand.fixup_loc == 2 || operand.fixup_group > 0)) {
+            operand.value = 0;
+            operand.fixup_loc = 0;
+            operand.fixup_group = 0;
+        }
+        if (pass_ == 1 || (operand.kind == Operand::imm && operand.fixup_loc <= 1)) {
             return true;
         }
         fail("constant expected");
         return false;
+    }
+
+    // A count word: an offset fixup carries the address, the data word 0.
+    void emit_count(const Operand& count) {
+        operand_fixup(count);
+        emit_word(static_cast<std::uint16_t>(count.fixup_loc != 0 ? 0 : count.value));
     }
 
     // A forward-referenced constant keeps the form pass 1 had to reserve
@@ -1923,6 +1946,19 @@ class Assembler {
         }
         if (op == "END") {
             ended_ = true;
+            // MASM 5.10 counts each segment, procedure and conditional still
+            // open at END as a severe error, listing them by name under "Open
+            // segments:" and "Open procedures:". A STRUC left open is not
+            // reported.
+            std::vector<int> open_segments = segment_stack_;
+            open_segments.push_back(current_segment_);
+            for (const int open : open_segments) {
+                if (open >= 0) fail("open segments: " + segments_[static_cast<std::size_t>(open)].name);
+            }
+            for (const auto& [proc, far] : open_procs_) fail("open procedures: " + proc);
+            if (!conditionals_.empty()) {
+                fail("number of open conditionals: " + std::to_string(conditionals_.size()));
+            }
             // `END label` names the program entry point; the MODEND record
             // then carries a start address and the main-module flag.
             if (!rest.empty() && rest[0].kind == Token::ident) {
@@ -2303,9 +2339,10 @@ class Assembler {
     // ----------------------------------------------------------- segments
     Segment& segment() { return segments_[static_cast<std::size_t>(current_segment_)]; }
 
+    // A segment opened under .386 is USE32 unless it says USE16 (MASM 5.10:
+    // MEMM's `ABS0 segment at 0000h`, and any segment after .386).
     static bool segment_uses_32(const Segment& segment) {
-        return segment.use_attr == 1 ||
-               (segment.absolute && segment.use_attr == -1 && segment.decl_386);
+        return segment.use_attr == 1 || (segment.use_attr == -1 && segment.decl_386);
     }
 
     bool segment_uses_32(int one_based) const {
@@ -2314,8 +2351,78 @@ class Assembler {
                segment_uses_32(segments_[static_cast<std::size_t>(one_based) - 1]);
     }
 
+    // A SEGMENT statement's attributes, in any order, as MASM 5.10 reads
+    // them: one align (BYTE WORD DWORD PARA PAGE), one combine (PUBLIC
+    // STACK COMMON MEMORY, or AT frame, which ends the list), one USE16 or
+    // USE32 (under .386 only) and one 'class'. A second of a kind is A2024,
+    // an unknown word (or USE before .386) A2025, and anything else, a
+    // number or a comma, A2105.
+    struct SegmentAttributes {
+        int align = 0;      // 0 absent
+        int combine = -1;   // -1 absent
+        int use = -1;       // -1 absent, 0 USE16, 1 USE32
+        bool has_class = false;
+        std::string cls;
+        bool absolute = false;
+        std::uint16_t frame = 0;
+    };
+
+    SegmentAttributes segment_attributes(const std::vector<Token>& rest) {
+        static const std::map<std::string, int> aligns{
+            {"BYTE", 1}, {"WORD", 2}, {"PARA", 3}, {"PAGE", 4}, {"DWORD", 5}};
+        static const std::map<std::string, int> combines{
+            {"MEMORY", 1}, {"PUBLIC", 2}, {"STACK", 5}, {"COMMON", 6}};
+        SegmentAttributes attributes;
+        bool changed = false;
+        for (std::size_t i = 0; i < rest.size() && rest[i].kind != Token::end; ++i) {
+            const Token& token = rest[i];
+            if (token.kind == Token::str) {
+                changed |= attributes.has_class;
+                attributes.has_class = true;
+                attributes.cls = upper(token.text);
+                continue;
+            }
+            if (token.kind != Token::ident) {
+                fail("expected: align, combine, or 'class'");
+                return {};
+            }
+            const std::string word = upper(token.text);
+            if (const auto align = aligns.find(word); align != aligns.end()) {
+                changed |= attributes.align != 0;
+                attributes.align = align->second;
+            } else if (const auto combine = combines.find(word); combine != combines.end()) {
+                changed |= attributes.combine != -1;
+                attributes.combine = combine->second;
+            } else if ((word == "USE16" || word == "USE32") && cpu_386_) {
+                changed |= attributes.use != -1;
+                attributes.use = word == "USE32" ? 1 : 0;
+            } else if (word == "AT") {
+                // `SEGMENT AT frame`: an absolute segment -- align 0, the
+                // frame in the SEGDEF (ATTRIBA's `psp segment at 0`); MASM
+                // takes a missing frame as 0.
+                changed |= attributes.combine != -1;
+                attributes.combine = 0;
+                attributes.absolute = true;
+                std::vector<Token> expr(rest.begin() + static_cast<long>(i) + 1, rest.end());
+                if (!expr.empty() && expr.front().kind != Token::end) {
+                    attributes.frame = static_cast<std::uint16_t>(expression(expr).value);
+                }
+                break;
+            } else {
+                fail("improper align/combine type");
+                return {};
+            }
+        }
+        if (changed) {
+            fail("segment parameters are changed");
+            return {};
+        }
+        return attributes;
+    }
+
     void open_segment(const std::string& name, const std::vector<Token>& rest) {
         segment_stack_.push_back(current_segment_);
+        const SegmentAttributes attributes = segment_attributes(rest);
         for (std::size_t i = 0; i < segments_.size(); ++i) {
             if (segments_[i].name == name) {
                 current_segment_ = static_cast<int>(i);
@@ -2327,24 +2434,17 @@ class Assembler {
                 // 'CODE'`, and the SEGDEF carries the later combine and
                 // class. Attributes absent from the reopen keep their
                 // stored values.
-                for (const Token& token : rest) {
-                    if (token.kind == Token::str) {
-                        segments_[i].cls = upper(token.text);
-                        name_insertions_.push_back(segments_[i].cls);
-                        continue;
-                    }
-                    if (token.kind != Token::ident) continue;
-                    const std::string word = upper(token.text);
-                    if (word == "BYTE") segments_[i].align = 1;
-                    else if (word == "WORD") segments_[i].align = 2;
-                    else if (word == "PARA") segments_[i].align = 3;
-                    else if (word == "PAGE") segments_[i].align = 4;
-                    else if (word == "USE16") segments_[i].use_attr = 0;
-                    else if (word == "USE32") segments_[i].use_attr = 1;
-                    else if (word == "PUBLIC") segments_[i].combine = 2;
-                    else if (word == "COMMON") segments_[i].combine = 6;
-                    else if (word == "STACK") segments_[i].combine = 5;
+                Segment& segment = segments_[i];
+                if (attributes.has_class) {
+                    segment.cls = attributes.cls;
+                    name_insertions_.push_back(segment.cls);
                 }
+                if (attributes.align != 0) segment.align = attributes.align;
+                if (attributes.use != -1) segment.use_attr = attributes.use;
+                if (attributes.combine != -1 && !attributes.absolute) {
+                    segment.combine = attributes.combine;
+                }
+                note_wide_records();
                 return;
             }
         }
@@ -2355,38 +2455,26 @@ class Assembler {
         Segment fresh;
         fresh.name = name;
         fresh.decl_386 = cpu_386_;
-        for (std::size_t i = 0; i < rest.size(); ++i) {
-            const Token& token = rest[i];
-            if (token.kind == Token::ident) {
-                const std::string word = upper(token.text);
-                if (word == "BYTE") fresh.align = 1;
-                else if (word == "WORD") fresh.align = 2;
-                else if (word == "PARA") fresh.align = 3;
-                else if (word == "PAGE") fresh.align = 4;
-                else if (word == "USE16") fresh.use_attr = 0;
-                else if (word == "USE32") fresh.use_attr = 1;
-                else if (word == "PUBLIC") fresh.combine = 2;
-                else if (word == "COMMON") fresh.combine = 6;
-                else if (word == "STACK") fresh.combine = 5;
-                else if (word == "AT") {
-                    // `SEGMENT AT frame`: an absolute segment -- align 0,
-                    // the frame in the SEGDEF (ATTRIBA's `psp segment at 0`).
-                    fresh.combine = 0;
-                    fresh.absolute = true;
-                    std::vector<Token> expr(rest.begin() + static_cast<long>(i) + 1,
-                                            rest.end());
-                    fresh.frame = static_cast<std::uint16_t>(expression(expr).value);
-                    break;
-                }
-            } else if (token.kind == Token::str) {
-                fresh.cls = upper(token.text);
-            }
-        }
+        fresh.cls = attributes.cls;
+        if (attributes.align != 0) fresh.align = attributes.align;
+        if (attributes.combine != -1) fresh.combine = attributes.combine;
+        fresh.use_attr = attributes.use;
+        fresh.absolute = attributes.absolute;
+        fresh.frame = attributes.frame;
         if (!fresh.name.empty()) name_insertions_.push_back(fresh.name);
         if (!fresh.cls.empty()) name_insertions_.push_back(fresh.cls);
         segments_.push_back(std::move(fresh));
         current_segment_ = static_cast<int>(segments_.size() - 1);
         segments_order_.push_back(current_segment_);
+        note_wide_records();
+    }
+
+    void note_wide_records() {
+        const Segment& opened = segment();
+        if (pass_ == 2 && wide_records_from_ == 0 && !opened.absolute &&
+            segment_uses_32(opened)) {
+            wide_records_from_ = emit_sequence_ + 1;
+        }
     }
 
     // ------------------------------------------------------------- strucs
@@ -5824,16 +5912,21 @@ class Assembler {
             const bool far = op == "RETF" || (op == "RET" && proc_far_);
             warn_extra_operands(operands, 1);
             if (operands.empty()) return emit_byte(far ? 0xCB : 0xC3);
-            const Operand& count = operands[0];
-            if (!constant_operand(count)) return;
+            Operand& count = operands[0];
+            if (!count_operand(count)) return;
             if (pass_ == 2 && (count.value > 0xFFFF || count.value < -0xFFFF)) {
                 return fail("division by 0 or overflow");
             }
-            if (count.value == 0 && !sized_before_known(count)) {
+            // An address of offset 0 is the bare form too, its fixup
+            // dropped: MASM 5.10 writes `RETF OFFSET X` at offset 0 as CB.
+            // Pass 1 reads a forward count as 0 as well, so the counted form
+            // pass 2 then writes is a phase error at the next label, as in
+            // MASM (`RET FWD` before `FWD EQU 4`, or a forward label).
+            if (count.value == 0 && (pass_ == 1 || !sized_before_known(count))) {
                 return emit_byte(far ? 0xCB : 0xC3);
             }
             emit_byte(far ? 0xCA : 0xC2);
-            emit_word(static_cast<std::uint16_t>(count.value));
+            emit_count(count);
             return;
         }
         if (cpu_186_ && op == "LEAVE") {
@@ -5843,13 +5936,17 @@ class Assembler {
         if (cpu_186_ && op == "ENTER") {  // C8 iw ib: frame size, nesting level
             if (operands.size() < 2) return fail("expected: comma");
             warn_extra_operands(operands, 2);
-            if (!constant_operand(operands[0]) || !constant_operand(operands[1])) return;
+            if (!count_operand(operands[0]) || !count_operand(operands[1])) return;
+            // MASM 5.10 takes an address for the level too, but patches it
+            // with a 16-bit fixup that runs into the next byte; ckmasm
+            // refuses it.
+            if (operands[1].fixup_loc != 0) return fail("constant expected");
             if (pass_ == 2 && (operands[0].value > 0xFFFF || operands[0].value < -0xFFFF)) {
                 return fail("division by 0 or overflow");
             }
             // MASM 5.10 truncates the level without a word (`ENTER 8,256`).
             emit_byte(0xC8);
-            emit_word(static_cast<std::uint16_t>(operands[0].value));
+            emit_count(operands[0]);
             emit_byte(static_cast<std::uint8_t>(operands[1].value));
             return;
         }
@@ -5997,7 +6094,9 @@ class Assembler {
             if (operands.empty()) {
                 warn("missing data; zero assumed");
             } else {
-                if (!constant_operand(operands[0])) return;
+                // An address gives its offset alone: MASM 5.10 writes `INT
+                // OFFSET X` as CD with X's offset and no fixup.
+                if (!count_operand(operands[0])) return;
                 vector = std::labs(operands[0].value);
                 known = !sized_before_known(operands[0]);
                 if (pass_ == 2 && vector > 0xFF) return fail("value out of range");
@@ -7239,7 +7338,9 @@ class Assembler {
         const auto mapseg = [&seg_renumber](std::size_t index) {
             return index == 0 ? std::size_t{0} : seg_renumber[index];
         };
-        {
+        // A module that names nothing (no segment or group) has no LNAMES
+        // at all in MASM 5.10, not one holding only the empty name.
+        if (lnames.size() > 1) {
             std::vector<std::uint8_t> body;
             for (const std::string& name : lnames) {
                 body.push_back(static_cast<std::uint8_t>(name.size()));
@@ -7252,17 +7353,13 @@ class Assembler {
             const std::size_t i = seg_order[pos];
             const Segment& segment = segments_[i];
             std::vector<std::uint8_t> body;
-            // An absolute segment defaults to USE32 when .386 was active at its
-            // declaration (MEMM's `ABS0 segment at 0000h` -- acbp 01), but an
-            // explicit USE16 keeps it 16-bit (OEMPROC's `DIAGSEG segment use16
-            // at 0`), as does a 16-bit assembly (ATTRIBA's `psp segment at 0`).
-            const bool use32 = segment_uses_32(segment);
-            const std::uint8_t acbp =
-                segment.absolute
-                    ? static_cast<std::uint8_t>(use32 ? 0x01 : 0x00)
-                    : static_cast<std::uint8_t>((segment.align << 5) |
-                                                (segment.combine << 2));
-            body.push_back(acbp);
+            // P (bit 0) marks a USE32 segment: MEMM's `ABS0 segment at
+            // 0000h` after .386 is acbp 01, while an explicit USE16 keeps it
+            // 16-bit (OEMPROC's `DIAGSEG segment use16 at 0`), as does a
+            // 16-bit assembly (ATTRIBA's `psp segment at 0`).
+            const int align = segment.absolute ? 0 : segment.align;
+            body.push_back(static_cast<std::uint8_t>((align << 5) | (segment.combine << 2) |
+                                                     (segment_uses_32(segment) ? 1 : 0)));
             if (segment.absolute) {
                 // Align 0: a frame number and an offset byte precede the
                 // length (ATTRIBA's PSP at frame 0).
@@ -7612,7 +7709,7 @@ class Assembler {
                         for (const Segment::Fixup& fixup : run.lidata_fixups) {
                             append_fixup(fixup, fixupp, fixup.location);
                         }
-                        records.push_back(make(0x9C, std::move(fixupp)));
+                        records.push_back(make(use32 ? 0x9D : 0x9C, std::move(fixupp)));
                     }
                     continue;
                 }
@@ -7652,7 +7749,7 @@ class Assembler {
                         for (const Segment::Fixup& fixup : run.lidata_fixups) {
                             append_fixup(fixup, fixupp, fixup.location);
                         }
-                        records.push_back(make(0x9C, std::move(fixupp)));
+                        records.push_back(make(use32 ? 0x9D : 0x9C, std::move(fixupp)));
                     }
                     continue;
                 }
@@ -7722,12 +7819,17 @@ class Assembler {
                     std::vector<std::uint8_t> body;
                     push_index(body, mapseg(i + 1));
                     const std::size_t where = run.start + offset;
+                    const bool wide_record =
+                        wide_records_from_ != 0 && run.sequence >= wide_records_from_;
                     body.push_back(static_cast<std::uint8_t>(where & 0xFF));
                     body.push_back(static_cast<std::uint8_t>(where >> 8));
+                    if (wide_record) body.insert(body.end(), 2, 0x00);
                     body.insert(body.end(), run.bytes.begin() + static_cast<long>(offset),
                                 run.bytes.begin() + static_cast<long>(offset + chunk));
-                    records.push_back(make(0xA0, std::move(body)));
-                    if (!fixupp.empty()) records.push_back(make(0x9C, std::move(fixupp)));
+                    records.push_back(make(wide_record ? 0xA1 : 0xA0, std::move(body)));
+                    if (!fixupp.empty()) {
+                        records.push_back(make(use32 ? 0x9D : 0x9C, std::move(fixupp)));
+                    }
                     offset += chunk;
                 }
             }
@@ -7806,6 +7908,10 @@ class Assembler {
     // way MASM streams them (source order), and marks a run stale once a
     // different segment emitted after it.
     std::uint32_t emit_sequence_ = 0;
+    // MASM 5.10 writes every LEDATA as the 32-bit A1 from the point a
+    // non-absolute USE32 segment opens: the run sequence that starts it, or
+    // 0 while the module has none.
+    std::uint32_t wide_records_from_ = 0;
     bool ended_ = false;
     std::string end_start_label_;  // entry label from `END label`, if any
     std::set<std::string> forward_labels_;  // relocated by a forward JMP/CALL

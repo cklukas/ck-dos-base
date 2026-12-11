@@ -1055,3 +1055,249 @@ DOSBASE_TEST(masm_knows_enter_and_leave_only_from_186_on) {
         DOSBASE_TEST_EXPECT(!result.errors.empty());
     }
 }
+
+DOSBASE_TEST(masm_takes_an_address_as_a_ret_count_like_masm) {
+    // The whole object is real MASM 5.10's for this source. An OFFSET count
+    // is CA/C2 with the data word 0 and the offset in an offset16 fixup,
+    // framed by the target's segment even under ASSUME DS:DGROUP, by the
+    // group or segment an `OFFSET name:x` names, and by the external for an
+    // external target. A count whose offset is 0 is the bare form and its
+    // fixup is dropped (`RET OFFSET X`, `RETF OFFSET EXT`). ckmasm used to
+    // refuse all of them ("constant expected").
+    const auto object = assemble("RET3.ASM",
+                                 "        EXTRN EXT:NEAR\n"
+                                 "DATA    SEGMENT WORD PUBLIC 'DATA'\n"
+                                 "        DB 3 DUP (0)\n"
+                                 "D       DW 0\n"
+                                 "DATA    ENDS\n"
+                                 "DGROUP  GROUP DATA\n"
+                                 "CODE    SEGMENT PUBLIC 'CODE'\n"
+                                 "        ASSUME CS:CODE\n"
+                                 "X:      NOP\n"
+                                 "        NOP\n"
+                                 "Y       LABEL BYTE\n"
+                                 "        RETF OFFSET Y\n"
+                                 "        RETN OFFSET Y\n"
+                                 "        RET OFFSET X\n"
+                                 "        RETF OFFSET Y+2\n"
+                                 "        RETF OFFSET EXT\n"
+                                 "        RETF OFFSET Y-X\n"
+                                 "        RETF OFFSET EXT+3\n"
+                                 "        RET OFFSET Y\n"
+                                 "CODE    ENDS\n"
+                                 "CODE2   SEGMENT BYTE PUBLIC 'CODE'\n"
+                                 "        ASSUME CS:CODE2,DS:DGROUP\n"
+                                 "        RETF OFFSET D\n"
+                                 "        RETF OFFSET DGROUP:D\n"
+                                 "        RETF OFFSET DATA:D\n"
+                                 "        RETN OFFSET CODE:Y\n"
+                                 "        ASSUME DS:NOTHING\n"
+                                 "        RETF OFFSET D\n"
+                                 "F       PROC FAR\n"
+                                 "        RET OFFSET Y\n"
+                                 "F       ENDP\n"
+                                 "CODE2   ENDS\n"
+                                 "        END\n");
+    DOSBASE_TEST_EXPECT_EQ(
+        hex(object),
+        std::string{
+            "800a0008524554332e41534d4196190000064447524f5550044441544104434f4445"
+            "05434f444532eb9807004805000303010d980700681600040401da98070028120005"
+            "04011d9a040002ff01608c060003455854007a88040000a201d1a20e000100000300"
+            "010001000000010049a00600010300000056a01a000200009090ca0000c20000c3ca"
+            "0000cbca0200ca0000c20000e89c2400c4030002020200c4060002020200c40a0002"
+            "020400c4112201010300c4140002020200f3a01600030000ca0000ca0000ca0000c2"
+            "0000ca0000ca0000939c2b00c4010001010300c4041001010300c4070001010300c4"
+            "0a0002020200c40d0001010300c41000020202003e8a02000074"});
+}
+
+DOSBASE_TEST(masm_reads_labels_and_segments_as_counts_like_masm) {
+    // Real MASM 5.10: a code label without OFFSET counts as its offset and
+    // warns (A4057 "Illegal size for operand"); SEG x and a segment name
+    // read as 0, the bare form; INT takes an address's offset without a
+    // fixup; ENTER's frame size relocates like a RET count.
+    const MasmResult result = assemble_result("lcount.asm",
+                                              "        .186\n"
+                                              "code    segment\n"
+                                              "        assume cs:code\n"
+                                              "        nop\n"
+                                              "        nop\n"
+                                              "y:      nop\n"
+                                              "        retf y\n"
+                                              "        retf seg y\n"
+                                              "        retf code\n"
+                                              "        int offset y\n"
+                                              "        int y\n"
+                                              "        retn y\n"
+                                              "        enter offset y,0\n"
+                                              "        enter y,0\n"
+                                              "        retf offset y-1\n"
+                                              "        retf 1+offset y\n"
+                                              "code    ends\n"
+                                              "        end\n");
+    DOSBASE_TEST_EXPECT(result.errors.empty());
+    DOSBASE_TEST_EXPECT_EQ(hex(code_bytes(result.object)),
+                           std::string{"909090ca0000cbcbcd02cd02c20000c8000000c8000000ca0000ca0000"});
+    std::vector<std::uint8_t> fixupp;
+    for (const auto& record : parse_omf_records(result.object, 0, true)) {
+        if (record.type == 0x9C) fixupp = record.body;
+    }
+    // Offset fixups at 04, 0D, 10, 14, 18 and 1B, each framed and targeted
+    // by CODE, the addend in the displacement.
+    DOSBASE_TEST_EXPECT_EQ(hex(fixupp),
+                           std::string{"c4040001010200c40d0001010200c4100001010200"
+                                       "c4140001010200c4180001010100c41b0001010300"});
+    DOSBASE_TEST_EXPECT_EQ(result.warnings.size(), std::size_t{4});
+    for (const std::string& warning : result.warnings) {
+        DOSBASE_TEST_EXPECT(warning.rfind("illegal size for operand |", 0) == 0);
+    }
+}
+
+DOSBASE_TEST(masm_refuses_counts_masm_refuses_or_mangles) {
+    // Real MASM 5.10 rejects a byte label, a variable and an offset that is
+    // not a plain address (A2042). It takes ENTER's level as an address too
+    // but patches the byte with a 16-bit fixup that runs into the next
+    // byte, so ckmasm refuses that one.
+    for (const std::string line :
+         {"retf b1", "retf w1", "retf word ptr y", "retf [bx]", "enter 4,offset y",
+          "enter offset y,offset y"}) {
+        const MasmResult result = assemble_result(
+            "badaddr.asm", ".186\ncode segment\n        assume cs:code\n"
+                           "b1 label byte\nw1 dw 0\ny:      nop\n        " +
+                               line + "\ncode ends\n        end\n");
+        DOSBASE_TEST_EXPECT(!result.errors.empty() &&
+                            result.errors.front().rfind("constant expected |", 0) == 0);
+    }
+}
+
+DOSBASE_TEST(masm_sizes_a_forward_count_as_masm_does) {
+    // MASM 5.10's pass 1 reads a forward count as 0 and reserves the bare
+    // form; pass 2 writes the counted one, so the next label is a phase
+    // error (A2006) -- for a forward EQU, a forward label and a forward
+    // OFFSET alike.
+    for (const std::string count : {"fwd4", "fwd0", "w", "offset w"}) {
+        const MasmResult result = assemble_result(
+            "fwdcount.asm", "code segment\n        assume cs:code\n        retf " + count +
+                                "\nw:      nop\nfwd4    equ 4\nfwd0    equ 0\n"
+                                "code ends\n        end\n");
+        DOSBASE_TEST_EXPECT(!result.errors.empty() &&
+                            result.errors.front().rfind("phase error on w |", 0) == 0);
+    }
+}
+
+DOSBASE_TEST(masm_writes_segment_attributes_like_masm) {
+    // Whole objects are real MASM 5.10's. A segment opened under .386 is
+    // USE32 unless it says USE16, and SEGDEF marks it with P (acbp bit 0);
+    // DWORD is align 5 and MEMORY combine 1. From the first non-absolute
+    // USE32 segment on, every LEDATA is the 32-bit A1, a USE16 segment's
+    // too; .386 alone or an absolute USE32 segment keeps A0. ckmasm used to
+    // write every SEGDEF without P and ignore DWORD and MEMORY.
+    DOSBASE_TEST_EXPECT_EQ(
+        hex(assemble("SEG32B.ASM", "        .386\n"
+                                   "CAL     SEGMENT DWORD USE32 PUBLIC 'DATA'\n"
+                                   "        DD 1\n"
+                                   "CAL     ENDS\n"
+                                   "CMEM    SEGMENT MEMORY\n"
+                                   "        DB 1\n"
+                                   "CMEM    ENDS\n"
+                                   "CPG     SEGMENT PAGE\n"
+                                   "        DB 1\n"
+                                   "CPG     ENDS\n"
+                                   "CPR     SEGMENT 'X' USE16 WORD\n"
+                                   "        DB 1\n"
+                                   "CPR     ENDS\n"
+                                   "        END\n")),
+        std::string{"800c000a5345473332422e41534dd5961a000001580343414c03435047034350520444"
+                    "41544104434d454d1b980700a90400030601aa980700650100070101f2980700810100"
+                    "040101d99807004001000502011888040000a201d1a10a0001000000000100000053a1"
+                    "070002000000000155a1070003000000000154a10700040000000001538a02000074"});
+    DOSBASE_TEST_EXPECT_EQ(
+        hex(assemble("MIX6.ASM", "C       SEGMENT PUBLIC 'DATA'\n"
+                                 "X       DW OFFSET X\n"
+                                 "C       ENDS\n"
+                                 "        .386\n"
+                                 "D       SEGMENT USE16\n"
+                                 "        DB 2\n"
+                                 "D       ENDS\n"
+                                 "        END\n")),
+        std::string{"800a00084d4958362e41534d3b960b0000014301440444415441b8980700680200020401"
+                    "f0980700600100030101fb88040000a201d1a006000100000000599c0600c40004010194"
+                    "a0050002000002578a02000074"});
+    DOSBASE_TEST_EXPECT_EQ(
+        hex(assemble("MIX1.ASM", "        .386\n"
+                                 "C       SEGMENT USE16\n"
+                                 "        DB 1\n"
+                                 "C       ENDS\n"
+                                 "A       SEGMENT AT 0\n"
+                                 "A       ENDS\n"
+                                 "        END\n")),
+        std::string{"800a00084d4958312e41534d409606000001410143de980700600100030101fb980a0001"
+                    "00000000000201015988040000a201d1a0050001000001598a02000074"});
+    DOSBASE_TEST_EXPECT_EQ(
+        hex(assemble("R386F.ASM", "        .386P\nC       SEGMENT\n        NOP\n"
+                                  "C       ENDS\n        END\n")),
+        std::string{"800b000952333836462e41534d2496040000014322980700610100020101fb880400"
+                    "00a201d1a10700010000000090c78a02000074"});
+    // A module that names no segment has no LNAMES record.
+    DOSBASE_TEST_EXPECT_EQ(hex(assemble("NOSEG.ASM", "X       EQU 5\n        END\n")),
+                           std::string{"800b00094e4f5345472e41534de188040000a201d18a02000074"});
+}
+
+DOSBASE_TEST(masm_rejects_segment_attributes_like_masm) {
+    // Real MASM 5.10's verdict on each SEGMENT statement: an unknown word,
+    // or USE16/USE32 before .386, is A2025; a number or a comma is A2105;
+    // a second align, combine, use or class is A2024. ckmasm used to skip
+    // whatever it did not know.
+    const std::vector<std::pair<std::string, std::string>> rejected{
+        {"segment foo", "improper align/combine type"},
+        {"segment public byte bar 'code'", "improper align/combine type"},
+        {"segment private", "improper align/combine type"},
+        {"segment use32", "improper align/combine type"},
+        {"segment use16", "improper align/combine type"},
+        {"segment 5", "expected: align, combine, or 'class'"},
+        {"segment public,byte", "expected: align, combine, or 'class'"},
+        {"segment byte word", "segment parameters are changed"},
+        {"segment public common", "segment parameters are changed"},
+        {"segment memory stack", "segment parameters are changed"},
+        {"segment 'a' 'b'", "segment parameters are changed"}};
+    for (const auto& [line, message] : rejected) {
+        const MasmResult result =
+            assemble_result("segattr.asm", "a1 " + line + "\na1 ends\n        end\n");
+        DOSBASE_TEST_EXPECT(!result.errors.empty() &&
+                            result.errors.front().rfind(message + " |", 0) == 0);
+    }
+    const MasmResult twice = assemble_result(
+        "segattr.asm", ".386\na1 segment use16 use32\na1 ends\n        end\n");
+    DOSBASE_TEST_EXPECT(!twice.errors.empty() &&
+                        twice.errors.front().rfind("segment parameters are changed |", 0) == 0);
+    // MASM takes these: DWORD before .386, AT with no frame, any case.
+    for (const std::string line : {"segment dword", "segment at", "segment Byte Public 'x'"}) {
+        DOSBASE_TEST_EXPECT(
+            assemble_result("segattr.asm", "a1 " + line + "\na1 ends\n        end\n")
+                .errors.empty());
+    }
+}
+
+DOSBASE_TEST(masm_reports_blocks_left_open_at_end_like_masm) {
+    // Real MASM 5.10 counts each segment, procedure and conditional still
+    // open at END as a severe error ("Open segments:", "Open procedures:",
+    // "Number of open conditionals:"); a STRUC left open passes. ckmasm used
+    // to accept all of them.
+    const std::vector<std::pair<std::string, std::vector<std::string>>> cases{
+        {"code segment\nassume cs:code\np proc near\nret\nend\n",
+         {"open segments: CODE", "open procedures: P"}},
+        {"code segment\nnop\nend\n", {"open segments: CODE"}},
+        {"code segment\nassume cs:code\np proc near\nret\ncode ends\nend\n",
+         {"open procedures: P"}},
+        {"code segment\nassume cs:code\np proc near\nq proc far\nret\nq endp\ncode ends\nend\n",
+         {"open procedures: P"}},
+        {"code segment\nnop\nif 1\nnop\ncode ends\nend\n", {"number of open conditionals: 1"}},
+        {"s struc\nf db ?\nend\n", {}}};
+    for (const auto& [source, messages] : cases) {
+        const MasmResult result = assemble_result("open.asm", source);
+        DOSBASE_TEST_EXPECT_EQ(result.errors.size(), messages.size());
+        for (std::size_t i = 0; i < messages.size() && i < result.errors.size(); ++i) {
+            DOSBASE_TEST_EXPECT(result.errors[i].rfind(messages[i] + " |", 0) == 0);
+        }
+    }
+}
