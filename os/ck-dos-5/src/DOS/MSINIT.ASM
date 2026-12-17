@@ -88,7 +88,7 @@ DosCodeStart	LABEL	BYTE
 DosDSeg 	DW	0
 
 ; ---------------------------------------------------------------------------
-; Permanent 196-byte Low-Memory Interrupt & HMA Entry Stub (copied to 028Ch:0)
+; Permanent Low-Memory Interrupt & HMA Entry Stub (copied to 028Ch:0)
 ; ---------------------------------------------------------------------------
 LOW_STUB_TEMPLATE LABEL BYTE
 	DB	0			; +00h LS_A20_ACTIVE (1 when DOS in HMA)
@@ -201,48 +201,52 @@ LS_INT2F:
 LS_SEG_INT2F LABEL BYTE
 	DW	0
 
+; INT 2Fh AX=4A01h/4A02h, as MS-DOS 5 answers them.  ES:DI is the first free
+; byte of the HMA, FFFFh:FFFFh when DOS is not in the HMA or it is used up.
+; 4A01h returns in BX the bytes from there to the end of the HMA (0 if
+; none); 4A02h rounds BX up to a paragraph, allocates that much and returns
+; the block in ES:DI, or FFFFh:FFFFh with BX unchanged if it does not fit.
 LS_HMA_QUERY:
-	CMP	BYTE PTR CS:[0000h],0
-	JE	LS_HMA_NONE
-	MOV	DI,CS:[0008h]
-	CMP	DI,0FFF0h
-	JAE	LS_HMA_NONE
-	MOV	BX,0FFF0h
-	SUB	BX,DI
-	PUSH	AX
-	MOV	AX,0FFFFh
-	MOV	ES,AX
-	POP	AX
+	CALL	LS_HMA_FREE
+	MOV	BX,DI
+	INC	BX
+	JZ	LS_HMA_RET		; none: BX = 0
+	NEG	BX
+	INC	BX			; 10000h - DI
+LS_HMA_RET:
 	IRET
 
 LS_HMA_ALLOC:
-	CMP	BYTE PTR CS:[0000h],0
-	JE	LS_HMA_NONE
-	INC	BX
-	AND	BX,0FFFEh
-	MOV	DI,CS:[0008h]
-	CMP	DI,0FFF0h
-	JAE	LS_HMA_NONE
+	CALL	LS_HMA_FREE
+	CMP	DI,0FFFFh
+	JE	LS_HMA_RET
 	PUSH	AX
-	MOV	AX,0FFF0h
-	SUB	AX,DI
+	MOV	AX,DI
+	NEG	AX			; bytes free
 	CMP	BX,AX
-	JA	LS_HMA_POP_NONE
+	POP	AX
+	JA	LS_HMA_FULL
+	ADD	BX,0Fh
+	AND	BX,0FFF0h
 	ADD	CS:[0008h],BX
-	MOV	AX,0FFFFh
-	MOV	ES,AX
-	POP	AX
+	JNZ	LS_HMA_RET
+	MOV	WORD PTR CS:[0008h],0FFFFh
 	IRET
-LS_HMA_POP_NONE:
-	POP	AX
-LS_HMA_NONE:
-	XOR	BX,BX
+LS_HMA_FULL:
 	MOV	DI,0FFFFh
+	IRET
+
+LS_HMA_FREE:
 	PUSH	AX
 	MOV	AX,0FFFFh
 	MOV	ES,AX
+	MOV	DI,AX
+	CMP	BYTE PTR CS:[0000h],0
+	JE	LS_HMA_POP
+	MOV	DI,CS:[0008h]
+LS_HMA_POP:
 	POP	AX
-	IRET
+	RET
 LOW_STUB_END LABEL BYTE
 
 LS_OFF_IRET_REL    EQU (LS_IRET - LOW_STUB_TEMPLATE)
@@ -264,6 +268,9 @@ LS_SEG_STAY_REL    EQU (LS_SEG_STAY - LOW_STUB_TEMPLATE)
 LS_SEG_CALL5_REL   EQU (LS_SEG_CALL5 - LOW_STUB_TEMPLATE)
 LS_SEG_INT2F_REL   EQU (LS_SEG_INT2F - LOW_STUB_TEMPLATE)
 LOW_STUB_LEN       EQU (LOW_STUB_END - LOW_STUB_TEMPLATE)
+	IF	LOW_STUB_LEN GT 100h	; DOSINIT reserves 10h paragraphs for it
+	DW	LOW_STUB_TOO_LONG	; (undefined: stops the build)
+	ENDIF
 
 ; ---------------------------------------------------------------------------
 ; DOS_RELOC_ENTRY -- Far-called via TEMP_DOS_SEG:0003h from SYSINIT

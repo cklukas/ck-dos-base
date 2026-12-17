@@ -41,3 +41,18 @@ OUTENVERR_PTR	 EQU	463	;AC000; "Out of environment space",13,10,0
 HEADER_PTR	 EQU	464	;AC000; Long Copyright Notice
 BADCOMLKMES_PTR  EQU	465	;AC000;"Specified COMMAND search directory bad",13,10,0
 BADCOMACCMES_PTR EQU	466	;AC000; "Specified COMMAND search directory bad access denied",13,10,0
+
+;
+; A substitution for %n in a resident message (RPRINT): one entry per n.
+;
+SUBST		STRUC
+SUBST_KIND	DB	?		; SUBST_CHAR ... SUBST_FAR
+SUBST_WIDTH	DB	?		; strings: most characters, + SUBST_PAD
+SUBST_ARG	DW	?		; the argument (SUBST_FAR: its address)
+SUBST		ENDS
+
+SUBST_CHAR	EQU	0		; one character
+SUBST_HEX	EQU	1		; a word as four hex digits
+SUBST_STR	EQU	2		; ASCIIZ string
+SUBST_FAR	EQU	3		; ASCIIZ string, far pointer
+SUBST_PAD	EQU	80h		; pad the string with blanks to the width

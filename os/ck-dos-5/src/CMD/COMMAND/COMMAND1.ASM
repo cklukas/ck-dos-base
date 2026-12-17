@@ -325,14 +325,9 @@ NAME	COMMAND
 .LIST
 .CREF
 
-CODERES 	SEGMENT PUBLIC BYTE	;AC000;
-CODERES ENDS
-
 DATARES SEGMENT PUBLIC BYTE
 	EXTRN	BATCH:WORD
 	EXTRN	ECHOFLAG:BYTE
-	EXTRN	disp_class:byte 	;AN055;
-	EXTRN	execemes_block:byte	;AC000;
 	EXTRN	execemes_off:word	;AC000;
 	EXTRN	execemes_subst:byte	;AC000;
 	EXTRN	execemes_seg:word	;AC000;
@@ -341,12 +336,27 @@ DATARES SEGMENT PUBLIC BYTE
 	EXTRN	IFFlag:BYTE
 	EXTRN	InitFlag:BYTE
 	EXTRN	NEST:WORD
-	EXTRN	number_subst:byte	;AC000;
 	EXTRN	PIPEFLAG:BYTE
 	EXTRN	RETCODE:WORD
 	EXTRN	SINGLECOM:WORD
 	EXTRN	LH_ACTIVE:BYTE
+	EXTRN	LH_APPLIED:BYTE
+	EXTRN	LH_OLD_STRAT:BYTE
+	EXTRN	LH_OLD_UMB:BYTE
 DATARES ENDS
+
+CODERES 	SEGMENT PUBLIC BYTE	;AC000;
+	EXTRN	DSKERR:NEAR
+	EXTRN	ENDINIT:NEAR
+	EXTRN	INT_2E:NEAR
+	EXTRN	LODCOM:NEAR
+	EXTRN	LODCOM_ENT:NEAR
+	EXTRN	LODCOM1:NEAR
+	EXTRN	LODCOM1_ENT:NEAR
+	EXTRN	READ_DISK_PROC:NEAR
+	EXTRN	THEADFIX:NEAR
+	EXTRN	TREMCHECK:NEAR
+CODERES ENDS
 
 BATARENA	SEGMENT PUBLIC PARA	;AC000;
 BATARENA ENDS
@@ -362,7 +372,6 @@ ENVIRONMENT ENDS
 
 INIT	SEGMENT PUBLIC PARA
 	EXTRN	CONPROC:NEAR
-	EXTRN	init_contc_specialcase:near
 INIT	ENDS
 
 TAIL	SEGMENT PUBLIC PARA
@@ -380,24 +389,25 @@ TRANSPACE	ENDS
 TRANTAIL	SEGMENT PUBLIC PARA
 TRANTAIL	ENDS
 
-RESGROUP  GROUP CODERES,DATARES,BATARENA,BATSEG,ENVARENA,ENVIRONMENT,INIT,TAIL
+RESGROUP  GROUP DATARES,CODERES,BATARENA,BATSEG,ENVARENA,ENVIRONMENT,INIT,TAIL
 TRANGROUP GROUP TRANCODE,TRANDATA,TRANSPACE,TRANTAIL
 
 	INCLUDE envdata.asm
 
 ; START OF RESIDENT PORTION
+;
+; The resident portion is laid out as in MS-DOS 5: the data, with the
+; entry stubs below, stays in low memory; the code (CODERES) runs wherever
+; INIT puts it -- in the High Memory Area when DOS is there, otherwise
+; just behind the data -- and is shared with every later COMMAND.  The code
+; therefore never addresses data through CS: every entry comes through a
+; stub here, which leaves the caller's DS and then the resident segment on
+; the stack.  The one exception is ENDINIT, which INIT enters with a far
+; jump through ENDINIT_VEC and DS already the resident segment.
 
-CODERES 	SEGMENT PUBLIC BYTE	;AC000;
-
-
-	PUBLIC	EXT_EXEC
-	PUBLIC	CONTC
-	PUBLIC	Exec_Wait
+DATARES SEGMENT PUBLIC BYTE
 
 ASSUME	CS:RESGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
-
-	EXTRN	lodcom:near
-	EXTRN	LODCOM1:near
 
 	ORG	0
 ZERO	=	$
@@ -412,15 +422,216 @@ PROGSTART:
 	JMP	RESGROUP:CONPROC
 
 ;
+; Far pointers to the code entries, in the order of the stubs.  INIT sets
+; their segments, relocates them when it moves the code, or copies those of
+; the COMMAND whose code this one shares.
+;
+	PUBLIC	CODE_TABLE,ENDINIT_VEC,LOW_EXEC_VEC
+	PUBLIC	XMS_ENTRY,CODE_IN_HMA,OLD_INT2F
+CODE_TABLE	LABEL	DWORD
+	DW	OFFSET RESGROUP:LODCOM_ENT,0
+	DW	OFFSET RESGROUP:CONTC,0
+	DW	OFFSET RESGROUP:DSKERR,0
+	DW	OFFSET RESGROUP:INT_2E,0
+	DW	OFFSET RESGROUP:THEADFIX,0
+	DW	OFFSET RESGROUP:EXT_EXEC,0
+	DW	OFFSET RESGROUP:TREMCHECK,0
+	DW	OFFSET RESGROUP:LODCOM1_ENT,0
+	DW	OFFSET RESGROUP:READ_DISK_PROC,0
+	DW	OFFSET RESGROUP:EXEC_DONE,0
+ENDINIT_VEC	DW	OFFSET RESGROUP:ENDINIT,0
+LOW_EXEC_VEC	DW	OFFSET RESGROUP:LOW_EXEC,0
+
+XMS_ENTRY	DD	0
+CODE_IN_HMA	DB	0			; nonzero: the code is in the HMA
+OLD_INT2F	DD	0
+
+	PUBLIC	LODCOM_STUB,CONTC_STUB,DSKERR_STUB,INT_2E_STUB,THEADFIX_STUB
+	PUBLIC	EXT_EXEC_STUB,TREMCHECK_STUB,LODCOM1_STUB,READ_DISK_STUB
+	PUBLIC	CHECKA20,INT2F_HANDLER
+
+LODCOM_STUB:
+	CALL	CHECKA20
+	PUSH	DS
+	PUSH	CS
+	JMP	DWORD PTR CS:CODE_TABLE
+CONTC_STUB:
+	CALL	CHECKA20
+	PUSH	DS
+	PUSH	CS
+	JMP	DWORD PTR CS:CODE_TABLE+4
+DSKERR_STUB:
+	CALL	CHECKA20
+	PUSH	DS
+	PUSH	CS
+	JMP	DWORD PTR CS:CODE_TABLE+8
+INT_2E_STUB:
+	CALL	CHECKA20
+	PUSH	DS
+	PUSH	CS
+	JMP	DWORD PTR CS:CODE_TABLE+12
+THEADFIX_STUB:
+	CALL	CHECKA20
+	PUSH	DS
+	PUSH	CS
+	JMP	DWORD PTR CS:CODE_TABLE+16
+EXT_EXEC_STUB:
+	CALL	CHECKA20
+	PUSH	DS
+	PUSH	CS
+	JMP	DWORD PTR CS:CODE_TABLE+20
+TREMCHECK_STUB:
+	CALL	CHECKA20
+	PUSH	DS
+	PUSH	CS
+	JMP	DWORD PTR CS:CODE_TABLE+24
+LODCOM1_STUB:
+	CALL	CHECKA20
+	PUSH	DS
+	PUSH	CS
+	JMP	DWORD PTR CS:CODE_TABLE+28
+READ_DISK_STUB:
+	CALL	CHECKA20
+	PUSH	DS
+	PUSH	CS
+	JMP	DWORD PTR CS:CODE_TABLE+32
+;
+; The EXEC itself is issued down here, so that it returns to low memory
+; whatever the program did with the A20 line.
+;
+LOW_EXEC:
+	INT	int_command
+	CALL	CHECKA20
+	PUSH	DS
+	PUSH	CS
+	JMP	DWORD PTR CS:CODE_TABLE+36
+
+;
+; Make sure the code can be reached: if it is in the HMA and A20 is off,
+; enable A20 locally through XMS.  Preserves all registers and flags.
+;
+CHECKA20 PROC	NEAR
+	PUSHF
+	CMP	CS:CODE_IN_HMA,0
+	JZ	A20_RET
+	PUSH	AX
+	PUSH	BX
+	MOV	AH,7				; XMS query A20
+	CALL	CS:XMS_ENTRY
+	OR	AX,AX
+	JNZ	A20_POP
+	MOV	AH,5				; XMS local enable A20
+	CALL	CS:XMS_ENTRY
+	OR	AX,AX
+A20_HANG:
+	JZ	A20_HANG			; the code cannot be reached
+A20_POP:
+	POP	BX
+	POP	AX
+A20_RET:
+	POPF
+	RET
+CHECKA20 ENDP
+
+;
+; INT 2Fh of a permanent COMMAND that owns its code: AX=CODE_QUERY
+; returns AX=0 and DS:SI pointing at CODE_TABLE, so that a later COMMAND
+; can share the code.
+;
+INT2F_HANDLER:
+	CMP	AX,CODE_QUERY
+	JZ	INT2F_COMMAND
+	JMP	CS:OLD_INT2F
+INT2F_COMMAND:
+	PUSH	CS
+	POP	DS
+	MOV	SI,OFFSET RESGROUP:CODE_TABLE
+	XOR	AX,AX
+	IRET
+
+DATARES ENDS
+
+CODERES 	SEGMENT PUBLIC BYTE	;AC000;
+
+	PUBLIC	CODESTART
+	PUBLIC	EXT_EXEC
+	PUBLIC	EXEC_DONE
+	PUBLIC	CONTC
+	PUBLIC	Exec_Wait
+
+ASSUME	CS:RESGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
+
+CODESTART	LABEL	BYTE
+
+;
+; The transient has set up everything for an EXEC system call.	For
+; cleanliness, we issue the EXEC here in the resident so that we may be able
+; to recover cleanly upon success.  SS is the resident segment.
+;
+EXT_EXEC:
+ASSUME	SS:RESGROUP
+	ADD	SP,4				; the transient's DS stays loaded
+	push	dx				;AN000; save the command name offset
+	mov	byte ptr ss:[LH_APPLIED], 0
+	cmp	byte ptr ss:[LH_ACTIVE], 0
+	je	EXT_EXEC_DO
+	push	ax
+	push	bx
+	mov	ax, 5800h
+	int	int_command
+	mov	ss:[LH_OLD_STRAT], al
+	mov	ax, 5802h
+	int	int_command
+	mov	ss:[LH_OLD_UMB], al
+	mov	ax, 5803h
+	mov	bx, 0001h
+	int	int_command
+	jc	EXT_EXEC_NO_UMB
+	mov	ax, 5801h
+	mov	bx, 0080h			; High First, then Low fallback
+	int	int_command
+	mov	byte ptr ss:[LH_APPLIED], 1
+EXT_EXEC_NO_UMB:
+	pop	bx
+	pop	ax
+EXT_EXEC_DO:
+	JMP	DWORD PTR SS:LOW_EXEC_VEC	; Do the EXEC
+ASSUME	SS:NOTHING
+
+;
+; The EXEC returned (LOW_EXEC).  The flags are those of the EXEC.
+;
+EXEC_DONE:
+	POP	DS				; resident segment
+	POP	ES				; DS of the EXEC: the transient
+ASSUME	DS:RESGROUP
+	pushf
+	mov	byte ptr [LH_ACTIVE], 0
+	cmp	byte ptr [LH_APPLIED], 0
+	je	EXT_EXEC_REST_DONE
+	push	ax
+	push	bx
+	mov	byte ptr [LH_APPLIED], 0
+	xor	bh, bh
+	mov	bl, [LH_OLD_STRAT]
+	mov	ax, 5801h
+	int	int_command
+	xor	bh, bh
+	mov	bl, [LH_OLD_UMB]
+	mov	ax, 5803h
+	int	int_command
+	pop	bx
+	pop	ax
+EXT_EXEC_REST_DONE:
+	popf
+	pop	dx				;AN000; restore the command name offset
+	JNC	EXEC_WAIT
+;
 ; COMMAND has issued an EXEC system call and it has returned an error.	We
-; examine the error code and select an appropriate message.
+; examine the error code and select an appropriate message.  ES:DX is the
+; command name in the transient.
 ;
 EXEC_ERR:
-	push	ds				;AC000; get transient segment
-	pop	es				;AC000;     into ES
-	push	cs				;AC000; get resident segment
-	pop	ds				;AC000;     into DS
-ASSUME	DS:RESGROUP				;AN000;
 	MOV	BX,RBADNAM			;AC000; Get message number for Bad command
 	CMP	AX,error_file_not_found
 	JZ	GOTEXECEMES
@@ -438,81 +649,15 @@ DEFAULT_MESSAGE:
 	MOV	BX,EXECEMES			;AC000; Get message number for default message
 	MOV	EXECEMES_OFF,DX 		;AN000; put offset of EXEC string in subst block
 	MOV	EXECEMES_SEG,ES 		;AN000; put segment of EXEC string in subst block
-	MOV	AL,EXECEMES_SUBST		;AN000; get number of substitutions
-	MOV	NUMBER_SUBST,AL 		;AN000;
-	MOV	SI,OFFSET RESGROUP:EXECEMES_BLOCK ;AN000; get address of subst block
+	MOV	SI,OFFSET RESGROUP:EXECEMES_SUBST ;AN000; get address of subst block
 GOTEXECEMES:
-	PUSH	CS
-	POP	ES				;AC000; get resident segment into ES
-ASSUME	ES:RESGROUP				;AN000;
 	MOV	DX,BX				;AN000; get message number in DX
 	INVOKE	RPRINT
-	JMP	NOEXEC
-;
-; The transient has set up everything for an EXEC system call.	For
-; cleanliness, we issue the EXEC here in the resident so that we may be able
-; to recover cleanly upon success.
-;
-EXT_EXEC:
-	push	dx				;AN000; save the command name offset
-	mov	byte ptr cs:[LH_APPLIED], 0
-	cmp	byte ptr cs:[LH_ACTIVE], 0
-	je	EXT_EXEC_DO
-	push	ax
-	push	bx
-	mov	ax, 5800h
-	int	int_command
-	mov	cs:[LH_OLD_STRAT], al
-	mov	ax, 5802h
-	int	int_command
-	mov	cs:[LH_OLD_UMB], al
-	mov	ax, 5803h
-	mov	bx, 0001h
-	int	int_command
-	jc	EXT_EXEC_NO_UMB
-	mov	ax, 5801h
-	mov	bx, 0080h			; High First, then Low fallback
-	int	int_command
-	mov	byte ptr cs:[LH_APPLIED], 1
-EXT_EXEC_NO_UMB:
-	pop	bx
-	pop	ax
-EXT_EXEC_DO:
-	INT	int_command			; Do the EXEC
-	pushf
-	mov	byte ptr cs:[LH_ACTIVE], 0
-	cmp	byte ptr cs:[LH_APPLIED], 0
-	je	EXT_EXEC_REST_DONE
-	push	ax
-	push	bx
-	mov	byte ptr cs:[LH_APPLIED], 0
-	xor	bh, bh
-	mov	bl, cs:[LH_OLD_STRAT]
-	mov	ax, 5801h
-	int	int_command
-	xor	bh, bh
-	mov	bl, cs:[LH_OLD_UMB]
-	mov	ax, 5803h
-	int	int_command
-	pop	bx
-	pop	ax
-EXT_EXEC_REST_DONE:
-	popf
-	pop	dx				;AN000; restore the command name offset
-	JC	EXEC_ERR_J			; EXEC failed
-	JMP	SHORT EXEC_WAIT
-EXEC_ERR_J:
-	JMP	EXEC_ERR
-
-LH_APPLIED	DB	0
-LH_OLD_STRAT	DB	0
-LH_OLD_UMB	DB	0
+	JMP	SHORT NOEXEC
 ;
 ; The exec has completed.  Retrieve the exit code.
 ;
 EXEC_WAIT:
-	push	cs				;AC000; get resident segment
-	pop	ds				;AC000;     into DS
 	MOV	AH,WAITPROCESS			;AC000; Get errorlevel
 	INT	int_command			; Get the return code
 	MOV	[RETCODE],AX
@@ -531,13 +676,29 @@ NOEXEC:
 ;
 CONTC	PROC	FAR
 	ASSUME	CS:ResGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING
+	POP	DS				; resident segment, the user's DS below
+	ASSUME	DS:RESGROUP
 	test	InitFlag,initINIT		; in initialization?
 	jz	NotAtInit			; no
 	test	InitFlag,initSpecial		; doing special stuff?
 	jz	CmdIRet 			; no, ignore ^C
-	jmp	resgroup:init_contc_specialcase ; Yes, go handle it
+;
+; ^C at the date/time prompt of initialization: "pop" the INT 21h off the
+; stack, put a <CR> in the user's (TCODE's) buffer at DS:DX and return
+; straight to the user, as if <CR> had been typed.
+;
+	pop	ds
+	ASSUME	DS:NOTHING
+	add	sp,6
+	push	si
+	mov	si,dx
+	mov	word ptr [si+1],0d00h
+	pop	si
+	iret
 CmdIret:
+	pop	ds
 	iret					; yes, ignore the ^C
+	ASSUME	DS:RESGROUP
 NotAtInit:
 	test	InitFlag,initCtrlC		; are we already in a ^C?
 	jz	NotInit 			; nope too.
@@ -550,6 +711,7 @@ NotAtInit:
 	jb	CmdIRet
 	cmp	ah,12
 	ja	CmdIRet
+	pop	ds
 	add	sp,6				; remove int frame
 	stc
 	ret	2				; remove those flags...
@@ -570,13 +732,9 @@ NotAtInit:
 ; and let the DOS abort.
 ;
 NotInit:
+	add	sp,2				; El Yucko!  Change the user's DS!!
 	or	InitFlag,initCtrlC		; nested ^c is on
 	STI
-	PUSH	CS				; El Yucko!  Change the user's DS!!
-	POP	DS
-ASSUME	DS:RESGROUP
-	MOV	DISP_CLASS,UTIL_MSG_CLASS	;AN055; reset display class
-	MOV	NUMBER_SUBST,NO_SUBST		;AN055; reset number of substitutions
 	MOV	AX,SingleCom
 	OR	AX,AX
 	JNZ	NoReset
@@ -673,7 +831,7 @@ DODAB:
 ContC	ENDP
 
 public	ResPipeOff
-	assume	ds:nothing,es:nothing
+	assume	ds:RESGROUP,es:nothing
 ResPipeOff:
 	SaveReg <AX>
 	xor	ax,ax

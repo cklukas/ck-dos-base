@@ -239,3 +239,11 @@ ENDM
 initInit	equ	01h		; initialization in progress
 initSpecial	equ	02h		; in initialization time/date routine
 initCtrlC	equ	04h		; already in ^C handler
+
+;
+; INT 2Fh function with which a COMMAND looks for the resident code of an
+; earlier one; that COMMAND answers AX=0 and DS:SI = its CODE_TABLE.
+; MS-DOS 5's COMMAND asks AX=5500h and runs the table it gets as its own;
+; this table differs, so CK's COMMAND neither asks nor answers 5500h.
+;
+CODE_QUERY	equ	5543h
