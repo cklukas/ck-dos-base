@@ -63,7 +63,7 @@ NOEXEC	EQU	TRUE
 NOEXEC	EQU	FALSE
 	ENDIF
 
-DOSSIZE EQU	0A000H
+DOSSIZE EQU	0C000H
 ;dossize equ	 0C000H 	;J.K. for the debugging version of IBMDOS.
 
 .xlist
@@ -136,6 +136,7 @@ MULTRK_OFF2	EQU	00000001B	;User specified Multitrack=off.
 Bios_Data segment public 'code'
 	EXTRN	MulTrk_flag:word	;AN002;
 	EXTRN	BCODE_PTRS:dword,BCODE_PTRS_END:byte
+	EXTRN	BXmsEntry:dword,BDosDataSeg:word,BCodeHigh:byte
 Bios_Data ends
 Bios_Code segment para public 'CODE'
 	EXTRN	BiosDataSeg:word	; the first word of the resident BIOS code
@@ -2345,7 +2346,6 @@ Try_Relocate_DOS_To_HMA proc near
 	call	ROUND
 	mov	al, DEVMARK_KERNEL
 	call	SetDevMark
-	call	Place_Bios_Code
 
 	; Compute final ENDMEM (Conv_End_Seg if UMBs, else MEMORY_SIZE)
 	mov	bx, [MEMORY_SIZE]
@@ -2359,12 +2359,13 @@ TRH_Got_End:
 	mov	cx, word ptr [Xms_Entry_Ptr+2]
 	mov	si, [Umb_Head_Seg]
 	mov	di, [Conv_End_Seg]
-	call	dword ptr [Reloc_Target_Entry]	; returns CX = byte size of the DOS data
-
+	call	dword ptr [Reloc_Target_Entry]	; CX = byte size of the DOS data,
+						; DX = offset of the DOS code
 	mov	ax, [MEMHI]
 	mov	word ptr [dosinfo+2], ax
 	mov	word ptr [SYSI_Country+2], ax
 	mov	[MEMLO], cx
+	call	Place_Bios_Code_DOS_High
 	or	[SetDevMarkFlag], FOR_DEVMARK
 	call	ROUND
 	mov	[Dos_In_HMA], 1
@@ -2380,6 +2381,39 @@ TRH_Done:
 	pop	ax
 	ret
 Try_Relocate_DOS_To_HMA endp
+
+; ---------------------------------------------------------------------------
+; Place_Bios_Code_DOS_High: with the DOS code in the HMA, the resident BIOS
+; code goes to FFFF:00E0h in front of it if it ends below it, else to
+; conventional memory behind the DOS data.  In the HMA the stubs in
+; Bios_Data turn A20 on before they enter it.
+; In: AX = segment of the DOS data, [MEMLO] = its size, DX = offset of the
+; DOS code, A20 on.
+; ---------------------------------------------------------------------------
+Place_Bios_Code_DOS_High proc near
+	assume	ds:SYSINITSEG
+	cmp	dx, offset BCODE_END
+	jae	PBH_HMA
+	call	ROUND
+	jmp	Place_Bios_Code
+PBH_HMA:
+	push	es
+	push	ax
+	mov	ax, 0FFFFh
+	call	Move_Bios_Code
+	mov	ax, Bios_Data
+	mov	es, ax
+	assume	es:Bios_Data
+	pop	es:[BDosDataSeg]	; requests in the DOS data come with A20 on
+	mov	ax, word ptr [Xms_Entry_Ptr]
+	mov	word ptr es:[BXmsEntry], ax
+	mov	ax, word ptr [Xms_Entry_Ptr+2]
+	mov	word ptr es:[BXmsEntry+2], ax
+	mov	es:[BCodeHigh], 1
+	pop	es
+	assume	es:nothing
+	ret
+Place_Bios_Code_DOS_High endp
 
 ; ---------------------------------------------------------------------------
 ; Try_Alloc_Buffers_In_HMA: places hash table + all disk buffers in HMA
@@ -2535,8 +2569,9 @@ Place_DOS_Low_Early endp
 Dos_Low_Placed	db	0
 
 ; ---------------------------------------------------------------------------
-; Place_Bios_Code: the resident BIOS code goes to [MEMHI], in front of the
-; DOS, inside the kernel's DEVMARK block.
+; Place_Bios_Code: the resident BIOS code goes to [MEMHI], inside the
+; kernel's DEVMARK block: in front of a DOS in conventional memory, behind
+; the DOS data when the HMA has no room for it in front of the DOS code.
 ; ---------------------------------------------------------------------------
 Place_Bios_Code proc near
 	assume	ds:SYSINITSEG

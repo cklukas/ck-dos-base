@@ -34,11 +34,15 @@
 	include cputype.inc
 
 ;
-; Far entries for the near Bios_Code routines that MSINIT calls.  They are
+; BCODE_END marks the end of what SYSINIT moves: MSINIT is the last module
+; of Bios_Code, and what it puts there is used only while it runs.  These
+; are far entries for the near Bios_Code routines that MSINIT calls,
 ; declared before their first use (a far call).
 ;
 Bios_Code	SEGMENT
 	ASSUME	CS:Bios_Code
+	PUBLIC	BCODE_END
+BCODE_END LABEL BYTE
 
 INIT_FAR MACRO	NAME
 NAME&_FAR PROC	FAR
@@ -2695,12 +2699,5 @@ CMOS_WRITE	ENDP
 
 END$:
 Bios_Data	ENDS
-
-; BCODE_END marks the end of what SYSINIT moves.
-;
-Bios_Code	SEGMENT
-	PUBLIC	BCODE_END
-BCODE_END LABEL BYTE
-Bios_Code	ENDS
 	END
 
