@@ -5781,6 +5781,38 @@ class Assembler {
         emit_byte(static_cast<std::uint8_t>(0xC0 | (reg << 3) | rm));
     }
     void emit_override(const Operand& mem) {
+        // DOSBASE_MASM_REACH=<file>: append every source line whose memory
+        // operand names a symbol that the segment register it goes through
+        // is not ASSUMEd to reach. MASM rejects the implicit case; the
+        // explicit one assembles to the wrong frame. Both are the audit list
+        // when data and code that shared a segment are separated.
+        if (pass_ == 2 && mem.kind == Operand::mem) {
+            const int reach = mem.home_segment > 0 ? mem.home_segment : mem.fixup_segment;
+            const char* log = std::getenv("DOSBASE_MASM_REACH");
+            if (log && reach > 0) {
+                const bool bp_based = mem.has_base_bp || mem.base32 == 5;
+                const int slot = mem.segment_override >= 0 ? mem.segment_override
+                                                           : (bp_based ? 2 : 3);
+                const int target = reach - 1;
+                bool covered = assumes_[slot] == target;
+                const int group = assume_group_[slot];
+                if (!covered && group > 0 && target < static_cast<int>(segments_.size())) {
+                    const auto& members = groups_[group - 1].members;
+                    covered = std::find(members.begin(), members.end(),
+                                        segments_[target].name) != members.end();
+                }
+                if (!covered) {
+                    if (std::FILE* out = std::fopen(log, "a")) {
+                        const int a = assumes_[slot];
+                        std::fprintf(out, "%s[%s->%s]:%s\n", "ES\0CS\0SS\0DS" + slot * 3,
+                                     a >= 0 && a < static_cast<int>(segments_.size())
+                                         ? segments_[a].name.c_str() : (group > 0 ? "GROUP" : "NOTHING"),
+                                     segments_[target].name.c_str(), current_line_.c_str());
+                        std::fclose(out);
+                    }
+                }
+            }
+        }
         if (mem.segment_override >= 0) {
             // MASM drops a prefix that names the mode's own default segment:
             // ds:[si] emits bare 8B 04 (measured off GETCNTRY.OBJ), es:[di] a
