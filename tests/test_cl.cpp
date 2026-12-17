@@ -710,6 +710,22 @@ DOSBASE_TEST(cl_far_ptr_les_and_inplace_arith) {
     DOSBASE_TEST_EXPECT(contains_seq(code, {0x83, 0x46, 0x04, 0x02}));
 }
 
+DOSBASE_TEST(cl_small_model_address_through_far_pointer_is_far) {
+    // &p->member and &p[i] reached through a far pointer keep the pointer's
+    // segment in the small model, cast to a far pointer or not.  They were
+    // typed near and widened with DS, so MEM printed blank owner names and
+    // RESTORE read into DS instead of its far buffer.
+    const char* src =
+        "struct A { char Sig; unsigned Owner; unsigned Size; char Name[8]; };\n"
+        "char far *name(struct A far *p) { return (char far *)&(p->Name[0]); }\n"
+        "char far *elem(char far *b) { return &b[3]; }\n";
+    const auto obj = compile_c_to_omf(src, CompileOptions{});
+    const auto code = extract_code_bytes(parse_omf_records(obj, 0, true));
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0x8C, 0xC2}));   // mov dx, es
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0x8C, 0xDA}));  // no mov dx, ds
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0x33, 0xD2}));  // no xor dx, dx
+}
+
 DOSBASE_TEST(cl_direct_byte_and_mem_comparisons) {
     const char* src =
         "int count_digits(const char *s, char target) {\n"

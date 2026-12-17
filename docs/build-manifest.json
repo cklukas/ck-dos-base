@@ -932,12 +932,12 @@
     "size": 3679
   },
   "CMD/MEM/MEM.EXE": {
-    "sha256": "a255c2e11914d9d9c0c93f528058ea7576a54ef18f6e34fe1900bd82b8a2062f",
-    "size": 18990
+    "sha256": "9a55289103f6cb33d9bdc22caf7e71109bb6d41db09b68c58f22fb6fdd10a7fc",
+    "size": 18974
   },
   "CMD/MEM/MEM.OBJ": {
-    "sha256": "6e56251d7f322c871bec933c4d463ee947a3a48e8c37ad89f552af1bc2f65ac0",
-    "size": 10508
+    "sha256": "553c64b181b24b86490f86cfad104e2524191abd2585eb82152848b9cb202eb5",
+    "size": 10506
   },
   "CMD/MEM/_MSGRET.OBJ": {
     "sha256": "a992b39f8db0e68ab45beedb1a6872fb8257ccce8b48a61640a5b9d0d1028143",
@@ -1100,7 +1100,7 @@
     "size": 397
   },
   "CMD/RESTORE/RESTORE.COM": {
-    "sha256": "5101b6692a3d3bde0e99f2e215728a9061ce42be708a40ed2bca1671c0340230",
+    "sha256": "6df12dd79ef37b9798c67bb50c03ede1b458ff02bfa6c7f7ae344e50ac51d5d1",
     "size": 36369
   },
   "CMD/RESTORE/RESTORE.OBJ": {
@@ -1120,8 +1120,8 @@
     "size": 2526
   },
   "CMD/RESTORE/RTFILE.OBJ": {
-    "sha256": "71be94e2b1ead424970a6f726911d900eb534f55469df4dfbb21f0051fdb6d51",
-    "size": 4215
+    "sha256": "57b1705982ebbdce5f905b376b410a7ae29ec8c5acd8bfa98125a4fe9235472b",
+    "size": 4207
   },
   "CMD/RESTORE/RTFILE1.OBJ": {
     "sha256": "7a90c72d0804d622e5a06951f5abe2e69b13eccf9aa12b5a9e963a6c403e6bb2",
