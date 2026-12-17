@@ -774,6 +774,697 @@ int ck_diskimg_write_hdd_image(ck_u16 cylinders,
 }
 
 /* ------------------------------------------------------------------------- */
+/* Clean-Room FAT32 Volume & LBA-MBR Hard Disk Image Builder                 */
+/* ------------------------------------------------------------------------- */
+
+typedef struct ck_fat32_node {
+    int parent;          /* -1 for root */
+    int is_dir;
+    char name11[11];
+    ck_u8 attr;
+    ck_u16 dos_time;
+    ck_u16 dos_date;
+    ck_u32 first_cluster;
+    ck_u32 cluster_count;
+    ck_u32 size;
+    ck_usize file_idx;
+} ck_fat32_node;
+
+static void ck_write_dir_slot32(ck_u8 slot[32],
+                                const char name11[11],
+                                ck_u8 attr,
+                                ck_u16 dos_time,
+                                ck_u16 dos_date,
+                                ck_u32 first_cluster,
+                                ck_u32 size) {
+    memset(slot, 0, 32);
+    memcpy(slot, name11, 11);
+    slot[11] = attr;
+    ck_write_u16_le(slot + 20, (ck_u16)((first_cluster >> 16) & 0x0FFFu));
+    ck_write_u16_le(slot + 22, dos_time ? dos_time : CK_DEFAULT_DOS_TIME);
+    ck_write_u16_le(slot + 24, dos_date ? dos_date : CK_DEFAULT_DOS_DATE);
+    ck_write_u16_le(slot + 26, (ck_u16)(first_cluster & 0xFFFFu));
+    ck_write_u32_le(slot + 28, size);
+}
+
+/* Clean-room LBA + CHS fallback active-partition MBR bootstrap */
+static void ck_fill_lba_mbr_bootstrap(ck_u8 mbr[512]) {
+    static const ck_u8 code[] = {
+        /* 0600: relocate 0000:7C00 -> 0000:0600 */
+        0xFA, 0x33, 0xC0, 0x8E, 0xD0, 0xBC, 0x00, 0x7C,
+        0x8B, 0xF4, 0x8E, 0xC0, 0x8E, 0xD8, 0xFB, 0xFC,
+        0xBF, 0x00, 0x06, 0xB9, 0x00, 0x01, 0xF3, 0xA5,
+        0xEA, 0x1D, 0x06, 0x00, 0x00,
+        /* 061D: scan 4 partition entries at 07BEh */
+        0xBE, 0xBE, 0x07, 0xB9, 0x04, 0x00,
+        0x80, 0x3C, 0x80, 0x74, 0x07,
+        0x83, 0xC6, 0x10, 0xE2, 0xF6, 0xCD, 0x18,
+        /* 062F: build 16-byte EDD DAP on stack and call INT 13h AH=42h */
+        0x33, 0xC0, 0x50, 0x50,
+        0xFF, 0x74, 0x0A, 0xFF, 0x74, 0x08,
+        0x50, 0xB8, 0x00, 0x7C, 0x50,
+        0xB8, 0x01, 0x00, 0x50,
+        0xB8, 0x10, 0x00, 0x50,
+        0x56, 0x8B, 0xF4, 0x83, 0xC6, 0x02,
+        0xB4, 0x42, 0xCD, 0x13,
+        0x5E, 0x83, 0xC4, 0x10, 0x73, 0x0E,
+        /* CHS fallback */
+        0xBB, 0x00, 0x7C, 0x8A, 0x74, 0x01, 0x8B, 0x4C, 0x02,
+        0xB8, 0x01, 0x02, 0xCD, 0x13, 0x72, 0x0D,
+        /* Verify 55 AAh and jump 0000:7C00h */
+        0xBB, 0xFE, 0x7D, 0x81, 0x3F, 0x55, 0xAA, 0x75, 0x05,
+        0xEA, 0x00, 0x7C, 0x00, 0x00,
+        0xCD, 0x18
+    };
+    memcpy(mbr, code, sizeof(code));
+}
+
+int ck_diskimg_fat32_geom(ck_u32 total_sectors,
+                          ck_u32 hidden_sectors,
+                          const char *label,
+                          ck_fat_geom *out,
+                          ck_error *err) {
+    ck_u8 spc;
+    ck_u16 res_secs = 32u;
+    ck_u8 num_fats = 2u;
+    ck_u32 tmp1, tmp2, fat_sz, data_secs, total_clusters;
+
+    if (!out) {
+        ck_set_error(err, 0UL, "null FAT32 geometry pointer");
+        return -1;
+    }
+    if (total_sectors < 66600UL) {
+        ck_set_error(err, total_sectors, "FAT32 requires at least 66600 sectors (~33 MB)");
+        return -1;
+    }
+
+    /* Standard FAT32 cluster sizing table (512B sectors) */
+    if (total_sectors <= 532480UL) spc = 1u;          /* <= 260 MB -> 512 B */
+    else if (total_sectors <= 16777216UL) spc = 8u;   /* <= 8 GiB  -> 4 KB */
+    else if (total_sectors <= 33554432UL) spc = 16u;  /* <= 16 GiB -> 8 KB */
+    else if (total_sectors <= 67108864UL) spc = 32u;  /* <= 32 GiB -> 16 KB */
+    else spc = 64u;                                   /* > 32 GiB  -> 32 KB */
+
+    tmp1 = total_sectors - (ck_u32)res_secs;
+    tmp2 = (256UL * (ck_u32)spc + (ck_u32)num_fats) / 2UL;
+    fat_sz = (tmp1 + tmp2 - 1UL) / tmp2;
+    data_secs = total_sectors - (ck_u32)res_secs - (ck_u32)num_fats * fat_sz;
+    total_clusters = data_secs / (ck_u32)spc;
+    while (total_clusters < 65525UL && spc > 1u) {
+        spc = (ck_u8)(spc >> 1);
+        tmp2 = (256UL * (ck_u32)spc + (ck_u32)num_fats) / 2UL;
+        fat_sz = (tmp1 + tmp2 - 1UL) / tmp2;
+        data_secs = total_sectors - (ck_u32)res_secs - (ck_u32)num_fats * fat_sz;
+        total_clusters = data_secs / (ck_u32)spc;
+    }
+    if (total_clusters < 65525UL) {
+        ck_set_error(err, total_sectors, "volume too small for FAT32 (>= 65525 clusters required)");
+        return -1;
+    }
+
+    memset(out, 0, sizeof(*out));
+    out->bytes_per_sector = 512u;
+    out->sectors_per_cluster = spc;
+    out->reserved_sectors = res_secs;
+    out->num_fats = num_fats;
+    out->root_entries = 0u;
+    out->total_sectors = total_sectors;
+    out->media_byte = 0xF8u;
+    out->sectors_per_fat = 0u;
+    out->sectors_per_fat32 = fat_sz;
+    out->root_cluster = 2UL;
+    out->fsinfo_sector = 1u;
+    out->backup_boot_sector = 6u;
+    out->sectors_per_track = 63u;
+    out->num_heads = 255u;
+    out->hidden_sectors = hidden_sectors;
+    out->drive_num = 0x80u;
+    out->volume_serial = 0x20263232UL;
+    ck_pad_label(out->volume_label, label ? label : "CKDOS 5.00");
+    return 0;
+}
+
+int ck_diskimg_write_fat32_volume(const ck_fat_geom *geom,
+                                  const ck_u8 *boot_sector_512,
+                                  const ck_img_file *files,
+                                  ck_usize file_count,
+                                  ck_img_write_fn write_fn,
+                                  void *write_ctx,
+                                  ck_error *err) {
+    ck_u32 first_data_sec;
+    ck_u32 data_secs;
+    ck_u32 total_clusters;
+    ck_u32 clus_bytes;
+    ck_fat32_node *nodes = NULL;
+    ck_u32 *fat_entries = NULL;
+    ck_u32 fat_cap = 0UL;
+    ck_usize node_cap = file_count * 3u + 8u;
+    ck_usize node_cnt = 0u;
+    ck_usize fi, ni;
+    int io_node = -1;
+    int msdos_node = -1;
+    ck_u32 root_entry_count = 0UL;
+    ck_u32 root_clus_cnt;
+    ck_u32 next_cluster;
+    ck_u8 vbr[512];
+    ck_u8 fsi[512];
+    ck_u8 sec[512];
+    int rc = -1;
+
+    if (!geom || !write_fn || geom->bytes_per_sector != 512u ||
+        geom->sectors_per_cluster == 0u || geom->sectors_per_fat32 == 0UL ||
+        geom->reserved_sectors < 8u || geom->root_cluster < 2UL) {
+        ck_set_error(err, 0UL, "invalid FAT32 geometry");
+        return -1;
+    }
+
+    first_data_sec = (ck_u32)geom->reserved_sectors +
+                     (ck_u32)geom->num_fats * geom->sectors_per_fat32;
+    if (geom->total_sectors <= first_data_sec) {
+        ck_set_error(err, 0UL, "FAT32 volume too small for metadata");
+        return -1;
+    }
+    data_secs = geom->total_sectors - first_data_sec;
+    total_clusters = data_secs / (ck_u32)geom->sectors_per_cluster;
+    if (total_clusters < 65525UL) {
+        ck_set_error(err, total_clusters, "FAT32 requires >= 65525 clusters");
+        return -1;
+    }
+    clus_bytes = (ck_u32)geom->sectors_per_cluster * 512UL;
+
+    nodes = (ck_fat32_node *)calloc((unsigned int)node_cap, sizeof(ck_fat32_node));
+    if (!nodes) {
+        ck_set_error(err, 0UL, "out of memory building FAT32 node tree");
+        goto cleanup;
+    }
+
+    /* 1. Build directory and file node tree */
+    for (fi = 0u; fi < file_count; ++fi) {
+        const char *p = files[fi].dos_path;
+        int parent = -1;
+        if (!p || p[0] == '\0') {
+            ck_set_error(err, (ck_u32)fi, "empty DOS path");
+            goto cleanup;
+        }
+        while (*p == '/' || *p == '\\') ++p;
+        while (*p != '\0') {
+            const char *start = p;
+            ck_usize seg_len;
+            int is_last;
+            char name11[11];
+
+            while (*p != '\0' && *p != '/' && *p != '\\') ++p;
+            seg_len = (ck_usize)(p - start);
+            while (*p == '/' || *p == '\\') ++p;
+            is_last = (*p == '\0') ? 1 : 0;
+
+            if (ck_format_83(start, seg_len, name11) != 0) {
+                ck_set_error(err, (ck_u32)fi, "invalid 8.3 path component");
+                goto cleanup;
+            }
+            if (!is_last) {
+                int found = -1;
+                for (ni = 0u; ni < node_cnt; ++ni) {
+                    if (nodes[ni].parent == parent && nodes[ni].is_dir &&
+                        memcmp(nodes[ni].name11, name11, 11) == 0) {
+                        found = (int)ni;
+                        break;
+                    }
+                }
+                if (found < 0) {
+                    if (node_cnt >= node_cap) {
+                        ck_set_error(err, (ck_u32)fi, "too many directories");
+                        goto cleanup;
+                    }
+                    found = (int)node_cnt++;
+                    nodes[found].parent = parent;
+                    nodes[found].is_dir = 1;
+                    memcpy(nodes[found].name11, name11, 11);
+                    nodes[found].attr = 0x10u;
+                    nodes[found].dos_time = CK_DEFAULT_DOS_TIME;
+                    nodes[found].dos_date = CK_DEFAULT_DOS_DATE;
+                }
+                parent = found;
+            } else {
+                int idx;
+                if (node_cnt >= node_cap) {
+                    ck_set_error(err, (ck_u32)fi, "too many files");
+                    goto cleanup;
+                }
+                idx = (int)node_cnt++;
+                nodes[idx].parent = parent;
+                nodes[idx].is_dir = 0;
+                memcpy(nodes[idx].name11, name11, 11);
+                nodes[idx].attr = files[fi].attr ? files[fi].attr : 0x20u;
+                nodes[idx].dos_time = files[fi].dos_time ? files[fi].dos_time : CK_DEFAULT_DOS_TIME;
+                nodes[idx].dos_date = files[fi].dos_date ? files[fi].dos_date : CK_DEFAULT_DOS_DATE;
+                nodes[idx].size = files[fi].size;
+                nodes[idx].file_idx = fi;
+                if (parent == -1) {
+                    if (memcmp(name11, "IO      SYS", 11) == 0) io_node = idx;
+                    else if (memcmp(name11, "MSDOS   SYS", 11) == 0) msdos_node = idx;
+                }
+            }
+        }
+    }
+
+    /* Count root entries (optional volume label + all top-level nodes) */
+    if (geom->volume_label[0] != ' ' && geom->volume_label[0] != '\0') ++root_entry_count;
+    for (ni = 0u; ni < node_cnt; ++ni) {
+        if (nodes[ni].parent == -1) ++root_entry_count;
+    }
+    root_clus_cnt = ((root_entry_count + 1UL) * 32UL + clus_bytes - 1UL) / clus_bytes;
+    if (root_clus_cnt == 0UL) root_clus_cnt = 1UL;
+
+    /* 2. Compute cluster allocations (cluster 2.. = root, then IO.SYS, MSDOS.SYS, rest) */
+    next_cluster = geom->root_cluster + root_clus_cnt;
+    {
+        int order_pass;
+        for (order_pass = 0; order_pass < 3; ++order_pass) {
+            for (ni = 0u; ni < node_cnt; ++ni) {
+                ck_u32 need_bytes = 0UL;
+                ck_u32 n_clus = 0UL;
+                if (order_pass == 0 && (int)ni != io_node) continue;
+                if (order_pass == 1 && (int)ni != msdos_node) continue;
+                if (order_pass == 2 && ((int)ni == io_node || (int)ni == msdos_node)) continue;
+
+                if (nodes[ni].is_dir) {
+                    ck_u32 entries = 2UL;
+                    ck_usize k;
+                    for (k = 0u; k < node_cnt; ++k) {
+                        if (nodes[k].parent == (int)ni) ++entries;
+                    }
+                    need_bytes = (entries + 1UL) * 32UL;
+                    n_clus = (need_bytes + clus_bytes - 1UL) / clus_bytes;
+                    if (n_clus == 0UL) n_clus = 1UL;
+                } else {
+                    need_bytes = nodes[ni].size;
+                    n_clus = (need_bytes == 0UL) ? 0UL : ((need_bytes + clus_bytes - 1UL) / clus_bytes);
+                }
+
+                if (n_clus > 0UL) {
+                    if (next_cluster - 2UL + n_clus > total_clusters) {
+                        ck_set_error(err, need_bytes, "FAT32 volume capacity exceeded");
+                        goto cleanup;
+                    }
+                    nodes[ni].first_cluster = next_cluster;
+                    nodes[ni].cluster_count = n_clus;
+                    next_cluster += n_clus;
+                }
+            }
+        }
+    }
+
+    /* Populate compact used-prefix FAT32 table (clusters 0..next_cluster-1) */
+    fat_cap = ((next_cluster + 127UL) / 128UL) * 128UL;
+    fat_entries = (ck_u32 *)calloc((unsigned int)fat_cap, sizeof(ck_u32));
+    if (!fat_entries) {
+        ck_set_error(err, 0UL, "out of memory allocating FAT32 prefix table");
+        goto cleanup;
+    }
+    fat_entries[0] = 0x0FFFFFF8UL;
+    fat_entries[1] = 0x0FFFFFFFUL;
+    {
+        ck_u32 c;
+        for (c = 0UL; c < root_clus_cnt; ++c) {
+            ck_u32 cur = geom->root_cluster + c;
+            fat_entries[cur] = (c + 1UL < root_clus_cnt) ? (cur + 1UL) : 0x0FFFFFFFUL;
+        }
+        for (ni = 0u; ni < node_cnt; ++ni) {
+            for (c = 0UL; c < nodes[ni].cluster_count; ++c) {
+                ck_u32 cur = nodes[ni].first_cluster + c;
+                fat_entries[cur] = (c + 1UL < nodes[ni].cluster_count) ? (cur + 1UL) : 0x0FFFFFFFUL;
+            }
+        }
+    }
+
+    /* 3. Build VBR (sector 0) & FSInfo (sector 1) + Backup copies (sectors 6, 7) */
+    memset(vbr, 0, sizeof(vbr));
+    if (boot_sector_512) {
+        memcpy(vbr, boot_sector_512, 512);
+    } else {
+        vbr[0] = 0xEBu;
+        vbr[1] = 0x58u;
+        vbr[2] = 0x90u;
+        memcpy(vbr + 3, "CKDOS5.0", 8);
+        vbr[0x5A] = 0xCDu;
+        vbr[0x5B] = 0x19u;
+    }
+    ck_write_u16_le(vbr + 0x0B, geom->bytes_per_sector);
+    vbr[0x0D] = geom->sectors_per_cluster;
+    ck_write_u16_le(vbr + 0x0E, geom->reserved_sectors);
+    vbr[0x10] = geom->num_fats;
+    ck_write_u16_le(vbr + 0x11, 0u);
+    ck_write_u16_le(vbr + 0x13, 0u);
+    vbr[0x15] = geom->media_byte;
+    ck_write_u16_le(vbr + 0x16, 0u);
+    ck_write_u16_le(vbr + 0x18, geom->sectors_per_track);
+    ck_write_u16_le(vbr + 0x1A, geom->num_heads);
+    ck_write_u32_le(vbr + 0x1C, geom->hidden_sectors);
+    ck_write_u32_le(vbr + 0x20, geom->total_sectors);
+    ck_write_u32_le(vbr + 0x24, geom->sectors_per_fat32);
+    ck_write_u16_le(vbr + 0x28, 0u);
+    ck_write_u16_le(vbr + 0x2A, 0u);
+    ck_write_u32_le(vbr + 0x2C, geom->root_cluster);
+    ck_write_u16_le(vbr + 0x30, geom->fsinfo_sector);
+    ck_write_u16_le(vbr + 0x32, geom->backup_boot_sector);
+    memset(vbr + 0x34, 0, 12);
+    vbr[0x40] = geom->drive_num;
+    vbr[0x41] = 0u;
+    vbr[0x42] = 0x29u;
+    ck_write_u32_le(vbr + 0x43, geom->volume_serial);
+    memcpy(vbr + 0x47, geom->volume_label, 11);
+    memcpy(vbr + 0x52, "FAT32   ", 8);
+    vbr[0x1FE] = 0x55u;
+    vbr[0x1FF] = 0xAAu;
+
+    memset(fsi, 0, sizeof(fsi));
+    ck_write_u32_le(fsi + 0x000, 0x41615252UL);
+    ck_write_u32_le(fsi + 0x1E4, 0x61417272UL);
+    ck_write_u32_le(fsi + 0x1E8, total_clusters - (next_cluster - 2UL));
+    ck_write_u32_le(fsi + 0x1EC, next_cluster);
+    ck_write_u32_le(fsi + 0x1FC, 0xAA550000UL);
+
+    /* Emit Reserved Sectors (0..reserved_sectors-1) */
+    {
+        ck_u16 r;
+        for (r = 0u; r < geom->reserved_sectors; ++r) {
+            const ck_u8 *src_sec = sec;
+            if (r == 0u || r == geom->backup_boot_sector) {
+                src_sec = vbr;
+            } else if (r == geom->fsinfo_sector ||
+                       r == (ck_u16)(geom->backup_boot_sector + 1u)) {
+                src_sec = fsi;
+            } else {
+                memset(sec, 0, sizeof(sec));
+                if (r == 2u || r == (ck_u16)(geom->backup_boot_sector + 2u)) {
+                    sec[0x1FE] = 0x55u;
+                    sec[0x1FF] = 0xAAu;
+                }
+            }
+            if (write_fn(write_ctx, src_sec, 512UL) != 0) {
+                ck_set_error(err, (ck_u32)r * 512UL, "write failure on FAT32 reserved sector");
+                goto cleanup;
+            }
+        }
+    }
+
+    /* 4. Emit FAT1 and FAT2 (streaming compact prefix + zeroed tail sectors) */
+    {
+        ck_u8 fcopy;
+        ck_u32 used_fat_secs = fat_cap / 128UL;
+        for (fcopy = 0u; fcopy < geom->num_fats; ++fcopy) {
+            ck_u32 s;
+            for (s = 0UL; s < geom->sectors_per_fat32; ++s) {
+                if (s < used_fat_secs) {
+                    ck_u32 j;
+                    for (j = 0UL; j < 128UL; ++j) {
+                        ck_write_u32_le(sec + j * 4UL, fat_entries[s * 128UL + j]);
+                    }
+                } else if (s == used_fat_secs) {
+                    memset(sec, 0, sizeof(sec));
+                }
+                if (write_fn(write_ctx, sec, 512UL) != 0) {
+                    ck_set_error(err, s * 512UL, "write failure on FAT32 FAT");
+                    goto cleanup;
+                }
+            }
+        }
+    }
+
+    /* 5. Emit Root Directory Cluster Chain (starting at cluster 2) */
+    {
+        ck_u32 total_root_secs = root_clus_cnt * (ck_u32)geom->sectors_per_cluster;
+        ck_u32 emitted_secs = 0UL;
+        int slot = 0;
+
+        memset(sec, 0, sizeof(sec));
+        #define EMIT_ROOT_SLOT(n11, at, tm, dt, fc, sz) do { \
+            if (slot == 16) { \
+                if (write_fn(write_ctx, sec, 512UL) != 0) goto cleanup; \
+                ++emitted_secs; \
+                memset(sec, 0, sizeof(sec)); \
+                slot = 0; \
+            } \
+            ck_write_dir_slot32(sec + slot * 32, (n11), (at), (tm), (dt), (fc), (sz)); \
+            ++slot; \
+        } while (0)
+
+        if (io_node >= 0) {
+            EMIT_ROOT_SLOT(nodes[io_node].name11, nodes[io_node].attr,
+                           nodes[io_node].dos_time, nodes[io_node].dos_date,
+                           nodes[io_node].first_cluster, nodes[io_node].size);
+        }
+        if (msdos_node >= 0) {
+            EMIT_ROOT_SLOT(nodes[msdos_node].name11, nodes[msdos_node].attr,
+                           nodes[msdos_node].dos_time, nodes[msdos_node].dos_date,
+                           nodes[msdos_node].first_cluster, nodes[msdos_node].size);
+        }
+        if (geom->volume_label[0] != ' ' && geom->volume_label[0] != '\0') {
+            EMIT_ROOT_SLOT(geom->volume_label, 0x08u,
+                           CK_DEFAULT_DOS_TIME, CK_DEFAULT_DOS_DATE, 0UL, 0UL);
+        }
+        for (ni = 0u; ni < node_cnt; ++ni) {
+            if (nodes[ni].parent != -1) continue;
+            if ((int)ni == io_node || (int)ni == msdos_node) continue;
+            EMIT_ROOT_SLOT(nodes[ni].name11, nodes[ni].attr,
+                           nodes[ni].dos_time, nodes[ni].dos_date,
+                           nodes[ni].first_cluster,
+                           nodes[ni].is_dir ? 0UL : nodes[ni].size);
+        }
+        #undef EMIT_ROOT_SLOT
+
+        if (write_fn(write_ctx, sec, 512UL) != 0) goto cleanup;
+        ++emitted_secs;
+        memset(sec, 0, sizeof(sec));
+        while (emitted_secs < total_root_secs) {
+            if (write_fn(write_ctx, sec, 512UL) != 0) goto cleanup;
+            ++emitted_secs;
+        }
+    }
+
+    /* 6. Emit allocated file & subdirectory clusters in ascending order */
+    {
+        ck_u32 cur_clus = geom->root_cluster + root_clus_cnt;
+        while (cur_clus < next_cluster) {
+            int owner = -1;
+            for (ni = 0u; ni < node_cnt; ++ni) {
+                if (nodes[ni].cluster_count > 0UL && nodes[ni].first_cluster == cur_clus) {
+                    owner = (int)ni;
+                    break;
+                }
+            }
+            if (owner < 0) {
+                ck_set_error(err, cur_clus, "internal FAT32 cluster map gap");
+                goto cleanup;
+            }
+            if (nodes[owner].is_dir) {
+                ck_u32 total_sec_cnt = nodes[owner].cluster_count * (ck_u32)geom->sectors_per_cluster;
+                ck_u32 emitted_secs = 0UL;
+                int slot_in_sec = 0;
+                char dot11[11];
+                char dotdot11[11];
+                /* Per FAT32 spec, ".." for top-level subdir MUST be 0! */
+                ck_u32 parent_clus = (nodes[owner].parent >= 0) ? nodes[nodes[owner].parent].first_cluster : 0UL;
+                ck_usize k;
+
+                memset(sec, 0, sizeof(sec));
+                memset(dot11, ' ', 11); dot11[0] = '.';
+                memset(dotdot11, ' ', 11); dotdot11[0] = '.'; dotdot11[1] = '.';
+
+                ck_write_dir_slot32(sec + 0, dot11, 0x10u,
+                                    nodes[owner].dos_time, nodes[owner].dos_date,
+                                    nodes[owner].first_cluster, 0UL);
+                ck_write_dir_slot32(sec + 32, dotdot11, 0x10u,
+                                    nodes[owner].dos_time, nodes[owner].dos_date,
+                                    parent_clus, 0UL);
+                slot_in_sec = 2;
+
+                for (k = 0u; k < node_cnt; ++k) {
+                    if (nodes[k].parent != owner) continue;
+                    if (slot_in_sec == 16) {
+                        if (write_fn(write_ctx, sec, 512UL) != 0) goto cleanup;
+                        ++emitted_secs;
+                        memset(sec, 0, sizeof(sec));
+                        slot_in_sec = 0;
+                    }
+                    ck_write_dir_slot32(sec + slot_in_sec * 32,
+                                        nodes[k].name11, nodes[k].attr,
+                                        nodes[k].dos_time, nodes[k].dos_date,
+                                        nodes[k].first_cluster,
+                                        nodes[k].is_dir ? 0UL : nodes[k].size);
+                    ++slot_in_sec;
+                }
+                if (write_fn(write_ctx, sec, 512UL) != 0) goto cleanup;
+                ++emitted_secs;
+                memset(sec, 0, sizeof(sec));
+                while (emitted_secs < total_sec_cnt) {
+                    if (write_fn(write_ctx, sec, 512UL) != 0) goto cleanup;
+                    ++emitted_secs;
+                }
+            } else {
+                const ck_img_file *f = &files[nodes[owner].file_idx];
+                ck_u32 alloc_bytes = nodes[owner].cluster_count * clus_bytes;
+                ck_u32 off = 0UL;
+                while (off < alloc_bytes) {
+                    memset(sec, 0, sizeof(sec));
+                    if (off < f->size) {
+                        ck_u32 chunk = (f->size - off > 512UL) ? 512UL : (f->size - off);
+                        if (ck_read_file_slice(f, off, sec, chunk) != 0) {
+                            ck_set_error(err, off, "source file read failed");
+                            goto cleanup;
+                        }
+                    }
+                    if (write_fn(write_ctx, sec, 512UL) != 0) {
+                        ck_set_error(err, off, "destination write failed");
+                        goto cleanup;
+                    }
+                    off += 512UL;
+                }
+            }
+            cur_clus += nodes[owner].cluster_count;
+        }
+    }
+
+    /* 7. Zero-pad unallocated tail sectors cleanly in 64-sector (32 KB) chunks */
+    {
+        ck_u32 used_data_secs = (next_cluster - 2UL) * (ck_u32)geom->sectors_per_cluster;
+        ck_u32 rem_secs = geom->total_sectors - first_data_sec - used_data_secs;
+        ck_u8 zeros[8192];
+        memset(zeros, 0, sizeof(zeros));
+        while (rem_secs > 0UL) {
+            ck_u32 batch = (rem_secs > 16UL) ? 16UL : rem_secs;
+            if (write_fn(write_ctx, zeros, batch * 512UL) != 0) {
+                ck_set_error(err, 0UL, "write failure zero-padding FAT32 volume");
+                goto cleanup;
+            }
+            rem_secs -= batch;
+        }
+    }
+
+    rc = 0;
+
+cleanup:
+    free(fat_entries);
+    free(nodes);
+    return rc;
+}
+
+int ck_diskimg_write_hdd_fat32_image(ck_u32 total_sectors,
+                                     const char *label,
+                                     const ck_u8 *boot_sector_512,
+                                     const ck_img_file *files,
+                                     ck_usize file_count,
+                                     int append_vhd_footer,
+                                     ck_img_write_fn write_fn,
+                                     void *write_ctx,
+                                     ck_error *err) {
+    ck_u32 part_start = 63UL;
+    ck_u32 part_secs;
+    ck_fat_geom part_geom;
+    ck_u8 sec[512];
+    ck_u32 s;
+
+    if (total_sectors < 66663UL) {
+        ck_set_error(err, total_sectors, "FAT32 HDD requires at least 66663 sectors (~34 MB)");
+        return -1;
+    }
+    part_secs = total_sectors - part_start;
+    if (ck_diskimg_fat32_geom(part_secs, part_start, label, &part_geom, err) != 0) {
+        return -1;
+    }
+
+    /* 1. Sector 0: LBA+CHS MBR + Type 0x0C FAT32 LBA Partition */
+    memset(sec, 0, sizeof(sec));
+    ck_fill_lba_mbr_bootstrap(sec);
+    sec[0x1BE + 0] = 0x80u;
+    sec[0x1BE + 1] = 1u;
+    sec[0x1BE + 2] = 1u;
+    sec[0x1BE + 3] = 0u;
+    sec[0x1BE + 4] = 0x0Cu; /* FAT32 LBA */
+    {
+        ck_u32 end_lba = part_start + part_secs - 1UL;
+        if (end_lba >= 1024UL * 255UL * 63UL) {
+            sec[0x1BE + 5] = 0xFEu;
+            sec[0x1BE + 6] = 0xFFu;
+            sec[0x1BE + 7] = 0xFFu;
+        } else {
+            ck_u32 cyl = end_lba / (255UL * 63UL);
+            ck_u32 rem = end_lba % (255UL * 63UL);
+            ck_u32 hd = rem / 63UL;
+            ck_u32 sc = (rem % 63UL) + 1UL;
+            sec[0x1BE + 5] = (ck_u8)(hd & 0xFFu);
+            sec[0x1BE + 6] = (ck_u8)((sc & 0x3Fu) | (((cyl >> 8) & 0x03u) << 6));
+            sec[0x1BE + 7] = (ck_u8)(cyl & 0xFFu);
+        }
+    }
+    ck_write_u32_le(sec + 0x1BE + 8, part_start);
+    ck_write_u32_le(sec + 0x1BE + 12, part_secs);
+    sec[0x1FE] = 0x55u;
+    sec[0x1FF] = 0xAAu;
+
+    if (write_fn(write_ctx, sec, 512UL) != 0) {
+        ck_set_error(err, 0UL, "failed writing FAT32 MBR");
+        return -1;
+    }
+
+    /* 2. Sectors 1..part_start-1 zero padding */
+    memset(sec, 0, sizeof(sec));
+    for (s = 1UL; s < part_start; ++s) {
+        if (write_fn(write_ctx, sec, 512UL) != 0) {
+            ck_set_error(err, s * 512UL, "failed writing FAT32 track 0 padding");
+            return -1;
+        }
+    }
+
+    /* 3. FAT32 partition volume */
+    if (ck_diskimg_write_fat32_volume(&part_geom, boot_sector_512, files, file_count,
+                                      write_fn, write_ctx, err) != 0) {
+        return -1;
+    }
+
+    /* 4. Optional VHD footer */
+    if (append_vhd_footer) {
+        ck_u32 size_lo = (total_sectors << 9);
+        ck_u32 size_hi = (total_sectors >> 23);
+        ck_u32 cyls_calc = total_sectors / (16UL * 63UL);
+        ck_u16 vhd_cyls = (cyls_calc > 65535UL) ? 65535u : (ck_u16)cyls_calc;
+        ck_u32 sum = 0UL;
+        int i;
+
+        memset(sec, 0, sizeof(sec));
+        memcpy(sec + 0x00, "conectix", 8);
+        ck_write_u32_be(sec + 0x08, 0x00000002UL);
+        ck_write_u32_be(sec + 0x0C, 0x00010000UL);
+        ck_write_u32_be(sec + 0x10, 0xFFFFFFFFUL);
+        ck_write_u32_be(sec + 0x14, 0xFFFFFFFFUL);
+        memcpy(sec + 0x1C, "ckds", 4);
+        ck_write_u32_be(sec + 0x20, 0x00000100UL);
+        memcpy(sec + 0x24, "Wi2k", 4);
+        ck_write_u32_be(sec + 0x28, size_hi);
+        ck_write_u32_be(sec + 0x2C, size_lo);
+        ck_write_u32_be(sec + 0x30, size_hi);
+        ck_write_u32_be(sec + 0x34, size_lo);
+        ck_write_u16_be(sec + 0x38, vhd_cyls);
+        sec[0x3A] = 16u;
+        sec[0x3B] = 63u;
+        ck_write_u32_be(sec + 0x3C, 0x00000002UL);
+        ck_write_u32_be(sec + 0x44, 0x434B4453UL);
+        ck_write_u32_be(sec + 0x48, 0x05002026UL);
+        ck_write_u32_be(sec + 0x4C, total_sectors);
+        ck_write_u32_be(sec + 0x50, part_geom.volume_serial);
+        for (i = 0; i < 512; ++i) sum += (ck_u32)sec[i];
+        ck_write_u32_be(sec + 0x40, ~sum);
+        if (write_fn(write_ctx, sec, 512UL) != 0) {
+            ck_set_error(err, 0UL, "failed writing FAT32 VHD footer");
+            return -1;
+        }
+    }
+
+    return 0;
+}
+
+/* ------------------------------------------------------------------------- */
 /* ISO-9660 + El-Torito Bootable CD-ROM Builder                              */
 /* ------------------------------------------------------------------------- */
 

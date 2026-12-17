@@ -133,6 +133,84 @@ DOSBASE_TEST(diskimg_hdd_fat16_and_fixed_vhd_footer) {
     DOSBASE_TEST_EXPECT_EQ(actual_csum, expected_csum);
 }
 
+DOSBASE_TEST(diskimg_hdd_fat32_structure_fsinfo_and_subdirs) {
+    const std::string io_data(1024, 'I');
+    const std::string msdos_data(1536, 'M');
+    const std::string fmt_data = "FAT32_SUBDIR_PAYLOAD";
+
+    ck_img_file files[3]{};
+    files[0].dos_path = "DOS/FORMAT.COM";
+    files[0].attr = 0x20u;
+    files[0].size = static_cast<ck_u32>(fmt_data.size());
+    files[0].mem_data = reinterpret_cast<const ck_u8*>(fmt_data.data());
+
+    files[1].dos_path = "MSDOS.SYS";
+    files[1].attr = 0x27u;
+    files[1].size = static_cast<ck_u32>(msdos_data.size());
+    files[1].mem_data = reinterpret_cast<const ck_u8*>(msdos_data.data());
+
+    files[2].dos_path = "IO.SYS";
+    files[2].attr = 0x27u;
+    files[2].size = static_cast<ck_u32>(io_data.size());
+    files[2].mem_data = reinterpret_cast<const ck_u8*>(io_data.data());
+
+    std::vector<std::uint8_t> img;
+    ck_error err{};
+    // 68,000 sectors (~34.8 MB) with spc=1 -> >65,525 clusters (minimal real FAT32!)
+    const ck_u32 total_secs = 68000u;
+    DOSBASE_TEST_EXPECT_EQ(
+        ck_diskimg_write_hdd_fat32_image(total_secs, "CKDOS5F32", nullptr, files, 3, 0, vec_write_cb, &img, &err),
+        0);
+    DOSBASE_TEST_EXPECT_EQ(img.size(), static_cast<std::size_t>(total_secs) * 512u);
+
+    // MBR active 0x0C FAT32 LBA partition at LBA 63
+    DOSBASE_TEST_EXPECT_EQ(img[0x1BE + 0], std::uint8_t{0x80});
+    DOSBASE_TEST_EXPECT_EQ(img[0x1BE + 4], std::uint8_t{0x0C});
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + 0x1BE + 8), ck_u32{63});
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + 0x1BE + 12), total_secs - 63u);
+
+    // VBR at sector 63 and backup VBR at sector 63+6
+    const std::size_t vbr = 63u * 512u;
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u16_le(img.data() + vbr + 0x11), std::uint16_t{0});
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u16_le(img.data() + vbr + 0x16), std::uint16_t{0});
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + vbr + 0x2C), ck_u32{2});
+    DOSBASE_TEST_EXPECT(std::memcmp(img.data() + vbr + 0x52, "FAT32   ", 8) == 0);
+    DOSBASE_TEST_EXPECT(std::memcmp(img.data() + vbr, img.data() + vbr + 6u * 512u, 512) == 0);
+
+    // FSInfo at sector 63+1 and backup FSInfo at sector 63+7
+    const std::size_t fsi = 64u * 512u;
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + fsi + 0x000), ck_u32{0x41615252u});
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + fsi + 0x1E4), ck_u32{0x61417272u});
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + fsi + 0x1FC), ck_u32{0xAA550000u});
+    DOSBASE_TEST_EXPECT(std::memcmp(img.data() + fsi, img.data() + vbr + 7u * 512u, 512) == 0);
+
+    // FAT1 == FAT2
+    const ck_u32 fat_sz = ck_read_u32_le(img.data() + vbr + 0x24);
+    const std::size_t fat1 = (63u + 32u) * 512u;
+    const std::size_t fat2 = (63u + 32u + fat_sz) * 512u;
+    DOSBASE_TEST_EXPECT(std::memcmp(img.data() + fat1, img.data() + fat2, fat_sz * 512u) == 0);
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + fat1 + 0), ck_u32{0x0FFFFFF8u});
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + fat1 + 8), ck_u32{0x0FFFFFFFu});
+
+    // Root cluster 2 contains IO.SYS, MSDOS.SYS, volume label, and DOS dir
+    const std::size_t root = (63u + 32u + 2u * fat_sz) * 512u;
+    DOSBASE_TEST_EXPECT(std::memcmp(img.data() + root + 0, "IO      SYS", 11) == 0);
+    DOSBASE_TEST_EXPECT(std::memcmp(img.data() + root + 32, "MSDOS   SYS", 11) == 0);
+    DOSBASE_TEST_EXPECT_EQ(img[root + 64 + 11], std::uint8_t{0x08});
+    DOSBASE_TEST_EXPECT(std::memcmp(img.data() + root + 96, "DOS        ", 11) == 0);
+    DOSBASE_TEST_EXPECT_EQ(img[root + 96 + 11], std::uint8_t{0x10});
+
+    // Subdir DOS ".." entry MUST have cluster 0 per FAT32 spec
+    const ck_u32 dos_clus = ck_read_u16_le(img.data() + root + 96 + 26) |
+                            (static_cast<ck_u32>(ck_read_u16_le(img.data() + root + 96 + 20)) << 16);
+    const std::size_t dos_dir = root + (dos_clus - 2u) * 512u;
+    DOSBASE_TEST_EXPECT(std::memcmp(img.data() + dos_dir + 0, ".          ", 11) == 0);
+    DOSBASE_TEST_EXPECT(std::memcmp(img.data() + dos_dir + 32, "..         ", 11) == 0);
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u16_le(img.data() + dos_dir + 32 + 26), std::uint16_t{0});
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u16_le(img.data() + dos_dir + 32 + 20), std::uint16_t{0});
+    DOSBASE_TEST_EXPECT(std::memcmp(img.data() + dos_dir + 64, "FORMAT  COM", 11) == 0);
+}
+
 DOSBASE_TEST(diskimg_eltorito_iso9660_boot_catalog_and_extents) {
     std::vector<std::uint8_t> boot1440(1474560, 0);
     boot1440[0] = 0xEB;

@@ -60,7 +60,7 @@ bool is_root_sys_file(std::string_view p) {
 void print_usage() {
     std::cerr << "Usage:\n"
               << "  ckmkimg floppy [-s 360k|720k|1200k|1440k] [-l LABEL] [-b BOOT] -o OUT.IMG [SRC=DST ...]\n"
-              << "  ckmkimg hdd [-c CYLS] [-h HEADS] [-t SPT] [--vhd] [-l LABEL] [-b BOOT] -o OUT.VHD [SRC=DST ...]\n"
+              << "  ckmkimg hdd [-c CYLS] [-h HEADS] [-t SPT] [--size-mb MB] [--fs fat16|fat32] [--vhd] [-l LABEL] [-b BOOT] -o OUT.VHD [SRC=DST ...]\n"
               << "  ckmkimg iso [-l VOLID] -b BOOT1440.IMG -o OUT.ISO [SRC=DST ...]\n"
               << "  ckmkimg zip -o OUT.ZIP [SRC=DST ...]\n";
 }
@@ -81,6 +81,8 @@ int main(int argc, char** argv) {
     ck_u16 cyls = 64;
     ck_u16 heads = 16;
     ck_u16 spt = 63;
+    std::string fs_type = "auto";
+    ck_u32 explicit_sectors = 0;
     bool vhd = false;
     std::vector<HostSrcFile> sources;
 
@@ -138,11 +140,22 @@ int main(int argc, char** argv) {
             heads = static_cast<ck_u16>(std::stoi(argv[++i]));
         } else if (a == "-t" && i + 1 < argc) {
             spt = static_cast<ck_u16>(std::stoi(argv[++i]));
+        } else if (a == "--fs" && i + 1 < argc) {
+            fs_type = argv[++i];
+            for (char& c : fs_type) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (fs_type != "fat16" && fs_type != "fat32" && fs_type != "auto") {
+                std::cerr << "ckmkimg: unsupported filesystem: " << fs_type << "\n";
+                return 1;
+            }
         } else if (a == "--size-mb" && i + 1 < argc) {
-            int mb = std::stoi(argv[++i]);
+            long long mb = std::stoll(argv[++i]);
             if (mb < 4) mb = 4;
-            cyls = static_cast<ck_u16>((mb * 2048) / (static_cast<int>(heads) * static_cast<int>(spt)));
-            if (cyls < 8) cyls = 8;
+            explicit_sectors = static_cast<ck_u32>(mb * 2048LL);
+            if (mb > 2048 && fs_type == "auto") fs_type = "fat32";
+            long long c = (mb * 2048LL) / (static_cast<long long>(heads) * static_cast<long long>(spt));
+            if (c < 8) c = 8;
+            if (c > 65535) c = 65535;
+            cyls = static_cast<ck_u16>(c);
         } else if (!a.empty() && a.front() == '@') {
             std::ifstream rsp(a.substr(1));
             if (!rsp) {
@@ -224,11 +237,23 @@ int main(int argc, char** argv) {
             }
             boot_ptr = boot512;
         }
-        if (ck_diskimg_write_hdd_image(cyls, heads, spt, label.c_str(), boot_ptr,
-                                       img_files.data(), img_files.size(), vhd ? 1 : 0,
-                                       host_stream_write, &out, &err) != 0) {
-            std::cerr << "ckmkimg: " << err.message << "\n";
-            return 1;
+        if (fs_type == "fat32") {
+            const ck_u32 total_secs = explicit_sectors
+                                          ? explicit_sectors
+                                          : static_cast<ck_u32>(cyls) * static_cast<ck_u32>(heads) * static_cast<ck_u32>(spt);
+            if (ck_diskimg_write_hdd_fat32_image(total_secs, label.c_str(), boot_ptr,
+                                                 img_files.data(), img_files.size(), vhd ? 1 : 0,
+                                                 host_stream_write, &out, &err) != 0) {
+                std::cerr << "ckmkimg: " << err.message << "\n";
+                return 1;
+            }
+        } else {
+            if (ck_diskimg_write_hdd_image(cyls, heads, spt, label.c_str(), boot_ptr,
+                                           img_files.data(), img_files.size(), vhd ? 1 : 0,
+                                           host_stream_write, &out, &err) != 0) {
+                std::cerr << "ckmkimg: " << err.message << "\n";
+                return 1;
+            }
         }
     } else if (mode == "iso") {
         if (boot_path.empty()) {

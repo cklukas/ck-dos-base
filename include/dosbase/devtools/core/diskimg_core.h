@@ -31,6 +31,11 @@ typedef struct ck_fat_geom {
     ck_u8 drive_num;
     ck_u32 volume_serial;
     char volume_label[11];
+    /* FAT32 extensions (zero on FAT12/FAT16) */
+    ck_u32 sectors_per_fat32;
+    ck_u32 root_cluster;
+    ck_u16 fsinfo_sector;
+    ck_u16 backup_boot_sector;
 } ck_fat_geom;
 
 typedef int (*ck_img_write_fn)(void *ctx, const ck_u8 *buf, ck_u32 len);
@@ -74,6 +79,30 @@ int ck_diskimg_write_hdd_image(ck_u16 cylinders,
                                ck_img_write_fn write_fn,
                                void *write_ctx,
                                ck_error *err);
+
+int ck_diskimg_fat32_geom(ck_u32 total_sectors,
+                          ck_u32 hidden_sectors,
+                          const char *label,
+                          ck_fat_geom *out_geom,
+                          ck_error *err);
+
+int ck_diskimg_write_fat32_volume(const ck_fat_geom *geom,
+                                  const ck_u8 *boot_sector_512,
+                                  const ck_img_file *files,
+                                  ck_usize file_count,
+                                  ck_img_write_fn write_fn,
+                                  void *write_ctx,
+                                  ck_error *err);
+
+int ck_diskimg_write_hdd_fat32_image(ck_u32 total_sectors,
+                                     const char *label,
+                                     const ck_u8 *boot_sector_512,
+                                     const ck_img_file *files,
+                                     ck_usize file_count,
+                                     int append_vhd_footer,
+                                     ck_img_write_fn write_fn,
+                                     void *write_ctx,
+                                     ck_error *err);
 
 int ck_diskimg_write_eltorito_iso(const char *volume_id,
                                   const ck_img_file *boot_floppy_1440k,
