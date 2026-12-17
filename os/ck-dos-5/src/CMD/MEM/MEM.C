@@ -175,7 +175,6 @@ struct p_value_blk p_noval;                                                     
 #define TAB      '\x09'                                                                                                          /* ;an000; */
 #define BLANK   ' '                                                                                                              /* ;an000; */
                                                                                                                                  /* ;an000; */
-extern  unsigned DOS_TopOfMemory;         /* PSP Top of memory from 'C' init code  */                                            /* ;an005; */
 
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -709,8 +708,9 @@ void DisplayBaseSummary()                                                       
                                                                                                                                  /* ;an000; */
         Sub1_Message(AvailableMemoryMsg,STDOUT,Utility_Msg_Class,&avail_mem);                                                    /* ;an000; */
                                                                                                                                  /* ;an000; */
-/* Calculate the total memory used.   PSP segment * 16. Subtract from total to get free_mem */                                   /* ;an000; */
-        free_mem = (DOS_TopOfMemory * 16l) - (FP_SEG(PSPptr)*16l);                                                               /* ;an000;ac005; */
+/* What EXEC gave MEM: its block up to the end of the allocation (PSP:2), which
+   ends at the UMB link arena when there is one, not at 640 KB. */
+        free_mem = ((long) PSPptr -> top_of_memory - FP_SEG(PSPptr)) * 16l;
                                                                                                                                  /* ;an000; */
         Sub1_Message(FreeMemoryMsg,STDOUT,Utility_Msg_Class,&free_mem);                                                          /* ;an000; */
                                                                                                                                  /* ;an000; */
