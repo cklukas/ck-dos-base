@@ -121,7 +121,6 @@ struct p_value_blk p_noval;                                                     
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
 /* defines used by total memory determination */                                                                                 /* ;an000; */
-#define GET_PSP         (unsigned char ) 0x62            /* get PSP function call */                                             /* ;an000; */
 
 #define MEMORY_DET      0x12            /* BIOS interrupt used to get total memory size */                                       /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -190,6 +189,7 @@ char    Switches[] = "/CLASSIFY\0/C\0/DEBUG\0/D\0/PROGRAM\0/P";
         unsigned ConvTop;               /* paragraph above conventional memory */
         unsigned char UmbLink;          /* UMB link state on entry */
         char    HaveUmbs = FALSE;       /* UMBs linked for the walk */
+        char    LinkedUmbs = FALSE;     /* MEM linked them; INT 23h unlinks */
         char    EMSInstalledFlag = (char) 2;                                                                                     /* ;an000; */
                                                                                                                                  /* ;an000; */
         union    REGS    InRegs;                                                                                                 /* ;an000; */
@@ -227,7 +227,9 @@ void     DisplayExpandedSummary(void);                                          
 void     DisplayBaseDetail(void);                                                                                                /* ;an000; */
                                                                                                                                  /* ;an000; */
 void     DisplayClassification(void);
-unsigned long LargestExecutable(void);
+unsigned long LargestBlock(char);
+void     SetUmbLink(unsigned);
+void     interrupt far CtrlCHandler(void);
 void     DisplayDeviceDriver(struct   DEVICEHEADER far *,int);                                                                   /* ;an000; */
                                                                                                                                  /* ;an000; */
 void     parse_init(void);                                                                                                       /* ;an000; */
@@ -271,6 +273,7 @@ void     main(argc,argv)                                                        
 int      argc;                                                                                                                   /* ;an000; */
 char     *argv[];                                                                                                                /* ;an000; */
 {                                                                                                                                /* ;an000; */
+        void     (interrupt far *Handler)() = CtrlCHandler;
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -350,17 +353,22 @@ char     *argv[];                                                               
         int86(MEMORY_DET,&InRegs,&OutRegs);
         ConvTop = OutRegs.x.ax * 64;
 
-        InRegs.x.ax = 0x5802;                   /* link the UMBs while MEM walks them */
-        intdos(&InRegs,&OutRegs);
-        UmbLink = OutRegs.h.al;
-        if (OutRegs.x.cflag == 0)
-                {
-                InRegs.x.ax = 0x5803;
-                InRegs.x.bx = 1;
+        if (DataLevel != 0)                     /* link the UMBs while MEM walks them, */
+                {                               /* as MS-DOS 5's MEM does              */
+                InRegs.x.ax = 0x5802;
                 intdos(&InRegs,&OutRegs);
-                HaveUmbs = OutRegs.x.cflag == 0;
+                UmbLink = OutRegs.h.al;
+                if (OutRegs.x.cflag == 0)
+                        {
+                        InRegs.x.ax = 0x2523;
+                        InRegs.x.dx = FP_OFF(Handler);
+                        SegRegs.ds = FP_SEG(Handler);
+                        intdosx(&InRegs,&OutRegs,&SegRegs);
+                        SetUmbLink(1);
+                        HaveUmbs = OutRegs.x.cflag == 0;
+                        LinkedUmbs = HaveUmbs && UmbLink == 0;
+                        }
                 }
-
         if (DataLevel > 0)
                 DisplayBaseDetail();
         if (DataLevel == CLASSIFY)
@@ -369,6 +377,8 @@ char     *argv[];                                                               
                 Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
                 DisplayBaseSummary();
                 }
+        if (LinkedUmbs)
+                SetUmbLink(0);
                                                                                                                                  /* ;an000; */
         if (EMSInstalled() && (DataLevel > 1))                                                                                   /* ;an000; */
           DisplayEMSDetail();           /* display EMS memory totals */                                                          /* ;an000; */
@@ -379,13 +389,6 @@ char     *argv[];                                                               
                                                                                                                                  /* ;an000; */
         DisplayExtendedSummary();       /* display extended memory summary */                                                    /* ;an000; */
                                                                                                                                  /* ;an000; */
-        if (HaveUmbs)
-                {
-                InRegs.x.ax = 0x5803;
-                InRegs.x.bx = UmbLink;
-                intdos(&InRegs,&OutRegs);
-                }
-
         return;                         /* end of MEM main routine */
                                                                                                                                  /* ;an000; */
         }                                                                                                                        /* ;an000; */
@@ -675,15 +678,50 @@ int      DeviceDriverType;                                                      
                                                                                                                                  /* ;an000; */
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/
 
-/* The program MEM's parent would get: MEM's own block up to the end of its
-   allocation (PSP:2), which ends at the UMB link arena, not at 640 KB.     */
-unsigned long LargestExecutable()
+void SetUmbLink(Link)
+unsigned Link;
 {
-        unsigned far *TopOfMemory;
+        InRegs.x.ax = 0x5803;
+        InRegs.x.bx = Link;
+        intdos(&InRegs,&OutRegs);
+}
 
-        FP_SEG(TopOfMemory) = MemPsp;
-        FP_OFF(TopOfMemory) = 2;
-        return ((unsigned long) (*TopOfMemory - MemPsp)) * 16l;
+/* Ctrl-C ends MEM as it ends MS-DOS 5's: with the UMB link state restored. */
+void interrupt far CtrlCHandler()
+{
+        if (LinkedUmbs)
+                SetUmbLink(0);
+        exit(0);
+}
+
+/* The largest block a program could get below (Upper FALSE) or above 640 KB
+   once MEM has ended, as MS-DOS 5 counts it: a run of adjacent blocks that
+   are free or MEM's program block, with the arena headers between them.
+   The walk ends at the 'Z' arena, so it reaches the upper blocks only
+   while MEM has them linked.                                             */
+unsigned long LargestBlock(Upper)
+char Upper;
+{
+        struct ARENA far *Arena;
+        unsigned long Run = 0l;
+        unsigned long Largest = 0l;
+
+        FP_SEG(Arena) = *ArenaHeadPtr;
+        FP_OFF(Arena) = 0;
+        for (;;)
+                {
+                if ((FP_SEG(Arena) >= ConvTop) == Upper &&
+                    (Arena -> Owner == 0 || FP_SEG(Arena) + 1 == MemPsp))
+                        {
+                        Run += (unsigned long) Arena -> Paragraphs * 16l;
+                        if (Run > Largest) Largest = Run;
+                        Run += 16l;     /* the next header, if the run goes on */
+                        }
+                else    Run = 0l;
+                if (Arena -> Signature == (char) 'Z') break;
+                FP_SEG(Arena) += Arena -> Paragraphs + 1;
+                }
+        return Largest;
 }
 
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/
@@ -693,7 +731,8 @@ unsigned long LargestExecutable()
    SYSTEM above conventional memory); arena headers count nowhere, except
    between adjacent free blocks, which merge; MEM's own blocks are free.   */
 struct CLASS { char Name[9]; unsigned long Bytes; };
-struct CLASSTABLE { int Count; unsigned long Free; struct CLASS Entry[16]; } Conv, Upper;
+#define MAXCLASS 16                     /* names per table; the rest are OTHERS */
+struct CLASSTABLE { int Count; unsigned long Free; struct CLASS Entry[MAXCLASS]; } Conv, Upper;
 
 void AddClass(Table,Name,Bytes)
 struct CLASSTABLE *Table;
@@ -709,10 +748,12 @@ unsigned long Bytes;
         for (i = 0; i < Table -> Count && strcmp(Table -> Entry[i].Name,Key) != 0; i++);
         if (i == Table -> Count)
                 {
-                if (i == 16) return;
-                strcpy(Table -> Entry[i].Name,Key);
-                Table -> Entry[i].Bytes = 0l;
-                Table -> Count++;
+                if (i == MAXCLASS) strcpy(Table -> Entry[--i].Name,"OTHERS");
+                else    {
+                        strcpy(Table -> Entry[i].Name,Key);
+                        Table -> Entry[i].Bytes = 0l;
+                        Table -> Count++;
+                        }
                 }
         Table -> Entry[i].Bytes += Bytes;
 }
@@ -774,8 +815,6 @@ void DisplayClassification()
         unsigned End;
         unsigned Low;
         unsigned long Bytes;
-        unsigned long Run = 0l;
-        unsigned long LargestUmb = 0l;
         char IsFree;
         char FreeBefore = FALSE;
 
@@ -791,9 +830,7 @@ void DisplayClassification()
                 if (IsFree)
                         {
                         if (FreeBefore) Bytes += 16l;
-                        Run = FreeBefore ? Run + Bytes : Bytes;
                         Table -> Free += Bytes;
-                        if (Table == &Upper && Run > LargestUmb) LargestUmb = Run;
                         }
                 else if (Arena -> Owner == 8 && IsSystemCode(Arena))
                         {
@@ -830,8 +867,8 @@ void DisplayClassification()
         printf("\n");
         PrintTotal(HaveUmbs ? "Total bytes available to programs (Conventional+Upper) :"
                             : "Total bytes available to programs :",Conv.Free + Upper.Free);
-        PrintTotal("Largest executable program size :",LargestExecutable());
-        if (HaveUmbs) PrintTotal("Largest available upper memory block :",LargestUmb);
+        PrintTotal("Largest executable program size :",LargestBlock(FALSE));
+        if (HaveUmbs) PrintTotal("Largest available upper memory block :",LargestBlock(TRUE));
 }
 
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
@@ -869,7 +906,7 @@ void DisplayBaseSummary()                                                       
                                                                                                                                  /* ;an000; */
         Sub1_Message(AvailableMemoryMsg,STDOUT,Utility_Msg_Class,&avail_mem);                                                    /* ;an000; */
                                                                                                                                  /* ;an000; */
-        free_mem = LargestExecutable();
+        free_mem = LargestBlock(FALSE);
                                                                                                                                  /* ;an000; */
         Sub1_Message(FreeMemoryMsg,STDOUT,Utility_Msg_Class,&free_mem);                                                          /* ;an000; */
                                                                                                                                  /* ;an000; */
