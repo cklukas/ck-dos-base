@@ -938,6 +938,9 @@ RegenFileNoSharing:
 	MOV	AX,[SI].FCB_nsl_firclus
 	MOV	ES:[DI].sf_firclus,AX
 	MOV	ES:[DI].sf_lstclus,AX
+	XOR	AX,AX
+	MOV	ES:[DI].sf_firclus_hi,AX
+	MOV	ES:[DI].sf_lstclus_hi,AX
 	MOV	AL,[SI].FCB_nsl_dirpos
 	MOV	ES:[DI].sf_dirpos,AL
 	INC	ES:[DI].sf_ref_count	; Increment reference count.

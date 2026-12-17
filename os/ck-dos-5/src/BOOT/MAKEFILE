@@ -9,7 +9,7 @@ hinc	=..\h
 #################### dependencies begin here ############################
 #
 
-all: msboot.bin
+all: msboot.bin msboot32.bin
 
 boot.cl1: boot.skl \
 	$(msg)\$(COUNTRY).MSG \
@@ -23,3 +23,12 @@ msboot.bin: msboot.obj
 	dbof msboot.bin boot.inc 7c00 200
 	copy boot.inc $(inc)
 	del boot.inc
+
+msboot32.obj: msboot32.asm
+
+msboot32.bin: msboot32.obj
+	link msboot32;
+	exe2bin msboot32.exe msboot32.bin
+	dbof msboot32.bin boot32.inc 7c00 200
+	copy boot32.inc $(inc)
+	del boot32.inc

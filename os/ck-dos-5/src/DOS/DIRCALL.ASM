@@ -50,6 +50,9 @@ Installed = TRUE
 	i_need	FastOpenTable,BYTE		  ; DOS 3.3
 	i_need	WFP_START,WORD			  ; DOS 3.3
 	i_need	HIGH_SECTOR,WORD		  ; F.C. >32mb
+	i_need	DIRSTART_HI,WORD		  ; CK-DOS 5 FAT32
+	i_need	FAT32_CLUS_HI,WORD		  ; CK-DOS 5 FAT32
+	i_need	FAT32_VAL_HI,WORD		  ; CK-DOS 5 FAT32
 
 BREAK <DOS_MkDir - Make a directory entry>
 
@@ -128,13 +131,32 @@ ASSUME	DS:NOTHING
 
 	PUSH	WORD PTR [DI.buf_sector] ; Sector of new node
 	context DS
-	PUSH	[DIRSTART]	; Parent for .. entry
+	; CK-DOS 5: On FAT32, if parent is root directory (dpb_x_root_clus),
+	; the ".." entry MUST store cluster 0:0 per FAT32 specification!
+	MOV	AX,[DIRSTART]
+	MOV	DX,[DIRSTART_HI]
+	CMP	ES:[BP.dpb_FAT_size],0
+	JNZ	mkd_par_ok
+	CMP	AX,WORD PTR ES:[BP.dpb_x_root_clus]
+	JNE	mkd_par_ok
+	CMP	DX,WORD PTR ES:[BP.dpb_x_root_clus+2]
+	JNE	mkd_par_ok
+	XOR	AX,AX
+	XOR	DX,DX
+mkd_par_ok:
+	PUSH	DX		; Parent high word for .. entry
+	PUSH	AX		; Parent low word for .. entry
 	XOR	AX,AX
 	MOV	[DIRSTART],AX	; Null directory
+	MOV	[DIRSTART_HI],AX
 	invoke	NEWDIR
-	JC	NODEEXISTSPOPDEL    ; No room
+	JNC	mkd_nd_ok
+	JMP	NODEEXISTSPOPDEL    ; No room
+mkd_nd_ok:
 	invoke	GETENT		; First entry
-	JC	NODEEXISTSPOPDEL    ; Screw up
+	JNC	mkd_ge_ok
+	JMP	NODEEXISTSPOPDEL    ; Screw up
+mkd_ge_ok:
 	LES	DI,[CURBUF]
 
 	TEST	ES:[DI.buf_flags],buf_dirty  ;LB. if already dirty		;AN000;
@@ -143,11 +165,14 @@ ASSUME	DS:NOTHING
 	OR	ES:[DI.buf_flags],buf_dirty
 yesdirty:
 	ADD	DI,BUFINSIZ	; Point at buffer
+	MOV	AX,[DIRSTART_HI]
+	MOV	[FAT32_VAL_HI],AX
 	MOV	AX,202EH	; ". "
 	MOV	DX,[DIRSTART]	; Point at itself
 	invoke	SETDOTENT
 	MOV	AX,2E2EH	; ".."
-	POP	DX		; Parent
+	POP	DX		; Parent low
+	POP	[FAT32_VAL_HI]	; Parent high
 	invoke	SETDOTENT
 	LES	BP,[THISDPB]
 	MOV	[ALLOWED],allowed_FAIL + allowed_RETRY
@@ -158,12 +183,14 @@ yesdirty:
 	invoke	GETBUFFR
 	JC	NODEEXISTSP
 	MOV	DX,[DIRSTART]
+	MOV	AX,[DIRSTART_HI]
 	LDS	DI,[CURBUF]
 ASSUME	DS:NOTHING
 	OR	[DI.buf_flags],buf_isDIR
 	POP	SI		; dir_first pointer
 	ADD	SI,DI
 	MOV	[SI],DX
+	MOV	[SI + dir_first_hi - dir_first],AX ; CK-DOS 5: write dir_first_hi (+14h)
 	XOR	DX,DX
 	MOV	[SI+2],DX	; Zero size
 	MOV	[SI+4],DX
@@ -174,6 +201,10 @@ DIRUP:
 	OR	[DI.buf_flags],buf_dirty	; Dirty buffer
 yesdirty2:
 	context DS
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: sync FAT32 FSInfo
+	JNZ	dirup_no_fsi
+	invoke	FAT32_FLUSH_FSINFO
+dirup_no_fsi:
 	MOV	AL,ES:[BP.dpb_drive]
 	invoke	FLUSHBUF
 	MOV	AX,error_access_denied
@@ -181,7 +212,8 @@ yesdirty2:
 	return
 
 NODEEXISTSPOPDEL:
-	POP	DX		; Parent
+	POP	DX		; Parent low
+	POP	DX		; Parent high
 	POP	DX		; Entry sector
 	POP	[HIGH_SECTOR]	; F.C. >32mb
 
@@ -251,6 +283,7 @@ LOCAL_CHDIR:
 	TEST	ES:[DI.curdir_flags],curdir_splice ;PTM.
 	JZ	nojoin				   ;PTM.
 	MOV	ES:[DI.curdir_ID],0FFFFH	   ;PTM.
+	MOV	ES:[DI.curdir_ID+2],0FFFFH
 nojoin:
 	MOV	[NoSetDir],FALSE
 	MOV	[SATTRIB],attr_directory+attr_system+attr_hidden
@@ -326,8 +359,18 @@ LOCAL_RMDIR:
 	JC	NOPATH		; Path not found
 	JNZ	NOTDIRPATH	; Path not a DIR
 	MOV	DI,[DIRSTART]
-	OR	DI,DI		; Root ?
-	JNZ	rmdir_get_buf	; No
+	OR	DI,[DIRSTART_HI] ; Root ?
+	JZ	NOTDIRPATH_J
+	LES	BP,[THISDPB]			; CK-DOS 5: forbid removing FAT32 root!
+	CMP	ES:[BP.dpb_FAT_size],0
+	JNZ	rmdir_get_buf
+	MOV	AX,[DIRSTART]
+	CMP	AX,WORD PTR ES:[BP.dpb_x_root_clus]
+	JNE	rmdir_get_buf
+	MOV	AX,[DIRSTART_HI]
+	CMP	AX,WORD PTR ES:[BP.dpb_x_root_clus+2]
+	JNE	rmdir_get_buf
+NOTDIRPATH_J:
 	JMP	SHORT NOTDIRPATH
 
 NOPATH:
@@ -381,18 +424,24 @@ ASSUME	DS:NOTHING
 	JNZ	NOTDIRPATHPOP		; Failure of search due to I 24 FAIL
 	LES	BP,[THISDPB]
 	MOV	BX,[DIRSTART]
+	PUSH	[DIRSTART_HI]
+	POP	[FAT32_CLUS_HI]
 ;; FastSeek 10/27/86
 	invoke	Delete_FSeek		; delete the fastseek entry
 ;; FastSeek 10/27/86
 	invoke	RELEASE 		; Release data in sub dir
-	JC	NOTDIRPATHPOP		; Screw up
+	JNC	rmd_rel_ok
+	JMP	NOTDIRPATHPOP		; Screw up
+rmd_rel_ok:
 	POP	DX			; Sector # of entry
 	POP	[HIGH_SECTOR]		; F.C. >32mb
 
 	MOV	[ALLOWED],allowed_FAIL + allowed_RETRY
 	XOR	AL,AL			; Pre read
 	invoke	GETBUFFR		; Get sector back
-	JC	NOTDIRPATHPOP2		; Screw up
+	JNC	rmd_gb_ok
+	JMP	NOTDIRPATHPOP2		; Screw up
+rmd_gb_ok:
 	LDS	DI,[CURBUF]
 ASSUME	DS:NOTHING
 	OR	[DI.buf_flags],buf_isDIR

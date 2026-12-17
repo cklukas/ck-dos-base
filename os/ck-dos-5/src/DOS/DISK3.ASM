@@ -64,6 +64,10 @@ Installed = TRUE
 	I_need	User_In_AX,WORD 		   ; DOS 4.00   ;AN000;
 	I_need	DOS34_FLAG,WORD 		   ; DOS 4.00   ;AN000;
 	I_need	FIRST_BUFF_ADDR,WORD		   ; DOS 4.00   ;AN000;
+	I_need	CLUSNUM_HI,WORD			   ; CK-DOS 5 FAT32
+	I_need	CLUSPOS_REQ_HI,WORD		   ; CK-DOS 5 FAT32
+	I_need	FAT32_CLUS_HI,WORD		   ; CK-DOS 5 FAT32
+	I_need	FAT32_VAL_HI,WORD		   ; CK-DOS 5 FAT32
 
 IF	BUFFERFLAG
 	EXTRN	SAVE_MAP:NEAR
@@ -204,6 +208,7 @@ yesgrow:
 	JMP	SHORT SETGRW
 HAVSTART:
 ;int 3
+	MOV	[CLUSPOS_REQ_HI],0
 	MOV	CX,AX
 	invoke	SKPCLP
 	JCXZ	DOWRTJ
@@ -248,6 +253,8 @@ NOGROW:
 	invoke	FNDCLUS
 	JC	ACC_ERRWJ
 	MOV	[CLUSNUM],BX
+	PUSH	[FAT32_CLUS_HI]
+	POP	[CLUSNUM_HI]
 	MOV	[LASTPOS],DX
 ;;; 11/5/86 FastSeek
 	MOV	[FSeek_logclus],AX    ; set up last position
@@ -259,12 +266,17 @@ NOGROW:
 
 ;;; 11/5/86 FastSeek
 	CMP	[CLUSNUM],0	      ;FS. null file				;AN000;
+	JNZ	NOT_NULL_FILE
+	CMP	[CLUSNUM_HI],0
 	JZ	NULL_FILE	      ;FS. yes					;AN000;
+NOT_NULL_FILE:
 	MOV	[FSeek_logclus],DX    ;FS. delete EOF (FFFFH)			;AN000;
 	INC	[FSeek_logclus]       ;FS.					;AN000;
 	invoke	FastSeek_Truncate     ;FS.					;AN000;
 NULL_FILE:
 ;;; 11/5/86 FastSeek
+	PUSH	[CLUSNUM_HI]
+	POP	[FAT32_CLUS_HI]
 	invoke	ALLOCATE
 	POP	AX
 	JC	WRTERR
@@ -274,19 +286,26 @@ NULL_FILE:
 	DEC	CX
 	JZ	NOSKIP
 ;;; 11/5/86 FastSeek
+	MOV	[CLUSPOS_REQ_HI],0
 	MOV	[FSeek_logclus],DX    ;
 	ADD	[FSeek_logclus],CX    ; set up last position
 	invoke	SKPCLP
-	JC	ACC_ERRWJ
+	JNC	skp_ok
+	JMP	ACC_ERRWJ
+skp_ok:
 NOSKIP:
 	MOV	[CLUSNUM],BX
+	PUSH	[FAT32_CLUS_HI]
+	POP	[CLUSNUM_HI]
 	MOV	[LASTPOS],DX
 DOWRT:
 	CMP	[BYTCNT1],0
 	JZ	WRTMID
 	MOV	BX,[CLUSNUM]
 	invoke	BUFWRT
-	JC	ACC_ERRWJ
+	JNC	bwrt_ok
+	JMP	ACC_ERRWJ
+bwrt_ok:
 WRTMID:
 	MOV	AX,[SECCNT]
 	OR	AX,AX
@@ -308,6 +327,7 @@ WRTLP:
 	JNC	wokok
 	JMP	ACC_ERRWJ
 wokok:
+	PUSH	[FAT32_VAL_HI]		; CK-DOS 5: save next cluster high word
 	PUSH	DI
 	PUSH	AX
 	PUSH	DX
@@ -381,8 +401,10 @@ ENDIF
 	POP	CX
 	POP	BX
 	Context DS
+	POP	DX			; CK-DOS 5: next cluster high word (keep CLUSNUM_HI on exit!)
 	JC	SET_ACC_ERRW
 	JCXZ	WRTLAST
+	MOV	[CLUSNUM_HI],DX		; advancing to next cluster in WRTLP
 	MOV	DL,0
 	INC	[LASTPOS]	; We'll be using next cluster
 	JMP	WRTLP
@@ -435,9 +457,8 @@ WRTEOF:
 	CALL	DIV32			      ;F.C. >32mb			;AN000;
 	POP	BX			      ;F.C. >32mb			;AN000;
 	CALL	SHR32			      ;F.C. >32mb			;AN000;
-
-
-;	SHR	AX,CL
+	MOV	CX,[HIGH_SECTOR]
+	MOV	[CLUSPOS_REQ_HI],CX
 	MOV	CX,AX
 	invoke	FNDCLUS
 SET_ACC_ERRWJ2:
@@ -485,12 +506,16 @@ KILLFIL:
 	Assert	ISSFT,<ES,DI>,"DiskWrite/KillFil"
 	MOV	ES:[DI.sf_cluspos],BX
 	MOV	ES:[DI.sf_lstclus],BX
+	MOV	ES:[DI.sf_lstclus_hi],BX
 	XCHG	BX,ES:[DI.sf_firclus]
+	XOR	AX,AX
+	XCHG	AX,ES:[DI.sf_firclus_hi]
+	MOV	[FAT32_CLUS_HI],AX
 	POP	ES
 ;; 11/5/86 FastSeek
 	invoke	Delete_FSeek   ; delete fastseek entry
 
-	OR	BX,BX
+	OR	AX,BX
 	JZ	UPDATEJ
 ;; 10/23/86 FastOpen update
 	PUSH	ES		; since first cluster # is 0

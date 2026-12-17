@@ -32,6 +32,7 @@ Installed = TRUE
 	i_need	THISCDS,DWORD
 	i_need	CURBUF,DWORD
 	i_need	EXTERR_LOCUS,BYTE
+	i_need	FAT32_CLUS_HI,WORD	; CK-DOS 5 FAT32
 if debug
 	I_need	BugLev,WORD
 	I_need	BugTyp,WORD
@@ -73,6 +74,9 @@ LOCAL_INFO:
 	EnterCrit   critDisk
 	invoke	FATREAD_CDS		; perform media check.
 	JC	CRIT_LEAVE
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: FAT32?
+	JZ	DISK_INFO_FAT32
+	MOV	[FAT32_CLUS_HI],0
 	MOV	BX,2
 	invoke	UNPACK			; Get first FAT sector into CURBUF
 	JC	CRIT_LEAVE
@@ -124,6 +128,53 @@ CRIT_LEAVE:
 ;
 GotVal: MOV	BX,CX			; get cluster count
 	JMP	ReturnVals
+
+; CK-DOS 5 clean-room pure-8086 FAT32 AH=36h (clamps <= ~2 GiB for legacy apps)
+DISK_INFO_FAT32:
+	invoke	FAT32_CALC_FREE		; DX:AX = 32-bit free clusters
+	JC	CRIT_LEAVE
+	PUSH	DX			; free_hi
+	PUSH	AX			; free_lo
+	MOV	BX,WORD PTR ES:[BP.dpb_x_max_clus]
+	MOV	SI,WORD PTR ES:[BP.dpb_x_max_clus+2]
+	SUB	BX,1
+	SBB	SI,0			; SI:BX = 32-bit total clusters
+	POP	AX			; free_lo
+	POP	DX			; free_hi
+	MOV	CL,ES:[BP.dpb_cluster_mask]
+	INC	CL			; CL = sectors/cluster (1..64)
+di32_scale:
+	OR	SI,SI
+	JNZ	di32_shift_try
+	CMP	BX,0FFF6h
+	JBE	di32_scaled
+di32_shift_try:
+	CMP	CL,64
+	JAE	di32_clamp
+	SHL	CL,1
+	SHR	SI,1
+	RCR	BX,1
+	SHR	DX,1
+	RCR	AX,1
+	JMP	SHORT di32_scale
+di32_clamp:
+	MOV	BX,0FFF6h
+	XOR	SI,SI
+di32_scaled:
+	OR	DX,DX
+	JNZ	di32_clamp_free
+	CMP	AX,BX
+	JBE	di32_free_ok
+di32_clamp_free:
+	MOV	AX,BX
+di32_free_ok:
+	MOV	DX,AX			; DX = free clusters (clamped)
+	; BX = total clusters (clamped)
+	MOV	AL,CL			; AL = scaled sectors/cluster
+	MOV	AH,ES:[BP.dpb_media]	; AH = FAT ID byte
+	MOV	CX,ES:[BP.dpb_sector_size] ; CX = bytes/sector
+	CLC
+	JMP	SHORT CRIT_LEAVE
 
 EndProc DISK_INFO
 

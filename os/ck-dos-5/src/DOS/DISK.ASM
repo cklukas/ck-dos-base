@@ -67,6 +67,11 @@ Installed = TRUE
 	i_need	HIGH_SECTOR,WORD	     ;AN000;
 	I_need	JShare,DWORD		     ;AN000;
 	i_need	DOS34_FLAG,WORD 	     ;AN000;
+	i_need	DIRSTART_HI,WORD	     ;CK-DOS 5 FAT32
+	i_need	CLUSNUM_HI,WORD		     ;CK-DOS 5 FAT32
+	i_need	NXTCLUSNUM_HI,WORD	     ;CK-DOS 5 FAT32
+	i_need	FAT32_CLUS_HI,WORD	     ;CK-DOS 5 FAT32
+	i_need	FAT32_VAL_HI,WORD	     ;CK-DOS 5 FAT32
 
 IF	BUFFERFLAG
 
@@ -741,6 +746,8 @@ Break	<DIRREAD -- READ A DIRECTORY SECTOR>
 	XOR	DX,DX
 	CMP	DirStart,0
 	jnz	SubDir
+	CMP	DIRSTART_HI,0		; CK-DOS 5: 28-bit FAT32 dir start
+	jnz	SubDir
 	XCHG	AX,DX
 	JMP	DoRead
 ;
@@ -775,19 +782,35 @@ DoRead:
 
 	MOV	BX,[CLUSNUM]
 	MOV	[NXTCLUSNUM],BX
+	PUSH	[CLUSNUM_HI]		; CK-DOS 5: propagate 28-bit dir cluster
+	POP	[NXTCLUSNUM_HI]
+	PUSH	[CLUSNUM_HI]
+	POP	[FAT32_CLUS_HI]
 	JCXZ	FIRSTCLUSTER
 SKPCLLP:
+	PUSH	[FAT32_CLUS_HI]		; save current cluster high
 	invoke	UNPACK
-	retc
-	XCHG	BX,DI
+	JC	skp_dir_err
+	XCHG	BX,DI			; BX = next low, DI = prev low
+	POP	SI			; SI = prev high
+	PUSH	[FAT32_VAL_HI]
+	POP	[FAT32_CLUS_HI]		; FAT32_CLUS_HI:BX = next cluster
 	invoke	IsEOF			; test for eof based on fat size
 	JAE	HAVESKIPPED
 	LOOP	SKPCLLP
 HAVESKIPPED:
 	MOV	[NXTCLUSNUM],BX
+	PUSH	[FAT32_CLUS_HI]
+	POP	[NXTCLUSNUM_HI]
+	MOV	[FAT32_CLUS_HI],SI	; prev cluster high for FIGREC
 	MOV	DX,DI
 	MOV	BL,AH
 	invoke	FIGREC
+	JMP	SHORT FIRSTCLUSTER
+skp_dir_err:
+	POP	SI
+	STC
+	return
 
 	entry	FIRSTCLUSTER
 
@@ -833,8 +856,9 @@ ASSUME	DS:NOTHING,ES:NOTHING
 	MOV	DI,CX
 	MOV	CL,ES:[BP.dpb_FAT_count]
 	MOV	AX,ES:[BP.dpb_FAT_size] 	;AN000;>32mb
-;	XOR	AH,AH
 	XOR	CH,CH				;AN000;>32mb
+	OR	AX,AX				;CK-DOS 5: FAT32?
+	JZ	FATSecRd32
 	PUSH	DX
 NXTFAT:
 	MOV	[HIGH_SECTOR],0       ;AN000;>32mb FAT sectors cannot exceed
@@ -848,6 +872,29 @@ NXTFAT:
 	ADD	DX,AX
 	LOOP	NXTFAT
 	POP	DX
+	MOV	CX,DI
+	JMP	SHORT DREAD
+
+; CK-DOS 5: FAT32 32-bit FAT sector read with active-FAT / 32-bit stride fallback
+FATSecRd32:
+	TEST	BYTE PTR ES:[BP.dpb_x_flags],80h
+	JZ	fsr32_cnt_ok
+	MOV	CL,1
+fsr32_cnt_ok:
+	PUSH	[HIGH_SECTOR]
+	PUSH	DX
+NXTFAT32:
+	PUSH	CX
+	MOV	CX,DI
+	invoke	DSKREAD
+	POP	CX
+	JZ	RET41P32
+	ADD	DX,WORD PTR ES:[BP.dpb_x_fat_size]
+	MOV	AX,WORD PTR ES:[BP.dpb_x_fat_size+2]
+	ADC	[HIGH_SECTOR],AX
+	LOOP	NXTFAT32
+	POP	DX
+	POP	[HIGH_SECTOR]
 	MOV	CX,DI
 
 ; NOTE FALL THROUGH
@@ -885,6 +932,10 @@ ASSUME	DS:NOTHING,ES:NOTHING
 NO_CAR:
 	return
 
+RET41P32:
+	POP	DX
+	POP	[HIGH_SECTOR]
+	return
 RET41P: POP	DX
 	return
 EndProc FATSecRd

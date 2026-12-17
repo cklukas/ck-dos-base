@@ -64,6 +64,10 @@ include devsym.inc
         I_need  EXTOPEN_IO_MODE,WORD          ;FT. DOS 3.4                      ;AN000;
         I_need  HIGH_SECTOR,WORD              ;>32mb                            ;AN000;
         I_need  ACT_PAGE,WORD                 ;>32mb                            ;AN000;
+        I_need  DIRSTART_HI,WORD              ;CK-DOS 5 FAT32
+        I_need  CLUSNUM_HI,WORD               ;CK-DOS 5 FAT32
+        I_need  FAT32_CLUS_HI,WORD            ;CK-DOS 5 FAT32
+        I_need  FAT32_VAL_HI,WORD             ;CK-DOS 5 FAT32
 
 Break   <BUILDDIR,NEWDIR -- ALLOCATE DIRECTORIES>
 
@@ -97,12 +101,17 @@ Break   <BUILDDIR,NEWDIR -- ALLOCATE DIRECTORIES>
 CHECK_IF_ROOT:
         CMP     [DIRSTART],0
         JNZ     NEWDIR
+        CMP     [DIRSTART_HI],0         ; CK-DOS 5: FAT32 root has DIRSTART!=0 and grows!
+        JNZ     NEWDIR
         STC
-        return                  ; Can't grow root
+        return                  ; Can't grow FAT12/16 root
 
         entry   NEWDIR
         MOV     BX,[DIRSTART]
-        OR      BX,BX
+        PUSH    [DIRSTART_HI]
+        POP     [FAT32_CLUS_HI]
+        MOV     AX,[DIRSTART_HI]
+        OR      AX,BX
         JZ      NULLDIR
         invoke  GETEOF
         retc                    ; Screw up
@@ -111,7 +120,7 @@ NULLDIR:
         invoke  ALLOCATE
         retc
         MOV     DX,[DIRSTART]
-        OR      DX,DX
+        OR      DX,[DIRSTART_HI]
         JNZ     ADDINGDIR
         invoke  SETDIRSRCH
         retc
@@ -119,12 +128,18 @@ NULLDIR:
         JMP     SHORT GOTDIRREC
 ADDINGDIR:
         PUSH    BX
+        PUSH    [FAT32_CLUS_HI]
         MOV     BX,[ClusNum]
+        PUSH    [CLUSNUM_HI]
+        POP     [FAT32_CLUS_HI]
         Invoke  IsEof
+        POP     [FAT32_CLUS_HI]
         POP     BX
         JB      NOTFIRSTGROW
 ;;;; 10/17/86 update CLUSNUM in the fastopen cache
         MOV     [CLUSNUM],BX
+        PUSH    [FAT32_CLUS_HI]
+        POP     [CLUSNUM_HI]
         PUSH    CX
         PUSH    AX
         PUSH    BP
@@ -177,7 +192,8 @@ EVENZ:
 yesdirty:
         POP     ES
         POP     CX
-        INC     DX
+        ADD     DX,1                    ; CK-DOS 5: 32-bit increment across 65536 boundary
+        ADC     [HIGH_SECTOR],0
         LOOP    ZERODIR
         MOV     AX,[LASTENT]
         INC     AX
@@ -212,7 +228,9 @@ EndProc BUILDDIR
 ;
 ; Initialize time and date of creation
 ;
-        ADD     DI,10
+        ADD     DI,8                    ; skip 0Ch..13h (already zeroed)
+        MOV     AX,[FAT32_VAL_HI]       ; CK-DOS 5: +14h dir_first_hi
+        STOSW
         MOV     SI,WORD PTR [THISSFT]
         MOV     AX,[SI.sf_time]
         errnz   dir_time-(dir_attr+1+10)
@@ -724,10 +742,23 @@ FILE_SFT1:
         JS      DEV_SFT3
         STOSW                   ; sf_cluspos
         MOV     AX,[BX.dir_first]
-;;;;    STOSW                   ; sf_lstclus
         PUSH    DI              ;AN004; save dirsec offset
         SUB     DI,sf_dirsec    ;AN004; es:di -> SFT
         MOV     ES:[DI.sf_lstclus],AX  ;AN004; save it
+        ; CK-DOS 5: populate sf_firclus_hi / sf_lstclus_hi on FAT32
+        XOR     AX,AX
+        PUSH    ES
+        PUSH    BP
+        LES     BP,[THISDPB]
+        CMP     ES:[BP.dpb_FAT_size],0
+        POP     BP
+        POP     ES
+        JNZ     doopen_hi_ok
+        MOV     AX,[BX.dir_first_hi]
+        AND     AH,0Fh
+doopen_hi_ok:
+        MOV     ES:[DI.sf_firclus_hi],AX
+        MOV     ES:[DI.sf_lstclus_hi],AX
         POP     DI              ;AN004; restore dirsec offset
 
 
@@ -770,6 +801,12 @@ Next_Name:
         JMP     SHORT FILE_SFT2
 
 DEV_SFT3:
+        PUSH    DI
+        SUB     DI,sf_cluspos
+        XOR     AX,AX
+        MOV     ES:[DI.sf_firclus_hi],AX
+        MOV     ES:[DI.sf_lstclus_hi],AX
+        POP     DI
         ADD     DI,sf_name - sf_cluspos
 FILE_SFT2:
 ;
@@ -817,15 +854,39 @@ EndProc NEWENTRY
         LDS     DI,[CURBUF]
 ASSUME  DS:NOTHING
         MOV     CX,[SI]         ; Get pointer to clusters
+        ; CK-DOS 5: read dir_first_hi if FAT32
+        XOR     AX,AX
+        CMP     ES:[BP.dpb_FAT_size],0
+        JNZ     fe_hi_ok
+        MOV     AX,[BX.dir_first_hi]
+        AND     AH,0Fh
+fe_hi_ok:
+        MOV     SS:[FAT32_CLUS_HI],AX
         MOV     DX,WORD PTR [DI.buf_sector+2]  ;F.C. >32mb                      ;AN000;
         MOV     [HIGH_SECTOR],DX               ;F.C. >32mb                      ;AN000;
         MOV     DX,WORD PTR [DI.buf_sector]
         POP     DS
         DOSAssume   CS,<DS>,"MKNODE/FreeEnt"
+        CMP     ES:[BP.dpb_FAT_size],0
+        JZ      fe_chk32
         CMP     CX,2
         JB      RET1            ; Was 0 length file (or mucked Firclus if CX=1)
         CMP     CX,ES:[BP.dpb_max_cluster]
         JA      RET1            ; Treat like zero length file (firclus mucked)
+        JMP     SHORT fe_do_rel
+fe_chk32:
+        MOV     AX,[FAT32_CLUS_HI]
+        OR      AX,AX
+        JNZ     fe_chk32_max
+        CMP     CX,2
+        JB      RET1
+fe_chk32_max:
+        CMP     AX,WORD PTR ES:[BP.dpb_x_max_clus+2]
+        JA      RET1
+        JB      fe_do_rel
+        CMP     CX,WORD PTR ES:[BP.dpb_x_max_clus]
+        JA      RET1
+fe_do_rel:
         SUB     BX,DI
         PUSH    BX              ; Save offset
         PUSH    [HIGH_SECTOR]                  ;F.C. >32mb                      ;AN000;

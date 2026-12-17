@@ -31,7 +31,8 @@ dir_attr    DB	    ?			; attribute bits
 dir_codepg  dw	    ?			; code page DOS 4.00
 dir_extcluster dw   ?			; extended attribute starting cluster
 dir_attr2   db	    ?			; reserved
-dir_pad     DB	    5  DUP (?)		; reserved for expansion
+dir_pad     DB	    3  DUP (?)		; reserved for expansion (+11h..+13h)
+dir_first_hi DW     ?			; +14h: FAT32 high 16 bits of first cluster
 dir_time    DW	    ?			; time of last write
 dir_date    DW	    ?			; date of last write
 dir_first   DW	    ?			; first allocation unit of file

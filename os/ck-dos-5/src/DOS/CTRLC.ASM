@@ -443,6 +443,7 @@ NOSETWRPERR:
 	CMP	DX,ES:[BP.dpb_dir_sector]   ; In FAT?
 	JAE	TESTDIR 		; No
 	MOV	ES:[BP.dpb_free_cnt],-1 ; Err in FAT must force recomp of freespace
+	MOV	ES:[BP.dpb_x_free_cnt_hi],-1
 	JMP	SHORT ERRINT
 
 TESTDIR:

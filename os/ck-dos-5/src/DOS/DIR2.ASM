@@ -68,6 +68,8 @@ asmvar	Kanji
 	I_need	Next_Element_Start,WORD   ;DOS 3.3
 	I_need	HIGH_SECTOR,WORD	  ;AN000;>32mb
 	I_need	DOS34_FLAG,WORD 	  ;AN000;>32mb
+	I_need	DIRSTART_HI,WORD	  ;CK-DOS 5 FAT32
+	I_need	FAT32_CLUS_HI,WORD	  ;CK-DOS 5 FAT32
 
 
 Break	<GETPATH -- PARSE A WFP>
@@ -233,10 +235,11 @@ LOOK_SING:
 ;
 	CMP	SI,AX			; if Current directory is not part
 	JZ	NO_CURR_D		; then we must crack from root
-	CMP	BX,AX			; is the current directory cluster valid
-
-; DOS 3.3  6/25/86
-	JZ	NO_CURR_D		; no, crack form the root
+	CMP	BX,AX			; is the current directory cluster valid?
+	JNZ	CD_ID_VALID
+	CMP	ES:[DI.curdir_ID+2],AX
+	JZ	NO_CURR_D		; both words -1 -> invalid, crack from root
+CD_ID_VALID:
 	TEST	[FastOpenFlg],FastOpen_Set     ; for fastopen ?
 	JZ	GOT_SEARCH_CLUSTER	       ; no
 	PUSH	ES			; save registers
@@ -286,6 +289,9 @@ NO_CURR_D:
 ; of specified cluster.
 ;
 GOT_SEARCH_CLUSTER:
+	LES	DI,[THISCDS]		; CK-DOS 5: load 32-bit curdir_ID high word
+	MOV	AX,ES:[DI.curdir_ID+2]
+	MOV	[FAT32_CLUS_HI],AX
 	LES	BP,[THISDPB]		; Get ES:BP
 	invoke	SETDIRSRCH
 	JC	SETFERR
@@ -448,6 +454,8 @@ Break	<ROOTPATH, FINDPATH -- PARSE A PATH>
 	JNZ	NOIDS			; Not to current dir end yet
 	LES	DI,[THISCDS]
 	MOV	ES:[DI.curdir_ID],CX	; Set current directory currency
+	MOV	CX,[DIRSTART_HI]
+	MOV	ES:[DI.curdir_ID+2],CX
 NOIDS:
 ;
 ; Parse the name off of DS:SI into NAME1.  AL = 1 if there was a meta
@@ -640,6 +648,16 @@ ASSUME	DS:NOTHING
 
 SetDir:
 	MOV	DX,[SI] 		; Dir_first
+	; CK-DOS 5: extract 28-bit FAT32 dir_first_hi (+14h = SI - 6), preserving AX (AH=dev ID)
+	PUSH	AX
+	XOR	AX,AX
+	CMP	ES:[BP.dpb_FAT_size],0
+	JNZ	sd_hi_ok
+	MOV	AX,[SI + dir_first_hi - dir_first]
+	AND	AH,0Fh
+sd_hi_ok:
+	MOV	SS:[FAT32_CLUS_HI],AX
+	POP	AX
 
 ;DOS 3.3 FastOPen 6/12/86 F.C.
 
@@ -996,10 +1014,14 @@ DoSplice:
 	SaveReg <BP>
 	Invoke	FatRead_CDS
 	RestoreReg  <BP>
-	JC	FatFail
+	JNC	vcds_ok
+	JMP	FatFail
+vcds_ok:
 	LDS	SI,ThisCDS		;   if (ThisCDS->ID == -1) {
 	ASSUME	DS:NOTHING
 	CMP	[SI].curdir_ID,-1
+	JNZ	RestoreCDS
+	CMP	[SI].curdir_ID+2,-1
 	JNZ	RestoreCDS
 	Context ES
 	SaveReg <wfp_Start>		;	t = wfp_Start;
@@ -1020,15 +1042,20 @@ DoChdir:
 	MOV	WORD PTR ThisCDS,SI	;	    ThisCDS = TmpCDS;
 	MOV	WORD PTR ThisCDS+2,DS
 	XOR	CX,CX			;	    TmpCDS->text[3] = c = 0;
+	MOV	SS:[DIRSTART_HI],CX
 	MOV	[SI+3],CL		;	    }
 SetCluster:
 	MOV	[SI].curdir_ID,-1	;	TmpCDS->ID = -1;
+	MOV	[SI].curdir_ID+2,-1
 	LDS	SI,ThisCDS		;	ThisCDS->ID = c;
+	MOV	DX,SS:[DIRSTART_HI]
 	TEST	[SI].curdir_flags,curdir_splice      ;AN000;;MS.  for Join and Subst
 	JZ	setdirclus			     ;AN000;;MS.
 	MOV	CX,-1				     ;AN000;;MS.
+	MOV	DX,-1
 setdirclus:
 	MOV	[SI].curdir_ID,CX	;	}
+	MOV	[SI].curdir_ID+2,DX
 RestoreCDS:
 	LES	DI,SaveCDS
 	MOV	WORD PTR ThisCDS,DI

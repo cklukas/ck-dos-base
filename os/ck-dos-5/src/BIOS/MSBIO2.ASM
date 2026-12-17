@@ -486,6 +486,8 @@ TIM_HIH DW	-1
 VOLIDH	DB	"NO NAME    ",0         ;AN000; VOLUME ID FOR THIS DISK
 VolSerH dd	0	      ;AN000; Current volume serial number from Boot record
 SysIDH	db	"FAT12   " ,0 ;AN000; Current file system id from Boot record
+FAT32_BPBH db	53 dup (0)    ;CK-DOS 5: FAT32 Extended BPB for BDSH
+	db	0
 
 ;
 ; END OF SINGLE HARD DISK SECTION
@@ -531,6 +533,8 @@ TIM_HID DW	-1
 VOLIDD	DB	"NO NAME    ",0         ;AN000; VOLUME ID FOR THIS DISK
 VolSerD dd	0	      ;AN000; Current volume serial number from Boot record
 SysIDD	db	"FAT12   " ,0 ;AN000; Current file system id from Boot record
+FAT32_BPBD db	53 dup (0)    ;CK-DOS 5: FAT32 Extended BPB for BDSX
+	db	0
 
 ;
 ; END OF SECTION FOR TWO HARD DISKS

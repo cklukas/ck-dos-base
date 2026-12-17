@@ -63,8 +63,8 @@ org	0h
 start:
 	jmp Save_Input_Values
 SYS_Version	dw	EXPECTED_VERSION ;AN001; From VERSIONA.INC file
-Mystacks	dw	64 dup (0)	;AN000; local stack
-MyStack_ptr	label	word
+; CK-DOS 5: runtime stack lives 128 bytes past Total_Length in relocated RAM
+; (zero bytes stored in MSLOAD.COM, keeping IBMLOADSIZE = 3 / 1536 bytes).
 
 ;local data
 Number_Of_Heads 	dw	0
@@ -74,6 +74,7 @@ Start_Sector_H	      dw      0 		;J.K.
 Temp_H			dw	0		;J.K. For 32 bit calculation
 Temp_Cluster		dw	0		;J.K. Temporary place for cluster number
 Last_Fat_SecNum 	dw	-1		;Fat sector number starting from the first fat entry.
+Last_Fat_SecNum_H	dw	-1		;CK-DOS 5: high word for FAT32
 Sector_Count		dw	0
 Number_Of_FAT_Sectors	dw	0
 Hidden_Sectors_L	dw	0
@@ -81,6 +82,7 @@ Hidden_Sectors_H	dw	0		;J.K.
 Sector_Size		dw	0
 Reserved_Sectors	dw	0
 Last_Found_Cluster	dw	0
+Last_Found_Cluster_H	dw	0		;CK-DOS 5: high word for FAT32
 Next_BIO_Location	dw	0
 First_Sector_L		dw	0
 First_Sector_H		dw	0		;J.K.
@@ -190,8 +192,11 @@ Save_Input_Values:
 ;J.K. This is just a safe guard in case some user just "copy" the 4.00 IBMBIO.COM
 ;J.K. to a media with a conventional boot record.
 
+	cmp	cs:Number_Of_FAT_Sectors, 0				;CK-DOS 5: FAT32 VBR (FATSz16=0)?
+	je	Save_Ext32_BPB
 	cmp	Boot_Sector.EXT_BOOT_SIG, EXT_BOOT_SIGNATURE		;AN000;
 	jne	Relocate						;AN000;
+Save_Ext32_BPB:
 	mov	cs:First_Sector_H, AX					;AN000; start data sector (high)
 	mov	ax,word ptr Boot_Sector.EXT_BOOT_BPB.EBPB_HIDDENSECTOR+2  ;AN000;
 	mov	cs:Hidden_Sectors_H,ax					  ;AN000;
@@ -249,6 +254,7 @@ Relocate:
 	sub	ax, dx			;AN000;
 	mov	cs:Fat_Segment, ax	;AN000;This will be used for FAT sector
 	mov	dx, offset total_length ;AN000;
+	add	dx, 128			;CK-DOS 5: reserve 128-byte local stack
 	shr	dx, cl			;AN000;
 	inc	dx			;AN000;
 	sub	ax, dx			;AN000;
@@ -306,7 +312,7 @@ Setup_Stack:
 ;	 CLI				 ;Stop interrupts till stack ok
 	mov	ax,cs
 	MOV	SS,AX			;Set up the stack to the known area.
-	mov	sp, offset MyStack_Ptr
+	mov	sp, offset total_length + 128
 ; Probe INT 13h EDD extensions on fixed boot disks (DL >= 80h)
 	cmp	cs:Drive_Number, 80h
 	jb	No_LBA_Support
@@ -385,6 +391,11 @@ page
 ;
 ;----------------------------------------------------------------------
 Determine_FAT_Size:
+	cmp	cs:Number_Of_FAT_Sectors, 0	;CK-DOS 5: FAT32 has FATSz16 == 0
+	jne	Det_FAT12_16
+	mov	cs:FAT_Size, FAT32_Bit
+	jmp	Read_First_FAT32
+Det_FAT12_16:
 	mov	cs:FAT_Size,FAT12_bit		;AN000;Assume 12 bit fat
 	mov	dx, cs:Drive_Lim_H		;AN000;
 	mov	ax, cs:Drive_Lim_L		;AN000;
@@ -610,6 +621,7 @@ Keep_Loaded_BIO:
 	mul	cs:Size_Cluster 		;Get total bytes loaded by
 						;This is always < 64k, so
 						;lower 16 bits ok
+Keep_Loaded_Common:
 	sub	ax,LoadBio_Size 		;Get portion of IBMBIO loaded
 	mov	cx,ax				;Save length to move
 	mov	ax,70h				;Segment at 70h
@@ -620,6 +632,57 @@ Keep_Loaded_BIO:
 	rep	movsb				;Relocate this code
 	mov	cs:Next_Bio_Location,di 	;Save where to load next
 	pop	ds
+	jmp	Get_Contiguous_Cluster
+
+; CK-DOS 5: FAT32 initial cluster loader (IO.SYS starts at arbitrary 28-bit cluster in 0000:0514h/051Ah)
+Read_First_FAT32:
+	mov	si, 0514h
+	mov	ax, ds:[si+6]			; 0000:051Ah = IO.SYS dir_first
+	mov	cs:Last_Found_Cluster, ax
+	mov	ax, ds:[si]			; 0000:0514h = IO.SYS dir_first_hi
+	and	ah, 0Fh
+	mov	cs:Last_Found_Cluster_H, ax
+	xor	bp, bp				; BP = bytes loaded at 70:0 so far
+RF32_Loop:
+	call	Clus32_To_StartSec
+	xor	ah, ah
+	mov	al, cs:Sectors_Per_Cluster
+	mov	cs:Sector_Count, ax
+	mov	ax, dosloadseg
+	mov	es, ax
+	mov	di, bp
+	call	Disk_Read
+	add	bp, cs:Size_Cluster
+	cmp	bp, offset Total_Length
+	jae	RF32_Done
+	call	Get_Next_Fat_Entry
+	mov	cs:Last_Found_Cluster, ax
+	cmp	cs:EOF, END_OF_FILE
+	jne	RF32_Loop
+	jmp	ErrorOut
+RF32_Done:
+	push	ds
+	mov	ax, bp				; total bytes loaded >= Total_Length
+	jmp	short Keep_Loaded_Common
+
+Clus32_To_StartSec:
+	mov	ax, cs:Last_Found_Cluster
+	mov	dx, cs:Last_Found_Cluster_H
+	sub	ax, 2
+	sbb	dx, 0
+	mov	cl, cs:Sectors_Per_Cluster
+C32_Sh:
+	shr	cl, 1
+	jz	C32_Add
+	shl	ax, 1
+	rcl	dx, 1
+	jmp	short C32_Sh
+C32_Add:
+	add	ax, cs:First_Sector_L
+	adc	dx, cs:First_Sector_H
+	mov	cs:Start_Sector_L, ax
+	mov	cs:Start_Sector_H, dx
+	ret
 
 subttl Get Contiguous Clusters
 page
@@ -672,9 +735,11 @@ Get_Contiguous_Cluster:
 	cmp	cs:EOF,END_OF_FILE
 	je	GO_IBMBIO
 
-;	 je	 GOTO_IBMBIO
-;Got_Contig_Clusters:
-
+	cmp	cs:Fat_Size, FAT32_Bit
+	jne	GCC_Not32
+	call	Clus32_To_StartSec
+	jmp	short GCC_DoRead
+GCC_Not32:
 	xor	dx,dx			;AN000;
 	sub	ax,2			;Zero base the cluster
 	xor	ch,ch
@@ -684,6 +749,7 @@ Get_Contiguous_Cluster:
 	adc	dx,cs:First_Sector_H	;AN000;
 	mov	cs:Start_Sector_L,ax	;AC000;Save it
 	mov	cs:Start_Sector_H,dx	;AN000;
+GCC_DoRead:
 	mov	di,cs:Next_Bio_Location ;Get where to put code
 	push	cs:Sector_Count 	;Save how many sectors
 	mov	ax,dosloadseg		;Get area to load code
@@ -1022,16 +1088,51 @@ Odd_Result:
 	 shr	ax,cl
 Test_EOF:
 	 cmp	 ax,0FF8h			 ;Is it last cluster?
-	 jae	 Got_Cluster_Done		 ;Yep, all done here
-	 jmp	short Not_Last_CLuster
+	 jb	 Not_Last_Cluster_12		 ;Not EOF
+	 jmp	 Got_Cluster_Done		 ;Yep, all done here
+Not_Last_Cluster_12:
+	 jmp	 Not_Last_Cluster
 
 Got_16_Bit:
+	cmp	cs:Fat_Size, FAT32_Bit
+	je	Got_32_Bit
 	shl	ax,1				;Multiply cluster by 2
 	mov	si,ax				;Get the final buffer offset
 	call	Get_Fat_Sector			;AN000;
 	mov	ax, es:[bx]			;AN000;
 ;	 mov	 ax,[si]+8000h			;Get new cluster
 	cmp	ax,0FFF8h
+	jae	Got_Cluster_Done
+	jmp	short Not_Last_Cluster
+
+Got_32_Bit:
+	mov	dx, cs:Last_Found_Cluster_H
+	mov	bx, ax
+	and	bx, 7Fh
+	shl	bx, 1
+	shl	bx, 1				; BX = byte offset in 512B FAT sector
+	shl	ax, 1
+	rcl	dx, 1
+	mov	al, ah
+	mov	ah, dl
+	mov	dl, dh
+	xor	dh, dh				; DX:AX = FAT32 sector index
+	cmp	ax, cs:Last_Fat_SecNum
+	jne	G32_Read
+	cmp	dx, cs:Last_Fat_SecNum_H
+	je	G32_Have
+G32_Read:
+	mov	cs:Last_Fat_SecNum, ax
+	mov	cs:Last_Fat_SecNum_H, dx
+	call	Read_FAT_Sec_DXAX
+G32_Have:
+	mov	ax, es:[bx]
+	mov	dx, es:[bx+2]
+	and	dh, 0Fh
+	mov	cs:Last_Found_Cluster_H, dx
+	cmp	dx, 0FFFh
+	jb	Not_Last_Cluster
+	cmp	ax, 0FF8h
 	jae	Got_Cluster_Done
 
 Not_Last_Cluster:
@@ -1068,15 +1169,7 @@ Get_Fat_Sector	proc	near
 	mov	cs:Last_Fat_SecNum, ax	;AN000;
 	push	dx			;AN000;
 	xor	dx, dx			;AN000;
-	add	ax, cs:Hidden_Sectors_L ;AN000;
-	adc	dx, cs:Hidden_Sectors_H ;AN000;
-	add	ax, cs:Reserved_Sectors ;AN000;
-	adc	dx, 0			;AN000;
-	mov	cs:Start_Sector_L, ax	;AN000;
-	mov	cs:Start_Sector_H, dx	;AN000;set up for Disk_Read
-	mov	cs:Sector_Count, 1	;AN000;1 sector
-	xor	di, di			;AN000;
-	call	Disk_Read		;AN000;
+	call	Read_FAT_Sec_DXAX
 	pop	dx			;AN000;
 	mov	cx, cs:Sector_Size	;AN000;
 GFS_Split_Chk:				;AN000;
@@ -1089,6 +1182,22 @@ GFS_Split_Chk:				;AN000;
 	pop	ax			;AN000;
 	ret				;AN000;
 Get_Fat_Sector	endp			;AN000;
+
+; Shared helper: read 1 FAT sector at partition-relative FAT offset DX:AX -> ES:0
+Read_FAT_Sec_DXAX proc near
+	add	ax, cs:Hidden_Sectors_L
+	adc	dx, cs:Hidden_Sectors_H
+	add	ax, cs:Reserved_Sectors
+	adc	dx, 0
+	mov	cs:Start_Sector_L, ax
+	mov	cs:Start_Sector_H, dx
+	mov	cs:Sector_Count, 1
+	push	bx
+	xor	di, di
+	call	Disk_Read
+	pop	bx
+	ret
+Read_FAT_Sec_DXAX endp
 
 
 Errorout:				;AN000;

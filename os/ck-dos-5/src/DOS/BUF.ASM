@@ -413,12 +413,8 @@ NXTBFF:
 	CMP	CX,WORD PTR [DI.buf_sector+2]	; F.C. >32mb			;AN000;
 	JNZ	BUMP				; F.C. >32mb			;AN000;
 	CMP	AL,[DI.buf_ID]
-if	not bufferflag
-	JZ	SETINF
-else
-	jnz	bump
-	jmp	setinf
-endif
+	JNZ	BUMP
+	JMP	SETINF
 BUMP:
 	mov	DI,[DI.buf_next]		;;;;;;1/19/88			;AN000;
 	cmp	DI,[FIRST_BUFF_ADDR]		;;;;;;1/19/88			;AN000;
@@ -437,13 +433,9 @@ BUMP:
 	POP	DX
 	POP	SI
 	POP	[HIGH_SECTOR]			;F.C. >32mb			;AN000;
-if 	not bufferflag
-	JC	GETBERR
-else
-	jnc	skip_getberr
-	jmp	getberr
+	JNC	skip_getberr
+	JMP	GETBERR
 skip_getberr:
-endif
 	CALL	SET_RQ_SC_PARMS 		;LB. set parms			;AN000;
 	XOR	AH,AH			; initial flags
 	TEST	BYTE PTR [PREREAD],-1	; Read in the new sector
@@ -520,6 +512,12 @@ SETINF:
 	OR	SI,SI
 	JZ	SETSTUFFOK
 	MOV	AL,ES:[BP.dpb_FAT_count]
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: FAT32 mirroring check
+	JNZ	setinf_wrtcnt
+	TEST	BYTE PTR ES:[BP.dpb_x_flags],80h
+	JZ	setinf_wrtcnt
+	MOV	AL,1			; Mirroring disabled -> write active FAT only
+setinf_wrtcnt:
 	MOV	[DI.buf_wrtcnt],AL		;>32mb				;AN000;
 	MOV	AX,ES:[BP.dpb_FAT_size]
 SETSTUFFOK:
@@ -726,7 +724,18 @@ endif
 	JC	NOSET
 	INC	DI		; If at least ONE write succeedes, the operation
 NOSET:				;	succeedes.
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: 32-bit FAT stride on FAT32
+	JNZ	bw_add16
+	ADD	DX,WORD PTR ES:[BP.dpb_x_fat_size]
+	PUSH	AX
+	MOV	AX,WORD PTR ES:[BP.dpb_x_fat_size+2]
+	ADC	[HIGH_SECTOR],AX
+	POP	AX
+	JMP	SHORT bw_next
+bw_add16:
 	ADD	DX,AX
+	ADC	[HIGH_SECTOR],0
+bw_next:
 	LOOP	WRTAGAIN
 	OR	DI,DI		; Clears carry
 	JNZ	BWROK		; At least one write worked

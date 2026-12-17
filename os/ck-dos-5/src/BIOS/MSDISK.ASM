@@ -171,6 +171,8 @@ Set_ID_Flag	db	0	;AN000; If 1, GETBP routine will set the
 Fat_12_ID  DB  "FAT12   ",0     ;AN000;  Default System ID for floppy.
 	public	Fat_16_ID
 Fat_16_ID  DB  "FAT16   ",0     ;AN000;
+	public	Fat_32_ID
+Fat_32_ID  DB  "FAT32   ",0     ;CK-DOS 5: FAT32 system ID
 	public	Vol_No_Name
 Vol_No_Name db "NO NAME    ",0  ;AN000;
 	public	Temp_H
@@ -410,6 +412,11 @@ SET_PATCH PROC	NEAR			;|
 	MESSAGE FTESTDISK,<CR,LF>
 
 ALREADY_GOTBPB:
+	test	word ptr [di].FLAGS, FFAT32 ; CK-DOS 5: return 53-byte FAT32 BPB
+	jz	agb_std
+	add	di, FAT32_BPB
+	jmp	short SETPTRSAV
+agb_std:
 	ADD	DI,BYTEPERSEC		; RETURN THE BPB THAT IS IN THE CURRENT BDS
 
 	PUBLIC	SETPTRSAV
@@ -451,6 +458,11 @@ Clear_IDs	proc near		;AN000;
 	add	di, VOLID			 ;AN000; points to VOLID field
 	rep	movsb				 ;AN000;
 	pop	di				 ;AN000; restore BDS pointer
+	test	word ptr es:[di.FLAGS], FFAT32	 ;CK-DOS 5
+	jz	CI_Not32
+	mov	si, offset FAT_32_ID
+	jmp	short CI_Filesys
+CI_Not32:
 	test	es:[di.FATSIZ], FBIG		 ;AN000;
 	jnz	CI_BigFat			 ;AN000; small fat
 	mov	si, offset FAT_12_ID		 ;AN000;
@@ -769,13 +781,26 @@ Mov_Media_IDs	Proc	near		    ;AN000;
 ;     Carry flag set if not an extended BPB.
 ;     All registers saved except the flag.
 
+	push	si
+	; CK-DOS 5: Check FAT32 Extended Boot Record (FATSz16=0, RootEntCnt=0, sig 29h at +42h)
+	cmp	word ptr cs:[Bpb_In_Sector+11], 0
+	jne	MMI_Check16
+	cmp	word ptr cs:[Bpb_In_Sector+6], 0
+	jne	MMI_Check16
+	cmp	byte ptr cs:[DiskSector+42h], EXT_BOOT_SIGNATURE
+	jne	MMI_Check16
+	mov	si, offset DiskSector+43h   ; FAT32 BS_VolID (+43h), VolLab (+47h), FilSysType (+52h)
+	jmp	short MMI_DoCopy
+MMI_Check16:
 	cmp	cs:[Ext_Boot_Sig], EXT_BOOT_SIGNATURE ;AN000; = 41
-	jne	MMI_Not_Ext		    ;AN000;
-	push	cx			    ;AN000;
-	mov	cx, cs:[Boot_Serial_L]	    ;AN000;
-	mov	word ptr ds:[di.VOL_SERIAL],cx	 ;AN000;
-	mov	cx, cs:[Boot_Serial_H]		 ;AN000;
-	mov	word ptr ds:[di.VOL_SERIAL+2],cx ;AN000;
+	jne	MMI_Not_Ext
+	mov	si, offset Boot_Serial_L
+MMI_DoCopy:
+	push	cx
+	mov	cx, cs:[si]
+	mov	word ptr ds:[di.VOL_SERIAL],cx
+	mov	cx, cs:[si+2]
+	mov	word ptr ds:[di.VOL_SERIAL+2],cx
 	push	ds			    ;AN000; Save regs.
 	push	di			    ;AN000;
 	push	es			    ;AN000;
@@ -786,26 +811,27 @@ Mov_Media_IDs	Proc	near		    ;AN000;
 	push	cs			    ;AN000;
 	pop	ds			    ;AN000;
 
-	mov	cx, BOOT_VOLUME_LABEL_SIZE  ;AN000;
-	mov	si, offset Boot_Volume_Label;AN000;
+	add	si, 4
+	mov	cx, BOOT_VOLUME_LABEL_SIZE
 	push	di
-	add	di, VOLID		    ;AN000;
-	rep	movsb			    ;AN000;
+	add	di, VOLID
+	rep	movsb
 	pop	di
-	mov	cx, BOOT_SYSTEM_ID_SIZE     ;AN000;  =8
-	mov	si, offset Boot_System_ID   ;AN000;
-	add	di, FILESYS_ID		    ;AN000;
-	rep	movsb			    ;AN000;
+	mov	cx, BOOT_SYSTEM_ID_SIZE
+	add	di, FILESYS_ID
+	rep	movsb
 
 	pop	si			    ;AN000;
 	pop	es			    ;AN000;
 	pop	di			    ;AN000;
 	pop	ds			    ;AN000;
 	pop	cx			    ;AN000;
+	pop	si
 	clc				    ;AN000;
 MMI_Ret:				    ;AN000;
 	ret				    ;AN000;
 MMI_Not_Ext:				    ;AN000;
+	pop	si
 	stc				    ;AN000;
 	ret				    ;AN000;
 Mov_Media_IDs	endp			    ;AN000;

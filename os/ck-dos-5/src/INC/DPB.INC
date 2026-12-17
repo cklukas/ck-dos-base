@@ -23,7 +23,17 @@ dpb_first_access    DB	    ?		; This is initialized to -1 to force a media
 					; check the first time this DPB is used
 dpb_next_dpb	    DD	    ?		; Pointer to next Drive parameter block
 dpb_next_free	    DW	    ?		; Cluster # of last allocated cluster
-dpb_free_cnt	    DW	    ?		; Count of free clusters, -1 if unknown
+dpb_free_cnt	    DW	    ?		; Count of free clusters (low), -1 if unknown
+; CK-DOS 5 clean-room FAT32 Extended DPB fields (total DPBSIZ = 61 = 3Dh bytes)
+dpb_x_flags	    DW	    ?		; +21h: FAT32 BPB_ExtFlags
+dpb_x_fsinfo	    DW	    ?		; +23h: FSInfo sector #, FFFFh if none
+dpb_x_bkboot	    DW	    ?		; +25h: Backup boot sector #, FFFFh if none
+dpb_x_first_sec     DD	    ?		; +27h: 32-bit first data sector (cluster 2)
+dpb_x_max_clus	    DD	    ?		; +2Bh: 32-bit max cluster # (count + 1)
+dpb_x_fat_size	    DD	    ?		; +2Fh: 32-bit sectors per FAT
+dpb_x_root_clus     DD	    ?		; +33h: 32-bit root directory start cluster
+dpb_x_next_free     DD	    ?		; +37h: 32-bit next free cluster hint
+dpb_x_free_cnt_hi   DW	    ?		; +3Bh: High 16 bits of 32-bit free count
 dpb	ENDS
 
 DPBSIZ	EQU	SIZE dpb		; Size of the structure in bytes

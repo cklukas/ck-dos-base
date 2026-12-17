@@ -183,6 +183,18 @@ setattr:
 
 	MOV	AX,[SI.sf_firclus]
 	MOV	ES:[DI.dir_first],AX	;Set firclus pointer
+	; CK-DOS 5: write dir_first_hi (+14h) on FAT32 volumes
+	PUSH	DS
+	PUSH	SI
+	LDS	SI,[SI.sf_devptr]
+	CMP	[SI.dpb_FAT_size],0
+	POP	SI
+	POP	DS
+	JNZ	cl_not_fat32
+	MOV	AX,[SI.sf_firclus_hi]
+	AND	AH,0Fh
+	MOV	ES:[DI.dir_first_hi],AX
+cl_not_fat32:
 	MOV	AX,WORD PTR [SI.sf_size]
 	MOV	ES:[DI.dir_size_l],AX	;Set size
 	MOV	AX,WORD PTR [SI.sf_size+2]
@@ -231,6 +243,19 @@ do_update:				  ;AN005;
 	POP	DX
 
 ;;; 10/1/86  update fastopen cache
+	; CK-DOS 5: sync FAT32 FSInfo before flushing dirty buffers
+	PUSH	AX
+	PUSH	ES
+	PUSH	BP
+	LES	BP,[THISSFT]
+	LES	BP,ES:[BP.sf_devptr]
+	CMP	ES:[BP.dpb_FAT_size],0
+	JNZ	cl_no_fsi
+	invoke	FAT32_FLUSH_FSINFO
+cl_no_fsi:
+	POP	BP
+	POP	ES
+	POP	AX
 	invoke	FLUSHBUF		; flush all relevant buffers
 	RestoreReg  <DI,ES>
 	MOV	AL,error_access_denied

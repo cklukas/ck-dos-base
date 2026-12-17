@@ -26,6 +26,7 @@ FCHANGED_BY_FORMAT  EQU    100H 	;MEDIA CHANGED BY FORMAT
 UNFORMATTED_MEDIA   EQU    200H 	;AN001; Fixed disk only
 FLBA_SUPPORTED      EQU    400H 	;CK-DOS 5: Physical disk supports INT 13h EDD
 FUSE_LBA            EQU    800H 	;CK-DOS 5: Partition uses EDD LBA I/O
+FFAT32              EQU   1000H 	;CK-DOS 5: Volume uses native FAT32 BPB
 
 ;
 ; VARIOUS FORM FACTORS TO DESCRIBE MEDIA
@@ -80,6 +81,8 @@ TIM_HI		DW		?	; THESE CONTIGUOUS.
 VOLID		DB		12 DUP (?)	; VOLUME ID OF MEDIUM
 VOL_SERIAL	dd	0	  ;J.K.87 Current volume serial number from Boot record
 FILESYS_Id	db	9 dup (0) ;J.K.87 Current file system id from Boot record
+FAT32_BPB	db	53 dup (0) ;CK-DOS 5: 53-byte FAT32 Extended BPB (0Bh..3Fh)
+FAT32_PAD	db	0	  ;CK-DOS 5: even-align BDS size
 BDS_TYPE	ENDS
 
 BPBSIZE     =	TRACK - RBYTEPERSEC ; SIZE IN BYTES OF RECBPB AREA IN THE BDS
@@ -122,6 +125,8 @@ mVOLID		DB	"NO NAME    "           ;Volume ID for this disk
 mVol_Serial	dd	0	   ;Current volume serial number from Boot record
 mFileSys_Id	db	"FAT12   " ;Current file system id from Boot record
 		db	0
+mFAT32_BPB	db	53 dup (0) ;CK-DOS 5: 53-byte FAT32 Extended BPB (0Bh..3Fh)
+mFAT32_PAD	db	0	   ;CK-DOS 5: even-align BDSM size
 
 BDSM_type	ENDS
 ;******************************************************************************

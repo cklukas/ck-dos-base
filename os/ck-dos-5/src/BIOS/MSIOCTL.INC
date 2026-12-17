@@ -114,6 +114,7 @@ MEDIA_SET_FOR_FORMAT	DB	0	; 1 IF WE HAVE DONE AN INT 13 SET MEDIA
 					; TYPE FOR FORMAT CALL
 Had_Format_Error	db	0	; 1 if the previous format operation
 					; failed. - J.K. 7/8/86
+Cur_Ioctl_Cat		db	0	; CK-DOS 5: IOCTL category (08h or 48h)
 Dsk_time_out_Err	equ	80h	; Time out error (No media present).
 Dsk_change_line_Err	equ	6h	; Change line error
 Dsk_illegal_combination equ	0Ch	; Return code of ah=18h function.
@@ -142,8 +143,13 @@ GENERIC$IOCTL:
 ;    ES:BX - POINTS TO THE REQUEST HEADER
 ;    DS:DI POINTS TO THE BDS FOR THE DRIVE
 ;
-	CMP	ES:[BX].MAJORFUNCTION, RAWIO
+	MOV	AL, ES:[BX].MAJORFUNCTION
+	MOV	CS:Cur_Ioctl_Cat, AL
+	CMP	AL, RAWIO		; 08h (standard disk)
+	JE	IOCTL_CAT_OK
+	CMP	AL, 48h			; 48h (FAT32 extended disk)
 	JNE	IOCTL_FUNC_ERR
+IOCTL_CAT_OK:
 	MOV	AL, ES:[BX].MINORFUNCTION
 	MOV	SI, OFFSET IOREADJUMPTABLE
 	TEST	AL, GEN_IOCTL_FN_TST			; TEST OF REQ. FUNCTION
@@ -204,6 +210,27 @@ GETDEVICEPARAMETERS PROC NEAR
 	JC	GET_PARM_RET
 	LEA	SI,BYTE PTR [DI].BYTEPERSEC
 USE_BPB_PRESENT:
+	; CK-DOS 5: Category 48h returns 53-byte Extended BPB (zero-padded for FAT12/16)
+	CMP	CS:Cur_Ioctl_Cat, 48h
+	JNE	USE_STD_BPB
+	TEST	WORD PTR [DI].FLAGS, FFAT32
+	JZ	USE_48_NON32
+	LEA	SI, BYTE PTR [DI].FAT32_BPB
+	LEA	DI, BYTE PTR [BX].DP_BPB
+	MOV	CX, 53
+	REP	MOVSB
+	CLC
+	JMP	SHORT GET_PARM_RET
+USE_48_NON32:
+	LEA	DI, BYTE PTR [BX].DP_BPB
+	MOV	CX, SIZE BPB_TYPE
+	REP	MOVSB
+	XOR	AL, AL
+	MOV	CX, 53 - SIZE BPB_TYPE
+	REP	STOSB
+	CLC
+	JMP	SHORT GET_PARM_RET
+USE_STD_BPB:
 	LEA	DI, BYTE PTR [BX].DP_BPB
 	MOV	CX, SIZE BPB_TYPE		; FOR NOW USE 'SMALL' BPB
 	REP	MOVSB
@@ -279,6 +306,35 @@ INSTALLRECOMMENDEDBPB:
 INSTALLFAKEBPB:
 	or	word ptr ds:[di].flags, return_fake_bpb ;AN000; Problem
 							;reported by WHS.
+	; CK-DOS 5: If Category 48h passes a FAT32 Extended BPB (FATSz16=0, RootEnt=0),
+	; store all 53 bytes into [DI].FAT32_BPB and set FFAT32, plus sync base BPB.
+	cmp	cs:Cur_Ioctl_Cat, 48h
+	jne	IFB_Clear32
+	cmp	word ptr es:[bx].DP_BPB+11, 0
+	jne	IFB_Clear32
+	cmp	word ptr es:[bx].DP_BPB+6, 0
+	jne	IFB_Clear32
+	or	word ptr ds:[di].flags, FFAT32
+	or	byte ptr ds:[di].FATSIZ, FFAT32_BIT
+	push	di
+	push	ds
+	push	es
+	lea	si, byte ptr [bx].DP_BPB
+	lea	di, byte ptr [di].FAT32_BPB
+	push	es
+	push	ds
+	pop	es
+	pop	ds
+	mov	cx, 53
+	rep	movsb
+	pop	es
+	pop	ds
+	pop	di
+	jmp	short IFB_CopyBase
+IFB_Clear32:
+	and	word ptr ds:[di].flags, not FFAT32
+	and	byte ptr ds:[di].FATSIZ, not FFAT32_BIT
+IFB_CopyBase:
 	MOV	CX, SIZE BPB_TYPE    ; MOVE 'SMALLER' BPB
 	LEA	DI, BYTE PTR [DI].BYTEPERSEC
 COPYTHEBPB:
@@ -1091,19 +1147,26 @@ GetMediaID	proc	near			;AN000;
 	   mov	   cl, cs:MediaByte		;AN000; Mediabyte in BPB
 	   and	   cl, 0F0h			;AN000;
 	   cmp	   cl, 0F0h			;AN000; Is it a valid BPB?
-;	   $IF	   E,AND			;AN000;
 	   JNE $IOCTL$IF2
-	      cmp   cs:Ext_Boot_Sig, EXT_BOOT_SIGNATURE ;AN000; =90h
-;	   $IF	   E				;AN000; Extended Boot Record
-	   JNE $IOCTL$IF2
+	      ; CK-DOS 5: Support FAT32 Extended Boot Record (+42h sig, +43h serial/label/id)
+	      mov   si, offset DiskSector+43h
+	      cmp   word ptr cs:[Bpb_In_Sector+11], 0
+	      jne   GMI_Try16
+	      cmp   word ptr cs:[Bpb_In_Sector+6], 0
+	      jne   GMI_Try16
+	      cmp   byte ptr cs:[DiskSector+42h], EXT_BOOT_SIGNATURE
+	      je    GMI_Copy
+GMI_Try16:
+	      cmp   cs:Ext_Boot_Sig, EXT_BOOT_SIGNATURE ;AN000; =29h
+	      JNE $IOCTL$IF2
+	      mov   si, offset Boot_Serial_L
+GMI_Copy:
 	      push cs				;AN000;
 	      pop  ds				;AN000;
-	      mov  si, offset Boot_Serial_L	;AN000;
 	      mov  di, bx			;AN000;
 	      add  di, MI_SERIAL		;AN000;
 	      mov  cx, BOOT_SERIAL_SIZE+BOOT_VOLUME_LABEL_SIZE+BOOT_SYSTEM_ID_SIZE
 	      rep  movsb			;AN000;
-;	   $ELSE				;AN000;
 	   JMP SHORT $IOCTL$EN2
 $IOCTL$IF2:
 	      mov   al, ERROR_UNKNOWN_MEDIA	;AN000; =7
@@ -1176,18 +1239,27 @@ SetMediaID	proc	near
 	   mov	   cl, cs:MediaByte		;AN000; Mediabyte in BPB
 	   and	   cl, 0F0h			;AN000;
 	   cmp	   cl, 0F0h			;AN000; Is it a valid BPB?
-;	   $IF	   E,AND			;AN000;
 	   JNE $IOCTL$IF7
+	      ; CK-DOS 5: Support FAT32 Extended Boot Record (+42h sig, +43h serial/label/id)
+	      mov   ax, offset DiskSector+43h
+	      cmp   word ptr cs:[Bpb_In_Sector+11], 0
+	      jne   SMI_Try16
+	      cmp   word ptr cs:[Bpb_In_Sector+6], 0
+	      jne   SMI_Try16
+	      cmp   byte ptr cs:[DiskSector+42h], EXT_BOOT_SIGNATURE
+	      je    SMI_Copy
+SMI_Try16:
 	      cmp   cs:Ext_Boot_Sig, EXT_BOOT_SIGNATURE ;AN000; =41 (=29h)
-;	   $IF	   E				;AN000; Extended Boot Record
-	   JNE $IOCTL$IF7
+	      JNE $IOCTL$IF7
+	      mov   ax, offset Boot_Serial_L
+SMI_Copy:
 	      push ds				;AN011; save BDS pointer
 	      push di				;AN011;
 	      push es				;AN000;
 	      pop  ds				;AN000;Now DS-> Request packet
 	      push cs				;AN000;
 	      pop  es				;AN000;Now ES -> Boot Record
-	      mov  di, offset Boot_Serial_L	;AN000;
+	      mov  di, ax			;AN000;
 	      mov  si, bx			;AN000;
 	      add  si, MI_Serial		;AN000;
 	      mov  cx, BOOT_SERIAL_SIZE+BOOT_VOLUME_LABEL_SIZE+BOOT_SYSTEM_ID_SIZE
@@ -1199,7 +1271,6 @@ SetMediaID	proc	near
 	      mov  cs:RFlag, ROMWRITE		;AN000;
 	      call Boot_IO			;AN000; write it back.
 	      mov     cs:[TIM_DRV], -1		;AN011; Make sure chk$media check the driver
-;	   $ELSE				;AN000;
 	   JMP SHORT $IOCTL$EN7
 $IOCTL$IF7:
 	      mov   al, ERROR_UNKNOWN_MEDIA	;AN000; =7

@@ -114,7 +114,14 @@ Procedure   AbsSetup,NEAR
 	Context DS
 	CALL	GETBP
 	JC	errdriv 		;PM. error drive			;AN000;
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: INT 25h/26h disallowed on FAT32
+	JNZ	abs_not_fat32
+	MOV	[IFS_DRIVER_ERR],0207h	; DOS 7.1 error code: use INT 21h AX=7305h
+	STC
+	JMP	SHORT errdriv
+abs_not_fat32:
 	MOV	ES:[BP.dpb_free_cnt],-1 ; do not trust user at all.
+	MOV	ES:[BP.dpb_x_free_cnt_hi],-1
 errdriv:
 	POP	DS
 ASSUME	DS:NOTHING

@@ -23,3 +23,5 @@ find_buf_size_l     DW	?		; low(size)
 find_buf_size_h     DW	?		; high(size)
 find_buf_pname	    DB	13 DUP (?)	; packed name
 find_buf    ENDS
+
+find_buf_DirStart_Hi EQU WORD PTR find_buf_NetID ; CK-DOS 5: FAT32 high 16 bits of DirStart

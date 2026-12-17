@@ -63,6 +63,8 @@ FastDiv = TRUE
 	i_need	FIRST_BUFF_ADDR,WORD
 	i_need	SC_CACHE_COUNT,WORD	       ;AN001;
 	i_need	CURSC_DRIVE,BYTE	       ;AN001;
+	i_need	FAT32_CLUS_HI,WORD	       ;CK-DOS 5 FAT32
+	i_need	FAT32_VAL_HI,WORD	       ;CK-DOS 5 FAT32
 
 
 Break <IsEOF - check the quantity in BX for EOF>
@@ -77,6 +79,8 @@ Break <IsEOF - check the quantity in BX for EOF>
 Procedure IsEof,NEAR
 	ASSUME	SS:DOSGROUP,CS:DOSGROUP,DS:NOTHING,ES:NOTHING
 	Assert	    ISDPB,<ES,BP>,"IsEOF"
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: FAT32?
+	JZ	EOF32
 	CMP	ES:[BP.dpb_max_cluster],4096-10 ; is this 16 bit fat?
 	JAE	EOF16			; yes, check for eof there
 ;J.K. 8/27/86
@@ -91,6 +95,16 @@ IsEOF_other:
 	return
 EOF16:
 	CMP	BX,0FFF8h		; 16 bit compare
+	return
+EOF32:
+	PUSH	AX
+	MOV	AX,SS:[FAT32_CLUS_HI]
+	AND	AH,0Fh
+	CMP	AX,0FFFh
+	POP	AX
+	JB	EOF32_RET
+	CMP	BX,0FF8h
+EOF32_RET:
 	return
 EndProc IsEof
 
@@ -110,6 +124,9 @@ Break	<UNPACK -- UNPACK FAT ENTRIES>
 	ASSUME	ES:NOTHING
 
 	Assert	    ISDPB,<ES,BP>,"Unpack"
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: FAT32?
+	JZ	UNPACK32
+	MOV	SS:[FAT32_VAL_HI],0
 	CMP	BX,ES:[BP.dpb_max_cluster]
 	JA	HURTFAT
 	CALL	MAPCLUSTER
@@ -122,6 +139,25 @@ ASSUME	DS:NOTHING
 	JB	Unpack12		; MZ No, go 'AND' off bits
 	OR	DI,DI			; MZ set zero condition code, clears carry
 	JMP	SHORT DoContext 	; MZ go do context
+
+UNPACK32:
+	MOV	SI,SS:[FAT32_CLUS_HI]
+	AND	SI,0FFFh
+	CMP	SI,WORD PTR ES:[BP.dpb_x_max_clus+2]
+	JA	HURTFAT
+	JB	U32_OK
+	CMP	BX,WORD PTR ES:[BP.dpb_x_max_clus]
+	JA	HURTFAT
+U32_OK:
+	CALL	MAPCLUSTER
+ASSUME	DS:NOTHING
+	JC	DoContext
+	MOV	SI,[DI+2]
+	MOV	DI,[DI]
+	AND	SI,0FFFh
+	MOV	SS:[FAT32_VAL_HI],SI
+	OR	SI,DI			; ZF=1 iff 28-bit value == 0, clears CF
+	JMP	SHORT DoContext
 
 High12:
 	SHR	DI,1
@@ -137,6 +173,7 @@ DoContext:
 
 HURTFAT:
 	MOV	ES:[BP.dpb_free_cnt],-1 ; Err in FAT must force recomp of freespace
+	MOV	ES:[BP.dpb_x_free_cnt_hi],-1
 	PUSH	AX
 	MOV	AH,allowed_fail + 80h
 	MOV	Allowed,allowed_fail
@@ -171,6 +208,10 @@ Break	<PACK -- PACK FAT ENTRIES>
 	ASSUME	ES:NOTHING
 
 	Assert	    ISDPB,<ES,BP>,"Pack"
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: FAT32?
+	JNZ	pack_1216
+	JMP	PACK32
+pack_1216:
 	CALL	MAPCLUSTER
 ASSUME	DS:NOTHING
 	JC	DoContext
@@ -241,6 +282,29 @@ POPP_RET:
 	POP	AX
 	return
 
+PACK32:
+	CALL	MAPCLUSTER
+ASSUME	DS:NOTHING
+	JC	P32_RET
+	MOV	[DI],DX			; Low 16 bits
+	MOV	SI,[DI+2]
+	AND	SI,0F000h		; Preserve top 4 reserved bits per FAT32 spec
+	MOV	DX,SS:[FAT32_VAL_HI]
+	AND	DX,0FFFh
+	OR	SI,DX
+	MOV	[DI+2],SI
+	LDS	SI,[CURBUF]
+	TEST	[SI.buf_flags],buf_dirty
+	JNZ	P32_CLEAN
+	invoke	INC_DIRTY_COUNT
+	OR	[SI.buf_flags],buf_dirty
+P32_CLEAN:
+	CLC
+P32_RET:
+	PUSH	SS
+	POP	DS
+	return
+
 EndProc PACK
 
 Break	<MAPCLUSTER - BUFFER A FAT SECTOR>
@@ -265,6 +329,10 @@ Break	<MAPCLUSTER - BUFFER A FAT SECTOR>
 	Assert	    ISDPB,<ES,BP>,"MapCluster"
 	MOV	BYTE PTR [CLUSSPLIT],0
 	SaveReg <AX,BX,CX,DX>
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: FAT32?
+	JNZ	map_1216
+	JMP	Map32
+map_1216:
 	MOV	AX,BX			; AX = BX
 	MOV	CX,4096-10
 	CMP	ES:[BP.dpb_max_cluster],CX  ; MZ 16 bit fat?
@@ -352,6 +420,52 @@ MapSet:
 
 MAP_POP:
 	RestoreReg  <DX,CX,BX,AX>
+	return
+
+; CK-DOS 5 clean-room pure-8086 FAT32 cluster-to-FAT-buffer mapper
+; Input: ES:BP -> DPB, FAT32_CLUS_HI:BX = 28-bit cluster #
+; Output: DS:DI -> 4-byte FAT32 entry in CURBUF, DS:SI -> CURBUF, ZF=1, CF=0
+Map32:
+	MOV	DX,SS:[FAT32_CLUS_HI]
+	AND	DH,0Fh			; 28-bit cluster in DX:BX
+	MOV	AX,BX
+	AND	AX,7Fh
+	SHL	AX,1
+	SHL	AX,1			; AX = byte offset in 512-byte FAT sector
+	PUSH	AX			; save byte offset
+	; Compute 32-bit FAT sector offset = (DX:BX) >> 7 (exact 8086 shift)
+	SHL	BX,1
+	RCL	DX,1
+	MOV	AL,BH
+	MOV	AH,DL			; AX = sector offset low
+	MOV	DL,DH
+	XOR	DH,DH			; DX = sector offset high
+	ADD	AX,ES:[BP.dpb_first_FAT]
+	ADC	DX,0
+	; Honor BPB_ExtFlags bit 7 (mirroring disabled -> use active FAT bits 0..3)
+	MOV	CX,ES:[BP.dpb_x_flags]
+	TEST	CL,80h
+	JZ	Map32_Read
+	AND	CX,0Fh
+	JCXZ	Map32_Read
+Map32_ActFAT:
+	ADD	AX,WORD PTR ES:[BP.dpb_x_fat_size]
+	ADC	DX,WORD PTR ES:[BP.dpb_x_fat_size+2]
+	LOOP	Map32_ActFAT
+Map32_Read:
+	MOV	[HIGH_SECTOR],DX
+	MOV	DX,AX
+	XOR	AL,AL
+	MOV	SI,1
+	invoke	GETBUFFRB
+	POP	AX			; restore byte offset
+	JC	MAP_POP
+	LDS	SI,[CURBUF]
+ASSUME	DS:NOTHING
+	LEA	DI,[SI.BufInSiz]
+	ADD	DI,AX
+	RestoreReg <DX,CX,BX,AX>
+	CMP	AX,AX			; ZF=1, CF=0
 	return
 IF FastDiv
 DoDiv:
@@ -445,8 +559,12 @@ CHECK_CDS:
 	POP	ES
 	JNZ	NEXTCDS 		; CDS not for this drive
 	TEST	ES:[DI.curdir_ID],AX
-	JZ	NEXTCDS 		; If root, leave root
-	MOV	ES:[DI.curdir_ID],AX	; else invalid
+	JNZ	INV_CDS_ID
+	TEST	ES:[DI.curdir_ID+2],AX
+	JZ	NEXTCDS 		; If root (0:0), leave root
+INV_CDS_ID:
+	MOV	ES:[DI.curdir_ID],AX	; else invalid (-1:-1)
+	MOV	ES:[DI.curdir_ID+2],AX
 NEXTCDS:
 	ADD	DI,SIZE curdir_list	; Point to next CDS
 	LOOP	CHECK_CDS
@@ -464,6 +582,7 @@ Break	<Fat_Operation - miscellaneous fat stuff>
 FATERR:
 	DOSAssume   CS,<DS>,"FATERR"
 	MOV	ES:[BP.dpb_free_cnt],-1 ; Err in FAT must force recomp of freespace
+	MOV	ES:[BP.dpb_x_free_cnt_hi],-1
 	AND	DI,STECODE		; Put error code in DI
 	MOV	[ALLOWED],allowed_FAIL + allowed_RETRY
 	MOV	AH,2 + allowed_FAIL + allowed_RETRY ; While trying to read FAT
@@ -587,6 +706,7 @@ GETNEXT:
 ; If no dirty buffers, assume Media changed
 NEWDSK:
 	MOV	ES:[BP.dpb_free_cnt],-1 ; Media changed, must re-compute
+	MOV	ES:[BP.dpb_x_free_cnt_hi],-1
 					; NOTE: It is TECHNICALLY more correct
 ASSUME DS:NOTHING
 	XOR	DX,DX			;LB.					  ;AN000;
@@ -624,10 +744,13 @@ GOGETBPB:
 	TEST	[DI.SDEVATT],ISFATBYDEV
 	JNZ	GETFREEBUF
 	context DS
+	MOV	SS:[FAT32_CLUS_HI],0	; CK-DOS 5: read cluster 0:0002 cleanly
 	MOV	BX,2
 	CALL	UNPACK			; Read the first FAT sector into CURBUF
 FAIL_OPJ:
-	JC	FAIL_OP
+	JNC	fail_op_ok
+	JMP	FAIL_OP
+fail_op_ok:
 	LDS	DI,[CURBUF]
 ASSUME	DS:NOTHING
 	JMP	SHORT GOTGETBUF
@@ -679,6 +802,12 @@ ASSUME	DS:NOTHING
 	invoke	$SETDPB
 	LDS	DI,[CALLXAD]		; Get back buffer pointer
 	MOV	AL,BYTE PTR ES:[BP.dpb_FAT_count]
+	CMP	ES:[BP.dpb_FAT_size],0
+	JNZ	ggb_wrtcnt_ok
+	TEST	BYTE PTR ES:[BP.dpb_x_flags],80h
+	JZ	ggb_wrtcnt_ok
+	MOV	AL,1
+ggb_wrtcnt_ok:
 	MOV	[DI.buf_wrtcnt-BUFINSIZ],AL   ;>32mb				;AN000;
 	MOV	AX,ES:[BP.dpb_FAT_size]       ;>32mb				;AC000;
 	MOV	[DI.buf_wrtcntinc-BUFINSIZ],AX	 ;>32mb Correct buffer info	;AC000;

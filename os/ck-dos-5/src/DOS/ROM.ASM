@@ -65,6 +65,19 @@ include EA.inc
         i_need  HIGH_SECTOR,WORD                     ; DOS 3.4
         i_need  DISK_FULL,BYTE                       ; DOS 3.4
         i_need  Temp_VAR2,WORD                       ; DOS 3.4
+        i_need  FAT32_CLUS_HI,WORD                   ; CK-DOS 5 FAT32
+        i_need  FAT32_VAL_HI,WORD                    ; CK-DOS 5 FAT32
+        i_need  CLUSNUM_HI,WORD                      ; CK-DOS 5 FAT32
+        i_need  CLUSPOS_REQ_HI,WORD                  ; CK-DOS 5 FAT32
+        i_need  ALLOC_FIR_LO,WORD                    ; CK-DOS 5 FAT32
+        i_need  ALLOC_FIR_HI,WORD                    ; CK-DOS 5 FAT32
+        i_need  ALLOC_TAIL_LO,WORD                   ; CK-DOS 5 FAT32
+        i_need  ALLOC_TAIL_HI,WORD                   ; CK-DOS 5 FAT32
+        i_need  ALLOC_SCAN_LO,WORD                   ; CK-DOS 5 FAT32
+        i_need  ALLOC_SCAN_HI,WORD                   ; CK-DOS 5 FAT32
+        i_need  ALLOC_ORIG_LO,WORD                   ; CK-DOS 5 FAT32
+        i_need  ALLOC_ORIG_HI,WORD                   ; CK-DOS 5 FAT32
+        i_need  ALLOC_WRAP,BYTE                      ; CK-DOS 5 FAT32
 
 
 
@@ -86,6 +99,11 @@ Break   <FNDCLUS -- Skip over allocation units>
         ASSUME  ES:NOTHING
 
         Assert      ISDPB,<ES,BP>,"FndCLus"
+        CMP     ES:[BP.dpb_FAT_size],0          ; CK-DOS 5: FAT32?
+        JNZ     fndclus_1216
+        JMP     FNDCLUS32
+fndclus_1216:
+        MOV     [FAT32_CLUS_HI],0
 ;; 10/31/86 FastSeek
         PUSH    ES
         LES     DI,[THISSFT]
@@ -113,6 +131,10 @@ FINDIT:
         JMP     RET10
 
 entry   SKPCLP
+        CMP     ES:[BP.dpb_FAT_size],0          ; CK-DOS 5: FAT32?
+        JNZ     skpclp_1216
+        JMP     SKPCLP32
+skpclp_1216:
         TEST    [FastSeekflg],Fast_yes            ; fastseek installed?         ;AN000;
         JZ      do_norm                           ; no                          ;AN000;
         TEST    [FastSeekflg],FS_begin            ; do fastseek                 ;AN000;
@@ -187,6 +209,73 @@ clusfound:
         MOV     CX,1                              ; we found it                 ;AN000;
         JMP     cluss                                                           ;AN000;
 
+; CK-DOS 5 clean-room pure-8086 28-bit FAT32 FNDCLUS / SKPCLP
+; Preserves AX on ALL paths (callers like DISKWRITE hold last-cluster in AX!).
+FNDCLUS32:
+        PUSH    AX
+        PUSH    ES
+        LES     DI,[THISSFT]
+        Assert  ISSFT,<ES,DI>,"FndClus32"
+        MOV     BX,ES:[DI.sf_lstclus]
+        MOV     AX,ES:[DI.sf_lstclus_hi]
+        AND     AH,0Fh
+        MOV     [FAT32_CLUS_HI],AX
+        MOV     DX,ES:[DI.sf_cluspos]
+        OR      AX,BX
+        JNZ     YCLUS32
+        POP     ES
+        POP     AX
+        INC     CX
+        DEC     DX
+        CLC
+        return
+YCLUS32:
+        CMP     [CLUSPOS_REQ_HI],0
+        JNZ     YCLUS32_FROM_START
+        SUB     CX,DX
+        JNB     FINDIT32
+        ADD     CX,DX
+YCLUS32_FROM_START:
+        XOR     DX,DX
+        MOV     BX,ES:[DI.sf_firclus]
+        MOV     AX,ES:[DI.sf_firclus_hi]
+        AND     AH,0Fh
+        MOV     [FAT32_CLUS_HI],AX
+FINDIT32:
+        POP     ES
+        POP     AX
+SKPCLP32:
+        PUSH    AX
+SKPCLP32_LP:
+        MOV     AX,[CLUSPOS_REQ_HI]
+        OR      AX,CX
+        JZ      SKPCLP32_OK
+        invoke  UNPACK
+        JC      SKPCLP32_ERR
+        PUSH    BX
+        PUSH    [FAT32_CLUS_HI]
+        MOV     BX,DI
+        MOV     AX,[FAT32_VAL_HI]
+        MOV     [FAT32_CLUS_HI],AX
+        Invoke  IsEOF
+        POP     [FAT32_CLUS_HI]
+        POP     BX
+        JAE     SKPCLP32_OK
+        MOV     BX,DI
+        MOV     AX,[FAT32_VAL_HI]
+        MOV     [FAT32_CLUS_HI],AX
+        INC     DX
+        SUB     CX,1
+        SBB     [CLUSPOS_REQ_HI],0
+        JMP     SHORT SKPCLP32_LP
+SKPCLP32_OK:
+        POP     AX
+        JMP     RET10
+SKPCLP32_ERR:
+        POP     AX
+        STC
+        return
+
 EndProc FNDCLUS
 
 Break  <BUFSEC -- BUFFER A SECTOR AND SET UP A TRANSFER>
@@ -214,6 +303,8 @@ Break  <BUFSEC -- BUFFER A SECTOR AND SET UP A TRANSFER>
         ASSUME  ES:NOTHING
 
         Assert      ISDPB,<ES,BP>,"BufSec"
+        PUSH    [CLUSNUM_HI]            ; CK-DOS 5: pass 28-bit cluster high word
+        POP     [FAT32_CLUS_HI]
         MOV     DX,[CLUSNUM]
         MOV     BL,[SECCLUSPOS]
         MOV     [ALLOWED],allowed_FAIL + allowed_RETRY + allowed_IGNORE
@@ -362,8 +453,12 @@ Break   <NEXTSEC -- Compute next sector to read or write>
         CMP     AL,ES:[BP.dpb_cluster_mask]
         JBE     SAVPOS
         MOV     BX,[CLUSNUM]
+        PUSH    [CLUSNUM_HI]            ; CK-DOS 5: FAT32 high word
+        POP     [FAT32_CLUS_HI]
         Invoke  IsEOF
         JAE     NONEXT
+        CMP     ES:[BP.dpb_FAT_size],0  ; Skip 16-bit FastSeek on FAT32
+        JZ      do_norm2
 ;; 11/5/86 FastSeek
         TEST    [FastSeekflg],Fast_yes            ; fastseek installed?         ;AN000;
         JZ      do_norm2                          ; no                          ;AN000;
@@ -396,6 +491,8 @@ do_norm2:
 clusgot:
 ;; 11/5/86 FastSeek
         MOV     [CLUSNUM],DI
+        PUSH    [FAT32_VAL_HI]          ; CK-DOS 5: save FAT32 next cluster high
+        POP     [CLUSNUM_HI]
         INC     [LASTPOS]
         MOV     AL,0
 SAVPOS:
@@ -435,6 +532,9 @@ Break   <OPTIMIZE -- DO A USER DISK REQUEST WELL>
         Assert      ISDPB,<ES,BP>,"Optimize"
         PUSH    DX
         PUSH    BX
+        PUSH    [CLUSNUM_HI]            ; CK-DOS 5: save start cluster high word
+        PUSH    [CLUSNUM_HI]
+        POP     [FAT32_CLUS_HI]
         MOV     AL,ES:[BP.dpb_cluster_mask]
         INC     AL              ; Number of sectors per cluster
         MOV     AH,AL
@@ -455,6 +555,8 @@ OPTCLUS:
 ; ES:BP Points to DPB
 ; ES:SI has FAT pointer
 
+        CMP     ES:[BP.dpb_FAT_size],0            ; CK-DOS 5: skip FastSeek on FAT32
+        JZ      do_norm3
         TEST    [FastSeekflg],Fast_yes            ; fastseek installed?         ;AN000;
         JZ      do_norm3                          ; no                          ;AN000;
         TEST    [FastSeekflg],FS_begin            ; from R/W                    ;AN000;
@@ -486,12 +588,28 @@ clusgot2:
         CMP     CX,DX
         JAE     BLKDON
         MOV     AL,AH
+        CMP     ES:[BP.dpb_FAT_size],0            ; CK-DOS 5: 28-bit contig check
+        JZ      opt_chk32
         INC     BX
         CMP     DI,BX
         JZ      OPTCLUS
         DEC     BX
+        JMP     SHORT FINCLUS
+opt_chk32:
+        ADD     BX,1
+        ADC     [FAT32_CLUS_HI],0
+        CMP     DI,BX
+        JNE     opt_not32
+        MOV     SI,[FAT32_VAL_HI]
+        CMP     SI,[FAT32_CLUS_HI]
+        JZ      OPTCLUS
+opt_not32:
+        SUB     BX,1
+        SBB     [FAT32_CLUS_HI],0
 FINCLUS:
         MOV     [CLUSNUM],BX    ; Last cluster accessed
+        PUSH    [FAT32_CLUS_HI]
+        POP     [CLUSNUM_HI]
         SUB     DX,CX           ; Number of sectors still needed
         PUSH    DX
         MOV     AX,CX
@@ -500,7 +618,8 @@ FINCLUS:
         ADD     AX,SI           ; Adjust by size of transfer
         MOV     [NEXTADD],AX
         POP     AX              ; Number of sectors still needed
-        POP     DX              ; Starting cluster
+        POP     [FAT32_CLUS_HI] ; CK-DOS 5: starting cluster high word
+        POP     DX              ; Starting cluster low word
         SUB     BX,DX           ; Number of new clusters accessed
         ADD     [LASTPOS],BX
         POP     BX              ; BL = sector postion within cluster
@@ -511,7 +630,7 @@ FINCLUS:
         return
 
 OP_ERR:
-        ADD     SP,4
+        ADD     SP,6            ; CK-DOS 5: pop saved DX, BX, CLUSNUM_HI
         AND     [FastSeekflg],FS_no_insert  ; clear insert flag
         STC
         return
@@ -542,6 +661,8 @@ ASSUME  DS:NOTHING,ES:NOTHING
         Assert      ISDPB,<ES,BP>,"FigRec"
         PUSH    CX
         MOV     CL,ES:[BP.dpb_cluster_shift]
+        CMP     ES:[BP.dpb_FAT_size],0       ; CK-DOS 5: FAT32?
+        JZ      FIGREC32
         DEC     DX
         DEC     DX
         MOV     [HIGH_SECTOR],0              ;F.C. >32mb
@@ -559,6 +680,29 @@ noshift:
         OR      DL,BL
         ADD     DX,ES:[BP.dpb_first_sector]
         ADC     [HIGH_SECTOR],0              ;F.C. >32mb
+        POP     CX
+        return
+
+FIGREC32:
+        PUSH    AX
+        MOV     AX,SS:[FAT32_CLUS_HI]
+        AND     AH,0Fh
+        SUB     DX,2
+        SBB     AX,0
+        MOV     SS:[HIGH_SECTOR],AX
+        OR      CL,CL
+        JZ      fr32_noshift
+        XOR     CH,CH
+fr32_rot:
+        SHL     DX,1
+        RCL     SS:[HIGH_SECTOR],1
+        LOOP    fr32_rot
+fr32_noshift:
+        OR      DL,BL
+        ADD     DX,WORD PTR ES:[BP.dpb_x_first_sec]
+        MOV     AX,WORD PTR ES:[BP.dpb_x_first_sec+2]
+        ADC     SS:[HIGH_SECTOR],AX
+        POP     AX
         POP     CX
         return
 EndProc FIGREC
@@ -648,6 +792,10 @@ Break   <ALLOCATE -- Assign disk space>
         ASSUME  ES:NOTHING
 
         Assert      ISDPB,<ES,BP>,"Allocate"
+        CMP     ES:[BP.dpb_FAT_size],0  ; CK-DOS 5: FAT32?
+        JNZ     ALLOC1216
+        JMP     ALLOCATE32
+ALLOC1216:
         PUSH    BX                      ; save (bx)
         XOR     BX,BX
         invoke  UNPACK
@@ -815,6 +963,212 @@ endif
         STC
         return
 
+;------------------------------------------------------------------------------
+; CK-DOS 5 clean-room pure-8086 28-bit FAT32 cluster allocator.
+; Inputs:  FAT32_CLUS_HI:BX = last cluster of file (0:0 if null file)
+;          CX = # of clusters to allocate, ES:BP -> DPB, [THISSFT] -> SFT
+; Outputs: CF=0: FAT32_CLUS_HI:BX = first cluster allocated (SFT updated if null)
+;          CF=1: insufficient space or FAT error (CX = # allocated, rolled back)
+;------------------------------------------------------------------------------
+ALLOCATE32:
+        PUSH    CX                              ; save original requested count
+        MOV     [ALLOC_ORIG_LO],BX
+        MOV     AX,[FAT32_CLUS_HI]
+        AND     AH,0Fh
+        MOV     [ALLOC_ORIG_HI],AX
+        MOV     [ALLOC_TAIL_LO],BX
+        MOV     [ALLOC_TAIL_HI],AX
+        XOR     AX,AX
+        MOV     [ALLOC_FIR_LO],AX
+        MOV     [ALLOC_FIR_HI],AX
+        MOV     [ALLOC_WRAP],AL
+
+        ; Load FSInfo hint if free count is currently unknown
+        CMP     ES:[BP.dpb_free_cnt],-1
+        JNE     al32_hint_ok
+        CMP     ES:[BP.dpb_x_free_cnt_hi],-1
+        JNE     al32_hint_ok
+        PUSH    CX
+        invoke  FAT32_LOAD_FSINFO
+        POP     CX
+al32_hint_ok:
+        MOV     BX,WORD PTR ES:[BP.dpb_x_next_free]
+        MOV     DX,WORD PTR ES:[BP.dpb_x_next_free+2]
+        AND     DH,0Fh
+        ; Validate start hint in [2 .. dpb_x_max_clus]
+        OR      DX,DX
+        JNZ     al32_chk_max
+        CMP     BX,2
+        JB      al32_reset_scan
+        JE      al32_mark_wrap
+al32_chk_max:
+        CMP     DX,WORD PTR ES:[BP.dpb_x_max_clus+2]
+        JA      al32_reset_scan
+        JB      al32_scan_ready
+        CMP     BX,WORD PTR ES:[BP.dpb_x_max_clus]
+        JBE     al32_scan_ready
+al32_reset_scan:
+        MOV     BX,2
+        XOR     DX,DX
+al32_mark_wrap:
+        MOV     [ALLOC_WRAP],1
+al32_scan_ready:
+        MOV     [ALLOC_SCAN_LO],BX
+        MOV     [ALLOC_SCAN_HI],DX
+
+al32_loop:
+        MOV     BX,[ALLOC_SCAN_LO]
+        MOV     DX,[ALLOC_SCAN_HI]
+        ; Check scan <= dpb_x_max_clus
+        CMP     DX,WORD PTR ES:[BP.dpb_x_max_clus+2]
+        JA      al32_end_j
+        JB      al32_probe
+        CMP     BX,WORD PTR ES:[BP.dpb_x_max_clus]
+        JBE     al32_probe
+al32_end_j:
+        JMP     al32_end_disk
+al32_fat_err_j:
+        JMP     al32_fat_err
+al32_next_j:
+        JMP     al32_next
+al32_probe:
+        MOV     [FAT32_CLUS_HI],DX
+        invoke  UNPACK
+        JC      al32_fat_err_j
+        JNZ     al32_next_j                     ; cluster in use
+
+        ; Free cluster found at DX:BX!
+        ; Advance dpb_x_next_free hint = scan + 1 (wrap to 2 if > max)
+        MOV     AX,BX
+        MOV     DI,DX
+        ADD     AX,1
+        ADC     DI,0
+        CMP     DI,WORD PTR ES:[BP.dpb_x_max_clus+2]
+        JA      al32_hint_wrap
+        JB      al32_save_hint
+        CMP     AX,WORD PTR ES:[BP.dpb_x_max_clus]
+        JBE     al32_save_hint
+al32_hint_wrap:
+        MOV     AX,2
+        XOR     DI,DI
+al32_save_hint:
+        MOV     WORD PTR ES:[BP.dpb_x_next_free],AX
+        MOV     WORD PTR ES:[BP.dpb_x_next_free+2],DI
+
+        ; Mark new cluster temporarily with EOC (0FFFFFFFh)
+        MOV     [FAT32_CLUS_HI],DX
+        MOV     [FAT32_VAL_HI],0FFFh
+        PUSH    DX
+        MOV     DX,0FFFFh
+        invoke  PACK
+        POP     DX
+        JC      al32_fat_err_j
+
+        ; Decrement 32-bit free count if valid (not FFFFFFFFh)
+        CMP     ES:[BP.dpb_free_cnt],-1
+        JNE     al32_dec_free
+        CMP     ES:[BP.dpb_x_free_cnt_hi],-1
+        JE      al32_no_dec
+al32_dec_free:
+        SUB     ES:[BP.dpb_free_cnt],1
+        SBB     ES:[BP.dpb_x_free_cnt_hi],0
+al32_no_dec:
+        ; Record first newly allocated cluster if not set yet
+        MOV     AX,[ALLOC_FIR_LO]
+        OR      AX,[ALLOC_FIR_HI]
+        JNZ     al32_have_fir
+        MOV     [ALLOC_FIR_LO],BX
+        MOV     [ALLOC_FIR_HI],DX
+al32_have_fir:
+        ; Link previous tail -> new cluster if tail != 0:0
+        MOV     AX,[ALLOC_TAIL_LO]
+        OR      AX,[ALLOC_TAIL_HI]
+        JZ      al32_upd_tail
+        PUSH    BX
+        PUSH    DX
+        MOV     [FAT32_VAL_HI],DX               ; value = new cluster
+        MOV     DX,BX
+        MOV     BX,[ALLOC_TAIL_LO]
+        MOV     AX,[ALLOC_TAIL_HI]
+        MOV     [FAT32_CLUS_HI],AX
+        invoke  PACK
+        POP     DX
+        POP     BX
+        JNC     al32_upd_tail
+        JMP     al32_fat_err
+al32_upd_tail:
+        MOV     [ALLOC_TAIL_LO],BX
+        MOV     [ALLOC_TAIL_HI],DX
+        DEC     CX
+        JZ      al32_done
+al32_next:
+        ADD     [ALLOC_SCAN_LO],1
+        ADC     [ALLOC_SCAN_HI],0
+        JMP     al32_loop
+
+al32_end_disk:
+        CMP     [ALLOC_WRAP],0
+        JNZ     al32_disk_full
+        MOV     [ALLOC_WRAP],1
+        MOV     [ALLOC_SCAN_LO],2
+        MOV     [ALLOC_SCAN_HI],0
+        MOV     WORD PTR ES:[BP.dpb_x_next_free],2
+        MOV     WORD PTR ES:[BP.dpb_x_next_free+2],0
+        JMP     al32_loop
+
+al32_done:
+        POP     AX                              ; discard original count
+        MOV     BX,[ALLOC_FIR_LO]
+        MOV     AX,[ALLOC_FIR_HI]
+        MOV     [FAT32_CLUS_HI],AX
+        MOV     DX,[ALLOC_ORIG_LO]
+        OR      DX,[ALLOC_ORIG_HI]
+        JNZ     al32_ret_ok                     ; extending existing file
+        ; First allocation of null file -> update SFT sf_firclus/sf_lstclus (32-bit)
+        PUSH    ES
+        LES     DI,[THISSFT]
+        Assert  ISSFT,<ES,DI>,"Allocate32/SFT"
+        MOV     ES:[DI.sf_firclus],BX
+        MOV     ES:[DI.sf_firclus_hi],AX
+        MOV     ES:[DI.sf_lstclus],BX
+        MOV     ES:[DI.sf_lstclus_hi],AX
+        POP     ES
+al32_ret_ok:
+        CLC
+        return
+
+al32_disk_full:
+        ; Roll back any partial chain allocated
+        MOV     AX,[ALLOC_ORIG_LO]
+        OR      AX,[ALLOC_ORIG_HI]
+        JZ      al32_rb_null
+        MOV     BX,[ALLOC_ORIG_LO]
+        MOV     AX,[ALLOC_ORIG_HI]
+        MOV     [FAT32_CLUS_HI],AX
+        MOV     DX,0FFFFh
+        invoke  RELBLKS
+        JMP     SHORT al32_rb_done
+al32_rb_null:
+        MOV     AX,[ALLOC_FIR_LO]
+        OR      AX,[ALLOC_FIR_HI]
+        JZ      al32_rb_done
+        MOV     BX,[ALLOC_FIR_LO]
+        MOV     AX,[ALLOC_FIR_HI]
+        MOV     [FAT32_CLUS_HI],AX
+        invoke  RELEASE
+al32_rb_done:
+        POP     AX                              ; original requested count
+        SUB     AX,CX                           ; AX = clusters that fit
+        MOV     CX,AX
+        MOV     [DISK_FULL],1
+        STC
+        return
+
+al32_fat_err:
+        POP     AX
+        STC
+        return
+
 EndProc ALLOCATE
 
 ; SEE ALLOCATE CAVEAT
@@ -854,6 +1208,8 @@ Break   <RELEASE -- DEASSIGN DISK SPACE>
 entry   RELBLKS
         DOSAssume   CS,<DS>,"RelBlks"
         Assert      ISDPB,<ES,BP>,"RelBlks"
+        CMP     ES:[BP.dpb_FAT_size],0          ; CK-DOS 5: FAT32?
+        JZ      RELBLKS32
 
 ;   Enter here with DX=0FFFFH to put an end-of-file mark in the first cluster
 ;   and free the rest in the chain.
@@ -878,6 +1234,58 @@ NO_DEALLOC:
         Invoke  IsEOF
         JB      RELEASE         ; Carry clear if JMP not taken
 ret12:  return
+
+; CK-DOS 5 clean-room pure-8086 28-bit FAT32 RELEASE / RELBLKS
+RELBLKS32:
+        XOR     AX,AX
+        OR      DX,DX
+        JZ      rb32_lp
+        MOV     AX,0FFFh                        ; EOC high word for DX=0FFFFh
+rb32_lp:
+        PUSH    AX                              ; save value high word
+        PUSH    DX                              ; save value low word
+        invoke  UNPACK                          ; FAT32_VAL_HI:DI = next cluster
+        POP     DX
+        POP     AX
+        retc
+        retz                                    ; already free
+        PUSH    [FAT32_VAL_HI]                  ; save next cluster high
+        PUSH    DI                              ; save next cluster low
+        MOV     [FAT32_VAL_HI],AX
+        PUSH    DX
+        invoke  PACK
+        POP     DX
+        JC      rb32_err
+        OR      DX,DX
+        JNZ     rb32_no_inc
+        CMP     ES:[BP.dpb_free_cnt],-1
+        JNE     rb32_inc
+        CMP     ES:[BP.dpb_x_free_cnt_hi],-1
+        JE      rb32_no_inc
+rb32_inc:
+        ADD     ES:[BP.dpb_free_cnt],1
+        ADC     ES:[BP.dpb_x_free_cnt_hi],0
+rb32_no_inc:
+        POP     BX                              ; next cluster low
+        POP     AX                              ; next cluster high
+        MOV     [FAT32_CLUS_HI],AX
+        OR      AX,AX
+        JNZ     rb32_chk_eof
+        CMP     BX,1
+        JZ      rb32_ok                         ; incomplete chain sentinel
+rb32_chk_eof:
+        Invoke  IsEOF
+        JAE     rb32_ok
+        XOR     DX,DX
+        XOR     AX,AX
+        JMP     SHORT rb32_lp
+rb32_ok:
+        CLC
+        return
+rb32_err:
+        ADD     SP,4
+        STC
+        return
 EndProc RELEASE
 
 Break   <GETEOF -- Find the end of a file>
@@ -896,15 +1304,37 @@ Break   <GETEOF -- Find the end of a file>
         ASSUME  ES:NOTHING
 
         Assert      ISDPB,<ES,BP>,"GetEof"
+        CMP     ES:[BP.dpb_FAT_size],0          ; CK-DOS 5: FAT32?
+        JZ      GETEOF32
         invoke  UNPACK
         retc
         PUSH    BX
         MOV     BX,DI
         Invoke  IsEOF
         POP     BX
-        JAE     RET12           ; Carry clear if jmp
+        JAE     geteof_done     ; Carry clear if jmp
         MOV     BX,DI
         JMP     GETEOF
+
+GETEOF32:
+        invoke  UNPACK
+        retc
+        PUSH    BX
+        PUSH    [FAT32_CLUS_HI]
+        MOV     BX,DI
+        PUSH    [FAT32_VAL_HI]
+        POP     [FAT32_CLUS_HI]
+        Invoke  IsEOF
+        POP     [FAT32_CLUS_HI]
+        POP     BX
+        JAE     geteof_done
+        MOV     BX,DI
+        PUSH    [FAT32_VAL_HI]
+        POP     [FAT32_CLUS_HI]
+        JMP     SHORT GETEOF32
+geteof_done:
+        CLC
+        return
 EndProc GETEOF
 
 Break   <FS_TRUNC_EOF - truncate EOF for Fastseek>

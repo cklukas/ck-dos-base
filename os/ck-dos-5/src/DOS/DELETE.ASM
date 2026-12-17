@@ -63,6 +63,7 @@ Installed = TRUE
 	i_need	FSeek_firclus,WORD		  ; DOS 4.00
 	i_need	FSeek_logclus,WORD		  ; DOS 4.00
 	i_need	FSeek_logsave,WORD		  ; DOS 4.00
+	i_need	FAT32_CLUS_HI,WORD		  ; CK-DOS 5 FAT32
 	i_need	FastSeekflg,BYTE		  ; DOS 4.00
 	i_need	Del_ExtCluster,WORD		  ; DOS 4.00
 	i_need	SAVE_BX,WORD			  ; DOS 4.00
@@ -257,14 +258,38 @@ DEL_SHARE_OK:
 	OR	[DI.buf_flags],buf_dirty
 yesdirty:
 	MOV	[BX],AH 		; Put in E5H or 0
+	; CK-DOS 5: extract dir_first_hi (+14h) on FAT32
+	XOR	AX,AX
+	CMP	ES:[BP.dpb_FAT_size],0
+	JNZ	del_hi_ok
+	MOV	AX,[BX.dir_first_hi]
+	AND	AH,0Fh
+del_hi_ok:
+	MOV	SS:[FAT32_CLUS_HI],AX
 	MOV	BX,[SI] 		; Get firclus pointer
 	POP	DS
 	DOSAssume   CS,<DS>,"Del_Share_OK"
 	OR	[FoundDel],fileDeleted	; Deleted file
+	CMP	ES:[BP.dpb_FAT_size],0
+	JZ	del_chk32
 	CMP	BX,2
 	JB	DELEXT			; File has invalid FIRCLUS (too small)
 	CMP	BX,ES:[BP.dpb_max_cluster]
 	JA	DELEXT			; File has invalid FIRCLUS (too big)
+	JMP	SHORT del_do_rel
+del_chk32:
+	MOV	AX,[FAT32_CLUS_HI]
+	OR	AX,AX
+	JNZ	del_chk32_max
+	CMP	BX,2
+	JB	DELEXT
+del_chk32_max:
+	CMP	AX,WORD PTR ES:[BP.dpb_x_max_clus+2]
+	JA	DELEXT
+	JB	del_do_rel
+	CMP	BX,WORD PTR ES:[BP.dpb_x_max_clus]
+	JA	DELEXT
+del_do_rel:
 ;; FastSeek 10/27/86
 	CALL	Delete_FSeek		; delete the fastseek entry
 ;; FastSeek 10/27/86
@@ -294,14 +319,14 @@ DELNXT:
 	invoke	GETENTRY		; Registers need to be reset
 	JC	No_fileJ
 	invoke	NEXTENT
-if DEBUG
-	JC	Flsh
-	JMP	DelFile
-flsh:
-ELSE
-	JNC	DELFILE
-ENDIF
+	JC	DelFlsh
+	JMP	DELFILE
+DelFlsh:
 	LES	BP,[THISDPB]		; NEXTENT sets ES=DOSGROUP
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: sync FAT32 FSInfo
+	JNZ	del_no_fsi
+	invoke	FAT32_FLUSH_FSINFO
+del_no_fsi:
 	MOV	AL,ES:[BP.dpb_drive]
 	invoke	FLUSHBUF
 	JC	No_fileJ

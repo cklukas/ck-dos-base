@@ -190,6 +190,8 @@ ASSUME	DS:NOTHING,ES:NOTHING
 	LeaveCrit CritDisk
 	JC	ISNODRV 		; User FAILed to I 24, only error we
 					;   have.
+	CMP	ES:[BP.dpb_FAT_size],0	; CK-DOS 5: AH=1Fh/32h return FFh on FAT32
+	JZ	ISNODRV
 	invoke	get_user_stack
 ASSUME	DS:NOTHING
 	MOV	[SI.user_BX],BP
@@ -272,6 +274,13 @@ ASSUME	DS:NOTHING,ES:NOTHING
 	MOV	BYTE PTR ES:[DI.dpb_FAT_count-4],0
 	JMP	setend			      ; NO				;AN000;
 yesfat:
+	; CK-DOS 5: Detect 53-byte FAT32 Extended BPB (FATSz16==0 && RootEntCnt==0)
+	CMP	WORD PTR [SI+9],0	; BPB_FATSz16 == 0?
+	JNZ	yesfat1216
+	CMP	WORD PTR [SI+4],0	; BPB_RootEntCnt == 0?
+	JNZ	yesfat1216
+	JMP	SETDPB_FAT32
+yesfat1216:
 	MOV	DX,AX
 	LODSB
 	DEC	AL
@@ -348,6 +357,119 @@ setend:
 	MOV	ES:[BP.dpb_next_free],0 ; Init so first ALLOC starts at
 					; begining of FAT
 	MOV	ES:[BP.dpb_free_cnt],-1 ; current count is invalid.
+	; CK-DOS 5: Mirror FAT12/16 fields into extended DPB fields for 7302h/7303h
+	XOR	DX,DX
+	MOV	ES:[BP.dpb_x_flags],DX
+	MOV	WORD PTR ES:[BP.dpb_x_fsinfo],-1
+	MOV	WORD PTR ES:[BP.dpb_x_bkboot],-1
+	MOV	WORD PTR ES:[BP.dpb_x_first_sec+2],DX
+	MOV	AX,ES:[BP.dpb_first_sector]
+	MOV	WORD PTR ES:[BP.dpb_x_first_sec],AX
+	MOV	WORD PTR ES:[BP.dpb_x_max_clus+2],DX
+	MOV	AX,ES:[BP.dpb_max_cluster]
+	MOV	WORD PTR ES:[BP.dpb_x_max_clus],AX
+	MOV	WORD PTR ES:[BP.dpb_x_fat_size+2],DX
+	MOV	AX,ES:[BP.dpb_FAT_size]
+	MOV	WORD PTR ES:[BP.dpb_x_fat_size],AX
+	MOV	WORD PTR ES:[BP.dpb_x_root_clus],DX
+	MOV	WORD PTR ES:[BP.dpb_x_root_clus+2],DX
+	MOV	WORD PTR ES:[BP.dpb_x_next_free],2
+	MOV	WORD PTR ES:[BP.dpb_x_next_free+2],DX
+	MOV	ES:[BP.dpb_x_free_cnt_hi],-1
+	return
+
+; CK-DOS 5 clean-room FAT32 Extended DPB builder (pure 8086)
+; At entry: DS:SI -> BPB+2 (SecPerClus), ES:BP -> DPB, ES:DI -> dpb_cluster_mask
+SETDPB_FAT32:
+	LODSB				; +02h SecPerClus
+	DEC	AL
+	STOSB				; dpb_cluster_mask
+	INC	AL
+	XOR	AH,AH
+LOG2LP32:
+	TEST	AL,1
+	JNZ	SAVLOG32
+	INC	AH
+	SHR	AL,1
+	JMP	SHORT LOG2LP32
+SAVLOG32:
+	MOV	AL,AH
+	STOSB				; dpb_cluster_shift
+	MOV	BL,AL			; BL = cluster_shift
+	MOVSW				; +03h RsvdSecCnt -> dpb_first_FAT
+	LODSB				; +05h NumFATs
+	STOSB				; dpb_FAT_count
+	MOV	BH,AL			; BH = NumFATs
+	XOR	AX,AX
+	MOV	ES:[BP.dpb_root_entries],AX
+	MOV	ES:[BP.dpb_first_sector],AX
+	MOV	ES:[BP.dpb_FAT_size],AX
+	MOV	ES:[BP.dpb_dir_sector],AX
+	MOV	ES:[BP.dpb_max_cluster],0FFFFh
+	MOV	AL,BYTE PTR [SI+4]	; +0Ah Media (SI currently at +06h)
+	MOV	ES:[BP.dpb_media],AL
+	; Copy FAT32 extended fields (SI is at BPB+06h)
+	MOV	AX,WORD PTR [SI+13h]	; +19h FATSz32 low
+	MOV	DX,WORD PTR [SI+15h]	; +1Bh FATSz32 high
+	MOV	WORD PTR ES:[BP.dpb_x_fat_size],AX
+	MOV	WORD PTR ES:[BP.dpb_x_fat_size+2],DX
+	MOV	CX,WORD PTR [SI+17h]	; +1Dh ExtFlags
+	MOV	ES:[BP.dpb_x_flags],CX
+	MOV	CX,WORD PTR [SI+1Bh]	; +21h RootClus low
+	MOV	WORD PTR ES:[BP.dpb_x_root_clus],CX
+	MOV	CX,WORD PTR [SI+1Dh]	; +23h RootClus high
+	AND	CH,0Fh
+	MOV	WORD PTR ES:[BP.dpb_x_root_clus+2],CX
+	MOV	CX,WORD PTR [SI+1Fh]	; +25h FSInfo
+	OR	CX,CX
+	JNZ	fsi32_ok
+	DEC	CX			; 0 -> FFFFh (none)
+fsi32_ok:
+	MOV	ES:[BP.dpb_x_fsinfo],CX
+	MOV	CX,WORD PTR [SI+21h]	; +27h BkBootSec
+	OR	CX,CX
+	JNZ	bkb32_ok
+	DEC	CX			; 0 -> FFFFh (none)
+bkb32_ok:
+	MOV	ES:[BP.dpb_x_bkboot],CX
+	; dpb_x_first_sec = RsvdSecCnt + NumFATs * FATSz32 (32-bit pure 8086)
+	MOV	AX,ES:[BP.dpb_first_FAT]
+	XOR	DX,DX
+	XOR	CH,CH
+	MOV	CL,BH			; NumFATs
+	JCXZ	fsec32_done
+fsec32_lp:
+	ADD	AX,WORD PTR ES:[BP.dpb_x_fat_size]
+	ADC	DX,WORD PTR ES:[BP.dpb_x_fat_size+2]
+	LOOP	fsec32_lp
+fsec32_done:
+	MOV	WORD PTR ES:[BP.dpb_x_first_sec],AX
+	MOV	WORD PTR ES:[BP.dpb_x_first_sec+2],DX
+	; DataSec = TotSec32 (SI+0Fh..12h) - dpb_x_first_sec
+	MOV	CX,WORD PTR [SI+0Fh]	; +15h TotSec32 low
+	MOV	DI,WORD PTR [SI+11h]	; +17h TotSec32 high
+	SUB	CX,AX
+	SBB	DI,DX
+	; CountOfClusters = DataSec >> cluster_shift (BL)
+	MOV	AL,BL
+	OR	AL,AL
+	JZ	nosh32
+sh32_lp:
+	SHR	DI,1
+	RCR	CX,1
+	DEC	AL
+	JNZ	sh32_lp
+nosh32:
+	; dpb_x_max_clus = CountOfClusters + 1
+	ADD	CX,1
+	ADC	DI,0
+	MOV	WORD PTR ES:[BP.dpb_x_max_clus],CX
+	MOV	WORD PTR ES:[BP.dpb_x_max_clus+2],DI
+	MOV	ES:[BP.dpb_next_free],0
+	MOV	ES:[BP.dpb_free_cnt],-1
+	MOV	ES:[BP.dpb_x_free_cnt_hi],-1
+	MOV	WORD PTR ES:[BP.dpb_x_next_free],2
+	MOV	WORD PTR ES:[BP.dpb_x_next_free+2],0
 	return
 EndProc $SETDPB
 ;									   ;

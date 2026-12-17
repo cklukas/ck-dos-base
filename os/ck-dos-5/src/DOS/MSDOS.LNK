@@ -50,7 +50,8 @@
  macro2.obj           +
  file.obj             +
  lock.obj             +
- share.obj
+ share.obj            +
+ fat32api.obj
 MSDOS.EXE
 MSDOS.MAP /M
 ;

@@ -414,10 +414,32 @@ okokok:
 
 GENERICIOCTL:
 	mov	[EXTERR_LOCUS],ErrLOC_Disk
-	cmp	ch,IOC_DC		; Only disk devices are allowed to use
-	jne	ioctl_bad_fun		; no handles with Generic IOCTL.
+	cmp	ch,IOC_DC		; 08h (standard disk)
+	je	ioctl_disk_cat
+	cmp	ch,48h			; CK-DOS 5: 48h (FAT32 extended disk)
+	jne	ioctl_bad_fun_near
+ioctl_disk_cat:
+	; CK-DOS 5: Handle kernel-level volume lock/unlock & get-first-cluster
+	cmp	cl,4Ah			; Lock Logical Volume
+	je	ioctl_fat32_kern
+	cmp	cl,6Ah			; Unlock Logical Volume
+	je	ioctl_fat32_kern
+	cmp	cl,4Bh			; Lock Physical Volume
+	je	ioctl_fat32_kern
+	cmp	cl,6Bh			; Unlock Physical Volume
+	je	ioctl_fat32_kern
+	cmp	cl,6Ch			; Get Lock Flag State
+	je	ioctl_fat32_kern
+	cmp	cl,71h			; Get First Cluster
+	je	ioctl_fat32_kern
 	CALL	Check_If_Net		; ES:DI := Get_hdr_block of device in BL
-	JNZ	ioctl_bad_fun		; There are no "net devices", and they
+	JNZ	ioctl_bad_fun_near	; There are no "net devices", and they
+	JMP	SHORT ioctl_check_ifs
+ioctl_bad_fun_near:
+	jmp	ioctl_bad_fun
+ioctl_fat32_kern:
+	transfer IOCTL_FAT32_KERNEL
+ioctl_check_ifs:
 	PUSH	ES			;   certainly don't know how to do this ;AN000;
 	PUSH	DI				 ;AN000;IFS.
 	LES	DI,[THISCDS]			 ;AN000;IFS.	 ;
@@ -438,12 +460,14 @@ callrose:
 	MOV	AX,(multNET SHL 8) or  43    ;AN000;	     ;IFS.
 	INT	2FH			     ;AN000;	     ;IFS.
 	POP	BX			     ;AN000;	     ;IFS.
-	JNC	doneok			     ;AN000;	     ;IFS.
+	JC	callrose_err		     ;AN000;	     ;IFS.
+	JMP	doneok			     ;AN000;	     ;IFS.
+callrose_err:
 	MOV	DI,AX			     ;AN000;	     ;IFS.
 	JMP	device_err		     ;AN000;	     ;IFS.
 Do_GenIOCTL:
 	test	ES:[DI.SDEVATT],DEV320	; Can device handle Generic IOCTL funcs
-	jz	ioctl_bad_fun
+	jz	ioctl_bad_fun_near
 	PUSH	ES			; DEVIOCALL2 expects Device header block
 	PUSH	DI			; in DS:SI
 	;set up Generic IOCTL Request Block

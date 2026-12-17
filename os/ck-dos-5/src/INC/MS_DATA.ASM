@@ -174,6 +174,24 @@ IBMPATCH    label byte
       I_am     FSeek_logclus,WORD       ;AN000; fastseek logical cluster #
       I_am     FSeek_logsave,WORD       ;AN000; fastseek returned log clus #
       I_am     ACT_PAGE,WORD,<-1>       ;;;;;;; ;BL ; active EMS page                       ;AN000;
+; CK-DOS 5 clean-room pure-8086 FAT32 transient cluster high-word state
+      I_am     FAT32_CLUS_HI,WORD,<0>   ; High 16 bits of cluster arg (BX/DX)
+      I_am     FAT32_VAL_HI,WORD,<0>    ; High 16 bits of FAT value (DI/DX)
+      I_am     DIRSTART_HI,WORD,<0>     ; High 16 bits of DIRSTART
+      I_am     CLUSNUM_HI,WORD,<0>      ; High 16 bits of CLUSNUM
+      I_am     NXTCLUSNUM_HI,WORD,<0>   ; High 16 bits of NXTCLUSNUM
+      I_am     DESTSTART_HI,WORD,<0>    ; High 16 bits of DESTSTART
+      I_am     CLUSPOS_REQ_HI,WORD,<0>  ; High 16 bits of logical cluster offset
+      I_am     ALLOC_FIR_LO,WORD,<0>    ; ALLOCATE32 scratch (reentrant-safe)
+      I_am     ALLOC_FIR_HI,WORD,<0>
+      I_am     ALLOC_TAIL_LO,WORD,<0>
+      I_am     ALLOC_TAIL_HI,WORD,<0>
+      I_am     ALLOC_SCAN_LO,WORD,<0>
+      I_am     ALLOC_SCAN_HI,WORD,<0>
+      I_am     ALLOC_ORIG_LO,WORD,<0>
+      I_am     ALLOC_ORIG_HI,WORD,<0>
+      I_am     ALLOC_WRAP,BYTE,<0>
+      EVEN
  
  
 SWAP_END    LABEL   BYTE

@@ -75,6 +75,10 @@ Installed = TRUE
 	i_need	BUF_HASH_COUNT,WORD	     ; DOS 4.00 Hash table entries	;AN000;
 	i_need	LastBuffer,DWORD
 	i_need	FIRST_BUFF_ADDR,WORD	     ; first buffer address		;AN000;
+	i_need	CLUSNUM_HI,WORD		     ; CK-DOS 5 FAT32
+	i_need	CLUSPOS_REQ_HI,WORD	     ; CK-DOS 5 FAT32
+	i_need	FAT32_CLUS_HI,WORD	     ; CK-DOS 5 FAT32
+	i_need	FAT32_VAL_HI,WORD	     ; CK-DOS 5 FAT32
 
 IF	BUFFERFLAG
 	EXTRN	SAVE_MAP:NEAR
@@ -310,9 +314,21 @@ ASSUME	DS:NOTHING
 	POP	AX			     ; F.C. >32mb restore dx ;AN000;
 
 ;	SHR	DX,CL
+	CMP	ES:[BP.dpb_FAT_size],0	     ; CK-DOS 5: 32-bit cluster range check on FAT32
+	JZ	setup_chk32
+	MOV	[CLUSPOS_REQ_HI],0
 	CMP	DX,ES:[BP.dpb_max_cluster]   ;>32mb  if > disk size ;AN000;	;AN000;
 	JA	EOFERR			     ;>32mb    then EOF     ;AN000;	;AN000;
-
+	JMP	SHORT setup_clus_ok
+setup_chk32:
+	MOV	BX,[HIGH_SECTOR]
+	MOV	[CLUSPOS_REQ_HI],BX
+	CMP	BX,WORD PTR ES:[BP.dpb_x_max_clus+2]
+	JA	EOFERR
+	JB	setup_clus_ok
+	CMP	DX,WORD PTR ES:[BP.dpb_x_max_clus]
+	JA	EOFERR
+setup_clus_ok:
 	MOV	[CLUSNUM],DX
 	POP	ES		; ES:DI point to SFT
 	MOV	CX,AX		; Put byte count back in CX
@@ -499,7 +515,8 @@ RDLASTJ:JMP	RDLAST
 SETSFTJ2: JMP	SETSFT
 
 CANOT_READ:
-	POP	CX		; Clean stack
+	POP	CX		; Clean stack (BX, AX, DI, FAT32_VAL_HI)
+	POP	CX
 	POP	CX
 	POP	BX
 
@@ -518,6 +535,8 @@ ASSUME	DS:NOTHING,ES:NOTHING
 SKIPERR:
 	MOV	[LASTPOS],DX
 	MOV	[CLUSNUM],BX
+	PUSH	[FAT32_CLUS_HI]
+	POP	[CLUSNUM_HI]
 	CMP	[BYTCNT1],0
 	JZ	RDMID
 	invoke	BUFRD
@@ -535,6 +554,7 @@ ONSEC:
 RDLP:
 	invoke	OPTIMIZE
 	JC	SET_ACC_ERR_DS
+	PUSH	[FAT32_VAL_HI]		; CK-DOS 5: save next cluster high word
 	PUSH	DI
 	PUSH	AX
 	PUSH	BX
@@ -705,9 +725,12 @@ SCAN_DONE:
 	POP	CX
 	POP	CX
 	POP	BX
+	POP	DX			; CK-DOS 5: next cluster high word (keep CLUSNUM_HI on exit!)
 	JCXZ	RDLAST
+	MOV	[FAT32_CLUS_HI],DX
 	invoke	IsEOF			; test for eof on fat size
 	JAE	SETSFT
+	MOV	[CLUSNUM_HI],DX		; advancing to next cluster in RDLP
 	MOV	DL,0
 	INC	[LASTPOS]	; We'll be using next cluster
 	JMP	RDLP
@@ -753,6 +776,8 @@ RDLAST:
 	JNZ	ADDREC			 ; don't set clusters if device
 	MOV	AX,[CLUSNUM]
 	MOV	ES:[DI.sf_lstclus],AX
+	MOV	AX,[CLUSNUM_HI]
+	MOV	ES:[DI.sf_lstclus_hi],AX
 	MOV	AX,[LASTPOS]
 	MOV	ES:[DI.sf_cluspos],AX
 

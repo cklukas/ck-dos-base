@@ -307,6 +307,8 @@ endif
 	JZ	no_fastseek			   ; do nothing 		;AN000;
 	MOV	CX,ES:[DI.sf_firclus]		   ; first cluster #		;AN000;
 	LES	DI,ES:[DI.sf_devptr]		   ; pointer to DPB		;AN000;
+	CMP	ES:[DI.dpb_FAT_size],0		   ; CK-DOS 5: skip 16-bit FastSeek on FAT32
+	JZ	no_fastseek
 	MOV	DL,ES:[DI.dpb_drive]		   ; drive #			;AN000;
 	invoke	FastSeek_Open			   ; call fastseek		;AN000;
 no_fastseek:

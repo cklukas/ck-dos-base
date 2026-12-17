@@ -405,6 +405,13 @@ VAL1    =       ($-DISPATCH)/2 - 1
         short_addr  $Commit                         ; 106    6A   ;AN000;
         short_addr  CPMFunc                         ; 107    6B   (IFS removed in CK-DOS 5.0)
         short_addr  $Extended_Open                  ; 108    6C   ;AN000;
+        short_addr  CPMFunc                         ; 109    6D
+        short_addr  CPMFunc                         ; 110    6E
+        short_addr  CPMFunc                         ; 111    6F
+        short_addr  CPMFunc                         ; 112    70
+        short_addr  CPMFunc                         ; 113    71   (LFN hookable by CKLFN.COM)
+        short_addr  CPMFunc                         ; 114    72
+        short_addr  $FAT32_API                      ; 115    73   (CK-DOS 5 native FAT32 API)
 ;
 VAL2    =       ($-DISPATCH)/2 - 1
 
@@ -754,6 +761,10 @@ WIN386_INSTANCE LABEL WORD
 ; (UMB_HEAD uses 0).  Refreshed by every AX=1607h BX=0015h CX=0 query.
         I_am    WIN386_UMB_HEAD,WORD,<0FFFFh>
         I_am    WIN386_FLAGS,BYTE,<0>           ; WIN386_RUNNING, _CRIT, _KEEP_UID
+; CK-DOS 5 persistent FAT32 volume lock & LFN state
+        I_am    FAT32_LOCK_FLAGS,26
+        I_am    FAT32_LOCK_LVL,26
+        I_am    CKLFN_ACTIVE,BYTE,<0>
         I_am    WIN386_CRIT_SAVE,BYTE,<0>       ; critical section opcode to restore
 
 TABLE   ENDS

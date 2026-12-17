@@ -43,6 +43,8 @@ Installed = TRUE
 	i_need	NAME1,BYTE
 	i_need	ATTRIB,BYTE
 	i_need	DIRSTART,WORD
+	i_need	DIRSTART_HI,WORD	; CK-DOS 5 FAT32
+	i_need	FAT32_CLUS_HI,WORD	; CK-DOS 5 FAT32
 	i_need	LASTENT,WORD
 	i_need	FOUND_DEV,BYTE
 	I_need	WFP_Start,WORD
@@ -193,8 +195,10 @@ NOTKANJB:
 	STOSW
 	MOV	AX,[DirStart]
 	STOSW
-; 4 bytes of 21 byte cont structure left for NET stuff
-	ADD	DI,4
+	MOV	AX,[DirStart_Hi]	; CK-DOS 5: store high word in find_buf_NetID+0..1
+	STOSW
+; 2 bytes of 21 byte cont structure left for NET stuff
+	ADD	DI,2
 	POP	AX			; Recover AH device info
 	OR	AH,AH
 	JS	DOSREL			; Device entry is DOSGROUP relative
@@ -317,6 +321,8 @@ cont_load:
 	PUSH	AX			; Save LastEnt
 	LODSW				; DirStart
 	MOV	BX,AX
+	LODSW				; CK-DOS 5: DirStart_Hi (+17)
+	MOV	SS:[FAT32_CLUS_HI],AX
 	context DS
 	LES	BP,[THISDPB]		; Recover ES:BP
 	invoke	SetDirSrch

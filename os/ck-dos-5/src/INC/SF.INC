@@ -88,6 +88,9 @@ sf_serial_ID	EQU	WORD PTR sf_firclus	     ;DOS 4.00
 sf_netid	EQU	BYTE PTR sf_cluspos
 sf_OpenAge	EQU	WORD PTR sf_position+2
 sf_LRU		EQU	WORD PTR sf_position
+; CK-DOS 5: FAT32 high 16 bits of first/last cluster inside unused sf_IFS_HDR
+sf_firclus_hi	EQU	WORD PTR sf_IFS_HDR
+sf_lstclus_hi	EQU	WORD PTR sf_IFS_HDR+2
 
 sf_default_number   EQU     5h
 

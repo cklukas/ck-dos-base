@@ -31,6 +31,9 @@ Installed = TRUE
 	i_need	AUXSTACK,BYTE
 	i_need	DESTSTART,WORD
 	i_need	DIRSTART,WORD
+	i_need	DIRSTART_HI,WORD	; CK-DOS 5 FAT32
+	i_need	DESTSTART_HI,WORD	; CK-DOS 5 FAT32
+	i_need	FAT32_CLUS_HI,WORD	; CK-DOS 5 FAT32
 	i_need	CURBUF,DWORD
 	I_need	NAME1,BYTE
 	i_need	NAME2,BYTE
@@ -265,6 +268,8 @@ SAVEDEST:
 	REP	MOVSB			; Save dest with metas at NAME2
 	MOV	AX,[DIRSTART]
 	MOV	[DESTSTART],AX
+	MOV	AX,[DIRSTART_HI]
+	MOV	[DESTSTART_HI],AX
 BUILDDEST:
 	Context ES			; needed due to JMP BUILDDEST below
 	MOV	BX,OFFSET DOSGROUP:RENAMEDMA + 21   ; Source of replace chars
@@ -277,18 +282,24 @@ BUILDDEST:
 	MOV	[CREATING],0FFH
 	invoke	DEVNAME 		; Check if we built a device name
 	ASSUME	ES:NOTHING
-	JNC	BAD_ACC
+	JNC	BAD_ACCJ
 	MOV	BX,[DESTSTART]
+	PUSH	[DESTSTART_HI]
+	POP	[FAT32_CLUS_HI]
 	LES	BP,[THISDPB]
 	invoke	SetDirSrch		; Reset search to start of dir
-	JC	BAD_ACC 		; Screw up
+	JC	BAD_ACCJ 		; Screw up
 	invoke	FINDENTRY		; See if new name already exists
-	JNC	BAD_ACC 		; Error if found
+	JNC	BAD_ACCJ 		; Error if found
 	CMP	[FAILERR],0
 	JNZ	BAD_ACCJ		; Find failed because user FAILed to I 24
 	MOV	AX,[DESTSTART]		; DIRSTART of dest
 	CMP	AX,WORD PTR [RENAMEDMA + 15]	; DIRSTART of source
+	JNZ	NOT_SIMPLE_REN
+	MOV	AX,[DESTSTART_HI]
+	CMP	AX,WORD PTR [RENAMEDMA + 17]	; DIRSTART_HI of source
 	JZ	SIMPLE_RENAME		; If =, just give new name
+NOT_SIMPLE_REN:
 
 	MOV	AL,[RENAMEDMA + 21 + dir_attr]
 	TEST	AL,attr_directory
@@ -395,6 +406,8 @@ GET_SOURCE:
 	ASSUME	ES:NOTHING
 
 	MOV	BX,WORD PTR [RENAMEDMA + 15]	; DirStart
+	PUSH	WORD PTR [RENAMEDMA + 17]	; CK-DOS 5: DirStart_Hi
+	POP	[FAT32_CLUS_HI]
 	LES	BP,ThisDPB
 	invoke	SetDirSrch
 	retc

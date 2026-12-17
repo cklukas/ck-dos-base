@@ -199,6 +199,9 @@ lock.obj: lock.asm $(inc)\dosseg.asm $(inc)\dossym.inc \
 share.obj: share.asm $(inc)\dosseg.asm $(inc)\dossym.inc \
     $(inc)\devsym.inc
 
+fat32api.obj: fat32api.asm $(inc)\dosseg.asm $(inc)\dossym.inc \
+    $(inc)\devsym.inc $(inc)\buffer.inc $(inc)\dpb.inc
+
 msdos.sys: msdos.cl1 $(inc)\nibdos.obj $(inc)\const2.obj  \
     $(inc)\msdata.obj mscode.obj $(inc)\msdosme.obj time.obj getset.obj \
     parse.obj misc.obj misc2.obj crit.obj cpmio.obj cpmio2.obj \
@@ -208,7 +211,7 @@ msdos.sys: msdos.cl1 $(inc)\nibdos.obj $(inc)\const2.obj  \
     abort.obj close.obj dircall.obj disk.obj disk2.obj disk3.obj dir.obj \
     dir2.obj dev.obj mknode.obj rom.obj fcb.obj msctrlc.obj fat.obj \
     proc.obj alloc.obj srvcall.obj util.obj macro.obj macro2.obj \
-    handle.obj file.obj lock.obj share.obj \
+    handle.obj file.obj lock.obj share.obj fat32api.obj \
     makefile msdos.lnk
 	link @msdos.lnk
 	exe2bin msdos.exe msdos.sys

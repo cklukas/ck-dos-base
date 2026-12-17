@@ -80,7 +80,7 @@ NOEXEC	EQU	TRUE
 NOEXEC	EQU	FALSE
 	ENDIF
 
-DOSSIZE EQU	0A000H
+DOSSIZE EQU	0C000H		; CK-DOS 5: raised from 0A000H for native FAT32 kernel
 ;dossize equ	 0C000H 	;J.K. for the debugging version of IBMDOS.
 
 .xlist

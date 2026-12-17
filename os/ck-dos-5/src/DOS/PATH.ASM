@@ -41,6 +41,7 @@ INCLUDE DEVSYM.INC
 	EXTRN	DOS_MkDir:NEAR,DOS_RmDir:NEAR
 
 	I_Need	ThisCDS,DWORD		; pointer to Current CDS
+	I_Need	DIRSTART_HI,WORD	; CK-DOS 5 FAT32
 	I_Need	WFP_Start,WORD		; pointer to beginning of directory text
 	I_Need	Curr_Dir_End,WORD	; offset to end of directory part
 	I_Need	OpenBuf,128		; temp spot for translated name
@@ -272,6 +273,7 @@ SkipErr:
 ENDIF
 	LES	DI,ThisCDS		; get new CDS
 	MOV	ES:[DI].curdir_ID,-1	; no valid cluster here...
+	MOV	ES:[DI].curdir_ID+2,-1
 	RestoreReg  <CX,DI,ES>
 ;
 ; ES:DI point to the physical CDS, CX is the ID (local only)
@@ -284,11 +286,14 @@ GotCDS:
 	JA	ChDirErrP
 	TEST	ES:[DI].curdir_flags,curdir_isnet
 	JNZ	SkipRecency
+	MOV	AX,[DIRSTART_HI]
 	TEST	ES:[DI].curdir_flags,curdir_splice   ;PTM. for Join and Subst	;AN000;
 	JZ	setdirclus			     ;PTM.			;AN000;
 	MOV	CX,-1				     ;PTM.			;AN000;
+	MOV	AX,-1
 setdirclus:
 	MOV	ES:[DI].curdir_id,CX
+	MOV	ES:[DI].curdir_id+2,AX
 	LES	DI,ThisCDS		; get logical CDS
 SkipRecency:
 	invoke	FStrCpy

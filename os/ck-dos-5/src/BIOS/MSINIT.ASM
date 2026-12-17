@@ -313,6 +313,13 @@ Part_End_H	dw	0
 Mini_InMini	db	0		;1 while SET1/SET2 runs for a logical drive
 Mini_ExtType	db	0		;05h or 0Fh for active extended container
 Cur_Part_Type	db	0		;Current partition ID byte
+Boot_ResSec	dw	1		;CK-DOS 5: Boot drive reserved sectors
+Boot_FAT_Start_L dw	0		;CK-DOS 5: Active FAT start (vol-rel low)
+Boot_FAT_Start_H dw	0		;CK-DOS 5: Active FAT start (vol-rel high)
+Last_Fat_Sec_H	dw	-1		;CK-DOS 5: Cached FAT32 sector high word
+Boot_Clus_L	dw	0		;CK-DOS 5: Current 28-bit FAT32 cluster
+Boot_Clus_H	dw	0
+Boot_DOS_Name	db	'MSDOS   SYS'	;CK-DOS 5: Kernel filename for FAT32 root scan
 ;J.K. 4/7/86 End of Mini Disk Init Variables **********************************
 
 
@@ -1069,6 +1076,16 @@ DOHARD:
 	JMP	SHORT STATIC_CONFIGURE
 
 HARDFILE1_OK:
+	test	word ptr [di].FLAGS, FFAT32
+	jz	hf1_bpb_ok
+	push	bx
+	xor	bh, bh
+	mov	bl, [di].DRIVELET
+	shl	bx, 1
+	lea	ax, [di].FAT32_BPB
+	mov	DSKDRVS[bx], ax
+	pop	bx
+hf1_bpb_ok:
 	CALL	INSTALL_BDS		; INSTALL BDS INTO LINKED LIST
 	CMP	HNUM,2		      ; IF (ONLY_ONE_HARDFILE)
 	JB	SETIT			;   THEN SETIT "IN PLACE"
@@ -1088,6 +1105,16 @@ SECOND_HARD:				; SETUP SECOND HARD FILE
 	JMP	SHORT SETIT
 
 HARDFILE2_OK:
+	test	word ptr [di].FLAGS, FFAT32
+	jz	hf2_bpb_ok
+	push	bx
+	xor	bh, bh
+	mov	bl, [di].DRIVELET
+	shl	bx, 1
+	lea	ax, [di].FAT32_BPB
+	mov	DSKDRVS[bx], ax
+	pop	bx
+hf2_bpb_ok:
 	CALL	INSTALL_BDS
 
 SETIT:
@@ -1360,6 +1387,8 @@ READDOS:
 
 	mov	bx, [di].BYTEPERSEC
 	mov	cs:Md_SectorSize, bx	;AN004;Used by Get_Fat_Sector proc.
+	mov	bx, [di].RESSEC
+	mov	cs:Boot_ResSec, bx	;CK-DOS 5: honor reserved sectors in Get_Fat_Sector
 	MOV	BL,[DI].FATSIZ		; GET SIZE OF FAT ON MEDIA
 	MOV	FBIGFAT,BL
 	MOV	CL,[DI].SECPERCLUS	;GET SECTORS/CLUSTER
@@ -1376,6 +1405,10 @@ READDOS:
 	sbb	BIOS$_H,ax
 ;SB34INIT005******************************************************************
 	XOR	CH,CH			;CX = SECTORS/CLUSTER
+	TEST	FBIGFAT,FFAT32_BIT	;CK-DOS 5: Booting from native FAT32 volume?
+	JZ	READDOS_FAT1216
+	JMP	READDOS_FAT32
+READDOS_FAT1216:
 
 ;	THE BOOT PROGRAM HAS LEFT THE DIRECTORY AT 0:500
 
@@ -1414,7 +1447,180 @@ EOFBIG:
 	CMP	BX,0FFF7H		;   ELSE
 ISEOFX:
 	JB	LOADIT			;   } WHILE (!ISEOF (CLUS));
+	JMP	READDOS_DONE
 
+;------------------------------------------------------------------------------
+; CK-DOS 5 clean-room FAT32 MSDOS.SYS locator & loader (pure 8086).
+; At entry: DS:DI -> boot drive BDS, CX = SecPerClus, BIOS$_H:L = vol-rel data0
+;------------------------------------------------------------------------------
+READDOS_FAT32:
+	; Compute active FAT start (vol-rel): RESSEC + active_fat * FATSz32
+	mov	ax, [di].RESSEC
+	xor	dx, dx
+	mov	bx, word ptr [di].FAT32_BPB + 1Dh	; BPB_ExtFlags
+	test	bl, 80h					; mirroring disabled?
+	jz	rd32_fat_ok
+	and	bl, 0Fh					; active FAT index
+	jz	rd32_fat_ok
+rd32_fat_add:
+	add	ax, word ptr [di].FAT32_BPB + 19h	; BPB_FATSz32 low
+	adc	dx, word ptr [di].FAT32_BPB + 1Bh	; BPB_FATSz32 high
+	dec	bl
+	jnz	rd32_fat_add
+rd32_fat_ok:
+	mov	cs:Boot_FAT_Start_L, ax
+	mov	cs:Boot_FAT_Start_H, dx
+	mov	cs:Last_Fat_SecNum, -1
+	mov	cs:Last_Fat_Sec_H, -1
+
+	; Walk FAT32 root directory cluster chain to find "MSDOS   SYS"
+	mov	bx, word ptr [di].FAT32_BPB + 21h	; BPB_RootClus low
+	mov	dx, word ptr [di].FAT32_BPB + 23h	; BPB_RootClus high
+	and	dh, 0Fh
+rd32_root_cl:
+	mov	cs:Boot_Clus_L, bx
+	mov	cs:Boot_Clus_H, dx
+	call	CLUS32_TO_SEC				; DX:AX = vol-rel LBA
+	mov	si, cx					; SI = remaining secs in cluster
+rd32_root_sec:
+	push	cx
+	push	si
+	push	dx
+	push	ax
+	mov	cs:[Start_Sec_H], dx
+	mov	dx, ax
+	mov	cx, 1
+	mov	ax, cs:Init_BootSeg
+	mov	es, ax
+	xor	di, di
+	mov	ax, cs:DRVFAT
+	call	DISKRD
+	pop	ax
+	pop	dx
+	pop	si
+	pop	cx
+	jc	rd32_fail
+
+	; Scan 16 32-byte directory entries in Init_BootSeg:0000..01FFh
+	push	ds
+	push	cs
+	pop	ds
+	mov	es, cs:Init_BootSeg
+	xor	di, di
+rd32_scan_ent:
+	cmp	byte ptr es:[di], 0
+	je	rd32_scan_end
+	test	byte ptr es:[di+11], 18h		; skip vol/LFN(0Fh)/subdir
+	jnz	rd32_next_ent
+	push	cx
+	push	si
+	push	di
+	mov	si, offset Boot_DOS_Name
+	mov	cx, 11
+	repe	cmpsb
+	pop	di
+	pop	si
+	pop	cx
+	je	rd32_found_dos
+rd32_next_ent:
+	add	di, 32
+	cmp	di, 512
+	jb	rd32_scan_ent
+	pop	ds
+
+	add	ax, 1
+	adc	dx, 0
+	dec	si
+	jnz	rd32_root_sec
+
+	mov	bx, cs:Boot_Clus_L
+	mov	dx, cs:Boot_Clus_H
+	call	UNPACK_FAT32
+	cmp	dx, 0FFFh
+	jb	rd32_root_next
+	cmp	bx, 0FF8h
+	jae	rd32_fail
+rd32_root_next:
+	jmp	rd32_root_cl
+
+rd32_scan_end:
+	pop	ds
+rd32_fail:
+	jmp	READDOS_DONE
+
+rd32_found_dos:
+	mov	bx, es:[di+1Ah]				; MSDOS.SYS start cluster low
+	mov	dx, es:[di+14h]				; MSDOS.SYS start cluster high
+	and	dh, 0Fh
+	pop	ds
+
+	; Compute MSDOS.SYS initial load segment (matches CURRENT_DOS_LOCATION)
+	mov	ax, offset END$
+	sub	ax, offset START$
+	add	ax, 15
+	rcr	ax, 1
+	shr	ax, 1
+	shr	ax, 1
+	shr	ax, 1
+	add	ax, SYSIZE
+	add	ax, CODE
+	mov	es, ax
+
+rd32_load_lp:
+	cmp	dx, 0FFFh
+	jb	rd32_not_eof
+	cmp	bx, 0FF8h
+	jae	READDOS_DONE
+rd32_not_eof:
+	mov	cs:Boot_Clus_L, bx
+	mov	cs:Boot_Clus_H, dx
+	mov	cs:DOSCNT, cx
+
+rd32_coal_lp:
+	push	dx
+	push	bx
+	call	UNPACK_FAT32				; DX:BX = next cluster
+	pop	ax					; prev low
+	pop	si					; prev high
+	add	ax, 1
+	adc	si, 0
+	cmp	ax, bx
+	jne	rd32_do_read
+	cmp	si, dx
+	jne	rd32_do_read
+	mov	ax, cs:DOSCNT
+	add	ax, cx
+	cmp	ax, 64					; cap single read at 32 KB
+	ja	rd32_do_read
+	mov	cs:DOSCNT, ax
+	jmp	short rd32_coal_lp
+
+rd32_do_read:
+	push	dx					; save next cluster high
+	push	bx					; save next cluster low
+	push	cx					; save SecPerClus
+	push	es					; save current load seg
+	mov	bx, cs:Boot_Clus_L
+	mov	dx, cs:Boot_Clus_H
+	call	CLUS32_TO_SEC				; DX:AX = vol-rel LBA
+	mov	cs:[Start_Sec_H], dx
+	mov	dx, ax
+	mov	cx, cs:DOSCNT
+	xor	di, di					; ES:0000
+	mov	ax, cs:DRVFAT
+	call	DISKRD
+	pop	ax					; old ES
+	mov	bx, cs:DOSCNT
+	mov	cl, 5
+	shl	bx, cl					; DOSCNT * 32 paras (512B/16)
+	add	ax, bx
+	mov	es, ax					; next load segment
+	pop	cx					; restore SecPerClus
+	pop	bx					; next cluster low
+	pop	dx					; next cluster high
+	jmp	short rd32_load_lp
+
+READDOS_DONE:
 	CALL	SETDRVPARMS
 
 	MESSAGE FTESTINIT,<"SYSINIT",CR,LF>
@@ -1665,6 +1871,10 @@ SET1:
 ;SB34INIT006******************************************************************
 	cmp	byte ptr es:[bx],0Eh	; CK-DOS 5: FAT16 LBA partition (type 0Eh)
 	jz	set2
+	cmp	byte ptr es:[bx],0Bh	; CK-DOS 5: FAT32 CHS partition (type 0Bh)
+	jz	set2
+	cmp	byte ptr es:[bx],0Ch	; CK-DOS 5: FAT32 LBA partition (type 0Ch)
+	jz	set2
 
 	ADD	BX,16			;	P += SIZEOF PARTITION;
 	CMP	BX,202H+BOOTBIAS	;	IF (P == &BOOT[0X202H])
@@ -1740,6 +1950,10 @@ set2_lba_chk:
 	jz	OKDrive_Cont
 	cmp	cs:Cur_Part_Type, 0Eh	; FAT16 LBA
 	je	set2_use_lba
+	cmp	cs:Cur_Part_Type, 0Ch	; FAT32 LBA
+	je	set2_use_lba
+	cmp	cs:Cur_Part_Type, 0Bh	; FAT32 (prefer EDD when BIOS supports it)
+	je	set2_use_lba
 	cmp	cs:Mini_InMini, 0
 	jz	set2_chk_chs_lim
 	cmp	cs:Mini_ExtType, 0Fh	; Inside LBA Extended (0Fh)
@@ -1777,7 +1991,9 @@ OKDrive_Cont:				;AN000;
 	pop	es
 	mov	bx, offset DiskSector
 	call	READ_PHYS_SEC_INIT
-	jc	SetRet_brdg
+	jnc	okd_read_ok
+	jmp	SETRET
+okd_read_ok:
 
 ; cs:Disksec contains THE BOOT SECTOR.	IN THEORY, (HA HA) THE BPB IN THIS THING
 ; IS CORRECT.  WE CAN, THEREFORE, SUCK OUT ALL THE RELEVANT STATISTICS ON THE
@@ -1804,16 +2020,23 @@ notibmsig:
 	CMP	WORD PTR cs:[bx+5], " " SHL 8 + "2"
 	JZ	sigfound
 chk_ext_bpb:
-	; CK-DOS 5: Honor any valid DOS 4.0+ Extended Boot Record (sig 29h + AA55h)
+	; CK-DOS 5: Honor any valid DOS 4.0+ FAT12/16/32 Extended Boot Record
 	; regardless of OEM string (e.g., MSWIN4.1, CKDOS5.0, BSD 4.4, mkfs.fat).
-	CMP	cs:[Ext_Boot_Sig], EXT_BOOT_SIGNATURE
-	JNZ	UNKNOWNJ
 	CMP	WORD PTR cs:[bx+1FEh], 0AA55h
 	JNZ	UNKNOWNJ
 	CMP	WORD PTR cs:[Bpb_In_Sector], 512
 	JNZ	UNKNOWNJ
 	CMP	BYTE PTR cs:[SecPerClusInSector], 0
 	JZ	UNKNOWNJ
+	CMP	WORD PTR cs:[Bpb_In_Sector+11], 0	; FATSz16 == 0?
+	JNZ	chk_ext_bpb_16
+	CMP	WORD PTR cs:[Bpb_In_Sector+6], 0	; RootEntCnt == 0?
+	JNZ	chk_ext_bpb_16
+	CMP	BYTE PTR cs:[bx+42h], EXT_BOOT_SIGNATURE ; FAT32 BS_BootSig == 29h?
+	JE	COPYBPB
+chk_ext_bpb_16:
+	CMP	cs:[Ext_Boot_Sig], EXT_BOOT_SIGNATURE
+	JNZ	UNKNOWNJ
 	JMP	SHORT COPYBPB
 ;-----------------------------------------------------------------------
 	
@@ -1847,6 +2070,22 @@ COPYBPB:
 ; BPB IN BIOS. IT IS ASSUMED THAT ONLY SECPERCLUS, CDIR, AND
 ; CSECFAT NEED TO BE SET (ALL OTHER VALUES IN ALREADY). FBIGFAT
 ; IS ALSO SET.
+
+	; CK-DOS 5: Detect native FAT32 volume (FATSz16==0, RootEntCnt==0,
+	; NumFATs!=0, FATSz32!=0, FSVer==0) before FAT12/16/non-FAT checks.
+	cmp	word ptr cs:[Bpb_In_Sector+11], 0
+	jne	COPYBPB_NOT32
+	cmp	word ptr cs:[Bpb_In_Sector+6], 0
+	jne	COPYBPB_NOT32
+	cmp	byte ptr cs:[NumberOfFats], 0
+	je	COPYBPB_NOT32
+	mov	ax, word ptr cs:[DiskSector+24h]
+	or	ax, word ptr cs:[DiskSector+26h]
+	jz	COPYBPB_NOT32
+	cmp	word ptr cs:[DiskSector+2Ah], 0
+	jne	COPYBPB_NOT32
+	jmp	COPYBPB_FAT32
+COPYBPB_NOT32:
 
 ;If it is non FAT based system, then just copy the BPB from the BOOT sector
 ;into the BPB in BDS table, and also set the Boot serial number, Volume id,
@@ -1957,6 +2196,59 @@ TooBig_Ret:				;AN000;
 	JMP	GOODRET 		;AN000; Still drive letter is assigned
 					;AN000; But useless. To big for
 					;AN000; current PC DOS FAT file system
+
+;------------------------------------------------------------------------------
+; CK-DOS 5 clean-room FAT32 BDS / Extended BPB initializer (pure 8086).
+; Input: DS:DI -> BDS, CS:DiskSector holds validated FAT32 VBR.
+;------------------------------------------------------------------------------
+COPYBPB_FAT32:
+	mov	ax, word ptr cs:[Bpb_In_Sector]
+	mov	[di].BYTEPERSEC, ax
+	mov	al, cs:[SecPerClusInSector]
+	mov	[di].SECPERCLUS, al
+	mov	ax, word ptr cs:[DiskSector+0Eh]	; BPB_RsvdSecCnt
+	mov	[di].RESSEC, ax
+	mov	al, cs:[NumberOfFats]
+	mov	[di].CFAT, al
+	xor	ax, ax
+	mov	[di].CDIR, ax
+	mov	[di].DRVLIM, ax
+	mov	[di].CSECFAT, ax
+	mov	al, cs:[MediaByte]
+	mov	[di].MEDIAD, al
+
+	; Copy 53-byte FAT32 Extended BPB (DiskSector+0Bh..3Fh) into [DI].FAT32_BPB
+	push	di
+	push	ds
+	push	ds
+	pop	es
+	push	cs
+	pop	ds
+	mov	si, offset Bpb_In_Sector
+	add	di, FAT32_BPB
+	mov	cx, 53
+	rep	movsb
+	pop	ds
+	pop	di
+
+	; Patch FAT32_BPB.HiddSec (+11h) with true absolute partition LBA
+	mov	ax, [di].HIDSEC_L
+	mov	word ptr [di].FAT32_BPB + 11h, ax
+	mov	ax, [di].HIDSEC_H
+	mov	word ptr [di].FAT32_BPB + 13h, ax
+	; Ensure FAT32_BPB.TotSec32 (+15h) is populated if boot sector left 0
+	mov	ax, word ptr [di].FAT32_BPB + 15h
+	or	ax, word ptr [di].FAT32_BPB + 17h
+	jnz	cb32_tot_ok
+	mov	ax, [di].DRVLIM_L
+	mov	word ptr [di].FAT32_BPB + 15h, ax
+	mov	ax, [di].DRVLIM_H
+	mov	word ptr [di].FAT32_BPB + 17h, ax
+cb32_tot_ok:
+	or	word ptr [di].FLAGS, FFAT32
+	or	cs:FBIGFAT, FFAT32_BIT
+	call	Mov_Media_IDs
+	jmp	GOODRET
 UNKNOWN:
 ;	or	[di].FLAGS, UNFORMATTED_MEDIA	;AN005; Set unformatted media flag.
 	; preceeding line commented out 10/88 by MRW--  The boot signature
@@ -2402,7 +2694,7 @@ Get_FAT_Sector	proc	near		;AN004;
 	mov	ax, si				;AN004;
 	mov	cx, cs:Md_SectorSize		;AN004; =512 bytes
 	div	cx				;AN004; AX=sector number, dx = offset
-	inc	ax				;AN004; Make AX to relative logical sector number
+	add	ax, cs:Boot_ResSec		;CK-DOS 5: add actual BPB_RsvdSecCnt
 	cmp	ax, cs:Last_Fat_SecNum		;AN004;  by adding Reserved sector number.
 	je	GFS_Split_Chk			;AN004; Don't need to read it again.
 	mov	cs:Last_Fat_SecNum, ax		;AN004; Update Last_Fat_SecNum
@@ -2430,6 +2722,87 @@ GFS_Split_Chk:					;AN004;
 	pop	ax				;AN004;
 	ret					;AN004;
 Get_FAT_Sector	endp				;AN004;
+
+;------------------------------------------------------------------------------
+; CLUS32_TO_SEC: Convert 28-bit FAT32 cluster DX:BX to vol-rel sector DX:AX.
+; Input: DX:BX = cluster (>=2), CX = SecPerClus. Preserves CX, SI, DI, DS, ES.
+;------------------------------------------------------------------------------
+CLUS32_TO_SEC	proc	near
+	push	bx
+	push	si
+	sub	bx, 2
+	sbb	dx, 0
+	mov	ax, dx
+	mul	cx
+	mov	si, ax
+	mov	ax, bx
+	mul	cx
+	add	dx, si
+	add	ax, cs:BIOS$_L
+	adc	dx, cs:BIOS$_H
+	pop	si
+	pop	bx
+	ret
+CLUS32_TO_SEC	endp
+
+;------------------------------------------------------------------------------
+; UNPACK_FAT32: Read next 28-bit FAT32 cluster for DX:BX -> DX:BX.
+; Uses FATLOC as 1-sector cache (Last_Fat_Sec_H:Last_Fat_SecNum).
+; Preserves CX, SI, DI, DS, ES.
+;------------------------------------------------------------------------------
+UNPACK_FAT32	proc	near
+	push	ax
+	push	cx
+	push	si
+	push	di
+	push	ds
+	push	es
+
+	mov	di, bx
+	and	di, 7Fh
+	shl	di, 1
+	shl	di, 1				; DI = (clus & 127) * 4
+
+	shl	bx, 1
+	rcl	dx, 1
+	mov	al, bh
+	mov	ah, dl				; AX = (clus >> 7) low
+	mov	dl, dh
+	xor	dh, dh				; DX = (clus >> 7) high
+	add	ax, cs:Boot_FAT_Start_L
+	adc	dx, cs:Boot_FAT_Start_H		; DX:AX = vol-rel FAT sector
+
+	cmp	ax, cs:Last_Fat_SecNum
+	jne	uf32_read
+	cmp	dx, cs:Last_Fat_Sec_H
+	je	uf32_cached
+uf32_read:
+	mov	cs:Last_Fat_SecNum, ax
+	mov	cs:Last_Fat_Sec_H, dx
+	push	di
+	mov	cs:[Start_Sec_H], dx
+	mov	dx, ax
+	mov	cx, 1
+	mov	ax, cs:FATLOC
+	mov	es, ax
+	xor	di, di
+	mov	ax, cs:DRVFAT
+	call	DISKRD
+	pop	di
+uf32_cached:
+	mov	ds, cs:FATLOC
+	mov	bx, ds:[di]
+	mov	dx, ds:[di+2]
+	and	dh, 0Fh
+
+	pop	es
+	pop	ds
+	pop	di
+	pop	si
+	pop	cx
+	pop	ax
+	ret
+UNPACK_FAT32	endp
 
 ;
 ; SI POINTS TO DEVICE HEADER
@@ -2693,6 +3066,10 @@ FmpEbrLoop:
 	push	bx
 	mov	bx, Mini_BPB_ptr
 	lea	si, [di].BYTEPERSEC
+	test	word ptr [di].FLAGS, FFAT32
+	jz	fmp_bpb_ok
+	lea	si, [di].FAT32_BPB
+fmp_bpb_ok:
 	mov	[bx], si
 	inc	Mini_BPB_ptr
 	inc	Mini_BPB_ptr
