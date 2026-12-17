@@ -796,8 +796,8 @@ CONFLP: JC	ENDCONV
 	mov	Line_High, 0
 	cmp	ah, 'a'			; a *HIGH= form ('f', 'x', 'l', 'k') is
 	jb	Low_Form		; its low form ('F', 'X', 'L', 'K')
-	cmp	ah, 'z'			; loading high (0FFh: done in pass 0)
-	ja	Low_Form
+	cmp	ah, 'z'			; loading high; pass 0 marks the lines
+	ja	Low_Form		; it handled with 0FFh, above 'z'
 	sub	ah, 'a'-'A'
 	mov	Line_High, 1
 Low_Form:
@@ -1442,7 +1442,7 @@ BADBRK:
 	jnz	Skip0_ResetMEMHI	;AN004; then do not
 	dec	cs:[MEMHI]		   ;AN004;Adjust MEMHI by a paragrah of DEVMARK.
 Skip0_ResetMEMHI:
-	call	Abort_UMB_Device_Load
+	call	Abort_UMB_Load
 	cmp	byte ptr es:[si], CR	;file name is CR? (Somebody entered "device=" without filename)
 	jne	BADBRK_1
 	jmp	BADOP			;show "Unrecognized command in CONFIG.SYS"
@@ -1501,7 +1501,7 @@ ERASE_DEV_do:				;AC000;; Modified to show message "Error in CONFIG.SYS..."
 	jnz	Skip1_ResetMEMHI	;AN004; then do not
 	dec	[MEMHI] 		;AN004;Adjust MEMHI by a paragrah of DEVMARK.
 Skip1_ResetMEMHI:
-	call	Abort_UMB_Device_Load
+	call	Abort_UMB_Load
 	cmp	ConfigMsgFlag, 0	;AN015;
 	je	No_Error_Line_Msg	;AN015;
 	call	Error_Line		;AN021; No "Error in CONFIG.SYS" msg for device driver. DCR D493
@@ -1650,7 +1650,7 @@ Bad_BPB_Size_Sector:
 	jnz	Skip2_ResetMEMHI	;AN004; then do not
 	dec	[MEMHI] 		;AN004;Adjust MEMHI by a paragrah of DEVMARK.
 Skip2_ResetMEMHI:
-	call	Abort_UMB_Device_Load
+	call	Abort_UMB_Load
 	JMP	COFF
 
 
@@ -3051,7 +3051,7 @@ Prep_UMB_For_Device proc near
 	mov	cl, 12
 	shl	dx, cl
 	or	ax, dx
-	add	ax, 2			; + DEVMARK para + safety para -> needed paras in AX
+	inc	ax			; + DEVMARK para -> needed paras in AX
 	call	Prep_UMB
 
 PUD_Pop_Ret:
@@ -3082,7 +3082,9 @@ PUT_Ret:
 	ret
 Prep_UMB_Table endp
 
-; Prep_UMB: switches MEMHI/ALLOCLIM into the first free UMB of AX paragraphs.
+; Prep_UMB: switches MEMHI/ALLOCLIM into the first free UMB larger than AX
+; paragraphs.  ROUND keeps MEMHI below ALLOCLIM, so a block of exactly AX
+; paragraphs would stop the boot with "Configuration too large for memory".
 Prep_UMB proc near
 	cmp	cs:[Umb_Head_Seg], 0
 	je	PU_Ret
@@ -3090,14 +3092,14 @@ Prep_UMB proc near
 	push	ds
 	push	es
 
-	; Walk UMB MCB chain starting at Umb_Head_Seg for first free block >= AX
+	; Walk UMB MCB chain starting at Umb_Head_Seg for first free block > AX
 	mov	bx, cs:[Umb_Head_Seg]
 PU_Walk:
 	mov	es, bx
 	cmp	word ptr es:[1], 0	; free?
 	jne	PU_Next
 	cmp	word ptr es:[3], ax
-	jae	PU_Found
+	ja	PU_Found
 PU_Next:
 	cmp	byte ptr es:[0], 'Z'
 	je	PU_Pop_Ret
@@ -3132,9 +3134,9 @@ PU_Ret:
 	ret
 Prep_UMB endp
 
-Abort_UMB_Device_Load proc near
+Abort_UMB_Load proc near
 	cmp	cs:[Loading_UMB_MCB], 0
-	je	AUD_Ret
+	je	AUL_Ret
 	push	ax
 	mov	ax, cs:[Saved_Low_MemHi]
 	mov	cs:[MEMHI], ax
@@ -3143,15 +3145,15 @@ Abort_UMB_Device_Load proc near
 	mov	cs:[ALLOCLIM], ax
 	mov	cs:[Loading_UMB_MCB], 0
 	pop	ax
-AUD_Ret:
+AUL_Ret:
 	ret
-Abort_UMB_Device_Load endp
+Abort_UMB_Load endp
 
 Commit_UMB_Load proc near
 	cmp	cs:[Loading_UMB_MCB], 0
-	jne	CUD_Start
+	jne	CUL_Start
 	ret
-CUD_Start:
+CUL_Start:
 	push	ax
 	push	bx
 	push	cx
@@ -3163,17 +3165,16 @@ CUD_Start:
 	mov	ax, cs:[MEMHI]
 	sub	ax, bx
 	dec	ax			; AX = paragraphs used inside UMB (incl. DEVMARK)
-	jbe	CUD_Restore
+	jbe	CUL_Restore
 
 	mov	cx, es:[3]		; original free UMB size
 	mov	word ptr es:[1], 0008h	; system owner
 	mov	word ptr es:[8], 4453h	; 'SD'
 	mov	word ptr es:[10], 0
-	sub	cx, ax
-	cmp	cx, 2
-	jb	CUD_Restore		; keep entire MCB if remainder < 2 paras
+	sub	cx, ax			; ROUND left at least one paragraph:
 
-	; Split remainder free UMB MCB at BX + 1 + AX
+	; Split remainder free UMB MCB at BX + 1 + AX (of 0 paragraphs or
+	; more, as DOS's ALLOC splits a block)
 	mov	es:[3], ax
 	push	dx
 	mov	dl, es:[0]
@@ -3188,7 +3189,7 @@ CUD_Start:
 	mov	word ptr es:[8], 0
 	pop	dx
 
-CUD_Restore:
+CUL_Restore:
 	mov	ax, cs:[Saved_Low_MemHi]
 	mov	cs:[MEMHI], ax
 	mov	cs:[MEMLO], 0
@@ -3199,7 +3200,7 @@ CUD_Restore:
 	pop	cx
 	pop	bx
 	pop	ax
-CUD_Ret:
+CUL_Ret:
 	ret
 Commit_UMB_Load endp
 
