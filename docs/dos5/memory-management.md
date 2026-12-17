@@ -1,10 +1,10 @@
 ---
 title: High Memory, UMBs & Kernel Architecture
-description: How CK-DOS 5.0 achieves 610.0 KB of free conventional RAM using HIMEM.SYS, DOS=HIGH, DOS=UMB, DEVICEHIGH=, LOADHIGH, the *HIGH= table directives, and kernel slimming.
+description: How CK-DOS 5.0 achieves 621.0 KB of free conventional RAM using HIMEM.SYS, DOS=HIGH, DOS=UMB, DEVICEHIGH=, LOADHIGH, the *HIGH= table directives, and kernel slimming.
 ---
 # High Memory, UMBs & Kernel Architecture
 
-The defining upgrade of `CK-DOS 5.0` over 1988-era DOS 4 is **conventional-memory liberation**: booting `CK-DOS 5.0` on a 286/386+ system with `HIMEM.SYS` and `DOS=HIGH,UMB` leaves **`624,672` bytes (`610.0 KB`)** for the largest executable program block while keeping `ANSI.SYS` and `DOSKEY.COM` resident in Upper Memory.
+The defining upgrade of `CK-DOS 5.0` over 1988-era DOS 4 is **conventional-memory liberation**: booting `CK-DOS 5.0` on a 286/386+ system with `HIMEM.SYS` and `DOS=HIGH,UMB` leaves **`635,872` bytes (`621.0 KB`)** for the largest executable program block while keeping `ANSI.SYS` and `DOSKEY.COM` resident in Upper Memory (`FILES=30`, `BUFFERS=20`, `DEVICEHIGH=ANSI.SYS`, `LH DOSKEY`; they take nothing low, so the figure is the same without them). Adding `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` gives `638,464` bytes; with `DOS` low (no `HIMEM.SYS`) it is `585,920`.
 
 ## 1. Kernel Slimming over MS-DOS 4.00
 
