@@ -8,7 +8,6 @@ typedef struct CkbSerial CkbSerial;
 
 extern unsigned ckb_serial_open_count;
 
-int ckb_serial_name(const char *name);
 const char *ckb_serial_open(const char *name, CkbSerial **channel);
 const char *ckb_serial_close(CkbSerial *channel);
 void ckb_serial_poll(void);

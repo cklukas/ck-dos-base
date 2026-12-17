@@ -54,6 +54,7 @@ int ckb_pos_col(void);
 int ckb_screen_cell(int row, int col, int color_flag, const char **err_out);
 
 int ckb_con_direct_active(void);
+int ckb_con_redirected(void);
 unsigned ckb_con_column(void);
 unsigned ckb_con_width(void);
 void ckb_con_write(const char *text, unsigned length);

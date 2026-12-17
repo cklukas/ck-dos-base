@@ -16,14 +16,6 @@
 #endif
 #endif
 
-int ckb_serial_name(const char *name)
-{
-    return toupper((unsigned char)name[0]) == 'C' &&
-           toupper((unsigned char)name[1]) == 'O' &&
-           toupper((unsigned char)name[2]) == 'M' &&
-           name[3] >= '1' && name[3] <= '4' && name[4] == ':';
-}
-
 #if defined(__WATCOMC__) || defined(_MSDOS)
 
 enum { DATA, INTERRUPTS, FIFO_CONTROL, LINE_CONTROL, MODEM_CONTROL, LINE_STATUS, MODEM_STATUS };
@@ -184,8 +176,9 @@ const char *ckb_serial_open(const char *name, CkbSerial **channel)
     unsigned index = name[3] - '1';
     unsigned base = *(const unsigned __far *)MK_FP(0x40, index * 2);
     unsigned divisor;
-    if (!base) return "Device unavailable";
+    /* QBasic rejects a bad option string before it looks for the port. */
     if (!settings(name + 5, &config)) return "Bad file name";
+    if (!base) return "Device unavailable";
     if (ports[index]) return "File already open";
     port = calloc(1, sizeof(*port) - 1 + config.receive_size);
     if (!port) return "Out of memory";
