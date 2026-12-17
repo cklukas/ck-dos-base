@@ -104,12 +104,12 @@
     "size": 5753
   },
   "CMD/ATTRIB/ATTRIB.EXE": {
-    "sha256": "24eb58f5c7e06668be1c2f20d7d754931fa08d36d6ef3fa36f67f3ade946ef37",
-    "size": 20379
+    "sha256": "278991a891b93ed77074d8d8386aec47134b08a56977ab415078873bf0fd52cb",
+    "size": 20349
   },
   "CMD/ATTRIB/ATTRIB.OBJ": {
-    "sha256": "d1238566a2566ba83b5b01cc6c44df601d1c4d67a9a3f8d63fee59e9f58b5219",
-    "size": 15481
+    "sha256": "f7dff1506bbdebcb9757d46e7a76b89b55e79c73a48910a759de19b9a069c93e",
+    "size": 15451
   },
   "CMD/ATTRIB/ATTRIBA.OBJ": {
     "sha256": "e2ed2ae3f2f2aff8ccc2c6c689fa46ead8b6eb108511378546db15b4cf471bdb",
@@ -124,12 +124,12 @@
     "size": 4316
   },
   "CMD/BACKUP/BACKUP.COM": {
-    "sha256": "00e76693b27d795735f5eed63dd56a486d0c235982f4d1f7bcb31f65e87b985d",
+    "sha256": "e1bc4cae4cff0dd6c707551ede9b28d7732187f9be007b1a9c4c5557a60b0cfe",
     "size": 32651
   },
   "CMD/BACKUP/BACKUP.OBJ": {
-    "sha256": "8be0c7dd1ce74ab5d2116a2b9138d1a7f0476621643831e8411d09ea8bd9fc57",
-    "size": 24991
+    "sha256": "c4bc63718466581ab12cb9e6f0721a74167e08e10821d54ba1e4d42a7ea84d10",
+    "size": 24942
   },
   "CMD/BACKUP/_MSGRET.OBJ": {
     "sha256": "7431cd8d5bc54d0bdf236518bf46df41960fbf2d10aef04c58fa58701a492003",
@@ -1100,8 +1100,8 @@
     "size": 397
   },
   "CMD/RESTORE/RESTORE.COM": {
-    "sha256": "ef3234da4072f811458b85c6a6ffb80a64d75e177c8538405381a6d94a939e28",
-    "size": 36369
+    "sha256": "9c3c20f7e629bf4439e47b307a1d4b26334eaa6edb79782c07dd1656577a6ab4",
+    "size": 36321
   },
   "CMD/RESTORE/RESTORE.OBJ": {
     "sha256": "a359bebcd4fd442565eb5567b941282a368174d57c04f2d4d53b6555c484b921",
@@ -1120,20 +1120,20 @@
     "size": 2526
   },
   "CMD/RESTORE/RTFILE.OBJ": {
-    "sha256": "57b1705982ebbdce5f905b376b410a7ae29ec8c5acd8bfa98125a4fe9235472b",
-    "size": 4207
+    "sha256": "f55b4a3b681e52e715ebcb1fe1ae79a1e8302edc146e084f5f439be7b1ed515c",
+    "size": 4201
   },
   "CMD/RESTORE/RTFILE1.OBJ": {
     "sha256": "7a90c72d0804d622e5a06951f5abe2e69b13eccf9aa12b5a9e963a6c403e6bb2",
     "size": 2243
   },
   "CMD/RESTORE/RTNEW.OBJ": {
-    "sha256": "0c67b4594caf6779d46b392e9fcf1eb7a59a21c5748f88c4bfbc4089142cc911",
-    "size": 1661
+    "sha256": "38cc262bd0325e60634e67f86e103b929090413e003a7a398a354dea8b22ae82",
+    "size": 1638
   },
   "CMD/RESTORE/RTNEW1.OBJ": {
-    "sha256": "fd4369538373fd337d0b0b521206b4be30ffaad3344323d598753f6ebf8f13e5",
-    "size": 3088
+    "sha256": "096988e0f522c88fb05dd230bdb6432c89f17b3ab8c929ea73f808a1be639dd7",
+    "size": 3056
   },
   "CMD/RESTORE/RTOLD.OBJ": {
     "sha256": "d729ae9951022aa9514958d93c1e110999e21ac6276be1114bbf51892cd4ab6c",
@@ -2056,8 +2056,8 @@
     "size": 126
   },
   "MEMM/EMM/EMM40.OBJ": {
-    "sha256": "9fe123eb5d22dcbbb1fa437213093b38ea1e46c5cb1bade91a254677f82497c9",
-    "size": 3211
+    "sha256": "a7354d6a3a1368e1a7c9b590bbe85898a4885d8d12a86e0d293f319b92ccf428",
+    "size": 3199
   },
   "MEMM/EMM/EMMDATA.OBJ": {
     "sha256": "276bfdeff2a78f6b3ffd2e2b7c4e368180d2087a26f9dd08b1070d9d10d45832",
@@ -2068,15 +2068,15 @@
     "size": 1309
   },
   "MEMM/EMM/EMMFUNCT.OBJ": {
-    "sha256": "54895476caa7db23ed3ad9a792a7cffbe008994204e36ceb763644b199633a5e",
-    "size": 2303
+    "sha256": "b4b49776f3ba31efae7ea6b5d3f86d2b546d053f2ab76fa7bc6d1ffec1dc0feb",
+    "size": 2301
   },
   "MEMM/EMM/EMMINC.OBJ": {
     "sha256": "b6d22970915ef59493d8f71dff89c6539e14fa41a09e4cd76ff74d2a52469472",
     "size": 377
   },
   "MEMM/EMM/EMMLIB.LIB": {
-    "sha256": "483f1043d458b1d6b83b50c3ae144e761cfe204fa109a6962a3fc558e3889f25",
+    "sha256": "b180a6a84870f27f758c64a1a1b99e476e163a9a0befc26eecbfa2c8c97bac62",
     "size": 31817
   },
   "MEMM/EMM/EMMP.OBJ": {
@@ -2240,8 +2240,8 @@
     "size": 1800
   },
   "MEMM/MEMM/emm386.sys": {
-    "sha256": "baf0f4681dbd8faba96582d98c102021bdc161153baa99ac4f6401eebd8ce709",
-    "size": 88832
+    "sha256": "1ef413638f41180c612ab2e43a31510067b61eb450e65ee19b06b59402f0608b",
+    "size": 88816
   },
   "SELECT/ASM2C.OBJ": {
     "sha256": "60bd452b76916331f87e765c4af866f575e00f9876fe9e34ca727178eb1409be",

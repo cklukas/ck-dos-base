@@ -5,7 +5,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 # CK-DOS 4.0 Reproducible Build Manifest
 
 > [!IMPORTANT]
-> Auto-generated deterministically by `ckdist gen-docs` from `docs/build-manifest.json` (`78a86f861eef`). Every CI run rebuilds all 60 MS-DOS 4.00 directories from source with the clean-room native toolchain and verifies all **654** object, library, driver, kernel, and utility outputs byte-for-byte.
+> Auto-generated deterministically by `ckdist gen-docs` from `docs/build-manifest.json` (`2426268db98c`). Every CI run rebuilds all 60 MS-DOS 4.00 directories from source with the clean-room native toolchain and verifies all **654** object, library, driver, kernel, and utility outputs byte-for-byte.
 
 ## Subsystem Breakdown
 
@@ -13,16 +13,16 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 |---|---:|---:|
 | `BIOS/` | 17 | 93844 |
 | `BOOT/` | 3 | 65961 |
-| `CMD/` | 295 | 1620437 |
+| `CMD/` | 295 | 1620219 |
 | `DEV/` | 79 | 470950 |
 | `DOS/` | 51 | 124735 |
 | `INC/` | 13 | 24702 |
 | `LIB/` | 2 | 56870 |
 | `MAPPER/` | 54 | 33199 |
-| `MEMM/` | 47 | 200579 |
+| `MEMM/` | 47 | 200549 |
 | `SELECT/` | 48 | 518573 |
 | `TOOLS/` | 45 | 1990660 |
-| **Total (`third_party/ms-dos-4/src`)** | **654** | **5200510** |
+| **Total (`third_party/ms-dos-4/src`)** | **654** | **5200262** |
 
 ## Shipped Executables, Kernel & Device Drivers (67 Binaries)
 
@@ -35,8 +35,8 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `BOOT/MSBOOT.EXE` | 32768 | `d70132f3846fed39d954d3c36ee629c0cd8874c2a3d4493f2faf255bb6a51697` |
 | `CMD/APPEND/APPEND.EXE` | 11154 | `2b166b708e0d1b50719ac50ce32bc0e7d04ce76e6c28850d8d0ce2bd5502578b` |
 | `CMD/ASSIGN/ASSIGN.COM` | 5753 | `edf9bb8136b4a89d06f801a1e620b7107842e06fbca1c83643ca256f74437bd2` |
-| `CMD/ATTRIB/ATTRIB.EXE` | 20379 | `24eb58f5c7e06668be1c2f20d7d754931fa08d36d6ef3fa36f67f3ade946ef37` |
-| `CMD/BACKUP/BACKUP.COM` | 32651 | `00e76693b27d795735f5eed63dd56a486d0c235982f4d1f7bcb31f65e87b985d` |
+| `CMD/ATTRIB/ATTRIB.EXE` | 20349 | `278991a891b93ed77074d8d8386aec47134b08a56977ab415078873bf0fd52cb` |
+| `CMD/BACKUP/BACKUP.COM` | 32651 | `e1bc4cae4cff0dd6c707551ede9b28d7732187f9be007b1a9c4c5557a60b0cfe` |
 | `CMD/CHKDSK/CHKDSK.COM` | 17787 | `02a683582160a16638098d9055b14d0d3e66d4ccea27a82435bebbac7f733ad3` |
 | `CMD/CHKDSK/CHKDSK.EXE` | 17648 | `292eedff34b1cd41b1a1f9d1ee2134932d6c15271bc116fad15d28c4ea38b188` |
 | `CMD/COMMAND/COMMAND.COM` | 37556 | `19ebe2e5a8e18ca5d447a3d1fc42c42e4942ff5f3ef50e39ab01374bb01d8ea9` |
@@ -67,7 +67,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `CMD/RECOVER/RECOVER.COM` | 10588 | `46bb0d3e730a7302247dbf6b1a418ec4d371d0a947ce6bbe7a7153cd4f6f7dca` |
 | `CMD/RECOVER/RECOVER.EXE` | 10449 | `05cc781a03ce1cd7db91ef1c931603defd1eb16b94b54f06477220133def0daa` |
 | `CMD/REPLACE/REPLACE.EXE` | 19674 | `6a1a0bfd0cdae6fdc235321ac66ff285ae15767afea2a7ea5c21531f9e69f24c` |
-| `CMD/RESTORE/RESTORE.COM` | 36369 | `ef3234da4072f811458b85c6a6ffb80a64d75e177c8538405381a6d94a939e28` |
+| `CMD/RESTORE/RESTORE.COM` | 36321 | `9c3c20f7e629bf4439e47b307a1d4b26334eaa6edb79782c07dd1656577a6ab4` |
 | `CMD/SHARE/SHARE.EXE` | 13424 | `e30e3f392da0be3f64feda5f678b69e4043a58bf4defb723d6807f38eceaec81` |
 | `CMD/SORT/SORT.EXE` | 5882 | `2f593869674cdecabdee4f64508de9d1187b5b850231ebee53a239506d963e66` |
 | `CMD/SUBST/SUBST.EXE` | 18104 | `a0fcad081f1400c38895c399f7b7b93e41400c9a07163a7df6f3dec461603926` |
@@ -90,7 +90,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `DEV/XMAEM/XMAEM.SYS` | 19264 | `cc8b8739e3f087c3b8d1e0bd207a0d1cc3aa03e683bce1c145cee731b1102a09` |
 | `DOS/MSDOS.SYS` | 37376 | `573626782a3c45f0d9e5f00af1bd0f52a7de44bea96d2a2d3d660e9ae06158d5` |
 | `LIB/LIB.EXE` | 46071 | `7800edec19b10a051050aed5948e16ee96f0cb454ea18db0f32a1ab2757ed9ba` |
-| `MEMM/MEMM/emm386.sys` | 88832 | `baf0f4681dbd8faba96582d98c102021bdc161153baa99ac4f6401eebd8ce709` |
+| `MEMM/MEMM/emm386.sys` | 88816 | `1ef413638f41180c612ab2e43a31510067b61eb450e65ee19b06b59402f0608b` |
 | `SELECT/SEL-PAN.EXE` | 58607 | `8691fc481cac5ada72995766cbecc7b88697235c1223e1cf6e3fad7c7c161339` |
 | `SELECT/SELECT.COM` | 3642 | `bdbf51f86a171f633020fe74d007a28020c189e9cd9c52fb12e2a54f0cbddae0` |
 | `SELECT/SELECT.EXE` | 72589 | `ffc583f782c7419faa340030019253ef51414d88106787a18165baa28ba002c9` |
