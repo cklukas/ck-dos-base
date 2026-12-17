@@ -1776,8 +1776,11 @@ private:
         }
 
         ExprPtr e = parse_expr_assign();
-        while (opts_.model != MemoryModel::small_model && e && e->kind == ExprKind::cast &&
-               e->type && e->type->kind == TypeKind::t_ptr && e->lhs) {
+        // A cast to a pointer, or to a pointer-sized integer, keeps an
+        // address constant a relocated address (MS C's "(WORD)&buffer").
+        while (e && e->kind == ExprKind::cast && e->type && e->lhs &&
+               (e->type->kind == TypeKind::t_ptr || e->type->kind == TypeKind::t_short ||
+                e->type->kind == TypeKind::t_ushort)) {
             if (e->lhs->kind == ExprKind::str_lit || e->lhs->kind == ExprKind::var ||
                 (e->lhs->kind == ExprKind::unary && e->lhs->op == Tok::amp)) {
                 e = e->lhs;
@@ -1901,6 +1904,16 @@ private:
                             (type->kind == TypeKind::t_func) ? type->is_pascal : ds.is_pascal;
                         std::string asm_name = mangle_name(name, is_pas, false);
                         global_syms[name] = {name, type, true, false, true, 0, asm_name};
+                        continue;
+                    }
+                    // C89 3.1.2.2: a block-scope function declaration without
+                    // a storage class takes the linkage of a visible
+                    // file-scope declaration, else it is extern. It is never
+                    // a local object.
+                    if (type->kind == TypeKind::t_func) {
+                        global_syms.try_emplace(
+                            name, VarSymbol{name, type, true, false, true, 0,
+                                            mangle_name(name, type->is_pascal, false)});
                         continue;
                     }
                     if (ds.is_static) {
@@ -2654,7 +2667,12 @@ public:
         : omf_(omf), parser_(parser), opts_(opts), enable_fp_(use_soft_float(opts)) {}
 
     void emit_all() {
-        // 1. Emit globals into _DATA / _BSS / CONST / <MOD>_FAR_BSS
+        // 1. Emit globals into _DATA / _BSS / CONST / <MOD>_FAR_BSS.
+        // MS C starts every multi-byte object in the WORD-aligned _DATA and
+        // _BSS on an even offset, packed structs and char arrays included.
+        const auto word_aligned = [](std::size_t offset, std::size_t size) {
+            return size > 1 ? (offset + 1U) & ~std::size_t{1} : offset;
+        };
         for (const GlobalVar& gv : parser_.globals) {
             std::size_t sz = std::max<std::size_t>(1, type_size(gv.type));
             if (!gv.has_init) {
@@ -2666,8 +2684,8 @@ public:
                     if (!gv.is_static) omf_.add_pub(gv.name, 5, static_cast<std::uint16_t>(off));
                     continue;
                 }
-                std::size_t off = omf_.bss_size;
-                omf_.bss_size += sz;
+                const std::size_t off = word_aligned(omf_.bss_size, sz);
+                omf_.bss_size = off + sz;
                 global_locs_[gv.name] = {4, static_cast<std::uint16_t>(off)};
                 if (!gv.is_static) omf_.add_pub(gv.name, 4, static_cast<std::uint16_t>(off));
                 continue;
@@ -2678,7 +2696,7 @@ public:
                                                         : type_size(item.type));
                 if (item_end > sz) sz = item_end;
             }
-            std::size_t base = omf_.data.data.size();
+            const std::size_t base = word_aligned(omf_.data.data.size(), sz);
             omf_.data.data.resize(base + sz, 0);
             global_locs_[gv.name] = {2, static_cast<std::uint16_t>(base)};
             if (!gv.is_static) omf_.add_pub(gv.name, 2, static_cast<std::uint16_t>(base));
