@@ -1520,6 +1520,7 @@ COMTAB	LABEL	BYTE
 	db	7,"COMMENT",  'Y'       ;AN000;
 	db	3,"REM",      '0'       ;AN004;
 	db	8,"SWITCHES", '1'       ;AN013;
+	db	7,"VERSION",  'V'       ;CK-DOS 5 (Variant 2C): VERSION=x.yy
 	DB	0
 
 public DeviceParameters

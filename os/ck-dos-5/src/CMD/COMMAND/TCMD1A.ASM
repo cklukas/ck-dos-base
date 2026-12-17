@@ -552,6 +552,122 @@ mmessage:
 	mov	si,[filecnt]
 	mov	dir_num,si
 	call	std_printf
+
+	; CK-DOS 5: Probe INT 21h AX=7303h for accurate >2 GB / FAT32 free space
+	mov	dl,byte ptr DS:[FCB]
+	push	bp
+	push	ds
+	push	es
+	sub	sp,52			; [BP+0..43] = 7303h struct, [BP+44..47] = "X:\",0
+	mov	bp,sp
+	or	dl,dl
+	jnz	dir73_have_drv
+	mov	ah,19h
+	int	int_command
+	add	al,'A'
+	jmp	short dir73_mkpath
+dir73_have_drv:
+	mov	al,dl
+	add	al,'A'-1
+dir73_mkpath:
+	push	ss
+	pop	ds
+	push	ss
+	pop	es
+	mov	byte ptr [bp+44],al
+	mov	byte ptr [bp+45],':'
+	mov	byte ptr [bp+46],'\'
+	mov	byte ptr [bp+47],0
+	mov	word ptr [bp+2],0	; Level = 0
+	lea	dx,[bp+44]
+	mov	di,bp
+	mov	cx,44
+	mov	ax,7303h
+	int	int_command
+	jnc	dir73_ok
+	jmp	dir73_fallback
+dir73_ok:
+
+	; Compute 48-bit bytes_free = AvailPhysSectors ([BP+14h]) * BytesPerSector ([BP+08h])
+	mov	bx,[bp+08h]		; BytesPerSector
+	mov	ax,[bp+14h]		; AvailPhysSec low
+	mul	bx			; DX:AX = low * bps
+	mov	si,ax			; b0
+	mov	cx,dx			; carry
+	mov	ax,[bp+16h]		; AvailPhysSec high
+	mul	bx			; DX:AX = high * bps
+	add	ax,cx			; b1
+	adc	dx,0			; b2 (bits 32..47)
+	or	dx,dx
+	jnz	dir73_print48
+	; Fits in 32 bits (< 4 GiB) -> use standard BYTMES_ptr formatter!
+	add	sp,52
+	pop	es
+	pop	ds
+	pop	bp
+	mov	bytes_free,si
+	mov	bytes_free+2,ax
+	jmp	dir_print_bytmes
+
+dir73_print48:
+	; Format 48-bit DX:AX:SI (b2:b1:b0) as right-aligned decimal + " bytes free\r\n"
+	; Store result ending at [BP+32], then append suffix at [BP+32..44]
+	mov	[bp+48],si		; b0
+	mov	[bp+50],ax		; b1
+	mov	bx,dx			; b2
+	lea	di,[bp+32]
+	mov	byte ptr [di+0],' '
+	mov	byte ptr [di+1],'b'
+	mov	byte ptr [di+2],'y'
+	mov	byte ptr [di+3],'t'
+	mov	byte ptr [di+4],'e'
+	mov	byte ptr [di+5],'s'
+	mov	byte ptr [di+6],' '
+	mov	byte ptr [di+7],'f'
+	mov	byte ptr [di+8],'r'
+	mov	byte ptr [di+9],'e'
+	mov	byte ptr [di+10],'e'
+	mov	byte ptr [di+11],13
+	mov	byte ptr [di+12],10
+	mov	cx,10			; divisor = 10
+dir73_divlp:
+	xor	dx,dx
+	mov	ax,bx			; b2
+	div	cx
+	mov	bx,ax			; q2
+	mov	ax,[bp+50]		; b1 (DX = r2)
+	div	cx
+	mov	[bp+50],ax		; q1
+	mov	ax,[bp+48]		; b0 (DX = r1)
+	div	cx
+	mov	[bp+48],ax		; q0, DX = r0 (0..9)
+	dec	di
+	add	dl,'0'
+	mov	[di],dl
+	mov	ax,bx
+	or	ax,[bp+50]
+	or	ax,[bp+48]
+	jnz	dir73_divlp
+	; Add leading space for readability (matches DIR "%10lu bytes free" style)
+	dec	di
+	mov	byte ptr [di],' '
+	lea	cx,[bp+45]
+	sub	cx,di			; byte count to write
+	mov	dx,di
+	mov	bx,1			; stdout
+	mov	ah,40h
+	int	int_command
+	add	sp,52
+	pop	es
+	pop	ds
+	pop	bp
+	return
+
+dir73_fallback:
+	add	sp,52
+	pop	es
+	pop	ds
+	pop	bp
 	mov	ah,Get_Drive_Freespace
 	mov	dl,byte ptr DS:[FCB]
 	int	int_command
@@ -561,6 +677,7 @@ mmessage:
 	mul	bx
 	mov	bytes_free,ax			;AC000;
 	mov	bytes_free+2,dx 		;AC000;
+dir_print_bytmes:
 	MOV	DX,OFFSET TRANGROUP:BYTMES_ptr
 	jmp	std_printf
 

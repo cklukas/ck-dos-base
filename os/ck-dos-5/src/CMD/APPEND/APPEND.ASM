@@ -2661,8 +2661,14 @@ do_command:				; APPEND process
 not_already_there:
 	mov	ah,get_version		; lets find out if we should do it
 	call	int_21			; try the open
-	cmp	ax,expected_version	; compare with DOS version
-	jne	bad_DOS
+	cmp	al,5			; CK-DOS 5 (Variant 2C): accept 5.00..7.10
+	jb	bad_DOS
+	cmp	al,7
+	ja	bad_DOS
+	jne	append_ver_ok
+	cmp	ah,10
+	ja	bad_DOS
+append_ver_ok:
 
 	jmp	check_assign		; valid range
 					; lets see if assign has been loaded

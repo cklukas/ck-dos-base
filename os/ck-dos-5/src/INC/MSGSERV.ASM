@@ -744,9 +744,15 @@ $M_VERSION_CHECK PROC NEAR				     ;;AN000;;
 	  MOV	  AH,DOS_GET_VERSION			     ;;AN000;; Check that version matches VERSIONA.INC
 	  INT	  21H					     ;;AN000;;
 							     ;;
-	  CMP	  AX,EXPECTED_VERSION			     ;;AN000;; IF DOS_MAJOR is correct
-;	  $IF	  E					     ;;AN000;;
-	  JNE $MIF25
+	  ; CK-DOS 5 (Variant 2C): accept DOS 5.00 .. 7.10
+	  CMP	  AL,5
+	  JB	  $MIF25
+	  CMP	  AL,7
+	  JA	  $MIF25
+	  JNE	  $MVER_OK
+	  CMP	  AH,10
+	  JA	  $MIF25
+$MVER_OK:
 	    CLC 					     ;;AN000;;	 Clear the carry flag
 ;	  $ELSE 					     ;;AN000;; ELSE
 	  JMP SHORT $MEN25

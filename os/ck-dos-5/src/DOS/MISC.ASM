@@ -49,6 +49,7 @@ SAVEXIT 	EQU	10
 	i_need	INDOS,BYTE
 	i_need	SYSINITVAR,BYTE
 	i_need	CurrentPDB,WORD
+	i_need	MSVERS,WORD
 	i_need	CreatePDB,BYTE
 	i_need	FATBYTE,BYTE
 	i_need	THISCDS,DWORD
@@ -641,7 +642,8 @@ HAVDIF:
 ;
 	MOV	word ptr DS:[PDB_Next_PDB],-1
 	MOV	word ptr DS:[PDB_Next_PDB+2],-1
-	MOV	word ptr DS:[PDB_Version],(MINOR_VERSION SHL 8) + MAJOR_VERSION
+	MOV	AX,SS:[MSVERS]		; CK-DOS 5 (Variant 2C): inherit MSVERS
+	MOV	WORD PTR DS:[PDB_Version],AX
 	return
 
 EndProc $CREATE_PROCESS_DATA_BLOCK

@@ -23,6 +23,7 @@ CODE    SEGMENT BYTE PUBLIC 'CODE'
 	EXTRN	DosDSeg:WORD
 
         I_need  CurrentPDB,WORD
+        I_need  MSVERS,WORD
         I_need  CntCFlag,BYTE
         I_need  User_SS,WORD
         I_need  User_SP,WORD
@@ -144,7 +145,7 @@ QueryDOSboot:                            ;AN000;
 QueryTrueVer:
         CMP     AL,6
         JA      BadVal
-        MOV     BX,(MINOR_VERSION SHL 8) + MAJOR_VERSION ; BL=5, BH=0
+        DosData <MOV	BX,DS:[MSVERS]>		; CK-DOS 5 (Variant 2C): honor CONFIG.SYS VERSION=
         XOR     DL,DL               ; DL=0 revision
         DosData <MOV	DH,DS:[DOS_FLAG]>	; DH=10h when DOS is in HMA, else 00h
         PUSH    BP

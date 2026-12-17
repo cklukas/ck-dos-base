@@ -973,9 +973,14 @@ INIT_P1 PROC			;first part of initialization
 	int	21h
 	pop	cx	   ;restore pointer values
 	pop	bx	   ;restore pointer values
-	cmp	ax,expected_version
-	je	okdos
-
+	cmp	al,5			; CK-DOS 5 (Variant 2C): accept 5.00..7.10
+	jb	vdisk_baddos
+	cmp	al,7
+	ja	vdisk_baddos
+	jne	okdos
+	cmp	ah,10
+	jbe	okdos
+vdisk_baddos:
 	or	cs:err_flag2,err_baddos
 
 okdos:

@@ -829,6 +829,12 @@ Found_Install_P1:
 	jmp	coff				;AN018; and handles the next command
 
 Multi_Try_XMAEM:				;AN029;
+	cmp	ah, 'V'				; CK-DOS 5 (Variant 2C): VERSION=x.yy?
+	jne	Multi_Try_Dos0
+	mov	byte ptr es:[si-1], 0FFh	; mark handled for Pass 1
+	call	Parse_Version_Cmd
+	jmp	Coff
+Multi_Try_Dos0:
 	cmp	ah, 'O'				; DOS=HIGH|LOW[,UMB|NOUMB]?
 	jne	Multi_Try_Dev0
 	mov	byte ptr es:[si-1], 0FFh	; mark handled for Pass 1
@@ -1300,6 +1306,11 @@ TRYDJ:
 	call	Parse_Dos_Cmd
 	jmp	Coff
 NOT_DOS_PASS1:
+	CMP	AH,'V'
+	JNE	NOT_VER_PASS1
+	call	Parse_Version_Cmd
+	jmp	Coff
+NOT_VER_PASS1:
 	JMP	TRYQ
 
 GOT_DEVHIGH:
@@ -2841,6 +2852,103 @@ PDC_Skip_Word:
 	inc	si
 	jmp	short PDC_Skip_Word
 Parse_Dos_Cmd	endp
+
+; ---------------------------------------------------------------------------
+; CK-DOS 5 (Variant 2C): Parse CONFIG.SYS VERSION=x.yy (e.g. VERSION=7.10)
+; Input: ES:SI -> text after 'V' token in CONFBOT
+; Calls INT 2Fh AX=CE11h BX=434Bh ('CK') CX=(minor SHL 8) + major
+; ---------------------------------------------------------------------------
+Parse_Version_Cmd proc near
+	push	ax
+	push	bx
+	push	cx
+	push	dx
+	push	si
+
+PVC_Skip:
+	mov	al, es:[si]
+	cmp	al, ' '
+	je	PVC_Inc
+	cmp	al, TAB
+	je	PVC_Inc
+	cmp	al, '='
+	jne	PVC_MajStart
+PVC_Inc:
+	inc	si
+	jmp	short PVC_Skip
+
+PVC_MajStart:
+	xor	cx, cx			; CL = major, CH = minor
+	xor	dx, dx			; DL = major digit count
+PVC_MajLp:
+	mov	al, es:[si]
+	cmp	al, '0'
+	jb	PVC_MajEnd
+	cmp	al, '9'
+	ja	PVC_MajEnd
+	sub	al, '0'
+	mov	ah, cl
+	shl	cl, 1
+	shl	cl, 1
+	add	cl, ah
+	shl	cl, 1			; CL = CL * 10
+	add	cl, al
+	inc	dl
+	inc	si
+	cmp	dl, 2
+	jb	PVC_MajLp
+PVC_MajEnd:
+	or	dl, dl
+	jz	PVC_Done
+	cmp	cl, 1
+	jb	PVC_Done
+	cmp	cl, 99
+	ja	PVC_Done
+
+	; Optional ".yy" minor version (1 digit e.g. ".1" -> 10; 2 digits ".10" -> 10)
+	cmp	byte ptr es:[si], '.'
+	jne	PVC_Apply
+	inc	si
+	xor	dx, dx			; DL = minor digit count
+PVC_MinLp:
+	mov	al, es:[si]
+	cmp	al, '0'
+	jb	PVC_MinEnd
+	cmp	al, '9'
+	ja	PVC_MinEnd
+	sub	al, '0'
+	mov	ah, ch
+	shl	ch, 1
+	shl	ch, 1
+	add	ch, ah
+	shl	ch, 1			; CH = CH * 10
+	add	ch, al
+	inc	dl
+	inc	si
+	cmp	dl, 2
+	jb	PVC_MinLp
+PVC_MinEnd:
+	cmp	dl, 1
+	jne	PVC_Apply
+	mov	ah, ch
+	shl	ch, 1
+	shl	ch, 1
+	add	ch, ah
+	shl	ch, 1			; single digit ".x" -> x*10 (e.g. 7.1 -> 7.10)
+
+PVC_Apply:
+	mov	ax, 0CE11h
+	mov	bx, 434Bh		; 'CK'
+	int	2Fh
+
+PVC_Done:
+	pop	si
+	pop	dx
+	pop	cx
+	pop	bx
+	pop	ax
+	ret
+Parse_Version_Cmd endp
 
 ; ---------------------------------------------------------------------------
 ; Init_XMS_And_UMBs: called after Pass 0 (HIMEM.SYS + DOS= parsed).
