@@ -211,11 +211,11 @@ DiskTable2  dw	 0, 32680, 0803h, 512, 0	;For compatibility.
 ;Variables for Mini disk initialization - J.K. 4/7/86
 ;******************************************************************************
 End_Of_BDSM	dw	?		;offset value of the ending address
+					;of BDSM table. Needed to figure out
+					;the Final_DOS_Location.
 Init_Temp_H	dw	0		;scratch for 32 bit divisions
 ; THE LOAD SEGMENT OF Bios_Code WHILE MSINIT RUNS (SYSINIT MOVES IT LATER)
 BCodeSeg	EQU	WORD PTR BCP_ENTRY+2
-					;of BDSM table. Needed to figure out
-					;the Final_DOS_Location.
 numh		db	0		;number of hard files
 mininum 	db	0		;logical drive number for mini disk(s)
 num_mini_dsk	db	0		;# of mini disk installed
@@ -1033,7 +1033,7 @@ SETIT:
 ;   1.	 BASIC CONFIGURATION FOR IBMBIO (EndFloppy, EndSwap)
 ;   2.	 ENDONEHARD
 ;   3.	 ENDTWOHARD
-;   4.	 END96TPI	;a system that supports "Change Line Error"
+;   4.	 (the "Change Line Error" support is in Bios_Code: CONFIG96)
 ;   5.	 End of BDSM	;BDSM tables for mini disks.
 ;   6.	 ENDATROM	;Some of AT ROM fix module.
 ;   7.	 ENDCMOSCLOCKSET;Supporting program for CMOS clock write.
@@ -1043,7 +1043,7 @@ SETIT:
 
 ; *** For mini disk configuration. -J.K. 4/7/86
 ; *** END_OF_BDSM will contains the ending address(offset) of BDSM table for
-; *** mini disks which is located right after the label END96TPI.
+; *** mini disks which is located right after the label ENDTWOHARD.
 ; *** The variable NUM_MINI_DSK will indicate the existance of the mini disk.-J.K. 4/7/86
 
 

@@ -50,7 +50,7 @@
 	EXTRN SINGLE:BYTE		;MSDATA
 	EXTRN EOT:BYTE			;MSDATA
 	EXTRN ORIG13:DWORD		;MSDATA
-	EXTRN ORIG13_CALL:FAR,ORIG13_JMP:FAR ;MSBIO1
+	EXTRN ORIG13_CALL:FAR		;MSBIO1
 	EXTRN FHAVE96:BYTE		;MSDATA
 	extrn Ext_Boot_Sig:byte 	;AN000; msbdata
 	extrn Boot_Serial_L:word	;AN000; msbdata
@@ -2143,8 +2143,11 @@ INTFORMAT:
 ;
 ; INLINE CONTINUATION OF OPERATION
 ;
+; (THE ROM RETURNS HERE, NOT TO OUR CALLER: 96TPI'S INT13 CALLS BLOCK13 TOO)
 INTDONE:
-	JMP	ORIG13_JMP
+	PUSHF
+	CALL	ORIG13_CALL
+	RET	2
 
 ;
 ; We can't fit the request into the entire block.  Perform the operation on
@@ -2326,6 +2329,9 @@ BAD13:
 	RET	2
 bh_orig_cnt	db	0
 
+; A buffer at F000h and above (BUFFERS= in the HMA with DOS=HIGH) is moved
+; through DISKSECTOR.  With an HMA buffer this code runs in the HMA too, so
+; the stubs and ORIG13_CALL have A20 on for both copies.
 bounce_high_io:
 	popf				; discard initial PUSHF from BLOCK13
 	mov	cs:[bh_orig_cnt], al
@@ -2345,7 +2351,7 @@ bh_sec_loop:
 	; Normalize user ES:BX when in UMB (< F000h) so multi-sector I/O never wraps 64K
 	mov	ax, [bp+12]
 	cmp	ax, 0F000h
-	jae	bh_chk_a20_1
+	jae	bh_no_norm
 	mov	bx, [bp+2]
 	cmp	bx, 0FE00h
 	jb	bh_no_norm
@@ -2353,15 +2359,6 @@ bh_sec_loop:
 	shr	bx, cl
 	add	[bp+12], bx
 	and	word ptr [bp+2], 000Fh
-	jmp	short bh_no_norm
-
-bh_chk_a20_1:
-	in	al, 92h
-	test	al, 02h
-	jnz	bh_no_norm
-	or	al, 02h
-	and	al, 0FEh
-	out	92h, al
 
 bh_no_norm:
 	cmp	byte ptr [bp+1], 03h	; ROMWRITE?
@@ -2388,15 +2385,7 @@ bh_after_bios:
 
 	cmp	byte ptr [bp+1], 02h	; ROMREAD?
 	jne	bh_next_sec
-	cmp	word ptr [bp+12], 0F000h
-	jb	bh_copy_out
-	in	al, 92h
-	test	al, 02h
-	jnz	bh_copy_out
-	or	al, 02h
-	and	al, 0FEh
-	out	92h, al
-bh_copy_out:
+
 	MOV	DS,CS:[BiosDataSeg]
 	mov	si, offset DISKSECTOR
 	mov	es, [bp+12]

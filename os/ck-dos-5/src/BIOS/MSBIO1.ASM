@@ -444,7 +444,7 @@ EnsureA20 PROC	NEAR
 	MOV	ES,SI
 	MOV	SI,80H
 	MOV	DI,90H
-	MOV	CX,4
+	MOV	CX,8			; 8 words, as MS-DOS 5's IO.SYS
 	CLD
 	REPE	CMPSW
 	JNE	EA20_POP
@@ -477,19 +477,16 @@ BIOS_INT13 ENDP
 
 ;
 ; Bios_Code calls the INT 13h of the ROM through ORIG13_CALL, after a PUSHF
-; as for an interrupt, and jumps to it through ORIG13_JMP.  The ROM or an
-; INT 13h hook may turn A20 off, and the return into the HMA needs it on.
+; as for an interrupt.  The ROM or an INT 13h hook may turn A20 off, and
+; the return into the HMA needs it on.
 ;
-	PUBLIC	ORIG13_CALL,ORIG13_JMP
+	PUBLIC	ORIG13_CALL
 ORIG13_CALL PROC FAR
 	PUSHF
 	CALL	CS:[ORIG13]
 	CALL	EnsureA20
 	RET	2
 ORIG13_CALL ENDP
-
-ORIG13_JMP:
-	JMP	CS:[ORIG13]
 
 ; TTT_LOW: TIME_TO_TICKS for the clock code that runs low, the K09 resume
 ; handler included (READCLOC.INC).
