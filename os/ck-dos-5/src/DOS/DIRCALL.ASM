@@ -447,6 +447,8 @@ ASSUME	DS:NOTHING
 	OR	[DI.buf_flags],buf_isDIR
 	POP	BX			; Pointer to start of entry
 	ADD	BX,DI			; Corrected
+	; CK-DOS 5: clean up orphan VFAT 0x0F entries before removing directory
+	invoke	VFAT_CLEANUP_ORPHAN_LFN
 	MOV	BYTE PTR [BX],0E5H	; Free the entry
 
 ;DOS 3.3 FastOpen  6/16/86  F.C.

@@ -339,6 +339,14 @@ yesdirty:
 	REP	MOVSB
 	CALL	GET_SOURCE
 	JC	RENAME_OVER
+	; CK-DOS 5: clean up orphan VFAT 0x0F entries before freeing old 8.3 entry
+	PUSH	DS
+	PUSH	ES
+	LDS	DI,[CURBUF]
+	LES	BP,[THISDPB]
+	invoke	VFAT_CLEANUP_ORPHAN_LFN
+	POP	ES
+	POP	DS
 	MOV	DI,BX
 	MOV	ES,WORD PTR [CURBUF+2]
 	MOV	AL,0E5H
@@ -348,6 +356,14 @@ yesdirty:
 SIMPLE_RENAME:
 	CALL	GET_SOURCE		; Get the source back
 	JC	RENAME_OVER
+	; CK-DOS 5: clean up orphan VFAT 0x0F entries before overwriting 8.3 name
+	PUSH	DS
+	PUSH	ES
+	LDS	DI,[CURBUF]
+	LES	BP,[THISDPB]
+	invoke	VFAT_CLEANUP_ORPHAN_LFN
+	POP	ES
+	POP	DS
 	MOV	DI,BX
 	MOV	ES,WORD PTR [CURBUF+2]
 	MOV	SI,OFFSET DOSGROUP:NAME1    ; New Name

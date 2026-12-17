@@ -75,5 +75,7 @@ all:
 	$(make)
 	cd ..\keyb
 	$(make)
+	cd ..\cklfn
+	$(make)
 	cd ..
 

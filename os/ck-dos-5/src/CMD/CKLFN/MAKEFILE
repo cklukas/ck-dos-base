@@ -1,0 +1,11 @@
+#************************** makefile for cmd\cklfn ***************************
+
+all: cklfn.com
+
+cklfn.obj: cklfn.asm makefile
+	masm -Mx -t cklfn.asm,cklfn.obj;
+
+cklfn.com: cklfn.obj
+	link cklfn;
+	exe2bin cklfn.exe cklfn.com
+	del cklfn.exe

@@ -59,6 +59,9 @@ TRANCODE	SEGMENT PUBLIC byte
 ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
 	EXTRN	cerror:near
+	EXTRN	TLFN_CD:near
+	EXTRN	TLFN_MD:near
+	EXTRN	TLFN_RD:near
 
 	PUBLIC	$chdir
 	PUBLIC	$mkdir
@@ -96,6 +99,10 @@ break	$Chdir
 assume	ds:trangroup,es:trangroup
 
 $CHDIR:
+	call	TLFN_CD				; CK-DOS 5: clean-room LFN CD
+	jc	chdir_legacy
+	ret
+chdir_legacy:
 
 	mov	si,81H
 	mov	di,offset trangroup:parse_chdir ;AN000; Get adderss of PARSE_CHDIR
@@ -159,6 +166,10 @@ break	$Mkdir
 assume	ds:trangroup,es:trangroup
 
 $MKDIR:
+	call	TLFN_MD				; CK-DOS 5: clean-room LFN MD
+	jc	mkdir_legacy
+	ret
+mkdir_legacy:
 	CALL	SETRMMK
 	JC	MkDirErr
 	MOV	AH,MKDIR
@@ -252,6 +263,10 @@ break	$Rmdir
 assume	ds:trangroup,es:trangroup
 
 $RMDIR:
+	call	TLFN_RD				; CK-DOS 5: clean-room LFN RD
+	jc	rmdir_legacy
+	ret
+rmdir_legacy:
 	CALL	SETRMMK
 	JC	RmDirErr
 	JNZ	BADRDERR

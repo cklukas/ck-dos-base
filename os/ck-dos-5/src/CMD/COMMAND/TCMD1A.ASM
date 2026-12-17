@@ -73,6 +73,7 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 TRANSPACE	ENDS
 
 TRANCODE	SEGMENT PUBLIC BYTE
+	EXTRN	TLFN_DIR:NEAR
 
 ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
@@ -112,6 +113,10 @@ assume	ds:trangroup,es:trangroup
 ; ****************************************************************
 
 CATALOG:
+	call	TLFN_DIR			; CK-DOS 5: clean-room LFN DIR
+	jc	cat_legacy_dir
+	ret
+cat_legacy_dir:
 
 ;
 ; Set up DTA for dir search firsts

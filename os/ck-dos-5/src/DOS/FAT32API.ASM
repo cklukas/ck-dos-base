@@ -41,6 +41,10 @@ INCLUDE DEVSYM.INC
         i_need  FAT32_LOCK_FLAGS,BYTE
         i_need  FAT32_LOCK_LVL,BYTE
         i_need  FAT32_CLUS_HI,WORD
+        i_need  FAT32_VAL_HI,WORD
+        i_need  CKLFN_ACTIVE,BYTE
+        i_need  CKLFN_PKT_OFF,WORD
+        i_need  CKLFN_PKT_SEG,WORD
 
 ;==============================================================================
 ; FAT32_LOAD_FSINFO
@@ -472,8 +476,9 @@ f73_get_extdpb:
         TEST    ES:[DI.curdir_flags],curdir_isnet
         JNZ     f73_inv_drv
         EnterCrit critDisk
-        invoke  FATREAD_CDS             ; ES:BP -> DPB
+        invoke  FATREAD_CDS
         JC      f7302_err
+        LES     BP,[THISDPB]            ; ES:BP -> DPB
         ; Copy 003Dh + 61-byte DPB into User_ES:User_DI
         PUSH    ES
         PUSH    BP
@@ -550,8 +555,9 @@ f7303_inv_func:
 f7303_local:
 
         EnterCrit critDisk
-        invoke  FATREAD_CDS             ; ES:BP -> DPB
+        invoke  FATREAD_CDS
         JC      f7303_io_err_j
+        LES     BP,[THISDPB]            ; ES:BP -> DPB
 
         ; Compute 32-bit free clusters -> DX:AX
         CMP     ES:[BP.dpb_FAT_size],0
@@ -693,10 +699,11 @@ f73_set_dpb_fmt:
         JNZ     f7304_inv_drv
 
         EnterCrit critDisk
-        invoke  FATREAD_CDS             ; ES:BP -> DPB
+        invoke  FATREAD_CDS
         JNC     f7304_cds_ok
         JMP     f7304_io_err
 f7304_cds_ok:
+        LES     BP,[THISDPB]            ; ES:BP -> DPB
 
         ; Read user struct pointer into DS:SI temporarily
         PUSH    DS
@@ -808,10 +815,11 @@ f7305_bad_drv_j:
         JMP     f7305_bad_drv
 f7305_local:
         EnterCrit critDisk
-        invoke  FATREAD_CDS             ; ES:BP -> DPB
+        invoke  FATREAD_CDS
         JNC     f7305_cds_ok
         JMP     f7305_crit_err
 f7305_cds_ok:
+        LES     BP,[THISDPB]            ; ES:BP -> DPB
 
         POP     SI                      ; SI = flags
         TEST    SI,1                    ; write?
@@ -986,6 +994,522 @@ ik_not_found:
 ik_path_err:
         error   error_file_not_found
 EndProc IOCTL_FAT32_KERNEL
+
+;==============================================================================
+; VFAT_CLEANUP_ORPHAN_LFN
+; Clean-room 8.3 orphan-LFN cleanup invoked right before DELETE, RENAME, or
+; RMDIR overwrites/deletes an 8.3 directory entry when CKLFN_ACTIVE == 0.
+;
+; Input:  DS:BX -> 8.3 directory entry (not yet overwritten with 0E5h)
+;         DS:DI -> [CURBUF] header (sector data at DI + BUFINSIZ)
+;         ES:BP -> [THISDPB]
+;         SS    =  DOSGROUP
+; Output: Matching preceding VFAT 0x0F entries marked 0E5h and buffers marked
+;         dirty. Preserves AX, BX, CX, DX, SI, DI, DS, ES, BP.
+;==============================================================================
+        procedure VFAT_CLEANUP_ORPHAN_LFN,NEAR
+        ASSUME  DS:NOTHING, ES:NOTHING, SS:DOSGROUP
+
+        CMP     SS:[CKLFN_ACTIVE],0
+        JZ      vcol_go
+        return
+vcol_go:
+        CMP     BYTE PTR DS:[BX.dir_attr],0Fh
+        JNE     vcol_not_lfn
+        return
+vcol_not_lfn:
+        PUSH    AX
+        PUSH    BX
+        PUSH    CX
+        PUSH    DX
+        PUSH    SI
+        PUSH    DI
+        PUSH    DS
+        PUSH    ES
+        PUSH    BP
+
+        ; Compute VFAT 8.3 checksum of 11-byte name at DS:BX -> AL
+        XOR     AL,AL
+        MOV     CX,11
+        MOV     SI,BX
+vcol_ck:
+        ROR     AL,1
+        ADD     AL,BYTE PTR DS:[SI]
+        INC     SI
+        LOOP    vcol_ck
+        MOV     AH,AL                   ; AH = expected VFAT checksum
+
+        ; Record original sector & relative entry offset inside buffer
+        MOV     DX,WORD PTR DS:[DI.buf_sector]
+        MOV     CX,WORD PTR DS:[DI.buf_sector+2]
+        PUSH    CX                      ; [SP+6] orig_sec_hi
+        PUSH    DX                      ; [SP+4] orig_sec_lo
+        PUSH    WORD PTR SS:[HIGH_SECTOR] ; [SP+2] saved HIGH_SECTOR
+        XOR     CX,CX                   ; CX = stepped_back flag (0=same sec)
+        PUSH    CX                      ; [SP+0] stepped_back
+
+        MOV     DL,1                    ; DL = expected LFN sequence ordinal
+        MOV     SI,BX
+        LEA     BX,[DI.BUFINSIZ]        ; BX = start of 512-byte sector data
+
+vcol_walk:
+        SUB     SI,32
+        CMP     SI,BX
+        JB      vcol_need_prev
+        JMP     vcol_check_ent
+vcol_need_prev:
+
+        ; Hit start of current 512-byte sector before seeing 40h (last LFN)!
+        ; Step backward 1 sector if inside same fixed root or cluster (not clus sec 0)
+        MOV     AX,WORD PTR DS:[DI.buf_sector]
+        MOV     CX,WORD PTR DS:[DI.buf_sector+2]
+        CMP     ES:[BP.dpb_FAT_size],0
+        JZ      vcol_step_fat32
+        ; FAT12/16: check if inside fixed root dir (> dpb_dir_sector and < dpb_first_sector)
+        OR      CX,CX
+        JNZ     vcol_step_clus
+        CMP     AX,ES:[BP.dpb_first_sector]
+        JAE     vcol_step_clus
+        CMP     AX,ES:[BP.dpb_dir_sector]
+        JBE     vcol_done_j             ; at very first sector of root dir
+        DEC     AX
+        JMP     SHORT vcol_load_prev
+vcol_done_j:
+        JMP     vcol_done
+vcol_step_clus:
+        ; Subdir sector: check (sec - dpb_first_sector) & cluster_mask != 0
+        PUSH    AX
+        SUB     AX,ES:[BP.dpb_first_sector]
+        TEST    AL,ES:[BP.dpb_cluster_mask]
+        POP     AX
+        JZ      vcol_done_j             ; sector 0 of cluster -> stop safely
+        SUB     AX,1
+        SBB     CX,0
+        JMP     SHORT vcol_load_prev
+vcol_step_fat32:
+        ; FAT32: check (sec - dpb_x_first_sec) & cluster_mask != 0
+        PUSH    AX
+        SUB     AX,WORD PTR ES:[BP.dpb_x_first_sec]
+        TEST    AL,ES:[BP.dpb_cluster_mask]
+        POP     AX
+        JZ      vcol_done_j
+        SUB     AX,1
+        SBB     CX,0
+
+vcol_load_prev:
+        ; Switch to previous sector CX:AX via GETBUFFR
+        PUSH    AX                      ; save prev_sec_lo
+        PUSH    CX                      ; save prev_sec_hi
+        PUSH    DX                      ; save DL (expected_ord)
+        PUSH    AX                      ; dummy? no, pass DX=prev_lo, HIGH_SECTOR=prev_hi
+        POP     AX                      ; clean
+        MOV     SI,AX                   ; SI = prev_sec_lo
+        MOV     BX,AX                   ; BX = prev_sec_lo
+        PUSH    BP
+        MOV     BP,SP
+        MOV     WORD PTR [BP+8],1       ; mark stepped_back = 1 (BP+2=DX, +4=CX, +6=AX, +8=stepped_back)
+        POP     BP
+        PUSH    AX                      ; keep AH = checksum!
+        MOV     DX,BX                   ; DX = prev_sec_lo
+        Context DS
+        MOV     [HIGH_SECTOR],CX
+        MOV     [ALLOWED],allowed_FAIL + allowed_RETRY
+        XOR     AL,AL
+        invoke  GETBUFFR
+        POP     AX                      ; restore AH = checksum
+        POP     DX                      ; restore DL = expected_ord
+        POP     CX
+        POP     SI                      ; discard saved prev_sec_lo
+        JC      vcol_done
+        LDS     DI,SS:[CURBUF]
+        ASSUME  DS:NOTHING
+        OR      DS:[DI.buf_flags],buf_isDIR
+        LEA     BX,[DI.BUFINSIZ]
+        LEA     SI,[BX + 512 - 32]      ; last 32-byte entry of previous sector
+
+vcol_check_ent:
+        CMP     BYTE PTR DS:[SI + 11],0Fh
+        JNE     vcol_done
+        CMP     BYTE PTR DS:[SI + 12],0
+        JNE     vcol_done
+        CMP     WORD PTR DS:[SI + 26],0
+        JNE     vcol_done
+        CMP     BYTE PTR DS:[SI + 13],AH
+        JNE     vcol_done
+        MOV     DH,BYTE PTR DS:[SI]
+        MOV     AL,DH
+        AND     AL,3Fh
+        CMP     AL,DL
+        JNE     vcol_done
+
+        ; Valid matching VFAT LFN entry -> mark deleted (0E5h) & dirty buffer
+        MOV     BYTE PTR DS:[SI],0E5h
+        TEST    DS:[DI.buf_flags],buf_dirty
+        JNZ     vcol_already_dirty
+        PUSH    DS
+        PUSH    AX
+        Context DS
+        invoke  INC_DIRTY_COUNT
+        POP     AX
+        POP     DS
+        ASSUME  DS:NOTHING
+        OR      DS:[DI.buf_flags],buf_dirty
+vcol_already_dirty:
+        TEST    DH,40h                  ; was this the final (highest) LFN entry?
+        JNZ     vcol_done
+        INC     DL
+        CMP     DL,20
+        JA      vcol_done
+        JMP     vcol_walk
+
+vcol_done:
+        POP     CX                      ; stepped_back flag
+        POP     BX                      ; saved HIGH_SECTOR
+        POP     DX                      ; orig_sec_lo
+        POP     AX                      ; orig_sec_hi
+        OR      CX,CX
+        JZ      vcol_restore_hsec
+        ; Reload original directory sector so [CURBUF] points back to it
+        Context DS
+        MOV     [HIGH_SECTOR],AX
+        MOV     [ALLOWED],allowed_FAIL + allowed_RETRY
+        XOR     AL,AL
+        invoke  GETBUFFR
+vcol_restore_hsec:
+        MOV     SS:[HIGH_SECTOR],BX
+
+        POP     BP
+        POP     ES
+        POP     DS
+        POP     DI
+        POP     SI
+        POP     DX
+        POP     CX
+        POP     BX
+        POP     AX
+        return
+EndProc VFAT_CLEANUP_ORPHAN_LFN
+
+;==============================================================================
+; CKLFN_KERNEL_DISPATCH
+; Clean-room INT 2Fh AH=CEh BX=434Bh ('CK') cached directory/FAT/alloc service
+; for CKLFN.COM. Runs on DSKSTACK with SS = DS = DOSGROUP, INDOS == 1.
+;
+; Input:  AL = subfunction:
+;           01h = Cached dir sector read  (12B pkt: drv,0,sec_lo,sec_hi,off,seg)
+;           02h = Cached dir sector write (12B pkt: drv,0,sec_lo,sec_hi,off,seg)
+;           03h = Alloc & zero dir clus   (12B pkt: drv,0,prev_lo,prev_hi -> new_lo,new_hi)
+;           05h = Read next FAT cluster   (12B pkt: drv,0,clus_lo,clus_hi -> next_lo,next_hi,eoc)
+;           06h = Get drive dir geometry  (16B pkt: drv -> geom)
+;         [CKLFN_PKT_SEG]:[CKLFN_PKT_OFF] -> caller packet
+; Output: CF=0, AX=0 on success; CF=1, AX=DOS error code on failure.
+;==============================================================================
+        procedure CKLFN_KERNEL_DISPATCH,NEAR
+        DOSAssume CS,<DS>,"CKLFN_Dispatch"
+        ASSUME  ES:NOTHING
+
+        ; Read drive number (byte 0) from caller packet
+        MOV     ES,[CKLFN_PKT_SEG]
+        MOV     SI,[CKLFN_PKT_OFF]
+        MOV     DL,BYTE PTR ES:[SI]     ; 1-based drive (0 = default)
+        PUSH    AX                      ; save subfunction AL
+
+        MOV     AL,DL
+        invoke  GETTHISDRV
+        JC      ckl_bad_drv_pop
+        LES     DI,[THISCDS]
+        TEST    ES:[DI.curdir_flags],curdir_isnet
+        JNZ     ckl_bad_drv_pop
+
+        EnterCrit critDisk
+        invoke  FATREAD_CDS
+        JNC     ckl_cds_ok
+        LeaveCrit critDisk
+ckl_bad_drv_pop:
+        POP     AX
+        MOV     AX,error_invalid_drive
+        STC
+        return
+
+ckl_cds_ok:
+        LES     BP,[THISDPB]            ; ES:BP -> DPB
+        POP     AX
+        CMP     AL,01h
+        JE      ckl_read_sec
+        CMP     AL,02h
+        JE      ckl_write_sec
+        CMP     AL,03h
+        JE      ckl_alloc_clus_j
+        CMP     AL,05h
+        JE      ckl_next_clus_j
+        CMP     AL,06h
+        JE      ckl_get_geom_j
+        LeaveCrit critDisk
+        MOV     AX,error_invalid_function
+        STC
+        return
+ckl_alloc_clus_j:
+        JMP     ckl_alloc_clus
+ckl_next_clus_j:
+        JMP     ckl_next_clus
+ckl_get_geom_j:
+        JMP     ckl_get_geom
+
+;--- Subfunc 01h: Cached Dir Sector Read ---
+ckl_read_sec:
+        PUSH    ES
+        MOV     ES,[CKLFN_PKT_SEG]
+        MOV     SI,[CKLFN_PKT_OFF]
+        MOV     DX,WORD PTR ES:[SI+2]   ; sec_lo
+        MOV     AX,WORD PTR ES:[SI+4]   ; sec_hi
+        MOV     DI,WORD PTR ES:[SI+6]   ; buf_off
+        MOV     CX,WORD PTR ES:[SI+8]   ; buf_seg
+        POP     ES                      ; ES:BP -> DPB
+        PUSH    CX                      ; save buf_seg
+        PUSH    DI                      ; save buf_off
+        MOV     [HIGH_SECTOR],AX
+        MOV     [ALLOWED],allowed_FAIL + allowed_RETRY
+        XOR     AL,AL                   ; pre-read
+        invoke  GETBUFFR
+        POP     DI                      ; buf_off
+        POP     AX                      ; buf_seg
+        JC      ckl_io_err_j
+        ; Copy 512 bytes from [CURBUF + BUFINSIZ] -> AX:DI
+        PUSH    DS
+        MOV     ES,AX
+        LDS     SI,[CURBUF]
+        ASSUME  DS:NOTHING
+        OR      DS:[SI.buf_flags],buf_isDIR
+        ADD     SI,BUFINSIZ
+        MOV     CX,256
+        CLD
+        REP     MOVSW
+        POP     DS
+        DOSAssume CS,<DS>,"CKLFN_RdDone"
+        JMP     ckl_ret_ok
+ckl_io_err_j:
+        JMP     ckl_io_err
+
+;--- Subfunc 02h: Cached Dir Sector Write (dirty-marked in BUFFERS=) ---
+ckl_write_sec:
+        PUSH    ES
+        MOV     ES,[CKLFN_PKT_SEG]
+        MOV     SI,[CKLFN_PKT_OFF]
+        MOV     DX,WORD PTR ES:[SI+2]   ; sec_lo
+        MOV     AX,WORD PTR ES:[SI+4]   ; sec_hi
+        MOV     BX,WORD PTR ES:[SI+6]   ; buf_off
+        MOV     CX,WORD PTR ES:[SI+8]   ; buf_seg
+        POP     ES                      ; ES:BP -> DPB
+        PUSH    CX                      ; save buf_seg
+        PUSH    BX                      ; save buf_off
+        MOV     [HIGH_SECTOR],AX
+        MOV     [ALLOWED],allowed_FAIL + allowed_RETRY
+        XOR     AL,AL                   ; read/locate buffer
+        invoke  GETBUFFR
+        POP     SI                      ; buf_off
+        POP     AX                      ; buf_seg
+        JC      ckl_io_err_j
+        ; Mark buffer dirty if not already dirty
+        LES     DI,[CURBUF]
+        OR      ES:[DI.buf_flags],buf_isDIR
+        TEST    ES:[DI.buf_flags],buf_dirty
+        JNZ     ckl_wr_dirty_ok
+        PUSH    AX
+        PUSH    SI
+        invoke  INC_DIRTY_COUNT
+        POP     SI
+        POP     AX
+        LES     DI,[CURBUF]
+        OR      ES:[DI.buf_flags],buf_dirty
+ckl_wr_dirty_ok:
+        ; Copy 512 bytes from AX:SI -> ES:[DI + BUFINSIZ]
+        ADD     DI,BUFINSIZ
+        PUSH    DS
+        MOV     DS,AX
+        ASSUME  DS:NOTHING
+        MOV     CX,256
+        CLD
+        REP     MOVSW
+        POP     DS
+        DOSAssume CS,<DS>,"CKLFN_WrDone"
+        MOV     [CURSC_DRIVE],-1        ; invalidate secondary cache
+        JMP     ckl_ret_ok
+
+;--- Subfunc 03h: Allocate & Zero 1 New Directory Cluster ---
+ckl_alloc_clus:
+        PUSH    ES
+        MOV     ES,[CKLFN_PKT_SEG]
+        MOV     SI,[CKLFN_PKT_OFF]
+        MOV     BX,WORD PTR ES:[SI+2]   ; prev_clus_lo
+        MOV     AX,WORD PTR ES:[SI+4]   ; prev_clus_hi
+        POP     ES                      ; ES:BP -> DPB
+        MOV     [FAT32_CLUS_HI],AX
+        MOV     CX,1                    ; allocate 1 cluster
+        invoke  ALLOCATE                ; BX = new_clus_lo, [FAT32_CLUS_HI] = new_hi
+        JNC     ckl_alloc_ok
+        JMP     ckl_disk_full
+ckl_alloc_ok:
+        ; Zero all SecPerClus sectors of newly allocated cluster in BUFFERS=
+        MOV     DX,BX                   ; new_clus_lo
+        XOR     AX,AX
+        CMP     ES:[BP.dpb_FAT_size],0
+        JNZ     ckl_ac_hi_ok
+        MOV     AX,[FAT32_CLUS_HI]
+ckl_ac_hi_ok:
+        PUSH    AX                      ; save new_clus_hi
+        PUSH    DX                      ; save new_clus_lo
+        MOV     [FAT32_CLUS_HI],AX
+        XOR     BL,BL                   ; sector-within-cluster = 0
+        invoke  FIGREC                  ; HIGH_SECTOR:DX = first sector of cluster
+        XOR     CH,CH
+        MOV     CL,ES:[BP.dpb_cluster_mask]
+        INC     CX                      ; CX = SecPerClus
+ckl_zero_lp:
+        PUSH    CX
+        PUSH    DX
+        PUSH    [HIGH_SECTOR]
+        MOV     [ALLOWED],allowed_FAIL + allowed_RETRY
+        MOV     AL,1                    ; no pre-read (overwriting full sector)
+        invoke  GETBUFFR
+        JC      ckl_zero_err
+        PUSH    ES
+        LES     DI,[CURBUF]
+        OR      ES:[DI.buf_flags],buf_isDIR
+        TEST    ES:[DI.buf_flags],buf_dirty
+        JNZ     ckl_z_dirty_ok
+        invoke  INC_DIRTY_COUNT
+        LES     DI,[CURBUF]
+        OR      ES:[DI.buf_flags],buf_dirty
+ckl_z_dirty_ok:
+        ADD     DI,BUFINSIZ
+        XOR     AX,AX
+        MOV     CX,256
+        CLD
+        REP     STOSW
+        POP     ES
+        POP     [HIGH_SECTOR]
+        POP     DX
+        POP     CX
+        ADD     DX,1
+        ADC     [HIGH_SECTOR],0
+        LOOP    ckl_zero_lp
+
+        ; Flush FSInfo on FAT32 so free count stays synchronized
+        CMP     ES:[BP.dpb_FAT_size],0
+        JNZ     ckl_ac_store
+        CALL    FAT32_FLUSH_FSINFO
+ckl_ac_store:
+        MOV     [CURSC_DRIVE],-1
+        POP     DX                      ; new_clus_lo
+        POP     AX                      ; new_clus_hi
+        MOV     ES,[CKLFN_PKT_SEG]
+        MOV     SI,[CKLFN_PKT_OFF]
+        MOV     WORD PTR ES:[SI+6],DX
+        MOV     WORD PTR ES:[SI+8],AX
+        JMP     ckl_ret_ok
+
+ckl_zero_err:
+        ADD     SP,10                   ; pop HIGH_SECTOR, DX, CX, new_lo, new_hi
+        JMP     ckl_io_err
+
+ckl_disk_full:
+        LeaveCrit critDisk
+        MOV     AX,error_cannot_make
+        STC
+        return
+
+;--- Subfunc 05h: Read Next FAT Cluster (FAT12/16/32 via UNPACK + IsEof) ---
+ckl_next_clus:
+        PUSH    ES
+        MOV     ES,[CKLFN_PKT_SEG]
+        MOV     SI,[CKLFN_PKT_OFF]
+        MOV     BX,WORD PTR ES:[SI+2]   ; clus_lo
+        MOV     AX,WORD PTR ES:[SI+4]   ; clus_hi
+        POP     ES                      ; ES:BP -> DPB
+        MOV     [FAT32_CLUS_HI],AX
+        invoke  UNPACK                  ; DI = next_lo, [FAT32_VAL_HI] = next_hi
+        JNC     ckl_nc_upk_ok
+        JMP     ckl_io_err
+ckl_nc_upk_ok:
+        XOR     AX,AX
+        CMP     ES:[BP.dpb_FAT_size],0
+        JNZ     ckl_nc_hi_ok
+        MOV     AX,[FAT32_VAL_HI]
+ckl_nc_hi_ok:
+        MOV     [FAT32_CLUS_HI],AX      ; IsEof checks FAT32_CLUS_HI:BX!
+        MOV     BX,DI
+        invoke  IsEof                   ; JAE (CF=0) => EOC
+        MOV     CX,0
+        JB      ckl_nc_not_eoc
+        MOV     CX,1
+ckl_nc_not_eoc:
+        MOV     ES,[CKLFN_PKT_SEG]
+        MOV     SI,[CKLFN_PKT_OFF]
+        MOV     WORD PTR ES:[SI+6],DI   ; next_lo
+        MOV     WORD PTR ES:[SI+8],AX   ; next_hi
+        MOV     WORD PTR ES:[SI+10],CX  ; is_eoc (0 or 1)
+        JMP     ckl_ret_ok
+
+;--- Subfunc 06h: Get Drive Dir Geometry (16B output into caller packet) ---
+ckl_get_geom:
+        ; Caller ES:SI buffer receives 16 bytes:
+        ; +00 is_fat32(DB), +01 spc(DB), +02 cshift(DB), +03 drv0(DB)
+        ; +04 first_sec_lo, +06 first_sec_hi, +08 dir_sec, +0A root_ent
+        ; +0C root_clus_lo, +0E root_clus_hi
+        PUSH    DS
+        PUSH    ES
+        POP     DS                      ; DS:BP -> DPB
+        ASSUME  DS:NOTHING
+        MOV     ES,SS:[CKLFN_PKT_SEG]
+        MOV     DI,SS:[CKLFN_PKT_OFF]
+        MOV     AL,DS:[BP.dpb_cluster_mask]
+        INC     AL
+        MOV     BYTE PTR ES:[DI+1],AL
+        MOV     AL,DS:[BP.dpb_cluster_shift]
+        MOV     BYTE PTR ES:[DI+2],AL
+        MOV     AL,DS:[BP.dpb_drive]
+        MOV     BYTE PTR ES:[DI+3],AL
+        CMP     DS:[BP.dpb_FAT_size],0
+        JZ      ckl_gg_32
+        MOV     BYTE PTR ES:[DI+0],0    ; FAT12/16
+        MOV     AX,DS:[BP.dpb_first_sector]
+        MOV     WORD PTR ES:[DI+4],AX
+        MOV     WORD PTR ES:[DI+6],0
+        MOV     AX,DS:[BP.dpb_dir_sector]
+        MOV     WORD PTR ES:[DI+8],AX
+        MOV     AX,DS:[BP.dpb_root_entries]
+        MOV     WORD PTR ES:[DI+10],AX
+        MOV     WORD PTR ES:[DI+12],0
+        MOV     WORD PTR ES:[DI+14],0
+        JMP     SHORT ckl_gg_done
+ckl_gg_32:
+        MOV     BYTE PTR ES:[DI+0],1    ; FAT32
+        MOV     AX,WORD PTR DS:[BP.dpb_x_first_sec]
+        MOV     WORD PTR ES:[DI+4],AX
+        MOV     AX,WORD PTR DS:[BP.dpb_x_first_sec+2]
+        MOV     WORD PTR ES:[DI+6],AX
+        MOV     WORD PTR ES:[DI+8],0
+        MOV     WORD PTR ES:[DI+10],0
+        MOV     AX,WORD PTR DS:[BP.dpb_x_root_clus]
+        MOV     WORD PTR ES:[DI+12],AX
+        MOV     AX,WORD PTR DS:[BP.dpb_x_root_clus+2]
+        MOV     WORD PTR ES:[DI+14],AX
+ckl_gg_done:
+        POP     DS
+        DOSAssume CS,<DS>,"CKLFN_GeomDone"
+
+ckl_ret_ok:
+        LeaveCrit critDisk
+        XOR     AX,AX
+        CLC
+        return
+
+ckl_io_err:
+        LeaveCrit critDisk
+        MOV     AX,error_read_fault
+        STC
+        return
+EndProc CKLFN_KERNEL_DISPATCH
 
 CODE    ENDS
         END

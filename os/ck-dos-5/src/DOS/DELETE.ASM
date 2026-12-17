@@ -257,6 +257,11 @@ DEL_SHARE_OK:
 	invoke	INC_DIRTY_COUNT 	  ;LB.					;AN000;
 	OR	[DI.buf_flags],buf_dirty
 yesdirty:
+	; CK-DOS 5: clean up preceding VFAT 0x0F orphan LFN entries when CKLFN inactive
+	CMP	AH,0E5H
+	JNE	del_no_lfn_clean
+	invoke	VFAT_CLEANUP_ORPHAN_LFN
+del_no_lfn_clean:
 	MOV	[BX],AH 		; Put in E5H or 0
 	; CK-DOS 5: extract dir_first_hi (+14h) on FAT32
 	XOR	AX,AX

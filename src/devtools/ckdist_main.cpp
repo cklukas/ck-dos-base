@@ -1677,6 +1677,7 @@ void build_os_media_set(const fs::path& stage,
         d1_cmds.insert("EXPAND.EXE");
         d1_cmds.insert("HIMEM.SYS");
         d1_cmds.insert("EMM386.EXE");
+        d1_cmds.insert("CKLFN.COM");
     }
     std::set<std::string> d1_devs = {
         "ANSI.SYS", "COUNTRY.SYS", "DISPLAY.SYS", "DRIVER.SYS",
@@ -2240,6 +2241,10 @@ void stage_vm_boot_dir(const fs::path& stage,
         }
         fs::copy_file(emm386_exe, boot_out / "EMM386.EXE", fs::copy_options::overwrite_existing);
         fs::copy_file(emm386_exe, boot_out / "DOS" / "EMM386.EXE", fs::copy_options::overwrite_existing);
+        const fs::path msboot32 = find_ci(stage / "BOOT", "MSBOOT32.BIN");
+        if (fs::is_regular_file(msboot32)) {
+            fs::copy_file(msboot32, boot_out / "MSBOOT32.BIN", fs::copy_options::overwrite_existing);
+        }
         write_text_file(boot_out / "CONFIG.SYS",
                         "FILES=30\r\nBUFFERS=20\r\nDEVICE=\\DOS\\HIMEM.SYS\r\nDOS=HIGH,UMB\r\n");
         write_text_file(boot_out / "AUTOEXEC.BAT",

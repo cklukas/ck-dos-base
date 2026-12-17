@@ -135,6 +135,7 @@ TRANCODE	SEGMENT PUBLIC BYTE
 	EXTRN	CERROR:NEAR
 	EXTRN	COPERR:NEAR
 	EXTRN	TCOMMAND:NEAR
+	EXTRN	TLFN_COPY:NEAR
 
 	PUBLIC	COPY
 
@@ -143,6 +144,10 @@ ASSUME	CS:TRANGROUP,DS:TRANGROUP,ES:TRANGROUP,SS:NOTHING
 assume	ds:trangroup,es:trangroup
 
 COPY:
+	call	TLFN_COPY			; CK-DOS 5: clean-room LFN COPY
+	jc	copy_legacy
+	ret
+copy_legacy:
 ; First order of buisness is to find out about the destination
 ;
 ; initialize all internal variables

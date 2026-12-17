@@ -765,6 +765,12 @@ WIN386_INSTANCE LABEL WORD
         I_am    FAT32_LOCK_FLAGS,26
         I_am    FAT32_LOCK_LVL,26
         I_am    CKLFN_ACTIVE,BYTE,<0>
+        I_am    CKLFN_SAVE_SS,WORD,<0>
+        I_am    CKLFN_SAVE_SP,WORD,<0>
+        I_am    CKLFN_PKT_OFF,WORD,<0>
+        I_am    CKLFN_PKT_SEG,WORD,<0>
+        I_am    CKLFN_RET_AX,WORD,<0>
+        I_am    CKLFN_RET_CF,BYTE,<0>
         I_am    WIN386_CRIT_SAVE,BYTE,<0>       ; critical section opcode to restore
 
 TABLE   ENDS

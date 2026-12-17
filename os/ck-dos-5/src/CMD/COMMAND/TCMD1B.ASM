@@ -63,6 +63,9 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 TRANSPACE	ENDS
 
 TRANCODE	SEGMENT PUBLIC BYTE
+	EXTRN	TLFN_DEL:NEAR
+	EXTRN	TLFN_REN:NEAR
+	EXTRN	TLFN_TYPE:NEAR
 
 ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
@@ -128,6 +131,10 @@ PAUSE:
 assume	ds:trangroup,es:trangroup
 
 ERASE:
+	call	TLFN_DEL			; CK-DOS 5: clean-room LFN DEL
+	jc	erase_legacy
+	ret
+erase_legacy:
 	mov	si,81H				;AC000; get command line
 	mov	comsw,0 			;AN000; clear switch indicator
 	mov	di,offset trangroup:parse_erase ;AN000; Get adderss of PARSE_erase
@@ -220,6 +227,10 @@ errj2:						;AC022; exit jump
 assume	ds:trangroup,es:trangroup
 
 CRENAME:
+	call	TLFN_REN			; CK-DOS 5: clean-room LFN REN
+	jc	crename_legacy
+	ret
+crename_legacy:
 
 	mov	si,81H				;AC000; Point to command line
 	mov	di,offset trangroup:parse_rename;AN000; Get adderss of PARSE_RENAME
@@ -354,6 +365,10 @@ ret56:	ret
 assume	ds:trangroup,es:trangroup
 
 TYPEFIL:
+	call	TLFN_TYPE			; CK-DOS 5: clean-room LFN TYPE
+	jc	typefil_legacy
+	ret
+typefil_legacy:
 	mov	si,81H
 	mov	di,offset trangroup:parse_mrdir ;AN000; Get adderss of PARSE_MRDIR
 	xor	cx,cx				;AN000; clear cx,dx
