@@ -16,15 +16,14 @@ DEBUG = 0				; NEED TO SET IT TO WHAT IT IS IN DOSSYM.INC
 	INCLUDE comseg.asm
 	INCLUDE comequ.asm
 	include resmsg.equ		;AN000;
+	INCLUDE SYSMSG.INC
 .list
 .cref
 
 
-Tokenized   =	FALSE
 
 DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	abort_char:byte
-	EXTRN	badfat_block:byte	;AC000;
 	EXTRN	badfat_subst:byte	;AC000;
 	EXTRN	Batch_Abort:byte
 	EXTRN	CDEVAT:BYTE
@@ -34,16 +33,15 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	crit_msg_off:word	;AC000;
 	EXTRN	crit_msg_seg:word	;AC000;
 	EXTRN	dbcs_vector_addr:dword	;AN000;
-	EXTRN	devemes_block:byte	;AC000;
 	EXTRN	devemes_subst:byte	;AC000;
 	EXTRN	DEVENAM:BYTE
-	EXTRN	deve_op_off:word	;AC000;
-	EXTRN	disp_class:byte 	;AC000;
 	EXTRN	DRVLET:BYTE
-	EXTRN	drvnum_block:byte	;AC000;
-	EXTRN	drvnum_op_off:word	;AC000;
 	EXTRN	drvnum_subst:byte	;AC000;
-	EXTRN	err15mes_block:byte	;AC000;
+	EXTRN	drvnum_op_off:word	;AC000;
+	EXTRN	deve_op_off:word	;AC000;
+	EXTRN	critical_msg_start:byte
+	EXTRN	resmsg_class:byte
+	EXTRN	msg_buf:byte
 	EXTRN	err15mes_subst:byte	;AC000;
 	EXTRN	ERRCD_24:WORD
 	EXTRN	ErrType:BYTE
@@ -56,7 +54,6 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	LOADING:BYTE
 ;AD054; EXTRN	MESBAS:BYTE
 	EXTRN	no_char:byte
-	EXTRN	number_subst:byte	;AC000;
 	EXTRN	olderrno:word
 	EXTRN	PARENT:WORD
 ;AD060; EXTRN	pars_msg_off:word	;AC000;
@@ -69,10 +66,6 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	VolName:BYTE
 	EXTRN	yes_char:byte
 
-	IF	Tokenized
-	EXTRN	IOTYP:BYTE
-	EXTRN	MESADD:BYTE
-	ENDIF
 
 DATARES ENDS
 
@@ -87,6 +80,7 @@ CODERES SEGMENT PUBLIC BYTE
 	PUBLIC	ITESTKANJ		;AN000;
 	PUBLIC	RESET_MSG_POINTERS	;AC000;
 	PUBLIC	RPRINT
+	PUBLIC	READ_DISK_PROC
 
 ASSUME	CS:RESGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
@@ -122,30 +116,32 @@ ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
 	;	INTERCEPT INTERRUPT 24H.
 	; ******************************************************
 	STI
-	PUSH	DS
+	POP	DS				; resident segment; the user's DS
+						;  stays on the stack
 	PUSH	ES
 	PUSH	SI				;AN000; save si
 	PUSH	CX
 	PUSH	DI
 	PUSH	CX
 	PUSH	AX
+	PUSH	DS
+	POP	ES
+ASSUME	ES:RESGROUP
 	MOV	DS,BP
 	MOV	AX,[SI.SDEVATT]
-	MOV	[CDEVAT],AH
-	PUSH	CS
-	POP	ES
+	MOV	ES:[CDEVAT],AH
 	MOV	DI,OFFSET RESGROUP:DEVENAM
 	MOV	CX,8
 	ADD	SI,SDEVNAME			; Suck up device name (even on Block)
 	REP	MOVSB
+	PUSH	ES
+	POP	DS				; Set up local data segment
+ASSUME	DS:RESGROUP,ES:NOTHING
 	POP	AX
 	POP	CX
 	POP	DI				; Stack just contains DS and ES
 						;     at this point
 	INVOKE	SAVHAND
-	PUSH	CS
-	POP	DS				; Set up local data segment
-ASSUME	DS:RESGROUP
 
 	PUSH	DX
 	CALL	CRLF
@@ -167,12 +163,6 @@ NOHARDE:
 	MOV	SI,MWRITE			;AC000;
 
 SAVMES:
-	IF	Tokenized
-	LODSW
-	MOV	WORD PTR [IOTYP],AX
-	LODSW
-	MOV	WORD PTR [IOTYP+2],AX
-	ENDIF
 
 	mov	olderrno,di			; keep code in a safe place
 	PUSH	ES				;AN000;
@@ -190,8 +180,8 @@ SAVMES:
 	POP	SI
 	POP	BP
 	POP	DS
-	mov	word ptr cs:[RemMsg],di 	;AC000; save pointer to remote message
-	mov	word ptr cs:[RemMsg+2],es	;AC000;    (only used on code 15)
+	mov	word ptr [RemMsg],di		;AC000; save pointer to remote message
+	mov	word ptr [RemMsg+2],es		;AC000;    (only used on code 15)
 	pop	ES				;AN000;
 	XOR	AH,AH
 	mov	di,ax				; REAL error code to DI
@@ -264,16 +254,10 @@ GotStyle:
 	xor	al,al				;  the high byte on for rprint
 	repnz	scasb
 
-	IF	Tokenized
-	or	byte ptr [di-2],80h
-	call	rprint				; Print the message
-	and	byte ptr [di-2], NOT 80h	; Restore msg to original condition
-	ELSE
 	mov	byte ptr [di-1],'$'
 	MOV	AH,Std_con_string_output	;AC000; Print the message
 	INT	21h				;AN000;
 	mov	byte ptr [di-1],0		; Restore msg to original condition
-	ENDIF
 
 	pop	ds				; Clean up and continue processing
 	jmp	short CheckErrType
@@ -288,8 +272,7 @@ NormalError:
 ;AD054; MOV	DI,WORD PTR [DI+MESBAS] 	; Get pointer to error message
 	add	DI,error_write_protect		;AN054;
 	XCHG	DI,DX				; May need DX later
-	MOV	DISP_CLASS,EXT_CRLF_CLASS	;AN054; printing extended error class
-	CALL	RPRINT				; Print error type
+	CALL	RPRINT_CRIT			; Print error type
 
 CheckErrType:
 	cmp	ErrType,0			; Check error style...
@@ -298,19 +281,18 @@ CheckErrType:
 	jmp	short ASK
 
 ContOld:
-	IF	NOT Tokenized
+	PUSH	DI
 	MOV	AX,SI				;AN000; get reading/writing for message
-	MOV	DH,UTIL_MSG_CLASS		;AN000; this is a utility message
-	CALL	SYSGETMSG			;AN000; get the message
-	ENDIF
+	MOV	DI,OFFSET RESGROUP:RESMSG_CLASS
+	CALL	FIND_MSG			;AN000; get the message
+	MOV	SI,DI
+	POP	DI
 
 	TEST	[CDEVAT],DEVTYP SHR 8
 	JZ	BLKERR
 	MOV	DX,DEVEMES			;AC000; get message number for device message
 	MOV	DEVE_OP_OFF,SI			;AN000; put address of read/write in subst block
-	MOV	AL,DEVEMES_SUBST		;AN000; get number of substitutions
-	MOV	NUMBER_SUBST,AL 		;AN000;
-	MOV	SI,OFFSET RESGROUP:DEVEMES_BLOCK;AN000; get address of subst block
+	MOV	SI,OFFSET RESGROUP:DEVEMES_SUBST;AN000; get address of subst block
 
 	CALL	RPRINT				;AC000; print the message
 	JMP	SHORT ASK			; Don't ralph on COMMAND
@@ -318,9 +300,7 @@ ContOld:
 BLKERR:
 	MOV	DX,DRVNUM			;AN000; get drive message number
 	MOV	DRVNUM_OP_OFF,SI		;AN000; put address of read/write in subst block
-	MOV	AL,DRVNUM_SUBST 		;AN000; get number of substitutions
-	MOV	NUMBER_SUBST,AL 		;AN000;
-	MOV	SI,OFFSET RESGROUP:DRVNUM_BLOCK ;AN000; get address of subst block
+	MOV	SI,OFFSET RESGROUP:DRVNUM_SUBST ;AN000; get address of subst block
 	CALL	RPRINT
 	CMP	[LOADING],0
 	JZ	ASK
@@ -346,9 +326,7 @@ assume	ds:nothing
 	POP	CX
 assume	ds:resgroup
 	mov	dx,Err15Mes			;AC000; get message number
-	MOV	AL,ERR15MES_SUBST		;AN000; get number of substitutions
-	MOV	NUMBER_SUBST,AL 		;AN000;
-	MOV	SI,OFFSET RESGROUP:ERR15MES_BLOCK ;AN000; get address of subst block
+	MOV	SI,OFFSET RESGROUP:ERR15MES_SUBST ;AN000; get address of subst block
 	CALL	RPRINT
 
 ; PRINT OUT ABORT, RETRY, IGNORE, FAIL MESSAGE.  ONLY PRINT OUT OPTIONS
@@ -487,119 +465,266 @@ RESTHD:
 
 FATERR:
 	MOV	DX,BADFAT			;AC000;
-	MOV	AL,BADFAT_SUBST 		;AN000; get number of substitutions
-	MOV	NUMBER_SUBST,AL 		;AN000;
-	MOV	SI,OFFSET RESGROUP:BADFAT_BLOCK ;AN000; get address of subst block
+	MOV	SI,OFFSET RESGROUP:BADFAT_SUBST ;AN000; get address of subst block
 	CALL	RPRINT
 
-	IF	Tokenized
-	MOV	DX,OFFSET RESGROUP:ERRMES
-	CALL	RPRINT
-	ENDIF
 
 	MOV	AL,2				; Abort
 	JMP	RESTHD
 
-;*********************************************
-; Print routines for Tokenized resident messages
-
 ASSUME DS:RESGROUP,SS:RESGROUP
+
+;
+; Resident message output.  The messages are the class tables of the
+; message services (SYSMSG.INC); INIT uses the full services, the resident
+; only needs to find a message by number and print it with DOS function 2,
+; substituting %1..%9 from a list of SUBST entries (RDATA.ASM).
+;
+; CRLF		print a CR LF
+; RPRINT	print utility message DX, substitutions at DS:SI
+; RPRINT_CRIT	print critical error message DX (19-39)
+; All registers are preserved.
+;
+MSG_CLASS	STRUC			; the class header ($M_CLASS_ID)
+		DB	?
+MSG_CLASS_VER	DW	?		; EXPECTED_VERSION
+MSG_CLASS_COUNT DB	?		; messages in the class
+MSG_CLASS	ENDS
+MSG_CLASS_SZ	EQU	SIZE MSG_CLASS
+
+MSG_ID		STRUC			; one message header ($M_ID)
+MSG_ID_NUM	DW	?
+MSG_ID_TXT	DW	?		; length and text, relative to the header
+MSG_ID		ENDS
+MSG_ID_SZ	EQU	SIZE MSG_ID
 
 CRLF:
 	MOV	DX,NEWLIN			;AC000;
-
-;
-; RPRINT prints out a message on the user's console.  We clear carry before
-; each system call.  We do this so that the ^C checker may change things so
-; that carry is set.  If we detect a system call that returns with carry set,
-; we merely return.
-;
-;   Inputs:	DX has the message number as an offset from DS.
-;   Outputs:	Carry clear: no carries detected in the system calls
-;		Carry set: at least one system call returned with carry set
-;   Registers modified: none
-;
-
 RPRINT:
-
-;
-; If we are not tokenized, the message consists of a $-terminated string.
-; Use CPM io to output it.
-;
-
-if NOT tokenized
+	PUSH	DI
+	MOV	DI,OFFSET RESGROUP:RESMSG_CLASS
+	JMP	SHORT PRINT_MSG
+RPRINT_CRIT:
+	PUSH	DI
+	MOV	DI,OFFSET RESGROUP:CRITICAL_MSG_START
+PRINT_MSG:
 	PUSH	AX
-	PUSH	BX				;AC000; save BX register
-	PUSH	CX				;AC000; save CX register
-	PUSH	DX				;AC000; save DX register
-	MOV	AX,DX				;AC000; get message number
-	MOV	DH,DISP_CLASS			;AC000; get display class
-	MOV	DL,NO_CONT_FLAG 		;AN000; set control flags off
-	MOV	BX,NO_HANDLE_OUT		;AC000; set message handler to use function 1-12
-	XOR	CH,CH				;AC000; clear upper part of cx
-	MOV	CL,NUMBER_SUBST 		;AC000; set number of substitutions
-	CALL	SYSDISPMSG			;AC000; display the message
-	MOV	DISP_CLASS,UTIL_MSG_CLASS	;AC000; reset display class
-	MOV	NUMBER_SUBST,NO_SUBST		;AC000; reset number of substitutions
-	POP	DX				;AC000; restore registers
-	POP	CX				;AC000;
-	POP	BX				;AC000;
+	PUSH	BX
+	PUSH	CX
+	PUSH	DX
+	MOV	AX,DX
+	CALL	FIND_MSG
+	JC	PRINT_DONE
+	JCXZ	PRINT_DONE
+PRINT_NEXT:
+	MOV	AL,[DI]
+	INC	DI
+	CMP	AL,'%'
+	JNZ	PRINT_CHAR
+	CMP	CX,1				; %n?
+	JZ	PRINT_CHAR
+	MOV	BL,[DI]
+	SUB	BL,'1'
+	CMP	BL,9
+	JAE	PRINT_CHAR
+	INC	DI
+	DEC	CX
+	CALL	PUT_SUBST
+	JMP	SHORT PRINT_LOOP
+PRINT_CHAR:
+	CALL	PUT_CHAR
+PRINT_LOOP:
+	LOOP	PRINT_NEXT
+PRINT_DONE:
+	POP	DX
+	POP	CX
+	POP	BX
 	POP	AX
-
+	POP	DI
 	return
-endif
 
 ;
-; If we are tokenized, output character-by-character.  If there is a digit in
-; the output, look up that substring in the tokenization table.  Use the high
-; bit to determine the end-of-string.
+; Find message AX in the class table at DS:DI.  Returns DS:DI pointing at
+; its text, CX its length, or carry set if the class does not have it.
 ;
+FIND_MSG:
+	MOV	CL,[DI].MSG_CLASS_COUNT
+	XOR	CH,CH
+	ADD	DI,MSG_CLASS_SZ
+	JCXZ	FIND_NONE
+FIND_NEXT:
+	CMP	AX,[DI].MSG_ID_NUM
+	JZ	FIND_FOUND
+	ADD	DI,MSG_ID_SZ
+	LOOP	FIND_NEXT
+FIND_NONE:
+	STC
+	return
+FIND_FOUND:
+	ADD	DI,[DI].MSG_ID_TXT
+	MOV	CL,[DI]
+	INC	DI
+	CLC
+	return
 
-If Tokenized
-	SaveReg <AX,DX,SI>
-	MOV	SI,DX
+;
+; Print substitution BL (0 = %1) of the list at DS:SI.
+;
+PUT_SUBST:
+	PUSH	CX
+	PUSH	BX
+	PUSH	DS
+	XOR	BH,BH
+	SHL	BX,1
+	SHL	BX,1
+	MOV	CX,WORD PTR [BX+SI].SUBST_KIND	; CL kind, CH width
+	MOV	BX,[BX+SI].SUBST_ARG
+	DEC	CL
+	JS	PS_CHAR 			; SUBST_CHAR
+	JZ	PS_HEX				; SUBST_HEX
+	DEC	CL
+	JZ	PS_STR				; SUBST_STR
+	LDS	BX,[BX] 			; SUBST_FAR
+PS_STR:
+	MOV	CL,CH
+	AND	CL,NOT SUBST_PAD		; at most this many characters
+PS_STR_NEXT:
+	MOV	AL,[BX]
+	OR	AL,AL
+	JZ	PS_STR_END
+	CALL	PUT_CHAR
+	INC	BX
+	DEC	CL
+	JNZ	PS_STR_NEXT
+	JMP	SHORT PS_DONE
+PS_STR_END:
+	OR	CH,CH				; padded to the full width?
+	JNS	PS_DONE
+	MOV	AL,' '
+PS_PAD_NEXT:
+	CALL	PUT_CHAR
+	DEC	CL
+	JNZ	PS_PAD_NEXT
+	JMP	SHORT PS_DONE
+PS_HEX:					; a word as four hex digits
+	MOV	BX,[BX]
+	MOV	CH,4
+PS_HEX_NEXT:
+	MOV	CL,4
+	ROL	BX,CL
+	MOV	AL,BL
+	AND	AL,0Fh
+	ADD	AL,90h
+	DAA
+	ADC	AL,40h
+	DAA
+	CALL	PUT_CHAR
+	DEC	CH
+	JNZ	PS_HEX_NEXT
+	JMP	SHORT PS_DONE
+PS_CHAR:
+	MOV	AL,[BX]
+	CALL	PUT_CHAR
+PS_DONE:
+	POP	DS
+	POP	BX
+	POP	CX
+	return
 
-RPRINT1:
-	LODSB
-	PUSH	AX				; save for EOS testing
-	AND	AL,7FH
-	CMP	AL,'0'
-	JB	RPRINT2
-	CMP	AL,'9'
-	JA	RPRINT2
-	SUB	AL,'0'
-	CBW					; DS must be RESGROUP if we get here
-	SHL	AX,1				; clear carry
-	XCHG	SI,AX
-	MOV	DX,[SI + OFFSET RESGroup:MesADD]
-	CALL	RPrint
-	XCHG	SI,AX
-	JMP	SHORT RPRINT3
-
-RPRINT2:
+PUT_CHAR:					; AL to the console; AX, DX lost
 	MOV	DL,AL
 	MOV	AH,STD_CON_OUTPUT
-	clc					; set ok flag
-	INT	21H
+	INT	int_command
+	return
 
-RPRINT3:
+;
+; Message retriever entry for the message services of other programs, when
+; COMMAND /P keeps the parse and extended error messages on disk (INT 2Fh
+; AX=122Eh DL=09h).  AX is the message number, DI the position of its class
+; in COMMAND.COM.  Returns ES:DI pointing at the length and text of the
+; message in MSG_BUF, or carry set and, once COMMAND.COM was opened, CX=0
+; (as DISK_PROC of the message services).  CX is lost.
+;
+READ_DISK_PROC PROC FAR
+	POP	DS				; resident; the caller's DS below
+	PUSH	AX
+	PUSH	BX
+	PUSH	DX
+	PUSH	SI
+	PUSH	BP
+	PUSH	DI
+	MOV	BP,AX				; message number
+	MOV	AX,DOS_EXTENDED_OPEN
+	MOV	SI,OFFSET RESGROUP:COMSPEC
+	MOV	BX,NO_CRIT_OPEN
+	MOV	DX,NOT_EX_FAIL_EX_OPEN
+	MOV	DI,-1				; no extended attribute list
+	INT	int_command
+	POP	DI
+	JC	READ_DISK_RET
+	MOV	BX,AX				; handle
+	MOV	DX,DI				; the class header
+	MOV	SI,OFFSET RESGROUP:MSG_BUF
+	MOV	CX,MSG_CLASS_SZ
+	CALL	READ_AT
+	JC	READ_DISK_CLOSE
+	CMP	[SI].MSG_CLASS_VER,EXPECTED_VERSION
+	STC
+	JNZ	READ_DISK_CLOSE
+	MOV	AL,[SI].MSG_CLASS_COUNT
+	XOR	AH,AH
+	XCHG	DI,AX				; messages left
+	IF	MSG_CLASS_SZ NE MSG_ID_SZ	; DX + MSG_ID_SZ: the first header
+	ADD	DX,MSG_CLASS_SZ-MSG_ID_SZ
+	ENDIF
+READ_DISK_NEXT:
+	SUB	DI,1
+	JC	READ_DISK_CLOSE 		; not in the class
+	ADD	DX,MSG_ID_SZ			; the next header
+	MOV	CX,MSG_ID_SZ
+	CALL	READ_AT
+	JC	READ_DISK_CLOSE
+	CMP	BP,[SI].MSG_ID_NUM
+	JNZ	READ_DISK_NEXT
+	ADD	DX,[SI].MSG_ID_TXT
+	MOV	CX,$M_TEMP_BUF_SZ
+	CALL	READ_AT 			; length and text
+	MOV	DI,SI
+	PUSH	DS
+	POP	ES
+READ_DISK_CLOSE:
+	JNC	READ_DISK_FOUND
+	XOR	CX,CX				; no message
+	STC
+READ_DISK_FOUND:
+	PUSHF
+	MOV	AH,DOS_CLOSE_FILE
+	INT	int_command
+	POPF
+READ_DISK_RET:
+	POP	BP
+	POP	SI
+	POP	DX
+	POP	BX
 	POP	AX
-	JC	RPrint5 			; Abnormal termination?
-	TEST	AL,80h				; High bit set indicates end (carry clear)
-	JZ	RPRINT1
-
-RPRINT5:
-	RestoreReg  <SI,DX,AX>
+	POP	DS				; the caller's
 	RET
-endif
+READ_DISK_PROC ENDP
 
-
-;g
-;g   This routine returns the upper case of the character in AL
-;g   from the upper case table in DOS if character if above
-;g   ascii 128, else subtract 20H if between "a" and "z"
-;g
-
+READ_AT:					; CX bytes at file position DX to DS:SI
+	PUSH	DX
+	PUSH	CX
+	XOR	CX,CX
+	MOV	AX,DOS_LSEEK_FILE
+	INT	int_command
+	POP	CX
+	JC	READ_AT_RET
+	MOV	DX,SI
+	MOV	AH,DOS_READ_BYTE
+	INT	int_command
+READ_AT_RET:
+	POP	DX
+	return
 assume	ds:resgroup
 
 in_char_xlat	proc	near
@@ -711,29 +836,7 @@ assume	ds:resgroup, es:nothing
 
 reset_msg_pointers	endp
 
-PUBLIC		MSG_SERV_ST			;AN000;
-MSG_SERV_ST	LABEL	BYTE			;AN000;
 
-PUBLIC	SYSGETMSG,SYSDISPMSG
-
-ASSUME	DS:RESGROUP, ES:RESGROUP
-
-.xlist
-.xcref
-
-INCLUDE SYSMSG.INC				;AN000; include message services
-
-.list
-.cref
-
-MSG_UTILNAME <COMMAND>				;AN000; define utility name
-
-MSG_SERVICES <COMR,NEARmsg,DISK_PROC,GETmsg,DISPLAYmsg,CHARmsg,NUMmsg> ;AC060; include message services macro
-
-PUBLIC		RES_CODE_END			;AN000;
-RES_CODE_END	LABEL	BYTE			;AN000;
-
-include msgdcl.inc
 
 CODERES ENDS
 	END

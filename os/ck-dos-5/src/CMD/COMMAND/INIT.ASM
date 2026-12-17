@@ -23,27 +23,29 @@ ENVBIG			EQU	32768
 ENVSML			EQU	160
 KOREA_COUNTRY_CODE	EQU	82
 
-CODERES 	SEGMENT PUBLIC BYTE	;AC000;
-	EXTRN	CONTC:NEAR
-	EXTRN	DskErr:NEAR
-	EXTRN	endinit:near
-	EXTRN	INT_2E:NEAR
-	EXTRN	LODCOM:NEAR
-	EXTRN	RSTACK:WORD
-CODERES ENDS
-
 DATARES 	SEGMENT PUBLIC BYTE	;AC000;
+	EXTRN	CHECKA20:NEAR
+	EXTRN	CODE_IN_HMA:BYTE
+	EXTRN	CODE_TABLE:DWORD
+	EXTRN	CONTC_STUB:NEAR
+	EXTRN	DSKERR_STUB:NEAR
+	EXTRN	ENDINIT_VEC:DWORD
+	EXTRN	INT_2E_STUB:NEAR
+	EXTRN	INT2F_HANDLER:NEAR
+	EXTRN	LODCOM_STUB:NEAR
+	EXTRN	LOW_EXEC_VEC:DWORD
+	EXTRN	OLD_INT2F:DWORD
+	EXTRN	READ_DISK_STUB:NEAR
+	EXTRN	RSTACK:WORD
+	EXTRN	XMS_ENTRY:DWORD
 	EXTRN	abort_char:byte 	;AN000;
 	EXTRN	append_state:word	;AN042;
-	EXTRN	BADFAT_OP_SEG:WORD	;AN000;
 	EXTRN	BATCH:WORD
 	EXTRN	COM_FCB1:DWORD
 	EXTRN	COM_FCB2:DWORD
 	EXTRN	COM_PTR:DWORD
 	EXTRN	com_xlat_addr:word
 	EXTRN	COMDRV:BYTE
-	EXTRN	COMPRMT1_SEG:WORD	;AN000;
-	EXTRN	COMPRMT1_SEG2:WORD	;AN000;
 	EXTRN	COMSPEC:BYTE
 	EXTRN	comspec_print:word
 	EXTRN	comspec_end:word
@@ -53,16 +55,8 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	critical_msg_start:byte ;AN000;
 	EXTRN	DATARESEND:BYTE 	;AC000;
 	EXTRN	dbcs_vector_addr:word	;AN000;
-	EXTRN	DEVE_OP_SEG:WORD	;AN000;
-	EXTRN	DEVE_OP_SEG2:WORD	;AN000;
-	EXTRN	disp_class:byte 	;AN000;
-	EXTRN	DRVNUM_OP_SEG:WORD	;AN000;
-	EXTRN	DRVNUM_OP_SEG2:WORD	;AN000;
 	EXTRN	EchoFlag:BYTE
 	EXTRN	ENVIRSEG:WORD
-	EXTRN	ERR15_OP_SEG:WORD	;AN000;
-	EXTRN	ERR15_OP_SEG2:WORD	;AN000;
-	EXTRN	ERR15_OP_SEG3:WORD	;AN000;
 	EXTRN	extended_msg_start:byte ;AN000;
 	EXTRN	extmsgend:byte		;AN000;
 	EXTRN	fFail:BYTE
@@ -75,7 +69,6 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	MYSEG1:WORD
 	EXTRN	MYSEG2:WORD
 	EXTRN	nest:word
-	EXTRN	number_subst:byte	;AN000;
 	EXTRN	OldTerm:DWORD
 	EXTRN	PARENT:WORD
 ;AD060; EXTRN	pars_msg_off:word	;AN000;
@@ -91,6 +84,11 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	TRNSEG:WORD
 	EXTRN	TrnMvFlg:BYTE
 DATARES ENDS
+
+CODERES 	SEGMENT PUBLIC BYTE	;AC000;
+	EXTRN	CODEEND:BYTE
+	EXTRN	CODESTART:BYTE
+CODERES ENDS
 
 BATARENA	SEGMENT PUBLIC PARA	;AC000;
 BATARENA ENDS
@@ -192,7 +190,6 @@ INIT	SEGMENT PUBLIC PARA
 ;AD054; EXTRN	SYSPARSE:NEAR
 
 	PUBLIC	CONPROC
-	PUBLIC	init_contc_specialcase
 
 ASSUME	CS:RESGROUP,DS:RESGROUP,ES:RESGROUP,SS:RESGROUP
 
@@ -202,6 +199,13 @@ ZERO	=	$
 
 CONPROC:
 	MOV	SP,OFFSET RESGROUP:RSTACK	; MUST be first instruction
+
+	MOV	BX,OFFSET RESGROUP:CODE_TABLE	; The code runs where it was
+SETCODESEG:					;  loaded until MOVE_CODE
+	MOV	[BX+2],CS
+	ADD	BX,4
+	CMP	BX,OFFSET RESGROUP:LOW_EXEC_VEC
+	JBE	SETCODESEG
 
 	CALL	SYSLOADMSG			;AN000; check dos version
 	JNC	OKDOS				;AN000; if no problem - continue
@@ -498,7 +502,9 @@ parse_command_line:
 	call	init_parse			;AN054; call parser
 	mov	num_positionals,cx		;AN000; Save number of positionals
 	cmp	ax,end_of_line			;AC000; are we at end of line?
-	jz	ArgsDoneJ3			;AC000; yes - exit
+	jnz	init_parse_more 		;AC000; yes - exit
+	jmp	ArgsDoneJ3
+init_parse_more:
 	cmp	ax,result_no_error		;AN000; did an error occur
 	jz	parse_cont			;AN000; no - continue
 
@@ -590,7 +596,7 @@ SetPSwitch:
 
 permcomok:
 	INC	[PERMCOM]
-	MOV	WORD PTR [oldTerm],OFFSET RESGROUP:LODCOM
+	MOV	WORD PTR [oldTerm],OFFSET RESGROUP:LODCOM_STUB
 	MOV	WORD PTR [oldTerm+2],DS
 ;
 ; Make sure that we display the date and time.	If the flag was not
@@ -884,21 +890,21 @@ ARGSDONE:
 	MOV	ES,BX
 	INT	int_command			; Current process is me
 	MOV	DI,PDB_Exit			; Diddle the addresses in my header
-	MOV	AX,OFFSET RESGROUP:LODCOM
+	MOV	AX,OFFSET RESGROUP:LODCOM_STUB
 	STOSW
 	MOV	AX,DS
 	STOSW
-	MOV	AX,OFFSET RESGROUP:CONTC
+	MOV	AX,OFFSET RESGROUP:CONTC_STUB
 	STOSW
 	MOV	AX,DS
 	STOSW
-	MOV	AX,OFFSET RESGROUP:DskErr
+	MOV	AX,OFFSET RESGROUP:DSKERR_STUB
 	STOSW
 	MOV	AX,DS
 	STOSW
 	MOV	WORD PTR DS:[PDB_Parent_PID],DS ; Parent is me forever
 
-	MOV	DX,OFFSET RESGROUP:INT_2E
+	MOV	DX,OFFSET RESGROUP:INT_2E_STUB
 	MOV	AX,(SET_INTERRUPT_VECTOR SHL 8) OR 02EH
 	INT	int_command			;Set magic interrupt
 	POP	ES				;Remember environment
@@ -966,7 +972,8 @@ assume	es:environment
 	call	setup_for_messages		;AN060; set up parse and extended error messages
 	PUSH	CS
 	POP	DS
-	MOV	BX,[RESMSGEND]			;AC000; get end of resident
+	CALL	PLACE_CODE			; decide where the code goes
+	MOV	BX,OFFSET RESGROUP:CODEEND+15	; keep the code until MOVE_CODE
 	MOV	CL,4
 	SHR	BX,CL
 Public EnvMaximum
@@ -1033,6 +1040,7 @@ Trans_Loaded:
 
 	INVOKE	CHKSUM				; Compute the checksum
 	MOV	[SUM],DX			; Save it
+	CALL	MOVE_CODE			; INIT calls no resident code from here
 
 	CMP	BYTE PTR [PRDATTM],0		;eg
 	JNZ	NOBATCHSEG			;eg Don't do AUTOEXEC or date time
@@ -1289,7 +1297,7 @@ DRV0:						; Reset APPEND state
 	mov	bx,Append_state 		;AN042;     back to the original state
 	int	2fh				;AN042;
 	pop	ds				;AN042; get data segment back
-	JMP	ENDINIT 			;G Finish initializing
+	JMP	DWORD PTR [ENDINIT_VEC] 	;G Finish initializing
 
 ;
 ;	Get length of string pointed to by DS:SI.  Length includes NULL.
@@ -1332,22 +1340,19 @@ print_message:
 	MOV	AX,CS				;AN000; get local segment
 	MOV	ES,AX				;AN000; set ES and DS to point to it
 	MOV	DS,AX				;AN000;
-;AD054; PUSH	BX				;AC000; save BX register
-;AD054; PUSH	CX				;AC000; save CX register
-;AD054; PUSH	DX				;AC000; save DX register
-;AD054; MOV	AX,DX				;AC000; get message number
-;AD054; MOV	DH,DISP_CLASS			;AC000; get display class
-;AD054; MOV	DL,NO_CONT_FLAG 		;AN000; set control flags off
-;AD054; MOV	BX,NO_HANDLE_OUT		;AC000; set message handler to use function 1-12
-;AD054; XOR	CH,CH				;AC000; clear upper part of cx
-;AD054; MOV	CL,NUMBER_SUBST 		;AC000; set number of substitutions
-;AD054; invoke	SYSDISPMSG			;AC000; display the message
-;AD054; MOV	DISP_CLASS,UTIL_MSG_CLASS	;AC000; reset display class
-;AD054; MOV	NUMBER_SUBST,NO_SUBST		;AC000; reset number of substitutions
-;AD054; POP	DX				;AC000; restore registers
-;AD054; POP	CX				;AC000;
-;AD054; POP	BX				;AC000;
-	invoke	rprint				;AC054;
+	PUSH	BX				;AC000; save BX register
+	PUSH	CX				;AC000; save CX register
+	PUSH	DX				;AC000; save DX register
+	MOV	AX,DX				;AC000; get message number
+	MOV	DH,DISP_CLASS			;AC000; get display class
+	MOV	DL,NO_CONT_FLAG 		;AN000; set control flags off
+	MOV	BX,NO_HANDLE_OUT		;AC000; set message handler to use function 1-12
+	XOR	CX,CX				;AC000; no substitutions
+	CALL	SYSDISPMSG			;AC000; display the message
+	MOV	DISP_CLASS,UTIL_MSG_CLASS	;AC000; reset display class
+	POP	DX				;AC000; restore registers
+	POP	CX				;AC000;
+	POP	BX				;AC000;
 
 	POP	ES				;AN000;
 	POP	DS				;AN000;
@@ -1501,16 +1506,6 @@ iupconv_end:					;AN000;
 
 iupconv endp					;AN000;
 
-init_contc_specialcase:
-						; This routine is called if control-C
-	add	sp,6				;  is type during the date/time prompt
-	push	si				;  at initialization time.  The desired
-	mov	si,dx				;  response is to make it look like the
-	mov	word ptr [si+1],0d00h		;  user typed <CR> by "popping" the
-	pop	si				;  INT 21h stuff off the stack, putting
-	iret					;  a <CR> in the user's buffer, and
-						;  returning directly to the user.
-						; In this case the user is TCODE.
 
 ; ****************************************************************
 ; *
@@ -1542,18 +1537,6 @@ MOVEMES:					;AN000;
 	INC	AX				;AN000; increment message number
 	CMP	AX,CHAR_END			;AN000; are we at the end?
 	JNZ	MOVEMES 			;AN000; no - keep loading
-
-	MOV	AX,DS				;AN000; get data segment
-	MOV	DRVNUM_OP_SEG,AX		;AN000; set up segments for
-	MOV	DRVNUM_OP_SEG2,AX		;AN000;    message substitutions
-	MOV	DEVE_OP_SEG,AX			;AN000;    used in the resident
-	MOV	DEVE_OP_SEG2,AX 		;AN000;    portion of command
-	MOV	ERR15_OP_SEG,AX 		;AN000;    during initialization
-	MOV	ERR15_OP_SEG2,AX		;AN000;    to save resident
-	MOV	ERR15_OP_SEG3,AX		;AN000;    space.
-	MOV	BADFAT_OP_SEG,AX		;AN000;
-	MOV	COMPRMT1_SEG,AX 		;AN000;
-	MOV	COMPRMT1_SEG2,AX		;AN000;
 
 	RET					;AN000;
 
@@ -1608,14 +1591,9 @@ setup_for_messages	proc	near		;AN060;
 	mov	di,offset resgroup:parse_msg_start-0100h ;AN060; start address
 	call	set_parse_2f			;AN060; set parse error address
 	pop	es				;AN060;
-	IF2					;AN060;;
-	IFNDEF	READ_DISK_INFO			;AN060;;
-		Extrn	READ_DISK_PROC:Far	;AN060;;
-	ENDIF					;AN060;;
-	ENDIF					;AN060;;
 	MOV	AX,DOS_GET_EXT_PARSE_ADD	;AN060;; 2FH Interface
 	MOV	DL,DOS_SET_ADDR 		;AN060;; Set the READ_DISK_PROC address
-	LEA	DI,READ_DISK_PROC		;AN060;;
+	MOV	DI,OFFSET RESGROUP:READ_DISK_STUB ;AN060;;
 	INT	2FH				;AN060;; Private interface
 	jmp	short permcom_end		;AN060; and exit
 
@@ -1702,6 +1680,193 @@ Set_ext_2f	proc	near			;AN060;
 
 Set_ext_2f	endp				;AN060;
 
+; ****************************************************************
+; *
+; * ROUTINES:	 PLACE_CODE, MOVE_CODE
+; *
+; * FUNCTION:	 Place the resident code as MS-DOS 5 does.  A COMMAND
+; *		 whose code is already resident (INT 2Fh AX=CODE_QUERY)
+; *		 shares it if it is byte for byte this one's.  Only the
+; *		 first COMMAND, which gets no answer, takes HMA space
+; *		 (INT 2Fh AX=4A02h) when DOS is there; any other code
+; *		 goes right behind the resident data, or stays in place
+; *		 behind the /P /MSG messages.
+; *		 PLACE_CODE decides and sets RESMSGEND; the SETBLOCK before
+; *		 the transient is loaded keeps the code where it is.
+; *		 MOVE_CODE moves it once INIT no longer calls it, relocates
+; *		 CODE_TABLE and shrinks the block to RESMSGEND.  A
+; *		 permanent COMMAND that owns its code then answers
+; *		 CODE_QUERY.
+; *
+; ****************************************************************
+
+ASSUME	DS:RESGROUP,ES:NOTHING
+
+CODE_IN_PLACE	EQU	0
+CODE_COPY	EQU	1
+CODE_SHARE	EQU	2
+
+CODE_MODE	DB	CODE_IN_PLACE
+CODE_DEST	DD	0			; CODE_COPY: where to
+SHARED_TABLE	DD	0			; CODE_SHARE: CODE_TABLE of the owner
+
+PLACE_CODE	PROC	NEAR
+	PUSH	ES
+	MOV	CX,OFFSET RESGROUP:CODEEND
+	SUB	CX,OFFSET RESGROUP:CODESTART	; size of the code
+	PUSH	DS
+	MOV	AX,CODE_QUERY			; is a COMMAND resident?
+	INT	2Fh
+	MOV	BX,DS
+	POP	DS
+	OR	AX,AX
+	JNZ	FIRST_CODE
+	MOV	WORD PTR [SHARED_TABLE],SI	; BX:SI is its CODE_TABLE
+	MOV	WORD PTR [SHARED_TABLE+2],BX
+	MOV	ES,BX
+	LES	DI,ES:[SI]			; its LODCOM_ENT: does it run
+	SUB	DI,WORD PTR [CODE_TABLE]	;  our code?
+	ADD	DI,OFFSET RESGROUP:CODESTART
+	MOV	AX,ES
+	CMP	AX,0F000h
+	JB	COMPARE_CODE
+	CALL	GET_XMS 			; its code is in the HMA
+	JC	LOW_CODE
+	MOV	[CODE_IN_HMA],1
+	CALL	CHECKA20
+COMPARE_CODE:
+	MOV	SI,OFFSET RESGROUP:CODESTART
+	PUSH	CX
+	CLD
+	REPE	CMPSB
+	POP	CX
+	JNZ	NOT_SHARED
+	MOV	[CODE_MODE],CODE_SHARE
+	JMP	SHORT CODE_PLACED
+
+FIRST_CODE:
+	MOV	AX,(SET_CTRL_C_TRAPPING SHL 8) OR 06h ; is DOS in the HMA?
+	INT	int_command
+	TEST	DH,10h
+	JZ	LOW_CODE
+	CALL	GET_XMS
+	JC	LOW_CODE
+	MOV	BX,CX
+	MOV	AX,4A02h			; allocate HMA space
+	INT	2Fh
+	CMP	DI,-1
+	JZ	LOW_CODE
+	MOV	AX,ES
+	JMP	SHORT COPY_CODE
+
+NOT_SHARED:					; another make's code: this is
+	MOV	[CODE_IN_HMA],0			;  not the first COMMAND
+LOW_CODE:
+	CMP	[PERMCOM],0
+	JZ	CODE_BEHIND_DATA
+	CMP	EXT_MSG,SET_EXTENDED_MSG
+	JNZ	CODE_BEHIND_DATA
+	MOV	[RESMSGEND],OFFSET RESGROUP:CODEEND+15 ; /P /MSG: in place
+	JMP	SHORT CODE_PLACED
+CODE_BEHIND_DATA:
+	ADD	[RESMSGEND],CX
+	MOV	DI,OFFSET RESGROUP:DATARESEND
+	MOV	AX,CS
+COPY_CODE:
+	MOV	WORD PTR [CODE_DEST],DI
+	MOV	WORD PTR [CODE_DEST+2],AX
+	MOV	[CODE_MODE],CODE_COPY
+CODE_PLACED:
+	POP	ES
+	RET
+PLACE_CODE	ENDP
+
+GET_XMS 	PROC	NEAR			; XMS_ENTRY, or carry if no XMS
+	PUSH	ES
+	PUSH	BX
+	MOV	AX,4300h
+	INT	2Fh
+	CMP	AL,80h
+	STC
+	JNZ	GET_XMS_RET
+	MOV	AX,4310h
+	INT	2Fh
+	MOV	WORD PTR [XMS_ENTRY],BX
+	MOV	WORD PTR [XMS_ENTRY+2],ES
+	CLC
+GET_XMS_RET:
+	POP	BX
+	POP	ES
+	RET
+GET_XMS 	ENDP
+
+MOVE_CODE	PROC	NEAR
+	PUSH	ES
+	PUSH	CS
+	POP	ES
+	CLD
+	MOV	DI,OFFSET RESGROUP:CODE_TABLE
+	MOV	CX,OFFSET RESGROUP:LOW_EXEC_VEC
+	SUB	CX,DI
+	CMP	[CODE_MODE],CODE_SHARE
+	JNZ	MOVE_OWN
+	SHR	CX,1
+	PUSH	DS
+	LDS	SI,[SHARED_TABLE]		; take the owner's entries
+	REP	MOVSW
+	POP	DS
+	JMP	SHORT CODE_MOVED
+
+MOVE_OWN:
+	CMP	[CODE_MODE],CODE_COPY
+	JNZ	HOOK_2F
+	LES	DI,[CODE_DEST]
+	MOV	AX,ES
+	CMP	AX,0F000h
+	JB	COPY_IT
+	MOV	[CODE_IN_HMA],1
+	CALL	CHECKA20
+COPY_IT:
+	MOV	SI,OFFSET RESGROUP:CODESTART
+	MOV	CX,OFFSET RESGROUP:CODEEND
+	SUB	CX,SI
+	SUB	DI,SI				; relocation
+	MOV	DX,DI
+	ADD	DI,SI
+	REP	MOVSB
+	MOV	BX,OFFSET RESGROUP:CODE_TABLE
+RELOCATE:
+	ADD	[BX],DX
+	MOV	[BX+2],ES
+	ADD	BX,4
+	CMP	BX,OFFSET RESGROUP:LOW_EXEC_VEC
+	JB	RELOCATE
+
+HOOK_2F:
+	CMP	[PERMCOM],0
+	JZ	CODE_MOVED
+	MOV	AX,(GET_INTERRUPT_VECTOR SHL 8) OR 2Fh
+	INT	int_command
+	MOV	WORD PTR [OLD_INT2F],BX
+	MOV	WORD PTR [OLD_INT2F+2],ES
+	MOV	DX,OFFSET RESGROUP:INT2F_HANDLER
+	MOV	AX,(SET_INTERRUPT_VECTOR SHL 8) OR 2Fh
+	INT	int_command
+CODE_MOVED:
+	PUSH	CS				; shrink to the resident end
+	POP	ES
+	MOV	BX,[RESMSGEND]
+	MOV	CL,4
+	SHR	BX,CL
+	MOV	AH,SETBLOCK
+	INT	int_command
+	POP	ES
+	RET
+MOVE_CODE	ENDP
+
+DISP_CLASS	DB	UTIL_MSG_CLASS		;AN000; class for print_message
+
+
 
 ASSUME	DS:RESGROUP, ES:RESGROUP
 
@@ -1715,7 +1880,8 @@ INCLUDE SYSMSG.INC				;AN000; include message services
 
 MSG_UTILNAME <COMMAND>				;AN000; define utility name
 
-MSG_SERVICES <COMR,NEARmsg,LOADmsg,NOCHECKSTDIN,NOCHECKSTDOUT>	;AC026; include message services macro
+MSG_SERVICES <COMR,MSGDATA>			; message services data, for INIT only
+MSG_SERVICES <COMR,NEARmsg,LOADmsg,GETmsg,DISPLAYmsg,CHARmsg,NUMmsg,NOCHECKSTDIN,NOCHECKSTDOUT> ;AC026; include message services macro
 
 include msgdcl.inc
 

@@ -32,6 +32,7 @@ When `CONFIG.SYS` specifies `DEVICE=C:\DOS\HIMEM.SYS` and `DOS=HIGH`:
 - Because the data (including the `INT 21h AH=52h` list of lists) stays in the first 64 KB, Windows 3.1 and Windows for Workgroups 3.11 run in 386 Enhanced mode with `DOS=HIGH`.
 - `BIOS/MSDISK.ASM` transparently bounces disk transfers targeting `ES >= F000h` through a low sector buffer so ISA DMA/BIOS `INT 13h` never wraps across the 1 MB boundary, while allowing direct transfers into `D000h` UMBs.
 - Unused HMA bytes (~`19 KB` after kernel + 20 buffers) are exposed via the standard DOS 5 **`INT 2Fh AX=4A01h / 4A02h`** suballocator.
+- The first `COMMAND.COM` takes 2,336 bytes of them for its resident code, as MS-DOS 5's does, and keeps only its data (2,400 bytes) in conventional memory; later shells share that code. Without the HMA the code sits behind the data (4,720 bytes in all).
 
 ## 4. `DOS=UMB`, `DEVICEHIGH=`, and `LOADHIGH` (`LH`)
 
