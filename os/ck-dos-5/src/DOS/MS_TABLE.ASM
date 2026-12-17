@@ -489,9 +489,6 @@ DOSTableEnd LABEL   BYTE
 CODE    ENDS
 TABLE   SEGMENT BYTE PUBLIC 'TABLE'
 
-; NOTE WARNING: This declaration of HEADER must be THE LAST thing in this
-;       module. The reason is so that the data alignments are the same in
-;       IBM-DOS and MS-DOS up through header.
 ;---------------------------------------Start of Korean support  2/11/KK
 ;
 ; The varialbes for ECS version are moved here for the same data alignments
@@ -508,7 +505,7 @@ InterCon        db      0                                                       
 SaveCurFlg      db      0                                                       ;AN000;
 ;-----------------------------------------End of Korean support  2/11/KK
 
-MSTAB001E       label byte
+MSTAB001E       label byte              ; MSTAB001S..E: the TABLE part only
 
 TABLE   ENDS
 CODE    SEGMENT BYTE PUBLIC 'CODE'

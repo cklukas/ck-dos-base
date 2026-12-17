@@ -1,6 +1,6 @@
 ---
 title: High Memory, UMBs & Kernel Architecture
-description: How CK-DOS 5.0 achieves 610.0 KB of free conventional RAM using HIMEM.SYS, DOS=HIGH, DOS=UMB, DEVICEHIGH=, LOADHIGH, and kernel slimming.
+description: How CK-DOS 5.0 achieves 610.0 KB of free conventional RAM using HIMEM.SYS, DOS=HIGH, DOS=UMB, DEVICEHIGH=, LOADHIGH, the *HIGH= table directives, and kernel slimming.
 ---
 # High Memory, UMBs & Kernel Architecture
 
@@ -33,13 +33,15 @@ When `CONFIG.SYS` specifies `DEVICE=C:\DOS\HIMEM.SYS` and `DOS=HIGH`:
 - `BIOS/MSDISK.ASM` transparently bounces disk transfers targeting `ES >= F000h` through a low sector buffer so ISA DMA/BIOS `INT 13h` never wraps across the 1 MB boundary, while allowing direct transfers into `D000h` UMBs.
 - Unused HMA bytes (~`19 KB` after kernel + 20 buffers) are exposed via the standard DOS 5 **`INT 2Fh AX=4A01h / 4A02h`** suballocator.
 
-## 4. `DOS=UMB`, `DEVICEHIGH=`, and `LOADHIGH` (`LH`)
+## 4. `DOS=UMB`, `DEVICEHIGH=`, `LOADHIGH` (`LH`) and the `*HIGH=` tables
 
 When `DOS=UMB` (or `DOS=HIGH,UMB`) is active:
 
 - `SYSINIT1` bridges the top of conventional RAM (`9FFFh`) into the UMB MCB chain (`D000h–DFFFh`) via a reserved system bridge arena, supporting `INT 21h AX=5802h/5803h` (*Get/Set UMB Link State*) and high-first allocation strategies (`0040h` / `0080h`).
 - `DEVICEHIGH=` in `CONFIG.SYS` loads character/block drivers such as `ANSI.SYS` into upper memory, falling back cleanly to conventional RAM if no UMB is large enough.
 - `LOADHIGH` (`LH`) in `COMMAND.COM` links UMBs and sets high-first allocation across child `EXEC` (`INT 21h AH=4Bh`) so TSRs like `DOSKEY.COM` reside in UMBs (`CS=D000h+`) with zero conventional-RAM footprint.
+- `FILESHIGH=`, `FCBSHIGH=`, `LASTDRIVEHIGH=` and `STACKSHIGH=` (the MS-DOS 7 directives) take the values of `FILES=`, `FCBS=`, `LASTDRIVE=` and `STACKS=` and put that table into an upper memory block of its own, which `MEM /D` lists as a system data block. Without `DOS=UMB`, or without a free block larger than the table, the table stays in conventional memory. When a table is given twice, the last line counts. With the default `FILES=30 BUFFERS=20 DEVICE=\DOS\HIMEM.SYS DOS=HIGH,UMB`, writing all four in their high form gives programs 4,096 more bytes; the three without `FILESHIGH=` give 2,592.
+- **Windows 3.1 and `FILESHIGH=`:** Windows 3.1 does not start when the file table is in upper memory. In 386 enhanced mode DOSMGR stops with "Unsupported MS-DOS version", and in standard mode Windows exits with "Incorrect MS-DOS version". Both look for the file table entries of the files they open only in the first 512 KB. `FCBSHIGH=`, `LASTDRIVEHIGH=` and `STACKSHIGH=` work with Windows 3.1 in both modes, and each DOS virtual machine keeps its own current directories with `LASTDRIVEHIGH=`.
 
 ## 5. DOS 5.0 Kernel ABI & Resident `SETVER`
 
