@@ -17,7 +17,7 @@ ASSUME	CS:DG,DS:NOTHING,ES:DG,SS:dg
  EXTRN	INT_23:NEAR,   readft:near	    ;an005;bgb
  EXTRN	FATAL:NEAR, PROMPTYN:NEAR, GET_CURRDIR:NEAR
  extrn	calc_fatmap_seg:near, FINDCHAIN:NEAR, CHECKERR:NEAR, DIRPROC:NEAR
- extrn	CHKMAP:NEAR, Main_Init:Near					     ;an049;bgb
+ extrn	CHKMAP:NEAR, Main_Init:Near, CHKF32_TRY:NEAR			     ;an049;bgb
  EXTRN	CHKCROSS:NEAR, AMDONE:NEAR, UNPACK:NEAR, GET_THISEL2:NEAR
  EXTRN	PRINTF_CRLF:NEAR, DOCRLF:NEAR, REPORT:NEAR
  extrn	init_fatmap:near, CHKPRMT_END:near					;an005;bgb
@@ -87,6 +87,10 @@ ASSUME	SS:DG
 Main_Routine:
     set_data_segment
 OkDrive:
+    call     CHKF32_TRY			     ;CK-DOS 5: clean-room FAT32 CHKDSK
+    jc       OkDrive_Legacy
+    ret
+OkDrive_Legacy:
 ;get the dpb addr  from this drive
     mov      dl,AllDrv			     ;Get drive number		     ;AN000;
     DOS_Call Get_DPB		 ;func 32    ;Get DPB pointer		     ;AC000;

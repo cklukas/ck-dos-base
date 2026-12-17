@@ -1,119 +1,155 @@
-;       BOOT - IBM hard disk boot record             6/8/82
+; Copyright (c) 2026 C. Klukas
+; SPDX-License-Identifier: MIT
 ;
+; FDBOOT.ASM -- Clean-room pure-8086 LBA + CHS Master Boot Record for CK-DOS 5.0
 ;
-; This is the standard boot record that will be shipped on all hard disks. It contains:
-;
-; 1. Code to load (and give control to) the boot record for 1 of 4 possible
-;    operating systems.
-;
-; 2. A partition table at the end of the boot record, followed by the required signature.
-;
-;
+; Relocates from 0000:7C00h to 0000:0600h, scans the 4-entry MBR partition table
+; at 07BEh for the active (80h) partition, verifies all other entries are 00h,
+; loads the active partition's Volume Boot Record to 0000:7C00h using BIOS EDD
+; LBA (INT 13h AH=42h) when supported (with CHS INT 13h AH=02h fallback),
+; verifies the 0AA55h signature, and transfers control with DS:SI -> active
+; partition entry and DL = BIOS boot drive.
+
 _data   segment public
-        assume  cs:_data,ds:_data
+        assume  cs:_data, ds:_data
 
-        org 600h
+        org     600h
 
-        cli             ;no interrupts for now
-        xor ax,ax
-        mov ss,ax
-        mov sp,7c00h    ;new stack at 0:7c00
-        mov si,sp       ;where this boot record starts - 0:7c00
-        push ax
-        pop es          ;seg regs the same
-        push ax
-        pop ds
-        sti             ;interrupts ok now
+mbr_start:
+        cli
+        xor     ax, ax
+        mov     ss, ax
+        mov     sp, 7C00h
+        mov     ds, ax
+        mov     es, ax
+        sti
+
         cld
-        mov di,0600h    ;where to relocate this boot record to
-        mov cx,100h
-        repnz movsw     ;relocate to 0:0600
-;       jmp entry2
-        db   0eah
-        dw   $+4,0
+        mov     si, 7C00h
+        mov     di, 0600h
+        mov     cx, 0100h
+        rep     movsw
+
+        ; Far jump to relocated code at 0000:entry2
+        db      0EAh
+        dw      offset entry2, 0000h
+
 entry2:
-        mov si,offset tab      ;partition table
-        mov bl,4        ;number of table entries
-next:
-        cmp byte ptr[si],80h  ;is this a bootable entry?
-        je boot         ;yes
-        cmp byte ptr[si],0    ;no, is boot indicator zero?
-        jne bad         ;no, it must be x"00" or x"80" to be valid
-        add si,16       ;yes, go to next entry
-        dec bl
-        jnz next
-        int 18h         ;no bootable entries - go to rom basic
-boot:
-        mov dx,[si]     ;head and drive to boot from
-        mov cx,[si+2]   ;cyl, sector to boot from
-        mov bp,si       ;save table entry address to pass to partition boot record
-next1:
-        add si,16       ;next table entry
-        dec bl          ;# entries left
-        jz tabok        ;all entries look ok
-        cmp byte ptr[si],0    ;all remaining entries should begin with zero
-        je next1        ;this one is ok
-bad:
-        mov si,offset m1 ;oops - found a non-zero entry - the table is bad
-msg:
-        lodsb           ;get a message character
-        cmp al,0
-        je  hold
-        push si
-        mov bx,7
-        mov ah,14
-        int 10h         ;and display it
-        pop si
-        jmp msg         ;do the entire message
-;
-hold:   jmp hold        ;spin here - nothing more to do
-tabok:
-        mov di,5        ;retry count
-rdboot:
-        mov bx,7c00h    ;where to read system boot record
-        mov ax,0201h    ;read 1 sector
-        push di
-        int 13h         ;get the boot record
-        pop di
-        jnc goboot      ;successful - now give it control
-        xor ax,ax       ;had an error, so
-        int 13h         ;recalibrate
-        dec di          ;reduce retry count
-        jnz rdboot      ;if retry count above zero, go retry
-        mov si,offset m2 ;all retries done - permanent error - point to message,
-        jmp msg          ;go display message and loop
+        mov     si, offset tab
+        mov     bl, 4
+find_act:
+        cmp     byte ptr [si], 80h
+        je      found_act
+        cmp     byte ptr [si], 00h
+        jne     bad_tbl
+        add     si, 16
+        dec     bl
+        jnz     find_act
+        int     18h                     ; no active partition
+
+found_act:
+        mov     bp, si                  ; BP -> active partition entry
+chk_rest:
+        add     si, 16
+        dec     bl
+        jz      tbl_ok
+        cmp     byte ptr [si], 00h
+        je      chk_rest
+
+bad_tbl:
+        mov     si, offset m1
+        jmp     print_halt
+
+tbl_ok:
+        ; Check if partition has non-zero LBA start sector
+        mov     ax, word ptr [bp + 8]
+        or      ax, word ptr [bp + 10]
+        jz      try_chs
+
+        ; Probe BIOS EDD LBA extensions (INT 13h AH=41h BX=55AAh)
+        mov     ah, 41h
+        mov     bx, 55AAh
+        mov     dl, byte ptr [bp]
+        int     13h
+        jc      try_chs
+        cmp     bx, 0AA55h
+        jne     try_chs
+        test    cl, 01h
+        jz      try_chs
+
+        ; Read VBR via INT 13h AH=42h (3 retries)
+        mov     di, 3
+lba_retry:
+        xor     ax, ax
+        push    ax                      ; LBA bits 48..63 = 0
+        push    ax                      ; LBA bits 32..47 = 0
+        push    word ptr [bp + 10]      ; LBA bits 16..31
+        push    word ptr [bp + 8]       ; LBA bits 0..15
+        push    ax                      ; dest seg = 0000h
+        mov     ax, 7C00h
+        push    ax                      ; dest off = 7C00h
+        mov     ax, 0001h
+        push    ax                      ; count = 1 sector
+        mov     ax, 0010h
+        push    ax                      ; DAP size = 16, res = 0
+        mov     si, sp
+        mov     dl, byte ptr [bp]
+        mov     ah, 42h
+        int     13h
+        lea     sp, [si + 16]           ; clean up 16-byte DAP preserving CF
+        jnc     goboot
+        xor     ax, ax
+        mov     dl, byte ptr [bp]
+        int     13h
+        dec     di
+        jnz     lba_retry
+        ; Fall through to CHS retry as last resort
+
+try_chs:
+        mov     di, 5
+chs_retry:
+        mov     dx, word ptr [bp]       ; DL=drive, DH=head
+        mov     cx, word ptr [bp + 2]   ; CL=sec|cyl_hi, CH=cyl_lo
+        mov     bx, 7C00h
+        mov     ax, 0201h
+        int     13h
+        jnc     goboot
+        xor     ax, ax
+        mov     dl, byte ptr [bp]
+        int     13h
+        dec     di
+        jnz     chs_retry
+        mov     si, offset m2
+        jmp     short print_halt
+
 goboot:
-        mov si,offset m3 ;prepare for invalid boot record
-        mov di,07dfeh
-        cmp word ptr [di],0aa55h ;does the boot record have the
-                                   ;    required signature?
-        jne msg         ;no, display invalid system boot record message
-        mov si,bp       ;yes, pass partition table entry address
-        db 0eah
-        dw 7c00h,0
+        mov     si, offset m3
+        cmp     word ptr ds:[7DFEh], 0AA55h
+        jne     print_halt
+        mov     si, bp                  ; DS:SI -> active partition entry
+        mov     dl, byte ptr [bp]       ; DL = boot drive
+        db      0EAh
+        dw      7C00h, 0000h
+
+print_halt:
+        lodsb
+        or      al, al
+        jz      halt_loop
+        push    si
+        mov     bx, 0007h
+        mov     ah, 0Eh
+        int     10h
+        pop     si
+        jmp     short print_halt
+halt_loop:
+        jmp     short halt_loop
 
 include fdisk5.cl1
 
-        org 7beh
-tab:                    ;partition table
-        dw 0,0          ;partition 1 begin
-        dw 0,0          ;partition 1 end
-        dw 0,0          ;partition 1 relative sector (low, high parts)
-        dw 0,0          ;partition 1 # of sectors (low, high parts)
-        dw 0,0          ;partition 2 begin
-        dw 0,0          ;partition 2 end
-        dw 0,0          ;partition 2 relative sector
-        dw 0,0          ;partition 2 # of sectors
-        dw 0,0          ;partition 3 begin
-        dw 0,0          ;partition 3 end
-        dw 0,0          ;partition 3 relative sector
-        dw 0,0          ;partition 3 # of sectors
-        dw 0,0          ;partition 4 begin
-        dw 0,0          ;partition 4 end
-        dw 0,0          ;partition 4 relative sector
-        dw 0,0          ;partition 4 # of sectors
-signa   db 55h,0aah     ;signature
+        org     7BEh
+tab:
+        db      64 dup (0)
+signa   db      55h, 0AAh
 
 _data   ends
         end
-

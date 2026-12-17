@@ -48,8 +48,15 @@ forproc.obj:    forproc.asm $(inc)\syscall.inc makefile forequ.inc \
                 formacro.inc forswtch.inc
 
 
+$(inc)\boot32.inc: $(boot)\msboot32.asm
+                cd $(boot)
+                nmake
+                cd ..\cmd\format
+
+fmtfat32.obj:   fmtfat32.asm $(inc)\boot32.inc makefile
+
 format.com:     format.obj forproc.obj msfor.obj forexec.obj display.obj \
-                forinit.obj forlabel.obj 
+                forinit.obj forlabel.obj fmtfat32.obj
         link  @format.lnk
         convert format.exe
         del format.exe

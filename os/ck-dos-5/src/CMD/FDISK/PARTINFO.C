@@ -37,8 +37,12 @@ BEGIN
  for (i = c(0); i < c(4);i++)                                           /* AC000 */
     BEGIN
 
-     /* if we find a match, do a TRUE return */
-     if (part_table[cur_disk][i].sys_id == type)
+     /* CK-DOS 5: match LBA/FAT32 partition IDs alongside legacy IDs */
+     if (part_table[cur_disk][i].sys_id == type ||
+         (type == uc(EXTENDED) && part_table[cur_disk][i].sys_id == uc(EXTENDED_LBA)) ||
+         (type == uc(DOSNEW) && (part_table[cur_disk][i].sys_id == uc(DOS16_LBA) ||
+                                 part_table[cur_disk][i].sys_id == uc(FAT32_CHS) ||
+                                 part_table[cur_disk][i].sys_id == uc(FAT32_LBA))))
         BEGIN
          return(TRUE);
          break;
@@ -62,8 +66,12 @@ BEGIN
  for (i = c(0); i < c(4);i++)                                           /* AC000 */
     BEGIN
 
-     /* if we find a match, get the size */
-     if (part_table[cur_disk][i].sys_id == type)
+     /* CK-DOS 5: match LBA/FAT32 partition IDs */
+     if (part_table[cur_disk][i].sys_id == type ||
+         (type == uc(EXTENDED) && part_table[cur_disk][i].sys_id == uc(EXTENDED_LBA)) ||
+         (type == uc(DOSNEW) && (part_table[cur_disk][i].sys_id == uc(DOS16_LBA) ||
+                                 part_table[cur_disk][i].sys_id == uc(FAT32_CHS) ||
+                                 part_table[cur_disk][i].sys_id == uc(FAT32_LBA))))
         BEGIN
          /* Get the size of the partition from the array */
          return(part_table[cur_disk][i].mbytes_used);         /* AC000 */
@@ -108,8 +116,12 @@ BEGIN
  for (i = c(0); i < c(4);i++)                                           /* AC000 */
     BEGIN
 
-     /* if we find a match, do a TRUE return */
-     if (part_table[cur_disk][i].sys_id == type)
+     /* CK-DOS 5: match LBA/FAT32 partition IDs */
+     if (part_table[cur_disk][i].sys_id == type ||
+         (type == uc(EXTENDED) && part_table[cur_disk][i].sys_id == uc(EXTENDED_LBA)) ||
+         (type == uc(DOSNEW) && (part_table[cur_disk][i].sys_id == uc(DOS16_LBA) ||
+                                 part_table[cur_disk][i].sys_id == uc(FAT32_CHS) ||
+                                 part_table[cur_disk][i].sys_id == uc(FAT32_LBA))))
         BEGIN
          return(i);
          break;
@@ -174,8 +186,7 @@ char number;
           BEGIN
 
            /* See if we find a sys id that is DOS */
-           if ((ext_table[cur_disk][i].sys_id == uc(DOS12)) || (ext_table[cur_disk][i].sys_id == uc(DOS16)) ||
-              (ext_table[cur_disk][i].sys_id == uc(DOSNEW)))                                                     /* AC000 */
+           if (fdisk_is_dos_id(ext_table[cur_disk][i].sys_id))                                                     /* AC000 */
               BEGIN
                number++;
               END
@@ -200,8 +211,7 @@ char   i;
            BEGIN
 
             /* See if there is a drive we know about */
-            if ((ext_table[cur_disk][i].sys_id == uc(DOS12)) || (ext_table[cur_disk][i].sys_id == uc(DOS16)) ||
-               (ext_table[cur_disk][i].sys_id == uc(DOSNEW)))                                   /* AC000 */
+            if (fdisk_is_dos_id(ext_table[cur_disk][i].sys_id))                                   /* AC000 */
                BEGIN
                 /* Is this the one we were looking for ? */
                 if (number_found == offset)

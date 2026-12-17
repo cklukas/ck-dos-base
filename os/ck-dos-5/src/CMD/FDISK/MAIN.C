@@ -167,6 +167,20 @@ BEGIN
 
     no_fatal_error = TRUE;                                              /* AN000 */
 
+    /* CK-DOS 5: clean-room /STATUS and /MBR CLI commands */
+    if (argc >= 2 && (argv[1][0] == '/' || argv[1][0] == '-')) {
+        if (strcmpi(argv[1] + 1, "STATUS") == 0) {
+            fdisk_do_status();
+            DOSEXIT((unsigned)0, (unsigned)0);
+        }
+        if (strcmpi(argv[1] + 1, "MBR") == 0) {
+            unsigned char mbr_drv = 0;
+            if (argc >= 3 && argv[2][0] >= '1' && argv[2][0] <= '4')
+                mbr_drv = (unsigned char)(argv[2][0] - '1');
+            DOSEXIT((unsigned)0, (unsigned)fdisk_do_mbr(mbr_drv));
+        }
+    }
+
     /* Preload messages and return */
     if ( preload_messages() &&
          get_yes_no_values() )                                          /* AN000 AC012 */

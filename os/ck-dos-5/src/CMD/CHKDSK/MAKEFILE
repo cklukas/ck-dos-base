@@ -86,9 +86,11 @@ chkdisp.obj: chkdisp.asm    \
 		$(inc)\syscall.inc
 
 
+chkf32.obj: chkf32.asm chkseg.inc makefile
+
 chkdsk.com: chkdsk1.obj chkdsk2.obj chkproc.obj chkproc2.obj chkprmt.obj \
 	    chkdisk.obj chkfat.obj \
-	    chkinit.obj chkdisp.obj \
+	    chkinit.obj chkdisp.obj chkf32.obj \
 	    chkdsk.lnk	makefile
 	link @chkdsk.lnk
 	convert chkdsk.exe

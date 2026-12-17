@@ -792,18 +792,21 @@ unsigned index;
                     part_table[j][i].num_sec = part_table[j][i].num_sec +
                        ((unsigned long)master_boot_record[j][0x1CA+index]);
 
-                    part_table[j][i].mbytes_used =
-                       cylinders_to_mbytes(((part_table[j][i].end_cyl-part_table[j][i].start_cyl)+1),
-                                             cur_disk);                 /* AN004 */
+                    if (part_table[j][i].num_sec > 0UL && part_table[j][i].end_cyl >= 1022u) {
+                        unsigned long mb = (part_table[j][i].num_sec + 1024UL) / 2048UL;
+                        part_table[j][i].mbytes_used = (mb > 65535UL) ? 65535u : (unsigned)mb;
+                    } else {
+                        part_table[j][i].mbytes_used =
+                           cylinders_to_mbytes(((part_table[j][i].end_cyl-part_table[j][i].start_cyl)+1),
+                                                 cur_disk);
+                    }
 
                     part_table[j][i].percent_used =
                        cylinders_to_percent(((part_table[j][i].end_cyl-part_table[j][i].start_cyl)+1),
                         total_disk[cur_disk]);                                                                  /* AN000 */
 
-                    /* Set drive letter */
-                    if ( (part_table[j][i].sys_id == DOS12) ||                                                  /* AN000 */
-                         (part_table[j][i].sys_id == DOS16) ||                                                  /* AN000 */
-                         (part_table[j][i].sys_id == DOSNEW)   )                                                /* AN000 */
+                    /* Set drive letter (CK-DOS 5: include 0Bh/0Ch/0Eh) */
+                    if (fdisk_is_dos_id(part_table[j][i].sys_id))
                             part_table[j][i].drive_letter = next_letter++;                                      /* AN000 */
 
                     /* Set changed flag */
@@ -1050,10 +1053,13 @@ unsigned    partition_location;                                         /* AN000
                               else                                                              /* AN000 */
 
                                 BEGIN                                                           /* AN000 */
-                                if (ext_table[drive][point].num_sec > (unsigned long)FAT16_SIZE) /* AN000 */
-                                    strcpy(ext_table[drive][point].system,FAT16);               /* AN000 */
+                                if (ext_table[drive][point].sys_id == FAT32_CHS ||
+                                    ext_table[drive][point].sys_id == FAT32_LBA)
+                                    strcpy(ext_table[drive][point].system,FAT32);
+                                else if (ext_table[drive][point].num_sec > (unsigned long)FAT16_SIZE)
+                                    strcpy(ext_table[drive][point].system,FAT16);
                                 else
-                                    strcpy(ext_table[drive][point].system,FAT12);               /* AN000 */
+                                    strcpy(ext_table[drive][point].system,FAT12);
                                 END                                                             /* AN000 */
                              END                                                                /* AN000 */
                          else                                                                   /* AN000 */

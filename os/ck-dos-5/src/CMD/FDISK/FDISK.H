@@ -23,6 +23,10 @@
 #define DOS12     0x01
 #define DOS16     0x04
 #define DOSNEW    0x06                                                   /* AN000 */
+#define FAT32_CHS 0x0B
+#define FAT32_LBA 0x0C
+#define DOS16_LBA 0x0E
+#define EXTENDED_LBA 0x0F
 #define FAT16_SIZE 32680
 #define VOLUME    0x00
 #define FALSE   (char) (1==0)                                           /* AC000 */
@@ -47,6 +51,7 @@
 #define NOFORMAT      "UNKNOWN "                                        /* AN000 */
 #define FAT12         "FAT12   "                                        /* AN000 */
 #define FAT16         "FAT16   "                                        /* AN000 */
+#define FAT32         "FAT32   "
 #define SEA           'C'                                               /* AN000 */
 #define ZERO          0                                                 /* AN000 */
 #define NO_GOOD       0x02                                              /* AN000 */

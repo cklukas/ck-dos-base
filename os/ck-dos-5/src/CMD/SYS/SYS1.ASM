@@ -7,7 +7,8 @@ false	= 0
 
 DATA	SEGMENT PARA PUBLIC
 
-	public	TargDrvNum, TargSpec, bio_owns_it, DOS_VER
+	public	TargDrvNum, TargDrv, TargSpec, bio_owns_it, DOS_VER
+	public	SourceSpec, SourceSize, Spec_flag
 	public	packet, packet_sectors, packet_buffer
 	extrn	THIS_DPB:dword, BUF:word, DIR_SECTOR:word, first_dir_sector:word
 
@@ -273,7 +274,7 @@ DATA			ENDS
 CODE			SEGMENT PARA PUBLIC
 
 			EXTRN SYSLOADMSG:near, SYSDISPMSG:near, SYSPARSE:near
-			EXTRN Data_Space:WORD, Find_DPB:near,
+			EXTRN Data_Space:WORD, Find_DPB:near, SYS_TRY_FAT32:near
 			EXTRN Move_DIR_Entry:near, Free_Cluster:near, Direct_Access:near
 
 			BREAK <SYS - Main>
@@ -408,6 +409,8 @@ BEGIN			PROC NEAR
 ;  $if	nc,and				; there is no error		       ;AN000;
    JC $$IF1
 
+   call SYS_TRY_FAT32			; CK-DOS 5: clean-room FAT32 SYS path
+
    call Get_System_Files		; get system files loaded	       ;AN000;
 
 ;  $if	nc,and				; there is no error		       ;AN000;
@@ -502,14 +505,14 @@ $$IF3:
        int  21h 			;				       ;AN019;
        xchg al,ah			;				       ;AN019;
        cmp  ax,(major_version shl 8) + minor_version ;			       ;AN019;
-;      $if  ne				;				       ;AN019;
-       JE $$IF5
+       jb   sys_ver_older
+       cmp  ax,(7 shl 8) + 10		; CK-DOS 5: accept 5.00..7.10
+       ja   $$IF7
+       mov  DOS_VER,0
+       jmp  short $$IF5
+sys_ver_older:
 	   mov	DOS_VER,0ffh		; keep track that DOS is down a level  ;AN019;
-					;    0 = current (default)
-;      $endif				;   ff = down one level 	       ;AN021;
 $$IF5:
-;      $if  be,and			;				       ;AN019;
-       JNBE $$IF7
        cmp  ax,DOS_low			;				       ;AC023;
 ;      $if  ae				;				       ;AN019;
        JNAE $$IF7

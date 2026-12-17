@@ -183,7 +183,7 @@ endif
 	EXTRN	SysLoadMsg:Near 						;an000;bgb
 	EXTRN	SysDispMsg:Near 						;an000;bgb
 	EXTRN	Done:Near							;an000;bgb
-	EXTRN	Main_Routine:Near						;an000;bgb
+	EXTRN	Main_Routine:Near, CHKF32_IS_FAT32:Near						;an000;bgb
 	EXTRN	INT_23:Near							;an000;bgb
 	EXTRN	INT_24:Near							;an000;bgb
 	EXTRN	Path_Name:Near							;an000;bgb
@@ -909,6 +909,9 @@ $$IF50:
 	cmp	fatal_error,no							;an000;bgb
 ;	$IF	E								;an000;bgb
 	JNE $$IF52
+	   call	   CHKF32_IS_FAT32		   ;CK-DOS 5: skip legacy BPB check on FAT32
+	   jc	   get_bpb
+	   jmp	   Exit_Baddrv
 get_bpb:   mov	   al,GENERIC_IOCTL		   ;Get BPB information 	;an000;bgb   ;AN000;
 	   mov	   ch,RawIO			   ; "  "   "  "		;an000;bgb   ;AN000;
 	   mov	   cl,GET_DEVICE_PARAMETERS	   ;				;an000;bgb   ;AN000;

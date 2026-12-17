@@ -45,6 +45,17 @@ void     make_partition(unsigned,char,unsigned char,char);
 char     make_volume(unsigned,char);
 
 /*************************************************************/
+/* FDLBA.C ROUTINES (CK-DOS 5 clean-room LBA/FAT32)          */
+/*************************************************************/
+int      fdisk_is_dos_id(unsigned char);
+int      fdisk_is_ext_id(unsigned char);
+int      fdisk_edd_present(unsigned char);
+int      fdisk_edd_get_sectors(unsigned char, unsigned long *);
+int      fdisk_lba_rw(unsigned char, unsigned long, unsigned char, unsigned char far *);
+void     fdisk_do_status(void);
+int      fdisk_do_mbr(unsigned char);
+
+/*************************************************************/
 /* INPUT.C ROUTINES                                          */
 /*************************************************************/
 char     get_num_input(char,char,unsigned,unsigned);

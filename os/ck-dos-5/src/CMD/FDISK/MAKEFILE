@@ -55,6 +55,8 @@ video.obj : video.c fdisk.h extern.h subtype.h fdiskmsg.h doscall.h
 
 int13.obj : int13.c fdisk.h subtype.h extern.h fdiskmsg.h
 
+fdlba.obj : fdlba.c fdisk.h subtype.h extern.h
+
 diskout.obj : diskout.c fdisk.h subtype.h extern.h
 
 fdparse.obj : fdparse.c fdisk.h subtype.h extern.h parse.h msgret.h 
@@ -102,7 +104,7 @@ $(map)\mapper.lib:
 fdisk.exe : fdisk.obj reboot.obj bootrec.obj fdboot.obj \
             display.obj input.obj tdisplay.obj vdisplay.obj \
             space.obj partinfo.obj video.obj makepart.obj \
-            int13.obj diskout.obj messages.obj fdparse.obj \
+            int13.obj fdlba.obj diskout.obj messages.obj fdparse.obj \
             convert.obj global.obj fdiskm.obj main.obj \
             c_menus.obj d_menus.obj mainmenu.obj _msgret.obj  \
 	    $(map)\mapper.lib makefile fdisk.lnk fdisk.ctl _parse.obj \

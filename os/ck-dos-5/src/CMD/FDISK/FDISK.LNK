@@ -1,4 +1,4 @@
-/DOSSEG /MAP /CPA:1000 /SEG:1024 /E+
+/DOSSEG /MAP /CPA:1000 /SEG:1024+
  main.obj       +
  mainmenu.obj   +
  d_menus.obj    +
@@ -16,6 +16,7 @@
  video.obj      +
  makepart.obj   +
  int13.obj      +
+ fdlba.obj      +
  diskout.obj    +
  messages.obj   +
  fdparse.obj    +

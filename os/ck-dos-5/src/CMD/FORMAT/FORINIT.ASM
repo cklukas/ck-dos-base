@@ -74,6 +74,7 @@ data	ends
 
 code	segment public para 'CODE'
 	assume	cs:code,ds:data,es:data
+	extrn	FMT_TRY_FAT32:near
 code	ends
 
 ;
@@ -211,6 +212,7 @@ Procedure Main_Init				;				;AN000;
 	Set_Data_Segment			;Set DS,ES to Data segment	;AN000;
 	DOS_Call GetCurrentPSP			;Get PSP segment address
 	mov	PSP_Segment,bx			;Save it for later
+	call	FMT_TRY_FAT32			;CK-DOS 5: clean-room FAT32 format path
 	mov	Fatal_Error,No			;Init the error flag		;AN000;
 	call	Init_Input_Output		;Setup messages and parse	;AN000;
 	cmp	Fatal_Error,Yes 		;Error occur?			;AN000;

@@ -40,7 +40,14 @@ syssr.obj: syssr.asm $(inc)\parse.asm \
     $(inc)\psdata.inc $(inc)\msgserv.asm $(inc)\sysmsg.inc \
     sys.ctl sys.cl1 sys.cl2 sys.cla sys.clb sys.clc sys.cld
 
-sys.com: sys.ctl sys1.obj syssr.obj sys1.obj sys2.obj
+$(inc)\boot32.inc: $(boot)\msboot32.asm
+        cd $(boot)
+        nmake
+        cd $(here)
+
+sysfat32.obj: sysfat32.asm $(inc)\boot32.inc
+
+sys.com: sys.ctl sys1.obj syssr.obj sys1.obj sys2.obj sysfat32.obj
         link @sys.lnk
         exe2bin sys.exe sys.com
         del sys.exe

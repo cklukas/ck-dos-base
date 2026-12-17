@@ -47,6 +47,14 @@ unsigned char   i;
 	                 total_disk[i] = ((((unsigned)(regs.h.cl & 0xc0)) << 2) | regs.h.ch) + 1;
 #endif
                     total_mbytes[i] = cylinders_to_mbytes(total_disk[i],i);  /* AN004 */
+                    {
+                        unsigned long edd_sec = 0UL;
+                        if (fdisk_edd_get_sectors(i, &edd_sec)) {
+                            unsigned long edd_mb = (edd_sec + 1024UL) / 2048UL;
+                            if (edd_mb > (unsigned long)total_mbytes[i])
+                                total_mbytes[i] = (edd_mb > 65535UL) ? 65535u : (unsigned)edd_mb;
+                        }
+                    }
                    END
                 else
                    BEGIN

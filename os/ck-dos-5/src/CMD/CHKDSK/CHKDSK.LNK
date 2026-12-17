@@ -6,7 +6,8 @@ chkfat+
 CHKINIT+
 CHKPRMT+
 CHKPROC2+
-CHKPROC
+CHKPROC+
+CHKF32
 CHKDSK.EXE,CHKDSK.MAP ;
 ;chkexec+									;an038;bgb
 
