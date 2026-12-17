@@ -163,6 +163,8 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	extrn	Conv_End_Seg:word
 	extrn	Xms_Entry_Ptr:dword
 	extrn	Init_XMS_And_UMBs:near
+	extrn	Prep_UMB_Table:near,Commit_UMB_Load:near
+	extrn	Files_High:byte,Fcbs_High:byte,Cds_High:byte,Stacks_High:byte
 
 	PUBLIC	CURRENT_DOS_LOCATION
 	PUBLIC	FINAL_DOS_LOCATION
@@ -996,12 +998,16 @@ MulTrk_Flag_Done:			    ;AN002;
 	MOV	AL,[FILES]
 	SUB	AL,5
 	JBE	DOFCBS
+	XOR	AH,AH			; DO NOT USE CBW INSTRUCTION!!!!!
+					;  IT DOES SIGN EXTEND.
+	mov	bx, 6
+	mov	cx, SIZE SF_ENTRY
+	mov	dl, [Files_High]
+	call	Prep_UMB_Table		; FILESHIGH=
 	push	ax			;AN005;
 	mov	al, DEVMARK_FILES	;AN005;
 	call	SetDevMark		;AN005; Set DEVMARK for SFTS (FILES)
 	pop	ax			;AN005;
-	XOR	AH,AH			; DO NOT USE CBW INSTRUCTION!!!!!
-					;  IT DOES SIGN EXTEND.
 	MOV	BX,[MEMLO]
 	MOV	DX,[MEMHI]
 	LDS	DI,[DOSINFO]		;GET POINTER TO DOS DATA
@@ -1024,6 +1030,7 @@ MulTrk_Flag_Done:			    ;AN002;
 	ADD	DI,AX
 	XOR	AX,AX
 	REP	STOSB			;CLEAN OUT THE STUFF
+	call	Commit_UMB_Load
 
 ;------------------------------------------------------------------------------
 ; Allocate FCBs
@@ -1031,6 +1038,12 @@ MulTrk_Flag_Done:			    ;AN002;
 DOFCBS:
 	PUSH	CS
 	POP	DS
+	MOV	AL,[FCBS]
+	XOR	AH,AH
+	mov	bx, size sf-2
+	mov	cx, SIZE sf_entry
+	mov	dl, [Fcbs_High]
+	call	Prep_UMB_Table		; FCBSHIGH=
 	INVOKE	ROUND
 	mov	al, DEVMARK_FCBS	;AN005;='X'
 	call	SetDevMark		;AN005;
@@ -1072,6 +1085,7 @@ FillLoop:
 	MOV	WORD PTR ES:[DI-(SIZE sf_entry)+sf_position+2],0
 	POP	CX
 	LOOP	FillLoop
+	call	Commit_UMB_Load
 
 ;------------------------------------------------------------------------------
 ; Allocate Buffers
@@ -1407,18 +1421,23 @@ $$IF16:
 ; Allocate CDSs
 ;------------------------------------------------------------------------------
 BUF1:
+	LES	DI,[DOSINFO]
+	MOV	AL,BYTE PTR ES:[DI.SYSI_NUMIO]
+	CMP	AL,[NUM_CDS]
+	JAE	GOTNCDS 			; User setting must be at least NUMIO
+	MOV	AL,[NUM_CDS]
+GOTNCDS:
+	XOR	AH,AH
+	xor	bx, bx
+	mov	cx, SIZE curdir_list
+	mov	dl, [Cds_High]
+	call	Prep_UMB_Table			; LASTDRIVEHIGH=
+	mov	cx, ax
 	INVOKE	ROUND
 	push	ax				;AN005;
 	mov	ax, DEVMARK_CDS 		;AN005;='L'
 	call	SetDevMark			;AN005;
 	pop	ax				;AN005;
-	LES	DI,[DOSINFO]
-	MOV	CL,BYTE PTR ES:[DI.SYSI_NUMIO]
-	CMP	CL,[NUM_CDS]
-	JAE	GOTNCDS 			; User setting must be at least NUMIO
-	MOV	CL,[NUM_CDS]
-GOTNCDS:
-	XOR	CH,CH
 	MOV	ES:[DI.SYSI_NCDS],CL
 	MOV	AX,[MEMHI]
 	MOV	WORD PTR ES:[DI.SYSI_CDS + 2],AX
@@ -1435,6 +1454,7 @@ GOTNCDS:
 ASSUME	DS:NOTHING
 	LES	DI,ES:[DI.SYSI_CDS]
 	CALL	FOOSET
+	call	Commit_UMB_Load
 
 ;------------------------------------------------------------------------------
 ; Allocate Space for Internal Stack
@@ -1472,6 +1492,12 @@ DoInstallStack:
 	mov	ax, [stack_count]		;J.K. Stack_count = 0?
 	cmp	ax, 0				;then, stack size must be 0 too.
 	jz	SkipStack_brdg			;Don't install stack.
+	mov	cx, EntrySize
+	add	cx, [STACK_SIZE]
+	mov	bx, offset Endstackcode + 15	; the code, in paragraphs
+	and	bl, 0F0h
+	mov	dl, [Stacks_High]
+	call	Prep_UMB_Table			; STACKSHIGH=
 ;J.K. 10/21/86 Dynamic Relocation of Stack code.
 	call	Round				;[memhi] = Seg. for stack code
 						;[memlo] = 0
@@ -1508,6 +1534,7 @@ DoInstallStack:
 	INVOKE	ROUND				; Check for memory error before
 						; continuing
 	CALL	StackInit			; Initialize hardware stack. CS=DS=sysinitseg, ES=Relocated stack code & data
+	call	Commit_UMB_Load
 
 SkipStack:
 	ENDIF

@@ -1505,12 +1505,16 @@ COMTAB	LABEL	BYTE
 	DB	6,"DEVICE",   'D'
 	DB	3,"DOS",      'O'
 	DB	5,"FILES",    'F'
-	DB	4,"FCBS",     'X'
+	DB	9,"FILESHIGH",'f'       ; the *HIGH forms (MS-DOS 7) are
+	DB	4,"FCBS",     'X'       ; their low forms in lower case
+	DB	8,"FCBSHIGH", 'x'
 	DB	9,"LASTDRIVE",'L'
+	DB     13,"LASTDRIVEHIGH",'l'
 	db     10,"MULTITRACK", 'M'     ;AN002;
 	DB	8,"DRIVPARM", 'P'       ; RS for DOS 3.2
 		IF     STACKSW
 	DB	6,"STACKS",   'K'       ; BAS for DOS 3.2
+	DB     10,"STACKSHIGH",'k'
 		ENDIF
 	DB	7,"COUNTRY",  'Q'
 	DB	5,"SHELL",    'S'
