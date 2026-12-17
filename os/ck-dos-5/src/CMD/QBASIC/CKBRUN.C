@@ -54,7 +54,7 @@ Position calls[STACK_MAX];
 unsigned line_count, variable_count, block_count, for_depth, call_depth;
 static unsigned block_depth;
 
-unsigned screen_column, printer_column;
+unsigned screen_column;
 Channel channels[FILE_MAX];
 static Position __far *data_statements;
 static unsigned data_count, data_index;
@@ -4336,7 +4336,8 @@ static int execute_program(const char *path, int mbf, const char __far *text,
         record_count = max_record_end = 0;
         local_pool_top = copy_pool_top = 0;
         common_count = 0;
-        screen_column = printer_column = data_count = data_index = data_offset = 0;
+        screen_column = data_count = data_index = data_offset = 0;
+        reset_printers();
         stopped = 0;
         ckb_con_reset_run();
         pause_execution = text ? pause : NULL;

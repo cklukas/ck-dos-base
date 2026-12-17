@@ -51,6 +51,8 @@ enum { FILE_INPUT, FILE_OUTPUT, FILE_APPEND, FILE_BINARY, FILE_RANDOM };
 enum { ACCESS_READ = 1, ACCESS_WRITE = 2 };
 enum { SHARE_DEFAULT, SHARE_ALLOW, SHARE_DENY_READ, SHARE_DENY_WRITE, SHARE_DENY_BOTH };
 enum { FILE_SEEK, FILE_LOC, FILE_LOF };
+/* QBasic device channels; a disk file or DOS device name is DEVICE_FILE. */
+enum { DEVICE_FILE, DEVICE_LPT, DEVICE_SCRN, DEVICE_CONS, DEVICE_KYBD };
 enum { CREATE_DIRECTORY, CHANGE_DIRECTORY, REMOVE_DIRECTORY, DELETE_FILE };
 
 enum { CF_CINT = -1, CF_CLNG = -2, CF_CSNG = -3, CF_CDBL = -4,
@@ -229,6 +231,8 @@ typedef struct {
     CkbSerial *serial;
     unsigned column;
     int mode, access;
+    unsigned char device, unit, binary, width; /* device channels only */
+    unsigned pushback;                         /* KYBD: byte + 1, or 0 */
     unsigned record_length;
     char *record;
     FieldBinding *fields;
@@ -238,7 +242,6 @@ typedef struct {
 #define variables ckbr_variables
 #define channels ckbr_channels
 #define screen_column ckbr_screen_column
-#define printer_column ckbr_printer_column
 #define error_message ckbr_error_message
 #define mbf_mode ckbr_mbf_mode
 #define records ckbr_records
@@ -301,6 +304,7 @@ typedef struct {
 #define release_channel ckbr_release_channel
 #define close_file ckbr_close_file
 #define close_channels ckbr_close_channels
+#define reset_printers ckbr_reset_printers
 #define rename_statement ckbr_rename_statement
 #define path_statement ckbr_path_statement
 #define environment_statement ckbr_environment_statement
@@ -420,7 +424,7 @@ typedef struct {
 
 extern Variable variables[VALUE_MAX];
 extern Channel channels[FILE_MAX];
-extern unsigned screen_column, printer_column;
+extern unsigned screen_column;
 extern const char *error_message;
 extern int mbf_mode;
 extern RecordType records[RECORD_MAX];
@@ -528,6 +532,7 @@ void field_statement(Parser *p, int run);
 const char *release_channel(Channel *file);
 void close_file(Parser *p, Channel *file);
 int close_channels(void);
+void reset_printers(void);
 void rename_statement(Parser *p, int run);
 void path_statement(Parser *p, int run, int operation);
 void environment_statement(Parser *p, int run);

@@ -35,8 +35,9 @@ from source using `ckcl -AM -FPa`, `ckmasm`, and `cklink`.
   `DO`/`LOOP`, `WHILE`/`WEND`, `GOTO`, `GOSUB`/`RETURN`, `ON expr GOTO/GOSUB`,
   `ON ERROR GOTO`/`RESUME`), event traps (`ON TIMER`, `ON PLAY`, `ON KEY`),
   `DATA`/`READ`/`RESTORE`, sequential/random/binary file I/O (`OPEN`, `FIELD`,
-  `GET`, `PUT`, `LOCK`/`UNLOCK`, `LINE INPUT #`, `PRINT #`, `WRITE #`), serial
-  `COM1:`..`COM4:` I/O, `ENVIRON`/`ENVIRON$`, `DATE$`/`TIME$`/`COMMAND$`, and `SHELL`.
+  `GET`, `PUT`, `LOCK`/`UNLOCK`, `LINE INPUT #`, `PRINT #`, `WRITE #`), the
+  QBasic devices `LPT1:`..`LPT3:` (also `BIN`), `SCRN:`, `CONS:` and `KYBD:`
+  with `WIDTH LPRINT`, `WIDTH "device"` and `WIDTH #`, serial `COM1:`/`COM2:` I/O, `ENVIRON`/`ENVIRON$`, `DATE$`/`TIME$`/`COMMAND$`, and `SHELL`.
 - Graphics, sound, and bounded low-level hardware interfaces: `SCREEN` modes
   (`0`, `1`, `2`, `7`–`13`), pages and `PCOPY`, `PSET`/`PRESET`, `LINE`,
   `CIRCLE`, `PAINT`, `DRAW` MML, graphics `VIEW`/`WINDOW`/`PMAP`/`POINT`,
