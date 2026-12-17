@@ -1431,18 +1431,16 @@ private:
         bool decl_pascal = ds.is_pascal;
         bool decl_cdecl = ds.is_cdecl;
         bool decl_interrupt = ds.is_interrupt;
+        // As in MS C, near/far modifies the item to its right: the next '*', or else
+        // the declarator itself ('char far *f()' is a near function returning a far pointer).
         while (true) {
-            bool mod_far = ds.has_far;
-            bool mod_near = ds.has_near;
             bool mod_interrupt = false;
             while (at(Tok::kw_const) || at(Tok::kw_volatile) ||
                    at(Tok::kw_near) || at(Tok::kw_far) || at(Tok::kw_huge) ||
                    at(Tok::kw_cdecl) || at(Tok::kw_pascal) || at(Tok::kw_interrupt)) {
                 if (at(Tok::kw_far) || at(Tok::kw_huge)) {
-                    mod_far = true; mod_near = false;
                     decl_far = true; decl_near = false;
                 } else if (at(Tok::kw_near)) {
-                    mod_near = true; mod_far = false;
                     decl_near = true; decl_far = false;
                 } else if (at(Tok::kw_cdecl)) {
                     decl_cdecl = true; decl_pascal = false;
@@ -1455,10 +1453,11 @@ private:
                 ++pos_;
             }
             if (!match(Tok::star)) break;
-            PtrDist dist = mod_far ? PtrDist::force_far
-                                   : (mod_near ? PtrDist::force_near : PtrDist::unspecified);
-            bool is_far = mod_far ? true : (mod_near ? false : default_far_data());
+            PtrDist dist = decl_far ? PtrDist::force_far
+                                    : (decl_near ? PtrDist::force_near : PtrDist::unspecified);
+            bool is_far = decl_far ? true : (decl_near ? false : default_far_data());
             ptrs.push_back({DeclWrap::Kind::ptr, dist, is_far, false, mod_interrupt, false, 0, {}});
+            decl_far = decl_near = false;
         }
 
         std::vector<DeclWrap> inner_after;
@@ -1469,7 +1468,10 @@ private:
              peek(1).kind == Tok::kw_cdecl || peek(1).kind == Tok::kw_pascal ||
              peek(1).kind == Tok::kw_const || peek(1).kind == Tok::kw_volatile)) {
             consume(Tok::lparen, "");
-            parse_decl_inner(inner_after, out_name, ds);
+            DeclSpecs inner = ds;  // only a still-unbound near/far reaches inside
+            inner.has_far = decl_far;
+            inner.has_near = decl_near;
+            parse_decl_inner(inner_after, out_name, inner);
             consume(Tok::rparen, "expected ')' in declarator");
         } else if (at(Tok::ident) && out_name != nullptr) {
             *out_name = consume(Tok::ident, "").text;
@@ -1528,7 +1530,8 @@ private:
 
         for (auto& w : inner_after) wraps.push_back(std::move(w));
         for (auto& w : suffixes) wraps.push_back(std::move(w));
-        for (auto& w : ptrs) wraps.push_back(std::move(w));
+        // The leftmost '*' is nearest the base type, so it is applied first (last here).
+        for (auto it = ptrs.rbegin(); it != ptrs.rend(); ++it) wraps.push_back(std::move(*it));
     }
 
     TypePtr parse_type_name() {

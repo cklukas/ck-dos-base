@@ -864,6 +864,26 @@ DOSBASE_TEST(cl_local_char_array_takes_its_string_literal_initializer) {
     DOSBASE_TEST_EXPECT(contains_seq(code, {0xFC, 0xA5, 0xA4}));
 }
 
+DOSBASE_TEST(cl_far_before_star_qualifies_the_pointer_not_the_function) {
+    // MS C binds near/far to the item on its right: 'char far *f(void)' is a
+    // near function returning a far pointer.  ckcl made f a far function.
+    const char* src =
+        "char far *f(void) { return (char far *)0; }\n"
+        "char far *(*fp)(void) = f;\n"
+        "char far * far h(void) { return f(); }\n"
+        "int fp_size(void) { return (int)sizeof(fp); }\n"
+        "int pp_size(void) { return (int)(sizeof(char far **) * 10 + sizeof(*(char far **)0)); }\n";
+    const auto obj = compile_c_to_omf(src, CompileOptions{});
+    const auto recs = parse_omf_records(obj, 0, true);
+    const auto code = extract_code_bytes(recs);
+    const std::string dump = dump_all_omf(recs);
+    DOSBASE_TEST_EXPECT(dump.find("pointer32") == std::string::npos);  // no far call or far fp
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xB8, 0x02, 0x00}));       // sizeof(fp) == 2
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xCB}));                    // h still returns far
+    // 'char far **' is a near pointer to a far pointer: 2 * 10 + 4 (va_arg relies on it)
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xB8, 0x18, 0x00}));
+}
+
 DOSBASE_TEST(cl_direct_byte_and_mem_comparisons) {
     const char* src =
         "int count_digits(const char *s, char target) {\n"
