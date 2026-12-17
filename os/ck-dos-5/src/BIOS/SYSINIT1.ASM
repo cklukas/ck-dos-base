@@ -163,6 +163,7 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	extrn	Conv_End_Seg:word
 	extrn	Xms_Entry_Ptr:dword
 	extrn	Init_XMS_And_UMBs:near
+	extrn	Claim_XMS_UMBs:near
 
 	PUBLIC	CURRENT_DOS_LOCATION
 	PUBLIC	FINAL_DOS_LOCATION
@@ -665,6 +666,7 @@ NODRVSET:
 	call	Multi_Pass		;AN027;
 	inc	cs:Multi_Pass_Id	;AN024;
 	call	Multi_Pass		;AN024;
+	call	Claim_XMS_UMBs		;Claim UMBs even if no DEVICEHIGH= ran
 	call	EndFile
 	test	Install_Flag, HAVE_INSTALL_CMD		;AN019;
 	jz	DoLast					;AN019;

@@ -1023,6 +1023,7 @@ void build_dos_source_stage(const std::string& os_label,
     }
 
     for (const char* group : {"CMD", "DEV", "MEMM", "SELECT"}) {
+        if (build_dos5_extras && std::string(group) == "MEMM") continue;
         const fs::path gdir = out_stage / group;
         if (!fs::is_directory(gdir)) continue;
         std::vector<fs::path> candidates = {gdir};
@@ -1588,6 +1589,10 @@ void build_os_media_set(const fs::path& stage,
             throw std::runtime_error("[CK-DOS 5.0] missing built DEV/HIMEM/HIMEM.SYS");
         }
         cmd_files.emplace_back("HIMEM.SYS", himem_sys);
+        const fs::path emm386_exe = find_ci(stage / "DEV" / "EMM386", "EMM386.EXE");
+        if (!fs::is_regular_file(emm386_exe)) {
+            throw std::runtime_error("[CK-DOS 5.0] missing built DEV/EMM386/EMM386.EXE");
+        }
         std::sort(cmd_files.begin(), cmd_files.end(),
                   [](const auto& a, const auto& b) { return a.first < b.first; });
     }
@@ -1671,6 +1676,7 @@ void build_os_media_set(const fs::path& stage,
         d1_cmds.insert("LOADFIX.COM");
         d1_cmds.insert("EXPAND.EXE");
         d1_cmds.insert("HIMEM.SYS");
+        d1_cmds.insert("EMM386.EXE");
     }
     std::set<std::string> d1_devs = {
         "ANSI.SYS", "COUNTRY.SYS", "DISPLAY.SYS", "DRIVER.SYS",
@@ -2228,6 +2234,12 @@ void stage_vm_boot_dir(const fs::path& stage,
         }
         fs::copy_file(himem_sys, boot_out / "HIMEM.SYS", fs::copy_options::overwrite_existing);
         fs::copy_file(himem_sys, boot_out / "DOS" / "HIMEM.SYS", fs::copy_options::overwrite_existing);
+        const fs::path emm386_exe = find_ci(stage / "DEV" / "EMM386", "EMM386.EXE");
+        if (!fs::is_regular_file(emm386_exe)) {
+            throw std::runtime_error("[CK-DOS 5.0] missing built DEV/EMM386/EMM386.EXE for stage-vm");
+        }
+        fs::copy_file(emm386_exe, boot_out / "EMM386.EXE", fs::copy_options::overwrite_existing);
+        fs::copy_file(emm386_exe, boot_out / "DOS" / "EMM386.EXE", fs::copy_options::overwrite_existing);
         write_text_file(boot_out / "CONFIG.SYS",
                         "FILES=30\r\nBUFFERS=20\r\nDEVICE=\\DOS\\HIMEM.SYS\r\nDOS=HIGH,UMB\r\n");
         write_text_file(boot_out / "AUTOEXEC.BAT",

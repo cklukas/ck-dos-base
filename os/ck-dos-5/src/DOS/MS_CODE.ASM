@@ -50,6 +50,8 @@ ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
     I_need  WIN386_INSTANCE,BYTE	; instance data list
 	I_need	WIN386_UMB_HEAD,WORD
 	I_need	UMB_HEAD,WORD
+	I_need	CONV_END_ARENA,WORD
+	I_need	ENDMEM,WORD
 
 BREAK <NullDev -- Driver for null device>
 
@@ -537,8 +539,30 @@ INT2FDOS:
 	JMP	DispatchDOS
 INT2FWIN:
 	CMP	AH,multWIN386		; Windows startup/exit broadcasts and
-	JNZ	INT2FEND		; the DOSMGR callouts
+	JNZ	INT2FCKDOS		; the DOSMGR callouts
 	JMP	Win386_2F
+INT2FCKDOS:
+	CMP	AH,0CEh			; CK-DOS 5 internal multiplex (signature BX='CK')
+	JNZ	INT2FEND
+	CMP	BX,434Bh		; 'CK'
+	JNZ	INT2FEND
+	CMP	AL,10h			; CE10h: publish late-claimed UMB_HEAD (CX) / CONV_END_ARENA (DX)
+	JNZ	INT2FEND
+	PUSH	DS
+	getdseg <DS>
+ASSUME	DS:DOSGROUP
+	CMP	DS:[UMB_HEAD],0
+	JNE	INT2FCK_DONE
+	OR	CX,CX
+	JZ	INT2FCK_DONE
+	MOV	DS:[UMB_HEAD],CX
+	MOV	DS:[CONV_END_ARENA],DX
+	MOV	DS:[ENDMEM],DX
+	MOV	AX,4F4Bh		; 'OK'
+INT2FCK_DONE:
+	POP	DS
+ASSUME	DS:NOTHING
+	IRET
 INT2FEND:
 	IRET				; This assume that we are at the head
 					; of the list

@@ -596,9 +596,10 @@ Swit_K		label	byte	;AN019;
 P_Swit_K	db     0	;AN019;
 
 	PUBLIC	Dos_High_Flag, Dos_Umb_Flag, Umb_Head_Seg, Conv_End_Seg, Xms_Entry_Ptr
-	PUBLIC	Init_XMS_And_UMBs
+	PUBLIC	Init_XMS_And_UMBs, Claim_XMS_UMBs
 Dos_High_Flag	db	0
 Dos_Umb_Flag	db	0
+UMB_Claimed_Flag db	0
 Umb_Head_Seg	dw	0
 Conv_End_Seg	dw	0
 Xms_Entry_Ptr	dd	0
@@ -2843,9 +2844,43 @@ Parse_Dos_Cmd	endp
 
 ; ---------------------------------------------------------------------------
 ; Init_XMS_And_UMBs: called after Pass 0 (HIMEM.SYS + DOS= parsed).
-; Queries XMS entry and claims UMBs into DOS MCB chain if DOS=UMB.
+; Queries XMS entry so Place_DOS_Low_Early / Try_Relocate_DOS_To_HMA can move
+; MSDOS.SYS into the HMA immediately. UMB claiming is deferred to Claim_XMS_UMBs
+; so DEVICE=EMM386.EXE in Pass 1 can install its XMS UMB provider first.
 ; ---------------------------------------------------------------------------
 Init_XMS_And_UMBs proc near
+	push	ax
+	push	bx
+	push	ds
+	push	es
+
+	push	cs
+	pop	ds
+	assume	ds:SYSINITSEG
+
+	mov	ax, 4300h
+	int	2Fh
+	cmp	al, 80h
+	jne	IXU_Init_Done
+	mov	ax, 4310h
+	int	2Fh
+	mov	word ptr [Xms_Entry_Ptr], bx
+	mov	word ptr [Xms_Entry_Ptr+2], es
+IXU_Init_Done:
+	pop	es
+	pop	ds
+	pop	bx
+	pop	ax
+	ret
+Init_XMS_And_UMBs endp
+
+; ---------------------------------------------------------------------------
+; Claim_XMS_UMBs: lazily called before the first DEVICEHIGH= (after Pass 1
+; DEVICE=EMM386.EXE has loaded) and before EndFile. Re-queries INT 2Fh 4310h,
+; claims all XMS UMBs into a sorted DOS MCB chain, and publishes UMB_HEAD /
+; CONV_END_ARENA / ENDMEM into DOSDATA via INT 2Fh AX=CE10h BX=434Bh.
+; ---------------------------------------------------------------------------
+Claim_XMS_UMBs proc near
 	push	ax
 	push	bx
 	push	cx
@@ -2859,6 +2894,12 @@ Init_XMS_And_UMBs proc near
 	pop	ds
 	assume	ds:SYSINITSEG
 
+	cmp	[Dos_Umb_Flag], 0
+	je	IXU_Done
+	cmp	[UMB_Claimed_Flag], 0
+	jne	IXU_Done
+	mov	[UMB_Claimed_Flag], 1
+
 	mov	ax, 4300h
 	int	2Fh
 	cmp	al, 80h
@@ -2867,9 +2908,7 @@ Init_XMS_And_UMBs proc near
 	int	2Fh
 	mov	word ptr [Xms_Entry_Ptr], bx
 	mov	word ptr [Xms_Entry_Ptr+2], es
-
-	cmp	[Dos_Umb_Flag], 0
-	jne	IXU_Start_Claim
+	jmp	short IXU_Start_Claim
 IXU_Done:
 	jmp	IXU_Done_Exit
 IXU_Start_Claim:
@@ -2903,10 +2942,10 @@ IXU_Build_Chain:
 	; Simple bubble sort of UMB_Slots by ascending segment
 	cmp	cx, 1
 	jbe	IXU_Sorted
+	dec	cx			; N-1 outer passes so inner count BX is always >= 1
 IXU_Sort_Outer:
 	mov	si, offset UMB_Slots
 	mov	bx, cx
-	dec	bx
 IXU_Sort_Inner:
 	mov	ax, [si]
 	cmp	ax, [si+4]
@@ -2975,6 +3014,18 @@ IXU_Last_MCB:
 	mov	cx, 4
 	rep	stosw
 
+	; Publish UMB_HEAD and CONV_END_ARENA into already-relocated DOSDATA
+	mov	cx, [Umb_Head_Seg]
+	mov	dx, [Conv_End_Seg]
+	mov	ax, [MEMORY_SIZE]
+	cmp	[ALLOCLIM], ax
+	jne	IXU_Pub_Kernel
+	mov	[ALLOCLIM], dx
+IXU_Pub_Kernel:
+	mov	ax, 0CE10h
+	mov	bx, 434Bh		; 'CK'
+	int	2Fh
+
 IXU_Done_Exit:
 	pop	es
 	pop	ds
@@ -2985,13 +3036,14 @@ IXU_Done_Exit:
 	pop	bx
 	pop	ax
 	ret
-Init_XMS_And_UMBs endp
+Claim_XMS_UMBs endp
 
 ; ---------------------------------------------------------------------------
 ; DEVICEHIGH= UMB allocation & commit/abort helpers
 ;   ES:SI -> ASCIIZ driver filename in CONFBOT
 ; ---------------------------------------------------------------------------
 Prep_UMB_For_Device proc near
+	call	Claim_XMS_UMBs
 	cmp	cs:[Umb_Head_Seg], 0
 	jne	PUD_Start
 	ret

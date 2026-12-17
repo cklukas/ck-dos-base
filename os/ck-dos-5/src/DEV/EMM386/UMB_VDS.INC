@@ -1,0 +1,409 @@
+; Copyright (c) 2026 C. Klukas
+; SPDX-License-Identifier: MIT
+;
+; UMB_VDS.INC — Clean-room XMS UMB & Virtual A20 Hook (AH=03h..07h, 10h, 11h)
+;               and Virtual DMA Services (VDS: INT 4Bh AX=8102h..810Ch).
+
+; ---------------------------------------------------------------------------
+; XMS Hook Entry Point (installed by patching HIMEM.SYS's 5-byte JMP SHORT)
+; Intercepts:
+;   AH=03h/04h Global Enable/Disable A20 -> virtual A20 via Ring-0 PTEs
+;   AH=05h/06h Local  Enable/Disable A20 -> virtual A20 via Ring-0 PTEs
+;   AH=07h     Query A20 State           -> virtual A20 state
+;   AH=10h     Request UMB               -> EMM386 paged UMB table
+;   AH=11h     Release UMB               -> EMM386 paged UMB table
+; Chains all other XMS functions (00h..02h, 08h..0Fh, 88h/89h) to HIMEM.SYS!
+; ---------------------------------------------------------------------------
+XMS_HOOK_ENTRY  PROC    FAR
+        JMP     SHORT XMS_HK_DISP
+        NOP
+        NOP
+        NOP
+XMS_HK_DISP:
+        CMP     BYTE PTR CS:[IN_V86_MODE],0
+        JE      XMS_HK_CHAIN
+        CMP     AH,10h
+        JE      XMS_HK_REQ_UMB
+        CMP     AH,11h
+        JE      XMS_HK_REL_UMB
+        CMP     AH,03h
+        JB      XMS_HK_CHAIN
+        CMP     AH,07h
+        JBE     XMS_HK_A20
+XMS_HK_CHAIN:
+        JMP     DWORD PTR CS:[OLD_XMS_NEXT]
+
+; --- Virtual A20 via Ring-0 Hypercall (HC_SET_A20 / HC_GET_A20) ---
+XMS_HK_A20:
+        CMP     AH,07h
+        JE      XMS_A20_QUERY
+        CMP     AH,03h
+        JE      XMS_A20_GEN
+        CMP     AH,04h
+        JE      XMS_A20_GDIS
+        CMP     AH,05h
+        JE      XMS_A20_LEN
+        ; AH=06h: Local Disable A20
+        CMP     WORD PTR CS:[A20_LOCAL_CNT],0
+        JE      XMS_A20_OK
+        DEC     WORD PTR CS:[A20_LOCAL_CNT]
+        JMP     SHORT XMS_A20_APPLY
+XMS_A20_LEN:
+        INC     WORD PTR CS:[A20_LOCAL_CNT]
+        JMP     SHORT XMS_A20_APPLY
+XMS_A20_GEN:
+        MOV     BYTE PTR CS:[A20_GLOB_FLAG],1
+        JMP     SHORT XMS_A20_APPLY
+XMS_A20_GDIS:
+        MOV     BYTE PTR CS:[A20_GLOB_FLAG],0
+XMS_A20_APPLY:
+        PUSH    BX
+        XOR     BL,BL
+        CMP     BYTE PTR CS:[A20_GLOB_FLAG],0
+        JNE     XMS_A20_ON
+        CMP     WORD PTR CS:[A20_LOCAL_CNT],0
+        JE      XMS_A20_CALL
+XMS_A20_ON:
+        MOV     BL,1
+XMS_A20_CALL:
+        MOV     AL,HC_SET_A20
+        DB      0Fh, 0Bh                ; UD2 -> Ring-0 hypercall
+        POP     BX
+XMS_A20_OK:
+        MOV     AX,1
+        XOR     BL,BL
+        RET
+XMS_A20_QUERY:
+        MOV     AL,HC_GET_A20
+        DB      0Fh, 0Bh                ; UD2 -> AL = virtual A20 (0/1)
+        XOR     AH,AH
+        XOR     BL,BL
+        RET
+
+; --- AH=10h: Request UMB (DX = size in paragraphs) ---
+; Output: AX=1, BX=seg, DX=actual paras; or AX=0, BL=B0h/B1h, DX=largest
+XMS_HK_REQ_UMB:
+        CMP     BYTE PTR CS:[OPT_UMB_EN],0
+        JE      UMB_NONE
+        PUSH    SI
+        PUSH    CX
+        PUSH    DI
+        MOV     SI,OFFSET UMB_LIST
+        MOV     CX,MAX_UMB_BLOCKS
+        XOR     DI,DI                   ; DI = largest free block size
+        XOR     BX,BX                   ; BX = best-fit slot ptr (0=none)
+URU_SCAN:
+        CMP     BYTE PTR CS:[SI],1      ; 1 = free UMB block
+        JNE     URU_NX
+        MOV     AX,CS:[SI+4]            ; size in paras
+        CMP     AX,DI
+        JBE     URU_CHK_FIT
+        MOV     DI,AX
+URU_CHK_FIT:
+        CMP     AX,DX
+        JB      URU_NX
+        ; Fits! Take first/smallest fitting block
+        OR      BX,BX
+        JZ      URU_TAKE
+        PUSH    AX
+        MOV     AX,CS:[BX+4]
+        CMP     CS:[SI+4],AX
+        POP     AX
+        JAE     URU_NX
+URU_TAKE:
+        MOV     BX,SI
+URU_NX:
+        ADD     SI,6
+        LOOP    URU_SCAN
+
+        OR      BX,BX
+        JNZ     URU_ALLOC
+        ; Failed: DX = largest free (DI)
+        MOV     DX,DI
+        XOR     AX,AX
+        MOV     BL,0B1h                 ; no UMBs available
+        OR      DI,DI
+        JZ      URU_POP_RET
+        MOV     BL,0B0h                 ; smaller UMB available
+        JMP     SHORT URU_POP_RET
+
+URU_ALLOC:
+        ; Allocate entire block (or split if >= 8 paras remain)
+        MOV     AX,CS:[BX+4]            ; block size
+        SUB     AX,DX
+        CMP     AX,8
+        JB      URU_WHOLE
+        ; Try to find an empty slot for the remainder
+        MOV     SI,OFFSET UMB_LIST
+        MOV     CX,MAX_UMB_BLOCKS
+URU_FEMPTY:
+        CMP     BYTE PTR CS:[SI],0
+        JE      URU_SPLIT
+        ADD     SI,6
+        LOOP    URU_FEMPTY
+        JMP     SHORT URU_WHOLE
+URU_SPLIT:
+        MOV     BYTE PTR CS:[SI],1      ; free remainder
+        MOV     CX,CS:[BX+2]
+        ADD     CX,DX
+        MOV     CS:[SI+2],CX            ; remainder seg
+        MOV     CS:[SI+4],AX            ; remainder paras
+        MOV     CS:[BX+4],DX            ; shrunk allocated block size
+URU_WHOLE:
+        MOV     BYTE PTR CS:[BX],2      ; state = allocated
+        MOV     DX,CS:[BX+4]            ; actual paras
+        MOV     BX,CS:[BX+2]            ; segment
+        MOV     AX,1
+        JMP     SHORT URU_POP_RET
+
+UMB_NONE:
+        XOR     AX,AX
+        XOR     DX,DX
+        MOV     BL,0B1h
+        RET
+
+URU_POP_RET:
+        POP     DI
+        POP     CX
+        POP     SI
+        RET
+
+; --- AH=11h: Release UMB (DX = segment) ---
+XMS_HK_REL_UMB:
+        PUSH    SI
+        PUSH    CX
+        MOV     SI,OFFSET UMB_LIST
+        MOV     CX,MAX_UMB_BLOCKS
+XRU_LP:
+        CMP     BYTE PTR CS:[SI],2
+        JNE     XRU_NX
+        CMP     CS:[SI+2],DX
+        JE      XRU_FOUND
+XRU_NX:
+        ADD     SI,6
+        LOOP    XRU_LP
+        XOR     AX,AX
+        MOV     BL,0B2h                 ; invalid UMB segment
+        POP     CX
+        POP     SI
+        RET
+XRU_FOUND:
+        MOV     BYTE PTR CS:[SI],1      ; mark free
+        MOV     AX,1
+        XOR     BL,BL
+        POP     CX
+        POP     SI
+        RET
+XMS_HOOK_ENTRY  ENDP
+
+; ---------------------------------------------------------------------------
+; PM_VDS_DISPATCH: Clean-room Virtual DMA Services (INT 4Bh AX=8102h..810Ch)
+; Runs in Ring-0 Monitor (DS=SEL_R0_DATA16, ES=SEL_FLAT_DATA, BP -> frame).
+; ---------------------------------------------------------------------------
+PM_VDS_DISPATCH:
+        MOV     AL,BYTE PTR SS:[BP+FR_EAX]
+        CMP     AL,02h
+        JE      VDS_02_VER
+        CMP     AL,03h
+        JE      VDS_03_LOCK
+        CMP     AL,04h
+        JE      VDS_04_UNLOCK
+        CMP     AL,05h
+        JE      VDS_05_SGLOCK
+        CMP     AL,06h
+        JE      VDS_06_SGUNLOCK
+        CMP     AL,07h
+        JE      VDS_07_REQBUF
+        CMP     AL,08h
+        JE      VDS_08_RELBUF
+        CMP     AL,09h
+        JE      VDS_09_COPYIN
+        CMP     AL,0Ah
+        JE      VDS_0A_COPYOUT
+        CMP     AL,0Bh
+        JE      VDS_0B_DISAUTO
+        CMP     AL,0Ch
+        JE      VDS_0C_ENAUTO
+        ; Unsupported subfunction
+        MOV     AL,0Fh
+        JMP     VDS_ERR
+
+VDS_OK:
+        AND     WORD PTR SS:[BP+FR_EFLAGS], NOT 0001h
+        JMP     V86_RETURN
+VDS_ERR:
+        MOV     BYTE PTR SS:[BP+FR_EAX],AL
+        OR      WORD PTR SS:[BP+FR_EFLAGS], 0001h
+        JMP     V86_RETURN
+
+; Helper: translate linear address EAX (< 4MB) via PT0 -> physical addr in EAX
+VDS_LIN_TO_PHYS PROC    NEAR
+        PUSH    EBX
+        MOV     EBX,EAX
+        SHR     EBX,12
+        CMP     EBX,1024
+        JAE     VL2P_ID
+        SHL     EBX,2
+        ADD     EBX,[PT0_PHYS]
+        MOV     EBX,ES:[EBX]
+        AND     EBX,0FFFFF000h
+        AND     EAX,0FFFh
+        OR      EAX,EBX
+VL2P_ID:
+        POP     EBX
+        RET
+VDS_LIN_TO_PHYS ENDP
+
+; --- 8102h: Get VDS Version ---
+VDS_02_VER:
+        MOV     WORD PTR SS:[BP+FR_EAX],0100h   ; VDS 1.00
+        MOV     WORD PTR SS:[BP+FR_EBX],0001h   ; product #
+        MOV     WORD PTR SS:[BP+FR_ECX],0001h   ; revision #
+        MOV     WORD PTR SS:[BP+FR_ESI],0000h   ; max DMA buffer high
+        MOV     WORD PTR SS:[BP+FR_EDI],4000h   ; max DMA buffer = 16 KB
+        MOV     WORD PTR SS:[BP+FR_EDX],0000h   ; flags
+        JMP     VDS_OK
+
+; --- 8103h: Lock DMA Buffer Region (ES:DI -> DDS 16B) ---
+VDS_03_LOCK:
+        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_ES]
+        SHL     EDI,4
+        MOVZX   EAX,WORD PTR SS:[BP+FR_EDI]
+        ADD     EDI,EAX
+        ; Compute linear address from DDS (+04h offset32, +08h seg16)
+        MOVZX   EAX,WORD PTR ES:[EDI+08h]
+        SHL     EAX,4
+        ADD     EAX,ES:[EDI+04h]
+        CALL    VDS_LIN_TO_PHYS
+        MOV     ES:[EDI+0Ch],EAX        ; DDS.phys_addr
+        MOV     WORD PTR ES:[EDI+0Ah],0 ; DDS.buffer_id = 0 (direct, no bounce)
+        JMP     VDS_OK
+
+; --- 8104h: Unlock DMA Buffer Region ---
+VDS_04_UNLOCK:
+        JMP     VDS_OK
+
+; --- 8105h: Scatter/Gather Lock Region ---
+VDS_05_SGLOCK:
+        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_ES]
+        SHL     EDI,4
+        MOVZX   EAX,WORD PTR SS:[BP+FR_EDI]
+        ADD     EDI,EAX
+        MOV     ECX,ES:[EDI+00h]        ; region size
+        MOVZX   EAX,WORD PTR ES:[EDI+08h]
+        SHL     EAX,4
+        ADD     EAX,ES:[EDI+04h]        ; start linear
+        ; Emit 1 entry per 4KB page (or coalesce contiguous physical pages)
+        MOV     DX,ES:[EDI+0Ch]         ; available entries
+        XOR     BX,BX                   ; entries written
+        MOV     ESI,EDI
+        ADD     ESI,10h                 ; first SG entry
+V05_LP:
+        OR      ECX,ECX
+        JZ      V05_DN
+        CMP     BX,DX
+        JAE     V05_OVERFLOW
+        PUSH    EAX
+        CALL    VDS_LIN_TO_PHYS         ; phys of current page
+        MOV     [EBP_TMP_PHYS],EAX
+        POP     EAX
+        ; bytes remaining in this 4KB page
+        MOV     EDX,1000h
+        PUSH    EAX
+        AND     EAX,0FFFh
+        SUB     EDX,EAX
+        POP     EAX
+        CMP     EDX,ECX
+        JBE     V05_CHUNK
+        MOV     EDX,ECX
+V05_CHUNK:
+        PUSH    EBX
+        MOV     EBX,[EBP_TMP_PHYS]
+        MOV     ES:[ESI],EBX
+        MOV     ES:[ESI+4],EDX
+        POP     EBX
+        ADD     ESI,8
+        INC     BX
+        ADD     EAX,EDX
+        SUB     ECX,EDX
+        MOV     DX,ES:[EDI+0Ch]
+        JMP     SHORT V05_LP
+V05_DN:
+        MOV     ES:[EDI+0Eh],BX         ; entries used
+        JMP     VDS_OK
+V05_OVERFLOW:
+        MOV     AL,09h                  ; too many regions for table
+        JMP     VDS_ERR
+
+; --- 8106h: Scatter/Gather Unlock ---
+VDS_06_SGUNLOCK:
+        JMP     VDS_OK
+
+; --- 8107h: Request DMA Buffer (16 KB contiguous bounce buffer in EMB) ---
+VDS_07_REQBUF:
+        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_ES]
+        SHL     EDI,4
+        MOVZX   EAX,WORD PTR SS:[BP+FR_EDI]
+        ADD     EDI,EAX
+        MOV     EAX,ES:[EDI+00h]
+        CMP     EAX,4000h
+        JA      V07_TOOBIG
+        CMP     BYTE PTR [VDS_BUF_BUSY],0
+        JNE     V07_BUSY
+        MOV     BYTE PTR [VDS_BUF_BUSY],1
+        MOV     WORD PTR ES:[EDI+0Ah],1 ; buffer_id = 1
+        MOV     EAX,[DMABUF_PHYS]
+        MOV     ES:[EDI+0Ch],EAX
+        JMP     VDS_OK
+V07_TOOBIG:
+        MOV     AL,05h
+        JMP     VDS_ERR
+V07_BUSY:
+        MOV     AL,06h
+        JMP     VDS_ERR
+
+; --- 8108h: Release DMA Buffer ---
+VDS_08_RELBUF:
+        MOV     BYTE PTR [VDS_BUF_BUSY],0
+        JMP     VDS_OK
+
+; --- 8109h / 810Ah: Copy Into / Out of DMA Buffer ---
+VDS_09_COPYIN:
+        MOV     BL,0
+        JMP     SHORT VDS_COPY_COMMON
+VDS_0A_COPYOUT:
+        MOV     BL,1
+VDS_COPY_COMMON:
+        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_ES]
+        SHL     EDI,4
+        MOVZX   EAX,WORD PTR SS:[BP+FR_EDI]
+        ADD     EDI,EAX
+        MOV     ECX,ES:[EDI+00h]        ; length
+        MOVZX   ESI,WORD PTR ES:[EDI+08h]
+        SHL     ESI,4
+        ADD     ESI,ES:[EDI+04h]        ; client linear addr
+        MOV     EDX,[DMABUF_PHYS]
+        MOV     EAX,SS:[BP+FR_EBX]      ; BX:CX? Per VDS spec, BX:CX = offset in buf
+        SHL     EAX,16
+        MOV     AX,WORD PTR SS:[BP+FR_ECX]
+        ADD     EDX,EAX
+        OR      BL,BL
+        JZ      VDS_CP_IN
+        PUSH    ESI                     ; copy out: swap ESI <-> EDX cleanly in 32-bit
+        MOV     ESI,EDX
+        POP     EDX
+VDS_CP_IN:
+        OR      ECX,ECX
+        JZ      VDS_CP_DN
+        MOV     AL,ES:[ESI]
+        MOV     ES:[EDX],AL
+        INC     ESI
+        INC     EDX
+        DEC     ECX
+        JMP     SHORT VDS_CP_IN
+VDS_CP_DN:
+        JMP     VDS_OK
+
+VDS_0B_DISAUTO:
+VDS_0C_ENAUTO:
+        JMP     VDS_OK

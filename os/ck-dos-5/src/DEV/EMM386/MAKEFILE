@@ -1,0 +1,11 @@
+#*********************** Makefile for EMM386.EXE ***************************
+# Copyright (c) 2026 C. Klukas
+# SPDX-License-Identifier: MIT
+
+all: emm386.exe
+
+emm386.obj: emm386.asm emmdata.inc monitor.inc ems40.inc vcpi.inc umb_vds.inc gemmis.inc emminit.inc emmcli.inc
+	masm -Mx -t -I. emm386.asm,emm386.obj;
+
+emm386.exe: emm386.obj makefile
+	link emm386.obj,emm386.exe,nul,;
