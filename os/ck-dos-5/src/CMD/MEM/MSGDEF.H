@@ -48,6 +48,7 @@
 #define ProgramMsg			49
 #define EnvironMsg			50
 #define DataMsg 			51
+#define SystemMsg			52
 
 
 #define ParseError1Msg			01
