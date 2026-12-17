@@ -239,6 +239,25 @@ DOSBASE_TEST(masm_frames_based_externals_through_default_ds) {
         std::string{"c402060102c406060101c409260202c40c260101"});
 }
 
+DOSBASE_TEST(masm_segment_qualified_far_pointer_data_is_relocated) {
+    // MS-DOS 4 APPEND's `pars_off dd cseg: SysParse` names the frame of a
+    // forward label explicitly. It is the same pointer32 relocation as a
+    // plain `dd SysParse` inside CSEG, not a zero far pointer.
+    const auto fixups_of = [](const char* item) {
+        const std::string source = std::string{"cseg segment public para 'CODE'\n"} + item +
+                                   "\nfoo:   nop\ncseg ends\n        end\n";
+        std::vector<std::uint8_t> fixupp;
+        for (const auto& record : parse_omf_records(assemble("segptr.asm", source), 0, true)) {
+            if (record.type == 0x9C) fixupp = record.body;
+        }
+        return hex(fixupp);
+    };
+    const std::string plain = fixups_of("p      dd foo");
+    DOSBASE_TEST_EXPECT(!plain.empty());
+    DOSBASE_TEST_EXPECT_EQ(fixups_of("p      dd cseg: foo"), plain);
+    DOSBASE_TEST_EXPECT_EQ(fixups_of("p      dd cseg:foo"), plain);
+}
+
 DOSBASE_TEST(masm_keeps_parenthesized_offset_data_relocations) {
     // Real MASM 5.10 OFFPAREN.OBJ: parentheses around the whole OFFSET or
     // around its target are decoration. All three words are zero in LEDATA

@@ -80,12 +80,12 @@
     "size": 937
   },
   "CMD/APPEND/APPEND.EXE": {
-    "sha256": "8afcfa744c7ff73d8874820d40cd66bc6f4b22fdd07dbf40e9698f761b78512a",
+    "sha256": "2b166b708e0d1b50719ac50ce32bc0e7d04ce76e6c28850d8d0ce2bd5502578b",
     "size": 11154
   },
   "CMD/APPEND/APPEND.OBJ": {
-    "sha256": "4b25ef0f33efb7659c8029cc03906da8ec061ba498cde6fdff35568a58c33e7c",
-    "size": 15359
+    "sha256": "eea7a22e32aff97eec7b839a1433786d84c699392e354622d36757f51e8aaac4",
+    "size": 15370
   },
   "CMD/APPEND/SYSMAC.LIB": {
     "sha256": "fbbab1d2f0ae30944d8e33a8c7deca0738ecc1ca853a05621d667b4bd18582a5",
@@ -2076,12 +2076,12 @@
     "size": 377
   },
   "MEMM/EMM/EMMLIB.LIB": {
-    "sha256": "4d21408848c9045c6bfa623511339f0fa9432b05b5f7c8f7a3f99acf24a6935b",
+    "sha256": "483f1043d458b1d6b83b50c3ae144e761cfe204fa109a6962a3fc558e3889f25",
     "size": 31817
   },
   "MEMM/EMM/EMMP.OBJ": {
-    "sha256": "82529c16cb6930018d387db13e6a57c914a2320ef5bb9ba24b897070602b6310",
-    "size": 6610
+    "sha256": "11e3ed3c58e82641c227c3eb68b8cafb61d475d4108fca83588b9c6884505b3f",
+    "size": 6673
   },
   "MEMM/EMM/EMMSUP.OBJ": {
     "sha256": "1af0c1f52b52a23aa9deeb21711db16011b15f0954c4239a21b5f8d72c341586",
@@ -2240,7 +2240,7 @@
     "size": 1800
   },
   "MEMM/MEMM/emm386.sys": {
-    "sha256": "a6874c1e92339f3b1a3d63375ec775983130cc1d277129b2679731a6d389bef8",
+    "sha256": "baf0f4681dbd8faba96582d98c102021bdc161153baa99ac4f6401eebd8ce709",
     "size": 88832
   },
   "SELECT/ASM2C.OBJ": {

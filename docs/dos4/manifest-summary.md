@@ -5,7 +5,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 # CK-DOS 4.0 Reproducible Build Manifest
 
 > [!IMPORTANT]
-> Auto-generated deterministically by `ckdist gen-docs` from `docs/build-manifest.json` (`93cf22334bb2`). Every CI run rebuilds all 60 MS-DOS 4.00 directories from source with the clean-room native toolchain and verifies all **654** object, library, driver, kernel, and utility outputs byte-for-byte.
+> Auto-generated deterministically by `ckdist gen-docs` from `docs/build-manifest.json` (`d0e76e41a1c2`). Every CI run rebuilds all 60 MS-DOS 4.00 directories from source with the clean-room native toolchain and verifies all **654** object, library, driver, kernel, and utility outputs byte-for-byte.
 
 ## Subsystem Breakdown
 
@@ -13,16 +13,16 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 |---|---:|---:|
 | `BIOS/` | 17 | 93844 |
 | `BOOT/` | 3 | 65961 |
-| `CMD/` | 295 | 1620452 |
+| `CMD/` | 295 | 1620463 |
 | `DEV/` | 79 | 470950 |
 | `DOS/` | 51 | 124735 |
 | `INC/` | 13 | 24702 |
 | `LIB/` | 2 | 56870 |
 | `MAPPER/` | 54 | 33199 |
-| `MEMM/` | 47 | 200516 |
+| `MEMM/` | 47 | 200579 |
 | `SELECT/` | 48 | 518573 |
 | `TOOLS/` | 45 | 1990660 |
-| **Total (`third_party/ms-dos-4/src`)** | **654** | **5200462** |
+| **Total (`third_party/ms-dos-4/src`)** | **654** | **5200536** |
 
 ## Shipped Executables, Kernel & Device Drivers (67 Binaries)
 
@@ -33,7 +33,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `BIOS/MSLOAD.EXE` | 1759 | `3eae31f31e99f62100287ce613e3e66de914c8af6f90cba2576796e273364ee7` |
 | `BOOT/MSBOOT.BIN` | 32256 | `a6d6bd5708f74c074deb239d2b8d3c42266b282dc5612103272c3f8c00aa4332` |
 | `BOOT/MSBOOT.EXE` | 32768 | `d70132f3846fed39d954d3c36ee629c0cd8874c2a3d4493f2faf255bb6a51697` |
-| `CMD/APPEND/APPEND.EXE` | 11154 | `8afcfa744c7ff73d8874820d40cd66bc6f4b22fdd07dbf40e9698f761b78512a` |
+| `CMD/APPEND/APPEND.EXE` | 11154 | `2b166b708e0d1b50719ac50ce32bc0e7d04ce76e6c28850d8d0ce2bd5502578b` |
 | `CMD/ASSIGN/ASSIGN.COM` | 5753 | `edf9bb8136b4a89d06f801a1e620b7107842e06fbca1c83643ca256f74437bd2` |
 | `CMD/ATTRIB/ATTRIB.EXE` | 20379 | `24eb58f5c7e06668be1c2f20d7d754931fa08d36d6ef3fa36f67f3ade946ef37` |
 | `CMD/BACKUP/BACKUP.COM` | 32651 | `00e76693b27d795735f5eed63dd56a486d0c235982f4d1f7bcb31f65e87b985d` |
@@ -90,7 +90,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `DEV/XMAEM/XMAEM.SYS` | 19264 | `cc8b8739e3f087c3b8d1e0bd207a0d1cc3aa03e683bce1c145cee731b1102a09` |
 | `DOS/MSDOS.SYS` | 37376 | `573626782a3c45f0d9e5f00af1bd0f52a7de44bea96d2a2d3d660e9ae06158d5` |
 | `LIB/LIB.EXE` | 46071 | `7800edec19b10a051050aed5948e16ee96f0cb454ea18db0f32a1ab2757ed9ba` |
-| `MEMM/MEMM/emm386.sys` | 88832 | `a6874c1e92339f3b1a3d63375ec775983130cc1d277129b2679731a6d389bef8` |
+| `MEMM/MEMM/emm386.sys` | 88832 | `baf0f4681dbd8faba96582d98c102021bdc161153baa99ac4f6401eebd8ce709` |
 | `SELECT/SEL-PAN.EXE` | 58607 | `8691fc481cac5ada72995766cbecc7b88697235c1223e1cf6e3fad7c7c161339` |
 | `SELECT/SELECT.COM` | 3642 | `bdbf51f86a171f633020fe74d007a28020c189e9cd9c52fb12e2a54f0cbddae0` |
 | `SELECT/SELECT.EXE` | 72589 | `ffc583f782c7419faa340030019253ef51414d88106787a18165baa28ba002c9` |

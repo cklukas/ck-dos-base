@@ -3236,25 +3236,44 @@ class Assembler {
             // `dw group:label` / `dd group:label`: the group frames an
             // offset16 or pointer32 fixup, offset riding as displacement
             // and data zeroed (EDLIN.OBJ's `dd dg:Start` -- pointer32,
-            // frame F_GRP DG, target DATA, displacement 0476).
+            // frame F_GRP DG, target DATA, displacement 0476). A segment
+            // qualifier frames it F_SEG the same way (APPEND's `pars_off
+            // dd cseg: SysParse`, a forward reference sized in pass 1).
             if ((unit == 2 || unit == 4) && tokens[i].kind == Token::ident &&
                 tokens[i + 1].kind == Token::punct && tokens[i + 1].text == ":" &&
                 tokens[i + 2].kind == Token::ident) {
+                const std::string qualifier = upper(tokens[i].text);
                 int group_index = 0;
                 for (std::size_t g = 0; g < groups_.size(); ++g) {
-                    if (groups_[g].name == upper(tokens[i].text)) {
+                    if (groups_[g].name == qualifier) {
                         group_index = static_cast<int>(g) + 1;
                         break;
                     }
                 }
+                int frame_segment = 0;
+                for (std::size_t s = 0; group_index == 0 && s < segments_.size(); ++s) {
+                    if (segments_[s].name == qualifier) frame_segment = static_cast<int>(s) + 1;
+                }
                 const auto target = symbols_.find(upper(tokens[i + 2].text));
-                if (group_index > 0 && target != symbols_.end() &&
+                if (frame_segment > 0 && target == symbols_.end() && pass_ == 1) {
+                    std::vector<Token> expr(tokens.begin() + static_cast<long>(i) + 2,
+                                            tokens.end());
+                    std::size_t used = 0;
+                    (void)expression(expr, &used);
+                    emit_word(0);
+                    if (unit == 4) emit_word(0);
+                    i += 2 + used;
+                    if (tokens[i].kind == Token::punct && tokens[i].text == ",") ++i;
+                    continue;
+                }
+                if ((group_index > 0 || frame_segment > 0) && target != symbols_.end() &&
                     target->second.kind == Symbol::label) {
                     std::vector<Token> expr(tokens.begin() + static_cast<long>(i) + 2,
                                             tokens.end());
                     std::size_t used = 0;
                     const long value = expression(expr, &used).value;
                     pending_frame_group_ = group_index;
+                    pending_frame_segment_ = frame_segment;
                     if (target->second.extern_index > 0) {
                         note_fixup(unit == 4 ? 3 : 1, 0,
                                    target->second.extern_index, false,
