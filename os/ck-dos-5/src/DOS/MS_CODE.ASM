@@ -190,7 +190,7 @@ TLEAVE:
 	IF	IBM
 ; Translate the error code to ancient 1.1 codes
 	PUSH	ES
-	PUSH	CS
+	PUSH	SS			; ERRIN and ERROUT are DOS data
 	POP	ES
 	XOR	AH,AH			; Nul error code
 	MOV	CX,NUMERR		; Number of possible error conditions

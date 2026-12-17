@@ -75,9 +75,9 @@ CODE		SEGMENT BYTE PUBLIC 'CODE'
 ; segment of the DOS data; the code reaches its data through it (getdseg,
 ; DosData in DOSMAC.INC) and never through CS.
 ;
-; In the HMA the resident code of IO.SYS (Bios_Code, FFFF:00E0h on) lies
-; over the copy of the DOS data, which nothing uses there, and over the gap
-; up to DosCodeStart.  SYSINIT puts it there only when it ends below
+; In the HMA the resident code of IO.SYS (Bios_Code, FFFF:00E0h on) takes
+; the place of the DOS data, which is not copied there, and of the gap up
+; to DosCodeStart.  SYSINIT puts it there only when it ends below
 ; DosCodeStart; in conventional memory the gap is left out.
 ;
 BIOS_HMA_GAP	EQU	0A00h
@@ -279,11 +279,12 @@ LOW_STUB_LEN       EQU (LOW_STUB_END - LOW_STUB_TEMPLATE)
 ;
 ; The DOS data (everything below DosDataEnd) goes to the conventional
 ; segment, at AX or ES; the code follows it there without the gap in front
-; of DosCodeStart, its segment chosen to match.  With AX = 0FFFFh all of the
-; kernel is copied to the HMA and its code runs there, but the DOS data is
-; used from the copy at ES:0000.  A program that follows INT 21h AH=52h, the
-; NUL device header or the swappable data area then stays below 1 MB, and
-; Windows 386 enhanced mode finds the DOS data where it can instance it.
+; of DosCodeStart, its segment chosen to match.  With AX = 0FFFFh the code
+; (and the CALL 5 entry at FFFF:00D0h) is copied to the HMA and runs there,
+; and the DOS data is used from the copy at ES:0000.  A program that
+; follows INT 21h AH=52h, the NUL device header or the swappable data area
+; then stays below 1 MB, and Windows 386 enhanced mode finds the DOS data
+; where it can instance it.
 ; The boot DPBs behind the kernel are used in the HMA.
 ;
 ; Every far pointer of the kernel into itself is corrected here by its
@@ -313,9 +314,14 @@ DOS_RELOC_ENTRY PROC FAR
 	MOV	BX,AX
 	CMP	AX,0FFFFh
 	JNE	DRE_LOW
-	MOV	SI,0010h		; all of it to the HMA (FFFF:00D0h is CALL 5)
+	MOV	SI,OFFSET DOSGROUP:CALL5_HMA_JMP ; the CALL 5 entry, FFFF:00D0h,
 	MOV	DI,SI
-	SUB	CX,SI
+	MOVSW
+	MOVSW
+	MOVSB
+	MOV	SI,OFFSET DOSGROUP:DosCodeStart	; and the code to the HMA; the
+	MOV	DI,SI			; data is used low, and the BIOS
+	SUB	CX,SI			; code goes in front of the code
 	REP	MOVSB
 	MOV	BX,[BP+12]
 	JMP	SHORT DRE_DATA

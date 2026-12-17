@@ -216,6 +216,10 @@ ERR_TABLE_24    LABEL   BYTE
     ErrTab  Sharing_buffer_exceeded,OutRes,     Abort,      Mem
     DB      0FFh,                   errCLASS_Unk, errACT_Panic, 0FFh
 
+TABLE   ENDS
+CODE    SEGMENT BYTE PUBLIC 'CODE'
+
+; SET_I24_EXTENDED_ERROR reads ErrMap24 through CS: a constant of the code.
 ;
 ; We need to map old int 24 errors and device driver errors into the new set
 ; of errors.  The following table is indexed by the new errors
@@ -242,8 +246,6 @@ ErrMap24    Label   BYTE
 Public  ErrMap24End
 ErrMap24End LABEL   BYTE
 
-TABLE   ENDS
-CODE    SEGMENT BYTE PUBLIC 'CODE'
 
         PUBLIC  DISPATCH,MAXCALL,MAXCOM
 
