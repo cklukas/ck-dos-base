@@ -64,9 +64,9 @@ DOSSIZE EQU	0A000H
 	ENDIF
 	ENDIF
 
-code segment public 'code'
+Bios_Data segment public 'code'
 	extrn EC35_Flag: byte
-code ends
+Bios_Data ends
 
 SYSINITSEG	SEGMENT PUBLIC 'SYSTEM_INIT' BYTE
 
@@ -133,9 +133,9 @@ SetParms:
 	jz	Not_EC35
 
 	mov	cl, byte ptr drive	; which drive was this for?
-	mov	ax, Code		; get Code segment
+	mov	ax, Bios_Data		; get Code segment
 	mov	ds, ax			; set code segment
-	assume ds:code
+	assume ds:Bios_Data
 	mov	al, 1			; assume drive 0
 	shl	al, cl			; set proper bit depending on drive
 	or	ds:EC35_Flag, al	; set the bit in the permanent flags

@@ -218,9 +218,9 @@ int&AA&_end:								       ;3.30
 									       ;3.30
 Skip_EnableNMIS:							       ;3.30
 	STI								       ;3.30
-	MOV	AX,code 						       ;3.30
+	MOV	AX,Bios_Data 						       ;3.30
 	MOV	DS,AX							       ;3.30
-	ASSUME	DS:CODE 						       ;3.30
+	ASSUME	DS:Bios_Data 						       ;3.30
 									       ;3.30
 ;	MOV	SI,OFFSET STKMSG1					       ;3.30
 ;	CALL	WRMSG							       ;3.30
@@ -256,7 +256,7 @@ NEW_INIT_LOOP PROC NEAR 						       ;3.30
 	MOV	AX,es:[SI+2]	       ;REMEMBER SEGID IN VECTOR	       ;3.30
 	MOV	WORD PTR ds:[BX]+2,AX	  ; TO ORIGINAL OWNER in DS	       ;3.30
 	push	ds							       ;3.30
-	mov	ax, code						       ;3.30
+	mov	ax, Bios_Data						       ;3.30
 	mov	ds, ax			;Set Int19OLDxx value in BIOS for      ;3.30
 	mov	ax,es:[si+0]		;Int 19 handler 		       ;3.30
 	mov	word ptr ds:[di],ax					       ;3.30

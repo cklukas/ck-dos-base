@@ -135,41 +135,22 @@ INITSPOT =	534H			; ARR IBM WANTS 4 ZEROS HERE
 AKPORT	=	20H
 EOI	=	20H
 
-	ASSUME	CS:CODE,DS:NOTHING,ES:NOTHING
+	ASSUME	CS:Bios_Data,DS:NOTHING,ES:NOTHING
 
-	EXTRN	MEDIA$CHK:NEAR
-	EXTRN	GET$BPB:NEAR
-	EXTRN	DSK$INIT:NEAR
-	EXTRN	DSK$READ:NEAR
-	EXTRN	DSK$WRIT:NEAR
-	EXTRN	DSK$WRITV:NEAR
-	EXTRN	DSK$OPEN:NEAR
-	EXTRN	DSK$CLOSE:NEAR
-	EXTRN	DSK$REM:NEAR
-	EXTRN	GENERIC$IOCTL:NEAR
-	EXTRN	IOCTL$GETOWN:NEAR
-	EXTRN	IOCTL$SETOWN:NEAR
-	EXTRN	CON$READ:NEAR
-	EXTRN	CON$RDND:NEAR
-	EXTRN	CON$FLSH:NEAR
-	EXTRN	CON$WRIT:NEAR
-;	EXTRN	CON$GENIOCTL:NEAR		;J.K. 4/29/86
-	EXTRN	AUX$READ:NEAR
-	EXTRN	AUX$WRIT:NEAR
-	EXTRN	AUX$FLSH:NEAR
-	EXTRN	AUX$RDND:NEAR
-	EXTRN	AUX$WRST:NEAR
-	EXTRN	TIM$READ:NEAR
-	EXTRN	TIM$WRIT:NEAR
-	EXTRN	PRN$WRIT:NEAR
-	EXTRN	PRN$STAT:NEAR
-	EXTRN	PRN$TILBUSY:NEAR
-	EXTRN	PRN$GENIOCTL:NEAR
-	EXTRN	WRMSG:NEAR
-
-;DATA AREAS
+Bios_Code	SEGMENT
+	EXTRN	MEDIA$CHK:NEAR,GET$BPB:NEAR,DSK$INIT:NEAR,DSK$READ:NEAR
+	EXTRN	DSK$WRIT:NEAR,DSK$WRITV:NEAR,DSK$OPEN:NEAR,DSK$CLOSE:NEAR
+	EXTRN	DSK$REM:NEAR,GENERIC$IOCTL:NEAR,IOCTL$GETOWN:NEAR,IOCTL$SETOWN:NEAR
+	EXTRN	CON$READ:NEAR,CON$RDND:NEAR,CON$FLSH:NEAR,CON$WRIT:NEAR
+	EXTRN	AUX$READ:NEAR,AUX$WRIT:NEAR,AUX$FLSH:NEAR,AUX$RDND:NEAR,AUX$WRST:NEAR
+	EXTRN	TIM$READ:NEAR,TIM$WRIT:NEAR
+	EXTRN	PRN$WRIT:NEAR,PRN$STAT:NEAR,PRN$TILBUSY:NEAR,PRN$GENIOCTL:NEAR
+	EXTRN	BLOCK13:FAR,INT2F_DISK:FAR,TTT_FAR:FAR
 	extrn	Start_Sec_H:word	;AN000; Starting sector high word for
 					;disk I/O request. IBMDISK.ASM
+Bios_Code	ENDS
+
+;DATA AREAS
 
 	INCLUDE MSBDATA.INC
 
@@ -325,6 +306,11 @@ STRATEGY PROC	FAR
 	RET
 STRATEGY ENDP
 
+;------------------------------------------------------------------
+;
+;	DEVICE INTERRUPT ENTRIES.  THEY STAY IN Bios_Data AND PASS THE
+;	REQUEST TO BC_ENTRY IN Bios_Code, WITH THE DISPATCH TABLE IN SI.
+;
 	PUBLIC CON$IN
 CON$IN	PROC	FAR
 	PUSH	SI
@@ -345,12 +331,8 @@ AUX1$IN PROC	FAR
 	PUSH	SI
 	PUSH	AX
 	MOV	AL,1
-	JMP	short AUXENT		;J.K. 4/15/86
+	JMP	short AUXENT
 AUX1$IN ENDP
-
-;SB33102****************************************************************
-;SB  Add code to handle two more COM Ports
-;boban
 
 	PUBLIC  AUX2$IN
 AUX2$IN proc far
@@ -365,10 +347,6 @@ AUX3$IN proc far
 	push	si
 	push	ax
 	mov	al,3
-	jmp	short AUXENT
-
-;SB33102****************************************************************
-
 AUXENT:
 	MOV	SI,OFFSET AUXTBL
 	JMP	SHORT ENTRY1
@@ -376,7 +354,6 @@ AUX3$IN ENDP
 
 PRN0$IN PROC	FAR
 	PUBLIC	PRN0$IN
-
 	PUSH	SI
 	PUSH	AX
 	XOR	AX,AX
@@ -424,10 +401,169 @@ TIM$IN	ENDP
 DSK$IN	PROC	FAR
 	PUSH	SI
 	MOV	SI,OFFSET DSKTBL
-
 ENTRY:
 	PUSH	AX
 ENTRY1:
+	MOV	CS:[AUXNUM],AL		;SAVE CHOICE OF AUX/PRN DEVICE
+;
+; A request that the DOS made, in its own data, comes with A20 on: the DOS
+; code runs in the HMA whenever this code does.  Any other caller -- the
+; DOSMGR of Windows 386 enhanced mode, a program that calls the driver
+; itself -- may have it off.  MS-DOS 5 tests the same.
+;
+	CMP	CS:[BCodeHigh],0
+	JE	ENTRY_GO
+	PUSH	AX
+	MOV	AX,WORD PTR CS:[PTRSAV+2]
+	CMP	AX,CS:[BDosDataSeg]
+	POP	AX
+	JE	ENTRY_GO
+	CALL	EnsureA20
+ENTRY_GO:
+	JMP	CS:[BCP_ENTRY]
+DSK$IN	ENDP
+
+;
+; EnsureA20: with the BIOS code in the HMA, turns A20 on through the XMS
+; driver (local enable) when it is off, which the wrap of FFFF:0090 onto
+; 0000:0080 shows.  Preserves all registers and flags.
+;
+	PUBLIC	EnsureA20
+EnsureA20 PROC	NEAR
+	PUSHF
+	CMP	CS:[BCodeHigh],0
+	JE	EA20_RET
+	PUSH	CX
+	PUSH	SI
+	PUSH	DI
+	PUSH	DS
+	PUSH	ES
+	XOR	SI,SI
+	MOV	DS,SI
+	DEC	SI
+	MOV	ES,SI
+	MOV	SI,80H
+	MOV	DI,90H
+	MOV	CX,4
+	CLD
+	REPE	CMPSW
+	JNE	EA20_POP
+	PUSH	AX
+	PUSH	BX
+	MOV	AH,5			;XMS LOCAL ENABLE A20
+	CALL	CS:[BXmsEntry]
+	POP	BX
+	POP	AX
+EA20_POP:
+	POP	ES
+	POP	DS
+	POP	DI
+	POP	SI
+	POP	CX
+EA20_RET:
+	POPF
+	RET
+EnsureA20 ENDP
+
+;
+; The interrupt vectors that lead into Bios_Code: they stay here and turn
+; A20 on first.
+;
+	PUBLIC	BIOS_INT13
+BIOS_INT13 PROC FAR
+	CALL	EnsureA20
+	JMP	CS:[BCP_INT13]
+BIOS_INT13 ENDP
+
+;
+; Bios_Code calls the INT 13h of the ROM through ORIG13_CALL, after a PUSHF
+; as for an interrupt, and jumps to it through ORIG13_JMP.  The ROM or an
+; INT 13h hook may turn A20 off, and the return into the HMA needs it on.
+;
+	PUBLIC	ORIG13_CALL,ORIG13_JMP
+ORIG13_CALL PROC FAR
+	PUSHF
+	CALL	CS:[ORIG13]
+	CALL	EnsureA20
+	RET	2
+ORIG13_CALL ENDP
+
+ORIG13_JMP:
+	JMP	CS:[ORIG13]
+
+; TTT_LOW: TIME_TO_TICKS for the clock code that runs low, the K09 resume
+; handler included (READCLOC.INC).
+	PUBLIC	TTT_LOW
+TTT_LOW PROC	FAR
+	CALL	EnsureA20
+	JMP	CS:[BCP_TTT]
+TTT_LOW ENDP
+
+;
+; BCODE_PTRS: the far pointers into Bios_Code.  SYSINIT sets their
+; segments whenever it moves the code; BCodeHigh is 1 while the code is in
+; the HMA, BXmsEntry and BDosDataSeg then hold the XMS driver and the
+; segment of the DOS data.
+;
+	EVENB
+	PUBLIC	BCODE_PTRS,BCODE_PTRS_END,BCP_ENTRY,BCP_INT13,BCP_2F08,BCP_TTT
+	PUBLIC	BCodeHigh,BXmsEntry,BDosDataSeg
+BCODE_PTRS LABEL DWORD
+BCP_ENTRY	DD	BC_ENTRY
+BCP_INT13	DD	BLOCK13
+BCP_2F08	DD	INT2F_DISK
+BCP_TTT 	DD	TTT_FAR
+BCODE_PTRS_END LABEL DWORD
+BXmsEntry	DD	0
+BDosDataSeg	DW	0
+BCodeHigh	DB	0
+
+	PUBLIC	CHROUT
+CHROUT	=	29H
+
+	PUBLIC	OUTCHR
+OUTCHR	PROC	FAR
+	PUSH	AX
+	PUSH	SI
+	PUSH	DI
+	PUSH	BP
+	push	bx			;			      ;SB ;3.30
+	mov	AH, 0Eh 		; set command to write a character;SB;3.30
+	mov	BX, 7			; set foreground color	      ;SB ;3.30
+	int	10h			; call rom-bios 	      ;SB ;3.30
+	pop	bx			;			      ;SB ;3.30
+	POP	BP
+	POP	DI
+	POP	SI
+	POP	AX
+	IRET
+OUTCHR	ENDP
+
+;
+;	BREAK KEY HANDLING
+;
+	PUBLIC CBREAK
+CBREAK:
+	MOV	CS:ALTAH,3		;INDICATE BREAK KEY SET
+
+	PUBLIC INTRET
+INTRET:
+	IRET
+
+Bios_Data	ENDS
+
+Bios_Code	SEGMENT
+	ORG	BIOS_CODE_ORG
+	ASSUME	CS:Bios_Code,DS:NOTHING,ES:NOTHING
+
+	PUBLIC	BiosDataSeg
+BiosDataSeg	DW	Bios_Data	;DS OR ES FOR THE DATA, FROM ANY CS
+
+;
+; BC_ENTRY: the device request, from ENTRY1 with SI and AX saved.  Every
+; command runs with DS = Bios_Data and ES:DI = the transfer address.
+;
+BC_ENTRY PROC	FAR
 	PUSH	CX
 	PUSH	DX
 	PUSH	DI
@@ -435,83 +571,38 @@ ENTRY1:
 	PUSH	DS
 	PUSH	ES
 	PUSH	BX
-
-	MOV	CS:[AUXNUM],AL		;SAVE CHOICE OF AUX/PRN DEVICE
-
-	LDS	BX,CS:[PTRSAV]		;GET POINTER TO I/O PACKET
-	ASSUME	DS:NOTHING
-
-	MOV	AL,BYTE PTR DS:[BX].UNIT ;AL = UNIT CODE
-	MOV	AH,BYTE PTR DS:[BX].MEDIA ;AH = MEDIA DESCRIP
-	MOV	CX,WORD PTR DS:[BX].COUNT ;CX = COUNT
-	MOV	DX,WORD PTR DS:[BX].START ;DX = START SECTOR
-
-;SB34MSB100*********************************************************************
-;SB
-;SB	The disk device driver can now handle 32 bit start sector number.
-;SB	So we should check to see if a 32 bit sector number has been specified
-;SB	and if so get it. Whether a 32 bit sector has been specified or not
-;SB	the disk driver expects a 32 bit sector number with the high word
-;SB	in cs:Start_Sec_H and the low word in dx.
-;SB
-;SB	Algorithm:
-;SB		1. Check to see if the request is for the disk driver by 
-;SB		   checking to see if SI points to DSKTBL.
-;SB
-;SB		2. If request not for the disk nothing special needs to be done.
-;SB	
-;SB		3. If request for the disk then check to see if a 32 bit 
-;SB		   sector number has been specified by seeing whether the
-;SB		   the conventional sector number specified is -1.  If so
-;SB		   we need to pick the 32 bit sector number from the new
-;SB		   fields in the request packet.  See the request header
-;SB		   struc for the fields you need.  If the conventional
-;SB		   sector field is not -1 then a 16 bit sector number
-;SB		   has been specified and we just need to initalise the
-;SB		   high word in cs:Start_Sec_H to 0
-;SB	
-;SB NOTE: START_L and START_H are the offsets withing the IO_REQUEST packet
-;SB	  which contain the low and hi words of the 32 bit start sector if
-;SB	  it has been used.
-;SB	
-;SB NOTE:Remember not to destroy the registers which have been set up before
+	MOV	DS,CS:[BiosDataSeg]
+	ASSUME	DS:Bios_Data
+	LES	BX,[PTRSAV]		;GET POINTER TO I/O PACKET
+	MOV	AL,BYTE PTR ES:[BX].UNIT ;AL = UNIT CODE
+	MOV	AH,BYTE PTR ES:[BX].MEDIA ;AH = MEDIA DESCRIP
+	MOV	CX,WORD PTR ES:[BX].COUNT ;CX = COUNT
+	MOV	DX,WORD PTR ES:[BX].START ;DX = START SECTOR
 
 	CMP	SI,OFFSET DSKTBL
 	JNZ	DSK_REQ_CONT		; Not Disk Req
 	CMP	DX,-1
 	JNZ	DSK_REQ_16
-	MOV	DX,DS:[BX].START_H	; 32 bits DSK REQ
-	MOV	CS:START_SEC_H,DX	; CS:Start_sec_H = Packet.Start_H
-	MOV	DX,DS:[BX].START_L	; DX             = Packet.Start_L
+	MOV	DX,ES:[BX].START_H	; 32 bits DSK REQ
+	MOV	CS:[START_SEC_H],DX	; Start_sec_H = Packet.Start_H
+	MOV	DX,ES:[BX].START_L	; DX          = Packet.Start_L
 	JMP	SHORT DSK_REQ_CONT
 DSK_REQ_16:
-	MOV	CS:START_SEC_H,0
+	MOV	CS:[START_SEC_H],0
 DSK_REQ_CONT:
-
-;SB34MSB100*********************************************************************
-
 	XCHG	DI,AX
-	MOV	AL,BYTE PTR DS:[BX].CMD
-	CMP	AL,CS:[SI]		;ARR 2.41
+	MOV	AL,BYTE PTR ES:[BX].CMD
+	CMP	AL,[SI]			;ARR 2.41
 	JA	CMDERR
-
 	CBW				; NOTE THAT AL <= 15 MEANS OK
 	SHL	AX,1
-
 	ADD	SI,AX
 	XCHG	AX,DI
-
-	LES	DI,DWORD PTR DS:[BX].TRANS
-
-	PUSH	CS
-	POP	DS
-
-	ASSUME	DS:CODE
-
+	LES	DI,DWORD PTR ES:[BX].TRANS
 	CLD
 	JMP	WORD PTR [SI+1] 	;GO DO COMMAND
-DSK$IN	ENDP
-	PAGE
+BC_ENTRY ENDP
+
 ;=====================================================
 ;=
 ;=	SUBROUTINES SHARED BY MULTIPLE DEVICES
@@ -533,7 +624,9 @@ CMDERR:
 
 	PUBLIC	ERR$CNT
 ERR$CNT:
-	LDS	BX,CS:[PTRSAV]
+	MOV	DS,CS:[BiosDataSeg]
+	ASSUME	DS:Bios_Data
+	LDS	BX,[PTRSAV]
 	ASSUME	DS:NOTHING
 	SUB	WORD PTR [BX].COUNT,CX	;# OF SUCCESSFUL I/O'S
 
@@ -544,7 +637,7 @@ ERR$EXIT:
 BUS$EXIT ENDP
 
 EXITP	PROC	FAR
-	ASSUME	DS:CODE      ; WE ARE NOT SURE THIS IS CORRECT 3/18/86
+	ASSUME	DS:Bios_Data
 EXIT$ZER:
 	LDS	BX,[PTRSAV]
 	ASSUME	DS:NOTHING
@@ -557,9 +650,11 @@ EXIT:
 	MOV	AH,00000001B
 ERR1:
 	ASSUME	DS:NOTHING
-	LDS	BX,CS:[PTRSAV]
+	MOV	DS,CS:[BiosDataSeg]
+	ASSUME	DS:Bios_Data
+	LDS	BX,[PTRSAV]
+	ASSUME	DS:NOTHING
 	MOV	WORD PTR [BX].STATUS,AX ;MARK OPERATION COMPLETE
-
 	POP	BX
 	POP	ES
 	POP	DS
@@ -572,74 +667,20 @@ ERR1:
 	RET				;RESTORE REGS AND RETURN
 EXITP	ENDP
 
-;-------------------------------------------------------------
-;
-;	CHROUT - WRITE OUT CHAR IN AL USING CURRENT ATTRIBUTE
-;
-;	CALLED VIA INT 29H
-;
-	PUBLIC	CHROUT
-CHROUT	=	29H
-
-	PUBLIC	OUTCHR
-OUTCHR	PROC	FAR
-	PUSH	AX
-	PUSH	SI
-	PUSH	DI
-	PUSH	BP
-;SB33002a*******************************************************
-	push	bx			;			      ;SB ;3.30
-	mov	AH, 0Eh 		; set command to write a character;SB;3.30
-	mov	BX, 7			; set foreground color	      ;SB ;3.30
-	int	10h			; call rom-bios 	      ;SB ;3.30
-	pop	bx			;			      ;SB ;3.30
-;SB33002a*******************************************************
-	POP	BP
-	POP	DI
-	POP	SI
-	POP	AX
-	IRET
-OUTCHR	ENDP
 ;----------------------------------------------
 ;
-;	SET DX TO AUXNUM
+;	GET DX = AUX/PRN DEVICE NUMBER, FROM ANY DS
 ;
 	PUBLIC GETDX
 GETDX	PROC	NEAR
-	MOV	DX,WORD PTR CS:[AUXNUM]
+	PUSH	DS
+	MOV	DS,CS:[BiosDataSeg]
+	ASSUME	DS:Bios_Data
+	MOV	DX,WORD PTR [AUXNUM]
+	POP	DS
+	ASSUME	DS:NOTHING
 	RET
 GETDX	ENDP
-	PAGE
-;************************************************** ARR 2.15
 
-;-----------------------------------------------
-;
-;	TIMER INTERRUPT HANDLER
-;
-;TIMER_LOW	 DW	 0
-;TIMER_HIGH	 DW	 0
-;
-;TIMER:
-;	 STI
-;	 PUSH	 AX
-;	 PUSH	 CX
-;	 PUSH	 DX
-;	 PUSH	 DS
-;	 PUSH	 CS
-;	 POP	 DS
-;	 XOR	 AX,AX
-;	 INT	 1AH			 ; GET ROM TIME AND ZAP ROLL OVER
-;	 MOV	 [TIMER_HIGH],CX
-;	 MOV	 [TIMER_LOW],DX
-;	 OR	 AL,AL
-;	 JZ	 T5
-;	 INC	 WORD PTR [DAYCNT]		  ; ONE DAY GONE BY
-;T5:
-;	 POP	 DS
-;	 POP	 DX
-;	 POP	 CX
-;	 POP	 AX
-;	 IRET
-;************************************************** ARR 2.15
-CODE	ENDS
+Bios_Code	ENDS
 	END

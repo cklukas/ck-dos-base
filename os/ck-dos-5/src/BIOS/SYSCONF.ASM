@@ -107,11 +107,11 @@ MULTRK_ON	EQU	10000000B	;User spcified Mutitrack=on, or System turns
 MULTRK_OFF1	EQU	00000000B	;initial value. No "Multitrack=" command entered.
 MULTRK_OFF2	EQU	00000001B	;User specified Multitrack=off.
 
-CODE segment public 'code'
+Bios_Data segment public 'code'
 	EXTRN	MulTrk_flag:word	;AN002;
 	extrn	KEYRD_Func:byte 	;AN019;
 	extrn	KEYSTS_Func:byte	;AN019;
-CODE ends
+Bios_Data ends
 ;J.K. 6/29/87 End of Multi-track definition.
 
 SYSINITSEG	SEGMENT PUBLIC 'SYSTEM_INIT'
@@ -1210,9 +1210,9 @@ $$EN32:
 	JMP SHORT $$DO28
 $$EN28:
 	    push   ds			;AN002;
-	    mov    ax, Code		;AN002;
+	    mov    ax, Bios_Data		;AN002;
 	    mov    ds, ax		;AN002;
-	    assume ds:Code
+	    assume ds:Bios_Data
 	    cmp    P_Mtrk, 0		;AN002;
 ;	    $IF    E			;AN002;
 	    JNE $$IF36
@@ -2501,9 +2501,9 @@ $$IF111:
 $$EN107:
 	    cmp    P_Swit_K, 1		;AN019;If /K entered,
 	    push   ds			;AN019;
-	    mov    ax, Code		;AN019;
+	    mov    ax, Bios_Data		;AN019;
 	    mov    ds, ax		;AN019;
-	    assume ds:Code		;AN019;
+	    assume ds:Bios_Data		;AN019;
 ;	    $IF    E			;AN019;
 	    JNE $$IF114
 	       mov    KEYRD_Func, 0	;AN019;Use the conventional keyboard functions

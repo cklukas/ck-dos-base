@@ -2,7 +2,7 @@
 ;   date_verify loosely checks bcd date values to be in range in bin_date_time
 ;
 date_verify:				    ;
-assume	ds:code,es:nothing
+assume	ds:Bios_Data,es:nothing
 	cmp	byte ptr bin_date_time+0,20h  ; century check
 	ja	date_error		    ; jmp error
 	jz	century_20		    ; jmp in 20th century
@@ -31,7 +31,7 @@ date_error:				    ;
 ; time_verify very loosely checks bcd date values to be in range in bin_date_time
 ;
 time_verify:
-assume	ds:code,es:nothing
+assume	ds:Bios_Data,es:nothing
 	cmp	byte ptr bin_date_time+0,24H
 	ja	time_error
 	cmp	byte ptr bin_date_time+1,59H
@@ -49,7 +49,7 @@ time_error:
 ;   bcd numerals.  carry set if any nibble out of range
 ;
 bcd_verify:			;
-assume	ds:code,es:nothing
+assume	ds:Bios_Data,es:nothing
 	mov	cx,4		; 4 bytes to check
 	mov	bx,offset bin_date_time   ;
 bv_loop:			;

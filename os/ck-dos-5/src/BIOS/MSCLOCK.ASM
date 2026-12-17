@@ -27,7 +27,6 @@
 	INCLUDE MSGROUP.INC	;DEFINE CODE SEGMENT
 	INCLUDE MSMACRO.INC
 
-	EXTRN EXIT:NEAR
 ;
 ; DAYCNT is the number of days since 1-1-80.
 ; Each time the clock is read it is necessary to check if another day has
@@ -47,22 +46,13 @@ base_year	db	80
 	public	month_tab
 month_tab	db	31,28,31,30,31,30,31,31,30,31,30,31
 
-; The following are indirect intra-segment call addresses. The
-;procedures are defined in MSINIT for relocation.  MSINIT will set these
-;address when the relocation is done.
-	public	BinToBCD
-BinToBCD	dw	0	;should point to Bin_To_BCD proc in MSINIT
-	public	DaycntToDay
-DaycntToDay	dw	0	;should point to Daycnt_to_day in MSINIT
-
-;********************************************************************
-; Indirect call address of TIME_TO_TICKS procedure.
-;This will be used by the relocatable portable suspend/resume code.
-
-	public	TimeToTicks
-TimeToTicks	dw	Time_To_Ticks
-
 ;;End of Modification ------------------------------------------------
+
+Bios_Data	ENDS
+
+Bios_Code	SEGMENT
+	ASSUME	CS:Bios_Code
+	EXTRN EXIT:NEAR
 
 ;--------------------------------------------------------------------
 ;
@@ -80,7 +70,7 @@ TimeToTicks	dw	Time_To_Ticks
 ;
 	PUBLIC TIM$WRIT
 TIM$WRIT PROC	NEAR
-	ASSUME	DS:CODE
+	ASSUME	DS:Bios_Data
 	mov	AX,WORD PTR ES:[DI]
 	push	AX		;DAYCNT. We need to set this at the very
 				;  end to avoid tick windows.
@@ -88,13 +78,13 @@ TIM$WRIT PROC	NEAR
 	cmp	HaveCMOSClock, 0
 	je	No_CMOS_1
 	mov	al,es:[di+3]		;get binary hours
-	call	BinToBCD		;convert to BCD
+	call	Bin_to_bcd		;convert to BCD
 	mov	ch,al			;CH = BCD hours
 	mov	al,es:[di+2]		;get binary minutes
-	call	BinToBCD		;convert to BCD
+	call	Bin_to_bcd		;convert to BCD
 	mov	cl,al			;CL = BCD minutes
 	mov	al,es:[di+5]		;get binary seconds
-	call	BinToBCD		;convert to BCD
+	call	Bin_to_bcd		;convert to BCD
 	mov	dh,al			;DH = BCD seconds
 	mov	dl,0			;DL = 0 (ST) or 1 (DST)
 	cli				;turn off timer
@@ -117,7 +107,7 @@ No_CMOS_1:
 ;CMOS clock -------------------------------------
 	cmp	HaveCMOSClock, 0
 	je	No_CMOS_2
-	call	DaycntToDay	; convert to BCD format
+	call	Daycnt_to_day	; convert to BCD format
 	cli			; Turn off timer
 	mov	AH,05h		; set RTC date
 	int	1Ah		; call rom-bios clock routines
@@ -291,6 +281,110 @@ NOADJ:
 	jmp	EXIT
 
 TIM$READ ENDP
-CODE	ENDS
+
+; TTT_FAR: TIME_TO_TICKS for the clock code in Bios_Data (READCLOC.INC),
+; through BCP_TTT.
+	PUBLIC	TTT_FAR
+TTT_FAR PROC	FAR
+	CALL	TIME_TO_TICKS
+	RET
+TTT_FAR ENDP
+
+	ASSUME	DS:Bios_Data
+;CMOS Clock setting support routines used by MSCLOCK.
+
+	public	Daycnt_to_day	;J.K. 4/30/86 for real time clock support
+Daycnt_to_day	proc	near	;J.K. 4/30/86 for real time clock support
+;Entry: [DAYCNT] = number of days since 1-1-80
+;Return: CH - centry in BCD, CL - year in BCD, DH - month in BCD, DL - day in BCD
+
+	push	[daycnt]		;save daycnt
+	cmp	daycnt, (365*20+(20/4)) ;# of days from 1-1-1980 to 1-1-2000
+	jae	century20
+	mov	base_century, 19
+	mov	base_year, 80
+	jmp	years
+century20:				;20th century
+	mov	base_century, 20
+	mov	base_year, 0
+	sub	daycnt, (365*20+(20/4)) ;adjust daycnt
+years:
+	xor	dx, dx
+	mov	ax, daycnt
+	mov	bx, (366+365*3) 	;# of days in a Leap year block
+	div	bx			;AX = # of leap block, DX = daycnt
+	mov	daycnt, dx		;save daycnt left
+;	or	ah, ah			;ax should be less than 256
+;	jz	OK1
+;	 jmp	 Erroroccur
+;OK1:
+	mov	bl,4
+	mul	bl			;AX = # of years. Less than 100 years!
+	add	base_year, al		;So, ah = 0. Adjust year accordingly.
+	inc	daycnt			;set daycnt to 1 base
+	cmp	daycnt, 366		;the daycnt here is the remainder of the leap year block.
+	jbe	Leapyear		;So, it should within 366+355+355+355 days.
+	inc	base_year		;First if daycnt <= 366, then leap year
+	sub	daycnt, 366		;else daycnt--, base_year++;
+					;And the next three years are regular years.
+	mov	cx, 3
+Regularyear:
+	cmp	daycnt, 365		;for(i=1; i>3 or daycnt <=365;i++)
+	jbe	YearDone		;{if (daycnt > 365)
+	inc	base_year		;  { daycnt -= 365
+	sub	daycnt, 365		;  }
+	loop	regularyear		;}
+;	 jmp	 Erroroccur		 ;cannot come to here
+Leapyear:
+	mov	byte ptr month_tab+1,29 ;leap year. change the month table.
+Yeardone:
+	xor	bx,bx
+	xor	dx,dx
+	mov	ax, daycnt
+	mov	si, offset month_tab
+	mov	cx, 12
+Months:
+	inc	bl			;
+	mov	dl, byte ptr ds:[si]	;compare daycnt for each month until fits
+	cmp	ax, dx			;dh=0.
+	jbe	Month_done
+	inc	si			;next month
+	sub	ax, dx			;adjust daycnt
+	loop	Months
+;	 jmp	 Erroroccur
+Month_done:
+	mov	byte ptr month_tab+1, 28 ;restore month table value
+	mov	dl, bl
+	mov	dh, base_year
+	mov	cl, base_century	;now, al=day, dl=month,dh=year,cl=century
+	call	Bin_to_bcd
+	xchg	dl, al			;dl = bcd day, al = month
+	call	Bin_to_bcd
+	xchg	dh, al			;dh = bcd month, al = year
+	call	Bin_to_bcd
+	xchg	cl, al			;cl = bcd year, al = century
+	call	Bin_to_bcd
+	mov	ch, al			;ch = bcd century
+	pop	[daycnt]		;restore original value
+	ret
+Daycnt_to_day	endp
+
+	public	Bin_to_bcd
+Bin_to_bcd	proc	near		;J.K. 4/30/86 for real time clock support
+;Convert a binary input in AL (less than 63h or 99 decimal)
+;into a bcd value in AL.  AH destroyed.
+	push	cx
+	xor	ah, ah
+	mov	cl, 10
+	div	cl		;al - high digit for bcd, ah - low digit for bcd
+	mov	cl, 4
+	shl	al, cl		;mov the high digit to high nibble
+	or	al, ah
+	pop	cx
+	ret
+Bin_to_bcd	endp
+
+
+Bios_Code	ENDS
 	END
 
