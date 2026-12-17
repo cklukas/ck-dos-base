@@ -674,6 +674,32 @@ DOSBASE_TEST(cl_block_scope_function_declaration_calls_the_function_directly) {
         "int helper(int x) { return x + 1; }\n";
     const auto obj = compile_c_to_omf(src, CompileOptions{});
     const auto code = extract_code_bytes(parse_omf_records(obj, 0, true));
+    static constexpr std::uint8_t call_op[] = {0xE8};
+    static constexpr std::uint8_t helper_body[] = {0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x04, 0x40};
+    const auto call = std::search(code.begin(), code.end(), std::begin(call_op), std::end(call_op));
+    const auto helper =
+        std::search(code.begin(), code.end(), std::begin(helper_body), std::end(helper_body));
+    DOSBASE_TEST_EXPECT(code.end() - call >= 3 && helper != code.end());
+    if (code.end() - call < 3 || helper == code.end()) return;
+    const auto rel = static_cast<std::int16_t>(call[1] | (call[2] << 8));
+    DOSBASE_TEST_EXPECT((call - code.begin()) + 3 + rel == helper - code.begin());
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0xFF, 0xD0}));
+}
+
+DOSBASE_TEST(cl_block_scope_function_declaration_hides_an_outer_local) {
+    // The inner declaration of g hides the outer int g for the rest of its
+    // block (C89 3.1.2.1), so g() calls the function, not the local's value.
+    const char* src =
+        "int g(void) { return 5; }\n"
+        "int caller(void) {\n"
+        "    int g = 3;\n"
+        "    {\n"
+        "        int g();\n"
+        "        return g();\n"
+        "    }\n"
+        "}\n";
+    const auto obj = compile_c_to_omf(src, CompileOptions{});
+    const auto code = extract_code_bytes(parse_omf_records(obj, 0, true));
     DOSBASE_TEST_EXPECT(contains_seq(code, {0xE8}));
     DOSBASE_TEST_EXPECT(!contains_seq(code, {0xFF, 0xD0}));
 }
