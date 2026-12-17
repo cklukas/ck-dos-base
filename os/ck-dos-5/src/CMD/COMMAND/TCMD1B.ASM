@@ -615,7 +615,10 @@ Set_file_code_page proc near			;AN000;
 	cmp	cpyflag,1			;AN000; were we called from COPY?
 	jz	Already_have_cp 		;AN000; yes - already have code page
 	call	get_file_code_page_tag		;AN000; get the file's code page
-	jc	cp_set_error			;AN000; if error - just continue
+	jnc	already_have_cp
+	cmp	ax,error_invalid_function	;CK-DOS 5: no DOS 4 EXTATTR -> ignore
+	jz	set_file_cp_ok
+	jmp	short cp_set_error
 
 already_have_cp:				;AN000; See what was returned.
 	mov	ax,(file_times SHL 8)+set_XA	;AC030; set code page
@@ -623,11 +626,15 @@ already_have_cp:				;AN000; See what was returned.
 	mov	bx,cx				;AN000; get handle of output device
 	int	int_command			;AN000;
 	jnc	set_file_cp_end 		;AN000; all okay - return
+	cmp	ax,error_invalid_function	;CK-DOS 5: no DOS 4 EXTATTR -> ignore
+	jz	set_file_cp_ok
 cp_set_error:
 	pop	dx				;AC030; we don't restore DX for error -
 	call	Set_Ext_Error_msg		;AN000;    we return error message
 	jmp	short set_file_cp_exit		;AC030; exit
 
+set_file_cp_ok:
+	clc
 set_file_cp_end:				;AN000; finished
 	pop	dx				;AN000; restore registers
 

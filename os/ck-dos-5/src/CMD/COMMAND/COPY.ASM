@@ -623,7 +623,11 @@ OpenOK:
 	mov	si,-1				;AN030; no querylist
 	xor	cx,cx				;AN030; indicate we want size
 	int	int_command			;AC000;
-	jc	src_cp_error			;AN022; If error, exit
+	jnc	got_xa_size
+	cmp	ax,error_invalid_function	;CK-DOS 5: no DOS 4 EXTATTR -> 0 XA
+	jne	src_cp_error
+	xor	cx,cx
+got_xa_size:
 	mov	src_xa_size,cx			;AN000; save size
 	cmp	cx,0				;AN000; are there any?
 	pop	cx				;AN000; get old attribute
@@ -854,7 +858,9 @@ DODCLOSE:
 	mov	ax,(file_times SHL 8)+set_XA	;AN000; set code page
 	mov	di,offset trangroup:xa_cp_out	;AC030; offset of attr list
 	int	int_command			;AN000;
-	jc	xa_cleanup_err			;AN030; exit if error
+	jnc	no_xa_cleanup_err
+	cmp	ax,error_invalid_function	;CK-DOS 5: no DOS 4 EXTATTR -> ignore
+	jne	xa_cleanup_err			;AN030; exit if error
 
 ;
 ; See if the destination has *anything* in it.	If not, just close and delete

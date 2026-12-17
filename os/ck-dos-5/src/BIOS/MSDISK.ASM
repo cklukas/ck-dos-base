@@ -180,6 +180,19 @@ Temp_H		dw	0		;AN000; Temporary for 32 bit calculation.
 Start_Sec_H	dw	0		;AN000; Starting sector number high word.
 					;Used as an input to DISKIO subroutine.
 Saved_Word	dw	0		;AN000;  Tempory saving place for a word.
+; CK-DOS 5 clean-room EDD LBA Disk Address Packet & state (pure 8086)
+LBA_Cur_H	dw	0		; Physical LBA high word saved in DISKIO
+LBA_User_Off	dw	0		; Current caller buffer offset
+LBA_User_Seg	dw	0		; Current caller buffer segment
+LBA_DAP_Size	db	10h		; DAP packet size (16 bytes)
+LBA_DAP_Res	db	0		; Reserved (0)
+LBA_DAP_Cnt	dw	0		; Sector count
+LBA_DAP_Off	dw	0		; Transfer buffer offset
+LBA_DAP_Seg	dw	0		; Transfer buffer segment
+LBA_DAP_LBA_L	dw	0		; LBA bits 0..15
+LBA_DAP_LBA_H	dw	0		; LBA bits 16..31
+LBA_DAP_LBA_2	dw	0		; LBA bits 32..47 (0)
+LBA_DAP_LBA_3	dw	0		; LBA bits 48..63 (0)
 
 ;---------------------------------------
 ;J.K. 6/29/87 For Multi-track
@@ -1227,8 +1240,16 @@ DISKIO_PATCH:				;|
 ;
 SKIP_SETUP:
 ;J.K. 32 bit sector calculation.
-; DX;[Saved_Word] = starting sector number.
-	mov	ax,dx			;AN000;
+; DX;[Saved_Word] = starting physical LBA sector number.
+	mov	cs:[LBA_Cur_H], dx	; CK-DOS 5: save high word for LBA path
+	test	word ptr [di].FLAGS, FLBA_SUPPORTED
+	jz	CHS_CALC
+	test	word ptr [di].FLAGS, FUSE_LBA
+	jz	CHS_CALC
+	jmp	DISK_LBA_IO
+
+CHS_CALC:
+	mov	ax,dx			;AN000; save high word
 	xor	dx,dx			;AN000;
 	DIV	WORD PTR [DI].SECLIM	;DIVIDE BY SEC PER TRACK
 	mov	cs:[Temp_H],ax		;AN000;
@@ -1248,9 +1269,14 @@ SKIP_SETUP:
 	div	cx			;AN000;
 ;Now, [Temp_H],AX = cyliner #, DX = head
 	cmp	cs:[Temp_H],0		;AN000;
-	ja	BADDRIVE_brdg		;AN000;
-	cmp	AX, 1024		;AN000; 2**10 currently maxium for track #.
-	ja	BADDRIVE_brdg		;AN000;
+	ja	CHS_OVERFLOW		;AN000;
+	cmp	AX, 1024		;CK-DOS 5: cylinders 0..1023 only
+	jb	CHS_OK
+CHS_OVERFLOW:
+	test	word ptr [di].FLAGS, FLBA_SUPPORTED
+	jnz	DISK_LBA_IO		; Fall back to EDD LBA if BIOS supports it
+	jmp	BADDRIVE_brdg
+CHS_OK:
 	MOV	CS:[CURHD],DL		;SAVE CURRENT HEAD
 	MOV	CS:[CURTRK],AX		;SAVE CURRENT TRACK
 
@@ -1263,6 +1289,199 @@ SKIP_SETUP:
 	CALL	BLOCK
 	CALL	DONE
 	RET
+
+;------------------------------------------------------------------------------
+; CK-DOS 5 clean-room EDD LBA Disk I/O path (INT 13h AH=42h / AH=43h).
+; Handles arbitrary 32-bit LBA sectors (>8.4 GiB), chunks transfers at <= 64
+; sectors without 64 KB segment offset wrap, and bounces HMA buffers
+; (ES >= F000h) 1 sector at a time through CS:DISKSECTOR with A20 enabled.
+; Entry: DS:DI -> BDS, ES:BX = transfer buffer, CS:[SECCNT] = count,
+;        CS:[LBA_Cur_H]:CS:[Saved_Word] = physical starting LBA,
+;        CS:[RFLAG] = ROMREAD/ROMWRITE, CS:[WRTVERIFY] = 0103h if verify,
+;        CS:[SPSAV] = entry SP for HARDERR.
+;------------------------------------------------------------------------------
+DISK_LBA_IO:
+	test	byte ptr [di].FATSIZ, FTOOBIG
+	jz	lba_init
+	mov	ah, 80h			; Drive not ready
+	jmp	HARDERR
+lba_init:
+	mov	cs:[LBA_User_Off], bx
+	mov	cs:[LBA_User_Seg], es
+	mov	ax, cs:[Saved_Word]
+	mov	cs:[LBA_DAP_LBA_L], ax
+	mov	ax, cs:[LBA_Cur_H]
+	mov	cs:[LBA_DAP_LBA_H], ax
+	xor	ax, ax
+	mov	cs:[LBA_DAP_LBA_2], ax
+	mov	cs:[LBA_DAP_LBA_3], ax
+
+lba_loop:
+	mov	ax, cs:[SECCNT]
+	or	ax, ax
+	jnz	lba_more
+	call	DONE
+	clc
+	ret
+
+lba_more:
+	mov	ax, cs:[LBA_User_Seg]
+	cmp	ax, 0F000h
+	jae	lba_bounce_one
+	; Normalize conventional/UMB offset when >= FE00h to avoid 64K wrap
+	mov	bx, cs:[LBA_User_Off]
+	cmp	bx, 0FE00h
+	jb	lba_direct
+	mov	cl, 4
+	shr	bx, cl
+	add	cs:[LBA_User_Seg], bx
+	and	word ptr cs:[LBA_User_Off], 000Fh
+
+lba_direct:
+	mov	dx, cs:[LBA_User_Off]
+	neg	dx			; DX = (0x10000 - off) mod 0x10000
+	jnz	lba_calc_max
+	mov	cx, 64			; off == 0 -> up to 64 sectors (32 KB)
+	jmp	short lba_cap_rem
+lba_calc_max:
+	mov	cl, dh
+	xor	ch, ch
+	shr	cx, 1			; CX = remaining whole 512B sectors in seg
+	cmp	cx, 64
+	jbe	lba_cap_rem
+	mov	cx, 64
+lba_cap_rem:
+	cmp	cx, cs:[SECCNT]
+	jbe	lba_do_direct
+	mov	cx, cs:[SECCNT]
+lba_do_direct:
+	mov	ax, cs:[LBA_User_Off]
+	mov	cs:[LBA_DAP_Off], ax
+	mov	ax, cs:[LBA_User_Seg]
+	mov	cs:[LBA_DAP_Seg], ax
+	call	LBA_DO_INT13
+	add	cs:[LBA_DAP_LBA_L], cx
+	adc	cs:[LBA_DAP_LBA_H], 0
+	sub	cs:[SECCNT], cx
+	mov	ax, cx
+	xchg	ah, al			; AX = CX * 256
+	shl	ax, 1			; AX = CX * 512 (<= 8000h)
+	add	cs:[LBA_User_Off], ax
+	jnc	lba_direct_next
+	add	cs:[LBA_User_Seg], 1000h
+lba_direct_next:
+	jmp	lba_loop
+
+lba_bounce_one:
+	; Ensure A20 is enabled before accessing HMA (>= F000h)
+	in	al, 92h
+	test	al, 02h
+	jnz	lba_b_a20_1
+	or	al, 02h
+	and	al, 0FEh
+	out	92h, al
+lba_b_a20_1:
+	cmp	cs:[RFLAG], ROMWRITE
+	jne	lba_b_do_io
+	push	ds
+	push	es
+	push	si
+	push	di
+	mov	ds, cs:[LBA_User_Seg]
+	mov	si, cs:[LBA_User_Off]
+	push	cs
+	pop	es
+	mov	di, offset DISKSECTOR
+	mov	cx, 256
+	cld
+	rep	movsw
+	pop	di
+	pop	si
+	pop	es
+	pop	ds
+lba_b_do_io:
+	mov	word ptr cs:[LBA_DAP_Off], offset DISKSECTOR
+	mov	cs:[LBA_DAP_Seg], cs
+	mov	cx, 1
+	call	LBA_DO_INT13
+	cmp	cs:[RFLAG], ROMREAD
+	jne	lba_b_adv
+	in	al, 92h
+	test	al, 02h
+	jnz	lba_b_a20_2
+	or	al, 02h
+	and	al, 0FEh
+	out	92h, al
+lba_b_a20_2:
+	push	ds
+	push	es
+	push	si
+	push	di
+	push	cs
+	pop	ds
+	mov	si, offset DISKSECTOR
+	mov	es, cs:[LBA_User_Seg]
+	mov	di, cs:[LBA_User_Off]
+	mov	cx, 256
+	cld
+	rep	movsw
+	pop	di
+	pop	si
+	pop	es
+	pop	ds
+lba_b_adv:
+	add	cs:[LBA_DAP_LBA_L], 1
+	adc	cs:[LBA_DAP_LBA_H], 0
+	dec	cs:[SECCNT]
+	add	cs:[LBA_User_Off], 200h
+	jmp	lba_loop
+
+LBA_DO_INT13 PROC NEAR
+	mov	bp, MAXERR
+lba_retry:
+	mov	word ptr cs:[LBA_DAP_Size], 0010h
+	mov	cs:[LBA_DAP_Cnt], cx
+	mov	dl, [di].DRIVENUM
+	mov	ah, 42h			; EDD Extended Read
+	xor	al, al
+	cmp	cs:[RFLAG], ROMREAD
+	je	lba_call_13
+	mov	ah, 43h			; EDD Extended Write
+	cmp	cs:[WRTVERIFY], 0103h
+	jne	lba_call_13
+	mov	al, 01h			; Write with verify
+lba_call_13:
+	push	ds
+	push	cx
+	push	cs
+	pop	ds
+	mov	si, offset LBA_DAP_Size
+	int	13h
+	pop	cx
+	pop	ds
+	jnc	lba_13_ok
+	push	ax			; Preserve BIOS error code in AH
+	cmp	ah, 0CCh		; Write fault: retry at most once
+	jne	lba_not_wf
+	cmp	bp, 1
+	jbe	lba_hard_err
+	mov	bp, 2
+lba_not_wf:
+	dec	bp
+	jz	lba_hard_err
+	xor	ah, ah			; Reset drive before retry
+	mov	dl, [di].DRIVENUM
+	push	cx
+	int	13h
+	pop	cx
+	pop	ax
+	jmp	short lba_retry
+lba_hard_err:
+	pop	ax			; AH = BIOS error code
+	jmp	HARDERR
+lba_13_ok:
+	ret
+LBA_DO_INT13 ENDP
 DISKRD	ENDP
 
 ;
@@ -1866,10 +2085,13 @@ ps2_30_Problem: 			;J.K. 1/30/87; ps2_30 = PS2 Model 30.
 ;
 GOTERR13:
 	PUSHF
+	cmp	byte ptr cs:[PREVOPER+1], 40h	; CK-DOS 5: never run CHS DMA/ECC recovery on EDD
+	jae	Skip_Ecc_Check_brdg
 	cmp	ah, 09h 		;AN011; DMA error?
 	je	Chk_ValidMedia_ERR13	;AN011;
 	cmp	ah, 11h 		;AN011; ECC error?
 	je	Chk_ValidMedia_ERR13	;AN011;
+Skip_Ecc_Check_brdg:
 	jmp	Skip_Ecc_Check		;AN011; Other error.  Just return back.
 
 Chk_ValidMedia_ERR13:			;AN011;If SetDrive fails, then just

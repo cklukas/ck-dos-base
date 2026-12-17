@@ -286,6 +286,7 @@ DiskTable2  dw	 0, 32680, 0803h, 512, 0	;For compatibility.
 	    dw 20h, 0000h, 2005h, 512, FBIG	;	upto 1072 MB
 	    dw 40h, 0000h, 4006h, 512, FBIG	;	upto 2144 MB
 	    dw 80h, 0000h, 8007h, 512, FBIG	;	upto 4288 MB...
+	    dw 0FFFFh, 0FFFFh, 4006h, 512, FBIG ;CK-DOS 5: sentinel prevents table overrun
 
 ;******************************************************************************
 ;Variables for Mini disk initialization - J.K. 4/7/86
@@ -301,6 +302,17 @@ Mini_HDLIM	dw	0
 Mini_SECLIM	dw	0
 Mini_BPB_ptr	dw	0		;temporary variable used to save the
 					;Mini Disk BPB pointer address in DskDrvs.
+;CK-DOS 5 clean-room LBA & Extended-partition (05h/0Fh) init scratch (freeable)
+Mini_ExtBase_L	dw	0		;Absolute LBA of outer extended partition
+Mini_ExtBase_H	dw	0
+Mini_CurEBR_L	dw	0		;Absolute LBA of current EBR (0 for MBR)
+Mini_CurEBR_H	dw	0
+Mini_LBA_Flag	dw	0		;FLBA_SUPPORTED or 0 for current physical disk
+Part_End_L	dw	0		;End LBA of partition being inspected
+Part_End_H	dw	0
+Mini_InMini	db	0		;1 while SET1/SET2 runs for a logical drive
+Mini_ExtType	db	0		;05h or 0Fh for active extended container
+Cur_Part_Type	db	0		;Current partition ID byte
 ;J.K. 4/7/86 End of Mini Disk Init Variables **********************************
 
 
@@ -1467,6 +1479,129 @@ NORM_RET:
 	RET
 GETBOOT ENDP
 
+;------------------------------------------------------------------------------
+; CK-DOS 5 clean-room BIOS EDD (INT 13h AH=41h) probe.
+; Input:  DL = physical BIOS drive (80h+)
+; Output: CF=0 if fixed-disk EDD access subset supported, CF=1 otherwise.
+; Preserves BX, CX, DX, SI, DI, DS, ES.
+;------------------------------------------------------------------------------
+PROBE_DRIVE_LBA PROC NEAR
+	push	bx
+	push	cx
+	push	dx
+	mov	ah, 41h
+	mov	bx, 55AAh
+	int	13h
+	jc	pdl_no
+	cmp	bx, 0AA55h
+	jne	pdl_no
+	test	cl, 01h			; bit 0 = fixed-disk access subset
+	jz	pdl_no
+	clc
+	jmp	short pdl_done
+pdl_no:
+	stc
+pdl_done:
+	pop	dx
+	pop	cx
+	pop	bx
+	ret
+PROBE_DRIVE_LBA ENDP
+
+;------------------------------------------------------------------------------
+; CK-DOS 5 clean-room physical single-sector reader for MSINIT (LBA or CHS).
+; Input:  DX:AX = 32-bit absolute LBA sector number
+;         ES:BX = destination buffer (conventional memory)
+;         DS:DI -> BDS (DS=CS) with DRIVENUM, FLAGS, SECLIM, HDLIM populated
+; Output: CF=0 on success, CF=1 on I/O error or CHS overflow without EDD.
+; Preserves DS, ES, DI, BX.
+;------------------------------------------------------------------------------
+READ_PHYS_SEC_INIT PROC NEAR
+	push	si
+	push	cx
+	test	word ptr [di].FLAGS, FLBA_SUPPORTED
+	jz	rpsi_chs
+	push	ds
+	push	bx
+	xor	si, si			; Build 16-byte EDD DAP on stack (8086)
+	push	si			; +0Eh: LBA[48..63] = 0
+	push	si			; +0Ch: LBA[32..47] = 0
+	push	dx			; +0Ah: LBA[16..31]
+	push	ax			; +08h: LBA[0..15]
+	push	es			; +06h: buffer segment
+	push	bx			; +04h: buffer offset
+	inc	si
+	push	si			; +02h: count = 1
+	mov	si, 10h
+	push	si			; +00h: size = 16, reserved = 0
+	push	ss
+	pop	ds
+	mov	si, sp			; DS:SI -> DAP
+	mov	ah, 42h
+	mov	dl, cs:[di].DRIVENUM
+	int	13h
+	pop	si			; pop 16-byte DAP without modifying CF
+	pop	si
+	pop	si
+	pop	si
+	pop	ax
+	pop	dx
+	pop	si
+	pop	si
+	pop	bx
+	pop	ds
+	jmp	short rpsi_done
+
+rpsi_chs:
+	push	bx
+	xor	cx, cx
+	mov	cl, byte ptr [di].SECLIM
+	jcxz	rpsi_err
+	push	ax
+	mov	ax, dx
+	xor	dx, dx
+	div	cx
+	mov	cs:[Temp_H], ax
+	pop	ax
+	div	cx			; Temp_H:AX = track, DX = 0-based sector
+	mov	bl, dl
+	inc	bl			; BL = 1-based sector
+	xor	cx, cx
+	mov	cl, byte ptr [di].HDLIM
+	jcxz	rpsi_err
+	push	ax
+	mov	ax, cs:[Temp_H]
+	xor	dx, dx
+	div	cx
+	mov	cs:[Temp_H], ax
+	pop	ax
+	div	cx			; Temp_H:AX = cyl, DX = head
+	cmp	cs:[Temp_H], 0
+	ja	rpsi_err
+	cmp	ax, 1024
+	jae	rpsi_err
+	mov	cl, bl			; CL = sector
+	ror	ah, 1
+	ror	ah, 1
+	and	ah, 0C0h
+	or	cl, ah
+	mov	ch, al			; CH = low 8 bits of cyl
+	mov	dh, dl			; DH = head
+	mov	dl, [di].DRIVENUM
+	pop	bx			; ES:BX = buffer
+	mov	ax, 0201h		; read 1 sector via CHS
+	int	13h
+	jmp	short rpsi_done
+
+rpsi_err:
+	pop	bx
+	stc
+rpsi_done:
+	pop	cx
+	pop	si
+	ret
+READ_PHYS_SEC_INIT ENDP
+
 ;   SETHARD - GENERATE BPB FOR A VARIABLE SIZED HARD FILE.  IBM HAS A
 ;   PARTITIONED HARD FILE; WE MUST READ PHYSICAL SECTOR 0 TO DETERMINE WHERE
 ;   OUR OWN LOGICAL SECTORS START.  WE ALSO READ IN OUR BOOT SECTOR TO
@@ -1489,6 +1624,9 @@ SETHARD PROC	NEAR
 	OR	WORD PTR [DI].FLAGS,AX
 	MOV	BYTE PTR [DI].FORMFACTOR,FFHARDFILE
 	MOV	FBIGFAT,0		; ASSUME 12 BIT FAT
+	MOV	cs:Mini_InMini, 0
+	MOV	cs:Mini_CurEBR_L, 0
+	MOV	cs:Mini_CurEBR_H, 0
 	PUSH	DX
 ;SB33027***************************************************************
 	mov	AH, 8		 ;SB	; set command to get drive parameters
@@ -1504,6 +1642,10 @@ SETHARD PROC	NEAR
 	JC	SETRET			; CARRY HERE MEANS NO HARD DISK
 	AND	CL,3FH			; EXTRACT NUMBER OF SECTORS/TRACK
 	MOV	BYTE PTR [DI].SECLIM,CL
+	CALL	PROBE_DRIVE_LBA 	; CK-DOS 5: check INT 13h EDD support
+	JC	SH_NO_LBA
+	OR	WORD PTR [DI].FLAGS, FLBA_SUPPORTED
+SH_NO_LBA:
 	CALL	GETBOOT 		;   IF (GETBOOT ())
 	assume	es:nothing
 	JC	SETRET			;	RETURN -1;
@@ -1521,6 +1663,8 @@ SET1:
 	cmp	byte ptr es:[bx],6	;	P->PARTITIONTYPE !=6
 	jz	set2
 ;SB34INIT006******************************************************************
+	cmp	byte ptr es:[bx],0Eh	; CK-DOS 5: FAT16 LBA partition (type 0Eh)
+	jz	set2
 
 	ADD	BX,16			;	P += SIZEOF PARTITION;
 	CMP	BX,202H+BOOTBIAS	;	IF (P == &BOOT[0X202H])
@@ -1545,120 +1689,95 @@ SETRET:
 ;it a conventional BPB format.
 
 SET2:
-;	 PUSH	 DX	;AN000;
 	mov	cs:ROM_drv_num, dl	;AN000; save the ROM BIOS drive number we are handling now.
+	mov	al, byte ptr es:[bx]	;CK-DOS 5: save partition type ID
+	mov	cs:Cur_Part_Type, al
 
-	MOV	AX,WORD PTR ES:[BX+4]	;Hidden sectors
-	MOV	DX,WORD PTR ES:[BX+6]
+	; Compute true absolute 32-bit starting LBA (for logical partitions,
+	; add Mini_CurEBR_H:Mini_CurEBR_L to EBR-relative start LBA).
+	MOV	AX,WORD PTR ES:[BX+4]	;Hidden/relative sectors (low)
+	MOV	DX,WORD PTR ES:[BX+6]	;Hidden/relative sectors (high)
+	cmp	cs:Mini_InMini, 0
+	jz	set2_abs_ok
+	add	ax, cs:Mini_CurEBR_L
+	adc	dx, cs:Mini_CurEBR_H
+set2_abs_ok:
+	MOV	[DI].HIDSEC_L,AX	;BPB->HIDSECCT = absolute start LBA
+	mov	[di].HIDSEC_H,dx
 
-
-	;Decrement the sector count by 1 to make it zero based. Exactly 64k
-	;sectors should be allowed
-	;
+	; Compute end LBA = start_lba + length - 1; check 32-bit overflow
 	SUB	AX,1			; PTM 901    12/12/86 MT
 	SBB	DX,0			; PTM 901    12/12/86 MT
-
-	ADD	AX,WORD PTR ES:[BX+8]	;Sectors in Partition
-	ADC	DX,WORD PTR ES:[BX+10]
-;	 JZ	 OKDRIVE
+	ADD	AX,WORD PTR ES:[BX+8]	; Sectors in Partition (low)
+	ADC	DX,WORD PTR ES:[BX+10]	; Sectors in Partition (high)
 	jnc	Okdrive 		;AC000;
 	  MESSAGE FTESTHARD,<"PARTITION INVALID",CR,LF>
 	OR	FBIGFAT,FTOOBIG
 OKDRIVE:
-;	 POP	 DX
-	MOV	AX,WORD PTR ES:[BX+4]
-
-	MOV	[DI].HIDSEC_L,AX	;   BPB->HIDSECCT = P->PARTITIONBEGIN;
-	mov	ax,word ptr es:[bx+6]	;AN000;
-	mov	[di].HIDSEC_H,ax	;AN000;
+	mov	cs:Part_End_L, ax
+	mov	cs:Part_End_H, dx
 
 	mov	dx,word ptr es:[bx+10]	;AN000; # of sectors (High)
 	MOV	AX,WORD PTR ES:[BX+8]	;# of sectors (Low)
 	mov	word ptr [di].DRVLIM_H,dx ;AN000;
 	MOV	WORD PTR [DI].DRVLIM_L,AX ;   BPB->MAXSEC = P->PARTITIONLENGTH;
 	cmp	dx,0			;AN000;
-	ja	OKDrive_Cont		;AN000;
+	ja	OKDrive_CheckLBA	;AN000;
 	CMP	AX,64			;   IF (P->PARTITIONLENGTH < 64)
 	JB	SETRET			;	RETURN -1;
 
+OKDrive_CheckLBA:
+	; For logical drives, HIDSEC_H:HIDSEC_L is now absolute physical LBA,
+	; so clear legacy cylinder-only IsMini / Hidden_Trks.
+	cmp	cs:Mini_InMini, 0
+	jz	set2_lba_chk
+	mov	word ptr [di].IsMini, 0
+	mov	word ptr [di].Hidden_Trks, 0
+
+set2_lba_chk:
+	; Decide whether this partition should use EDD LBA I/O (FUSE_LBA)
+	test	word ptr [di].FLAGS, FLBA_SUPPORTED
+	jz	OKDrive_Cont
+	cmp	cs:Cur_Part_Type, 0Eh	; FAT16 LBA
+	je	set2_use_lba
+	cmp	cs:Mini_InMini, 0
+	jz	set2_chk_chs_lim
+	cmp	cs:Mini_ExtType, 0Fh	; Inside LBA Extended (0Fh)
+	je	set2_use_lba
+set2_chk_chs_lim:
+	; Compare Part_End against 1024 * HDLIM * SECLIM
+	mov	ax, [di].HDLIM
+	mul	word ptr [di].SECLIM	; AX = sectors/cylinder (<= 16128)
+	or	ax, ax
+	jz	set2_use_lba
+	mov	cx, ax
+	shr	ax, 1
+	shr	ax, 1
+	shr	ax, 1
+	shr	ax, 1
+	shr	ax, 1
+	shr	ax, 1			; AX = (1024 * sec/cyl) >> 16
+	mov	dx, cx
+	mov	cl, 10
+	shl	dx, cl			; DX = (1024 * sec/cyl) & 0FFFFh
+	cmp	cs:Part_End_H, ax
+	jb	OKDrive_Cont
+	ja	set2_use_lba
+	cmp	cs:Part_End_L, dx
+	jb	OKDrive_Cont
+set2_use_lba:
+	or	word ptr [di].FLAGS, FUSE_LBA
+
 OKDrive_Cont:				;AN000;
- ;	 PUSH	 DX			;AC000;
-	mov	dx,[di].HIDSEC_H	;AN000;
-	MOV	AX,[DI].HIDSEC_L	; BOOT SECTOR NUMBER - For mini disk,;J.K.
-;	 XOR	 DX,DX			 ; this will be logical and equal to  ;AC000;
-	xor	bx,bx			;usUally equal to the # of sec/trk.  ;J.K.
-;	 MOV	 BH,DH			;AC000;
-	MOV	BL,BYTE PTR [DI].SECLIM
-	push	ax			;AN000;
-	mov	ax,dx			;AN000;
-	xor	dx,dx			;AN000;
-	div	bx			;AN000;
-	mov	cs:[Temp_H],ax		;AN000;
-	pop	ax			;AN000;
-	DIV	BX			;(Sectors)DX;AX / (Seclim)BX =(Track) Temp_H;AX + (Sector)DX
-	MOV	CL,DL			; CL IS SECTOR NUMBER;J.K.Assume sector number < 255.
-	INC	CL			; SECTORS ARE 1 BASED
-;	 CWD				;AC000;
-
-	xor	bx,bx			;AN000;
-	MOV	BL,BYTE PTR [DI].HDLIM
-	push	ax			;AN000;
-	xor	dx,dx			;AN000;
-	mov	ax, cs:[Temp_H] 	;AN000;
-	div	bx			;AN000;
-	mov	cs:[Temp_H],ax		;AN000;
-	pop	ax			;AN000;
-	DIV	BX			; DL IS HEAD, AX IS CYLINDER
-	cmp	cs:[Temp_H],0		;AN000;
-	ja	SetRet_brdg		;AN000; Exceeds the limit of Int 13h
-	cmp	ax, 1024		;AN000;
-	ja	SetRet_brdg		;AN000; Exceeds the limit of Int 13h
-
-; DL IS HEAD.
-; AX IS CYLINDER
-; CL IS SECTOR NUMBER (assume less than 2**6 = 64 for INT 13h)
-
-;*** For Mini Disks *** J.K. 4/7/86
-	cmp	word ptr [di].ISMINI, 1 ;check for mini disk -J.K. 4/7/86
-	jnz	OKnotMini		;not mini disk. -J.K. 4/7/86
-	add	ax, [di].HIDDEN_TRKS	;set the physical track number -J.K. 4/7/86
-OKnotMini:				;J.K. 4/7/86
-;*** End of added logic for mini disk
-	ROR	AH,1			; MOVE HIGH TWO BITS OF CYL TO HIGH
-	ROR	AH,1			; TWO BITS OF UPPER BYTE
-	AND	AH,0C0H 		; TURN OFF REMAINDER OF BITS
-	OR	CL,AH			; MOVE TWO BITS TO CORRECT SPOT
-	MOV	CH,AL			; CH IS CYLINDER
-
-; CL IS SECTOR + 2 HIGH BITS OF CYLINDER
-; CH IS LOW 8 BITS OF CYLINDER
-; DL IS HEAD
-; ROM_drv_num IS DRIVE
-
-;	 POP	 AX			 ;AC000; AL IS DRIVE
-	MOV	DH,DL			; DH IS HEAD
-;	 MOV	 DL,AL			 ;AC000; DL IS DRIVE
-	mov	dl, cs:ROM_drv_num	;AN000; Set the drive number
-
-; CL IS SECTOR + 2 HIGH BITS OF CYLINDER
-; CH IS LOW 8 BITS OF CYLINDER
-; DH IS HEAD
-; DL IS DRIVE
-;J.K. For convenience, we are going to read the logical boot sector
-;into cs:DiskSector area.
-
-;SB34INIT009*************************************************************
-;SB  Read in boot sector using BIOS disk interrupt.  The buffer where it
-;SB  is to be read in is cs:Disksector.
-;SB	5 LOCS
-
+	; Read logical volume boot sector into CS:DiskSector (LBA or CHS).
+	; Note: ES is left equal to CS on return (relied on by COPYBPB_FAT).
+	mov	ax, [di].HIDSEC_L
+	mov	dx, [di].HIDSEC_H
 	push	cs
 	pop	es
-	mov	bx,offset DiskSector
-	mov	ax,0201h	; read, one sector
-	int	13h
-
-;SB34INIT009*************************************************************
+	mov	bx, offset DiskSector
+	call	READ_PHYS_SEC_INIT
+	jc	SetRet_brdg
 
 ; cs:Disksec contains THE BOOT SECTOR.	IN THEORY, (HA HA) THE BPB IN THIS THING
 ; IS CORRECT.  WE CAN, THEREFORE, SUCK OUT ALL THE RELEVANT STATISTICS ON THE
@@ -1681,9 +1800,21 @@ notmssig:
 ;	check for Microsoft OS/2 signature also. 7/29/88. HKN
 notibmsig:
 	CMP	WORD PTR cs:[bx+3], "S" SHL 8 + "O"
-	JNZ	UNKNOWNJ
+	JNZ	chk_ext_bpb
 	CMP	WORD PTR cs:[bx+5], " " SHL 8 + "2"
+	JZ	sigfound
+chk_ext_bpb:
+	; CK-DOS 5: Honor any valid DOS 4.0+ Extended Boot Record (sig 29h + AA55h)
+	; regardless of OEM string (e.g., MSWIN4.1, CKDOS5.0, BSD 4.4, mkfs.fat).
+	CMP	cs:[Ext_Boot_Sig], EXT_BOOT_SIGNATURE
 	JNZ	UNKNOWNJ
+	CMP	WORD PTR cs:[bx+1FEh], 0AA55h
+	JNZ	UNKNOWNJ
+	CMP	WORD PTR cs:[Bpb_In_Sector], 512
+	JNZ	UNKNOWNJ
+	CMP	BYTE PTR cs:[SecPerClusInSector], 0
+	JZ	UNKNOWNJ
+	JMP	SHORT COPYBPB
 ;-----------------------------------------------------------------------
 	
 sigfound:			; signature was found, now check version
@@ -1757,14 +1888,33 @@ COPYBPB_FAT:				;AN000;  Fat system
 
 Fat_Big_Small:				 ;AN000; Determine Fat entry size.
 ;At this moment DX;AX = Total sector number
-;	 DEC	 AX			 ; SUBTRACT # RESERVED (ALWAYS 1)
-	sub	ax,1			;AN000; Subtrack # reserved (always 1)
-	sbb	dx,0			;AN000;
+	mov	bx, cs:[si.RESNUM]	; CK-DOS 5: honor BPB reserved sectors
+	or	bx, bx
+	jnz	fbs_res_ok
+	inc	bx
+fbs_res_ok:
+	mov	[di.RESSEC], bx
+	sub	ax, bx
+	sbb	dx, 0
 	mov	bx, cs:[si.FATSIZE]	;AN000;  BX = Sectors/Fat
 	mov	[di.CSECFAT],bx 	;AN000;  Set in BDS BPB
-	shl	bx,1			;AN000; Always 2 FATS
-	sub	ax,bx			;AN000; Sub # fat sectors
-	sbb	dx,0			;AN000;
+	mov	cl, cs:[si.FATNUM]
+	or	cl, cl
+	jnz	fbs_fatnum_ok
+	mov	cl, 2
+fbs_fatnum_ok:
+	mov	[di.CFAT], cl
+	push	ax
+	push	dx
+	xor	ch, ch
+	mov	ax, bx
+	mul	cx			; DX:AX = FATNUM * FATSIZE
+	mov	bx, ax
+	mov	cx, dx
+	pop	dx
+	pop	ax
+	sub	ax, bx			; Sub # fat sectors (32-bit)
+	sbb	dx, cx
 	mov	bx, cs:[si.DIRNUM]	;AN000;  # root entries
 	mov	[di.cDIR],bx		;AN000;  Set in BDS BPB
 
@@ -2028,13 +2178,23 @@ GET_cCYL:
 	MOV	CX,AX			; CX HAS # SECTORS PER CYLINDER
 	POP	AX			;
 	pop	dx			;AN000; Restore drvlim.
+	or	cx, cx			; CK-DOS 5: avoid divide-by-zero
+	jnz	get_ccyl_div
+	mov	ax, 1024
+	jmp	short NO_CYL_RND
+get_ccyl_div:
 	push	ax			;AN000;
 	mov	ax,dx			;AN000;
 	xor	dx,dx			;AN000;
 	div	cx			;AN000;
-	mov	cs:[Temp_H],ax		;AN000; AX be 0 here.
+	mov	cs:[Temp_H],ax		;AN000;
 	pop	ax			;AN000;
 	DIV	CX			; DIV #SEC BY SEC/CYL TO GET # CYL.
+	cmp	cs:[Temp_H], 0		; CK-DOS 5: clamp >65535 cyls safely
+	jz	ccyl_chk_rnd
+	mov	ax, 0FFFFh
+	jmp	short NO_CYL_RND
+ccyl_chk_rnd:
 	OR	DX,DX
 	JZ	NO_CYL_RND		; CAME OUT EVEN
 	INC	AX			; ROUND UP
@@ -2419,6 +2579,11 @@ DoMiniBegin:
 	mov	Mini_SECLIM, ax 	;and save it.
 
 	mov	dl, Rom_Minidsk_num	;drive number <DL>
+	mov	Mini_LBA_Flag, 0
+	call	PROBE_DRIVE_LBA 	;CK-DOS 5: probe INT 13h EDD for this disk
+	jc	DoMini_NoLBA
+	mov	Mini_LBA_Flag, FLBA_SUPPORTED
+DoMini_NoLBA:
 	call	GETBOOT 		;read master boot record into 7c0:BootBias
 	assume	es:nothing
 	jc	DoMiniNext
@@ -2439,97 +2604,133 @@ DoMiniRet:
 	ret
 
 
-;Find_Mini_Partition tries to find every Extended partition on a disk.
+;Find_Mini_Partition tries to find every Extended partition (05h or 0Fh) on a
+;disk and walks the chained EBRs using true 32-bit LBA addressing (EDD when
+;available, CHS fallback otherwise).
 ;At entry:	DI -> BDSM entry
-;		ES:BX -> 07c0:BootBias - Master Boot Record
+;		ES:BX -> Init_BootSeg:BootBias - Master Boot Record
 ;		Rom_MiniDsk_Num  - ROM drive number
 ;		MiniNum - Logical drive number
-;		Mini_HDLIM, Mini_SECLIM
-;
-;Called routine: SETMINI which uses SET1 (in SETHARD routine)
-;Variables & equates used from original BIOS - flags, fNon_Removable, fBigfat
-;
+;		Mini_HDLIM, Mini_SECLIM, Mini_LBA_Flag
 ;
 FIND_MINI_PARTITION:
+	mov	bx, 1C2h+BootBias	; BX -> partition 0 system id in MBR
 
-	add	bx, 1C2h		;BX -> system id.
-
-FmpNext:
-	cmp	byte ptr ES:[BX], 5	; 5 = extended partition ID.
-	jz	FmpGot
-	add	bx, 16			; for next entry
+FmpFindOuter:
+	mov	al, byte ptr ES:[BX]
+	cmp	al, 05h 		; CHS Extended partition?
+	je	FmpGotOuter
+	cmp	al, 0Fh 		; LBA Extended partition?
+	je	FmpGotOuter
+	add	bx, 16
 	cmp	bx, 202h+BootBias
-	jnz	FmpNext
-	jmp	FmpRet			;not found extended partition
+	jne	FmpFindOuter
+	jmp	FmpRet			; no extended partition on this disk
 
-FmpGot: 				;found my partition.
-	Message ftestHard,<"Found my partition...",cr,lf>
-	xor	ax,ax
-	or	al, fNon_Removable
-	or	word ptr [DI].Flags, ax
+FmpGotOuter:
+	Message ftestHard,<"Found extended partition...",cr,lf>
+	mov	Mini_ExtType, al
+	; Require at least 64 sectors in extended partition
+	cmp	word ptr ES:[BX+10], 0
+	ja	FmpOuterSizeOK
+	cmp	word ptr ES:[BX+8], 64
+	jae	FmpOuterSizeOK
+FmpRet_Near:
+	jmp	FmpRet
+FmpOuterSizeOK:
+	mov	ax, word ptr ES:[BX+4]
+	mov	dx, word ptr ES:[BX+6]
+	mov	Mini_ExtBase_L, ax
+	mov	Mini_ExtBase_H, dx
+	mov	Mini_CurEBR_L, ax
+	mov	Mini_CurEBR_H, dx
+
+FmpEbrLoop:
+	cmp	num_mini_dsk, Max_mini_dsk_num
+	jae	FmpRet_Near
+	; Prepare candidate BDSM at DS:DI before reading EBR
+	mov	ax, FI_OWN_PHYSICAL or FNON_REMOVABLE
+	or	ax, Mini_LBA_Flag
+	mov	word ptr [DI].Flags, ax
 	mov	byte ptr [DI].FormFactor, ffHardFile
-	mov	fBigFat, 0		;assume 12 bit Fat.
+	mov	fBigFat, 0
 	mov	ax, Mini_HDLIM
 	mov	[DI].HDLIM, ax
 	mov	ax, Mini_SECLIM
 	mov	[DI].SECLIM, ax
 	mov	al, Rom_MiniDsk_Num
-	mov	[DI].DRIVENUM, al	;set physical number
+	mov	[DI].DRIVENUM, al
 	mov	al, Mininum
-	mov	[DI].DRIVELET, al	;set logical number
+	mov	[DI].DRIVELET, al
+	mov	word ptr [DI].IsMini, 0
+	mov	word ptr [DI].Hidden_Trks, 0
 
-	cmp	word ptr es:[bx+10], 0	;AN000;
-	ja	FmpGot_Cont		;AN000;
-	cmp	word ptr ES:[BX+8], 64	;**With current BPB, only lower word
-					; is meaningful.
-	jb	FmpRet			;should be bigger than 64 sectors at least
-FmpGot_Cont:				;AN000;
-	sub	bx, 4			;let BX point to the start of the entry
-	mov	dh, byte ptr ES:[BX+2]
-	and	dh, 11000000b		;get higher bits of cyl
-	rol	dh, 1
-	rol	dh, 1
-	mov	dl, byte ptr ES:[BX+3]	;cyl byte
-	mov	[DI].HIDDEN_TRKS, dx	;set hidden trks
-;** Now, read the volume boot record into BootBias.
-;SB33029******************************************************************
-	mov	cx,ES:[BX+2]		;cylinder,cylinder/sector     ;SB ;3.30*
-	mov	dh,ES:[BX+1]		;head			      ;SB ;3.30*
-	mov	dl,Rom_MiniDsk_Num	;drive			      ;SB ;3.30*
-	mov	bx,BOOTBIAS		;buffer offset		      ;SB ;3.30*
-	mov	ax,0201h		;read,1 sector		      ;SB ;3.30*
-	int	13h			;call ROM-Bios routine	      ;SB ;3.30*
-;SB33029******************************************************************
-	jc	FmpRet			;cannot continue.
-	mov	bx, 1c2h+BOOTBIAS
+	; Read current EBR at Mini_CurEBR_H:Mini_CurEBR_L into Init_BootSeg:BootBias
+	mov	ax, Init_BootSeg
+	mov	es, ax
+	mov	bx, BootBias
+	mov	ax, Mini_CurEBR_L
+	mov	dx, Mini_CurEBR_H
+	call	READ_PHYS_SEC_INIT
+	jc	FmpRet_Near
+	cmp	word ptr ES:[BootBias+1FEh], 0AA55h
+	jne	FmpRet_Near
 
-	push	es			;;DCL/KWC 8/2/87 addressability to
-					;; next minidisk
+	; Inspect logical partition entry inside EBR using SET1/SET2
+	mov	Mini_InMini, 1
+	mov	bx, 1C2h+BootBias
+	mov	dl, Rom_MiniDsk_Num
+	push	es
+	call	SetMini
+	pop	es
+	mov	Mini_InMini, 0
+	jc	FmpNextEbr
 
-	call	SetMini 		;install a mini disk. BX value saved.
+	call	Install_BDSM
+	inc	mininum
+	inc	num_mini_dsk
 
-	pop	es			;;DCL/KWC 8/2/87
-
-	jc	FmpnextChain
-
-	call	Install_BDSM		;install the BDSM into the BDS table
-;	 call	 Show_Installed_Mini	 ;show the installed message. 3/35/86 - Don't show messages. J.K.
-	inc	mininum 		;increase the logical drive number for next
-	inc	num_mini_dsk		;increase the number of mini disk installed.
-
-	push	bx			;now, set the DskDrvs pointer to BPB info.
+	push	bx
 	mov	bx, Mini_BPB_ptr
-	lea	si, [di].BYTEPERSEC	;points to BPB of BDSM
+	lea	si, [di].BYTEPERSEC
 	mov	[bx], si
-	inc	Mini_BPB_ptr		;advance to the next address
+	inc	Mini_BPB_ptr
 	inc	Mini_BPB_ptr
 	pop	bx
 
-	add	DI, type BDSM_type	;adjust to the next BDSM table entry.
-	mov	End_OF_BDSM, DI 	;set the ending address of BDSM table to this.
-;	 Message fTestHard,<"Mini disk installed.",cr,lf>
-FmpnextChain: jmp FmpNext		;let's find out if we have any chained partition
+	add	DI, type BDSM_type
+	mov	End_OF_BDSM, DI
+
+FmpNextEbr:
+	; Scan current EBR for chained next-EBR entry (05h or 0Fh).
+	; Per MBR/EBR spec, chained EBR start LBA is relative to Mini_ExtBase.
+	mov	bx, 1C2h+BootBias
+FmpChainScan:
+	mov	al, byte ptr ES:[BX]
+	cmp	al, 05h
+	je	FmpChainFound
+	cmp	al, 0Fh
+	je	FmpChainFound
+	add	bx, 16
+	cmp	bx, 202h+BootBias
+	jne	FmpChainScan
+	jmp	short FmpRet
+
+FmpChainFound:
+	mov	ax, word ptr ES:[BX+4]
+	mov	dx, word ptr ES:[BX+6]
+	mov	cx, ax
+	or	cx, dx
+	jz	FmpRet			; guard against zero relative offset
+	add	ax, Mini_ExtBase_L
+	adc	dx, Mini_ExtBase_H
+	jc	FmpRet			; guard against 32-bit wrap
+	mov	Mini_CurEBR_L, ax
+	mov	Mini_CurEBR_H, dx
+	jmp	FmpEbrLoop
+
 FmpRet:
+	mov	Mini_InMini, 0
 	ret
 
 SetMini:

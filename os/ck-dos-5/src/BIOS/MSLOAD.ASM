@@ -94,6 +94,7 @@ EOF			db	0
 Org_Rom_Disktable	dd	0
 FAT_Segment		dw	0
 Sectors_Per_Cluster	db	0
+Use_LBA 		db	0		;CK-DOS 5: 1 if INT 13h EDD available
 
 subttl	Save Input Values
 page
@@ -306,6 +307,20 @@ Setup_Stack:
 	mov	ax,cs
 	MOV	SS,AX			;Set up the stack to the known area.
 	mov	sp, offset MyStack_Ptr
+; Probe INT 13h EDD extensions on fixed boot disks (DL >= 80h)
+	cmp	cs:Drive_Number, 80h
+	jb	No_LBA_Support
+	mov	ah, 41h
+	mov	bx, 55AAh
+	mov	dl, cs:Drive_Number
+	int	13h
+	jc	No_LBA_Support
+	cmp	bx, 0AA55h
+	jne	No_LBA_Support
+	test	cl, 01h
+	jz	No_LBA_Support
+	mov	cs:Use_LBA, 1
+No_LBA_Support:
 ;	 MOV	 SP,7C00h - 50		 ;Leave room for stack frame
 ;	 MOV	 BP,7C00h - 50		 ;Point BP as stack index pointer
 ;	 STI
@@ -782,6 +797,51 @@ DODIV:
 
 Try_Read:
 	PUSH	cx			;Save it
+	cmp	cs:Use_LBA, 0
+	jz	Try_Read_CHS
+	; Clean-room INT 13h EDD AH=42h read (chunk <= 64 sectors, pure 8086)
+	mov	si, cs:Sector_Count
+	cmp	si, 64
+	jbe	LBA_Cnt_OK
+	mov	si, 64
+LBA_Cnt_OK:
+	push	ds
+	push	di
+	push	si			; save sector count for Read_OK
+	xor	ax, ax
+	push	ax			; +0Eh: LBA[48..63] = 0
+	push	ax			; +0Ch: LBA[32..47] = 0
+	push	cs:Start_Sector_H	; +0Ah: LBA[16..31]
+	push	cs:Start_Sector_L	; +08h: LBA[0..15]
+	push	es			; +06h: transfer segment
+	push	di			; +04h: transfer offset
+	push	si			; +02h: sector count
+	mov	ax, 0010h
+	push	ax			; +00h: size=16, reserved=0
+	push	ss
+	pop	ds
+	mov	si, sp			; DS:SI -> 16-byte DAP on stack
+	mov	ah, 42h
+	mov	dl, cs:Drive_Number
+	int	13h
+	pop	si			; pop 16-byte DAP without modifying CF
+	pop	si
+	pop	si
+	pop	si
+	pop	si
+	pop	si
+	pop	si
+	pop	si
+	pop	ax			; AX = sector count requested
+	pop	di			; restore buffer offset
+	pop	ds			; restore DS
+	pop	cx			; restore retry count
+	jc	LBA_Read_Err
+	jmp	Read_OK
+LBA_Read_Err:
+	jmp	Read_Retry_Reset
+
+Try_Read_CHS:
 	MOV	AX,cs:Start_Sector_L	;AC000; Get starting sector
 	mov	dx, cs:Start_Sector_H	;AN000;
 ;	 XOR	 DX,DX
@@ -835,6 +895,7 @@ Got_Length:
 	pop	ax
 	pop	cx			;Get retry count back
 	jnc	Read_OK
+Read_Retry_Reset:
 	mov	bx,di			;Get offset
 	xor	ah,ah
 	push	cx

@@ -110,6 +110,11 @@ ASSUME	DS:NOTHING
 	JZ	FREE
 	CMP	AH,BYTE PTR [DELALL]	; Free entry?
 	JZ	FREE
+	; Clean-room VFAT LFN safety: skip 0x0F long-filename entries
+	MOV	AL,BYTE PTR [BX+11]
+	AND	AL,3FH
+	CMP	AL,0FH
+	JZ	SKIP_LFN_ENT
 	TEST	BYTE PTR [BX+11],attr_volume_id
 					; Volume ID file?
 	JZ	CHKFNAM 		; NO
@@ -129,6 +134,7 @@ NO_E5:
 ;;;;; 7/29/86
 	CALL	MetaCompare
 	JZ	FOUND
+SKIP_LFN_ENT:
 	POP	DS
 
 	entry	NEXTENT

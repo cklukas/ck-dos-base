@@ -206,11 +206,6 @@ endif
 ; logical sector numbers of the start of the directory and the start of the
 ; data area.
 
-	xor	ax,ax			;AN000;
-	cmp	cTotSec,ax		;AN000; 32 bit calculation?
-	je	Dir_Cont		;AN000;
-	mov	cx,cTotSec		;AN000;
-	mov	cTotSec_L,cx		;AN000; cTotSec_L,cTotSec_H will be used for calculation
 Dir_Cont:				;AN000;
 	MOV	AL,cFat 		;Determine sector dir starts on
 	MUL	cSecFat 		;DX;AX
@@ -243,11 +238,7 @@ Dir_Cont:				;AN000;
 	MOV	BX,DirOff		; sector to go in at 00500h
 	mov	dx,[DIR$_H]		;AN000;
 	MOV	AX,[DIR$_L]		; logical sector of directory
-	CALL	DODIV			; convert to sector, track, head
-	jc	CKErr			;AN000; Overflow? BPB must be wrong!!
-;	 MOV	 AX,0201H		 ; disk read 1 sector
-	mov	al, 1			;AN000; disk read 1 sector
-	CALL	DOCALL			; do the disk read
+	CALL	READSEC 		; read 1 sector (LBA or CHS)
 	JB	CKERR			; if errors try to recover
 ;
 ; Now we scan for the presence of IBMBIO  COM and IBMDOS  COM.	Check the
@@ -281,17 +272,6 @@ ErrOut: CALL	WRITE			; and write on the screen
 	POP	[SI+2]
 	INT	19h			; Continue in loop till good disk
 
-Load_Failure:
-	pop	ax			;adjust the stack
-	pop	ax
-	pop	ax
-	jmp	short Ckerr		;display message and reboot.
-
-;J.K. We don't have the following error message any more!!!
-;J.K. Sysmsg is fine.  This will save space by eliminating DMSSG message.
-;RERROR: MOV	 SI,OFFSET DMSSG	 ; DISK ERROR MESSAGE
-;	 JMP	 ErrOut
-
 ;
 ; We now begin to load the BIOS in.  Compute the number of sectors needed.
 ; J.K. All we have to do is just read in sectors contiguously IBMLOADSIZE
@@ -307,13 +287,7 @@ Do_While:				;AN000;
 	push	AX			;AN000;
 	push	DX			;AN000;
 	push	CX			;AN000;
-	call	DODIV			;AN000; DX;AX = sector number.
-	jc	Load_Failure		;AN000; Adjust stack. Show error message
-	mov	al, 1			;AN000; Read 1 sector at a time.
-					;This is to handle a case of media
-					;when the first sector of IBMLOAD is the
-					;the last sector in a track.
-	call	DOCALL			;AN000; Read the sector.
+	call	READSEC 		;Read 1 sector (LBA or CHS)
 	pop	CX			;AN000;
 	pop	DX			;AN000;
 	pop	AX			;AN000;
@@ -418,80 +392,61 @@ WRITE:	LODSB				;GET NEXT CHARACTER
 	INT	10H			;PRINT THE CHARACTER
 	JMP	WRITE
 
-; convert a logical sector into Track/sector/head.  AX has the logical
-; sector number
-; J.K. DX;AX has the sector number. Because of not enough space, we are
-; going to use Simple 32 bit division here.
-; Carry set if DX;AX is too big to handle.
-;
+; Read 1 sector at LBA DX:AX into ES:BX (ES=DS=SS=0).
+; On fixed disks (PhyDrv >= 80h), attempt INT 13h EDD AH=42h first and fall
+; back to CHS AH=02h if the BIOS does not support EDD.
+; Preserves BX, ES, DS. Carry set on error.
 
-DODIV:
-	cmp	dx,Seclim		;AN000; To prevent overflow!!!
-	jae	DivOverFlow		;AN000; Compare high word with the divisor.
-	DIV	SECLIM			;AX = Total tracks, DX = sector number
-	INC	DL			;Since we assume SecLim < 255 (a byte), DH =0.
-					;Cursec is 1-based.
-	MOV	CURSEC, DL		;save it
-	XOR	DX,DX
-	DIV	HDLIM
-	MOV	CURHD,DL		;Also, Hdlim < 255.
-	MOV	CURTRK,AX
-	clc				;AN000;
-	ret				;AN000;
-DivOverFlow:				;AN000;
-	stc				;AN000;
+READSEC:
+	test	byte ptr [PhyDrv], 80h
+	jz	ReadCHS
+	xor	si, si			; build 16-byte EDD DAP on stack (8086)
+	push	si			; +0Eh: LBA[48..63] = 0
+	push	si			; +0Ch: LBA[32..47] = 0
+	push	dx			; +0Ah: LBA[16..31]
+	push	ax			; +08h: LBA[0..15]
+	push	es			; +06h: transfer segment (0)
+	push	bx			; +04h: transfer offset
+	inc	si
+	push	si			; +02h: sector count = 1
+	mov	si, 10h
+	push	si			; +00h: size = 16, reserved = 0
+	mov	si, sp			; DS:SI -> DAP (DS=SS=0)
+	mov	ah, 42h
+	mov	dl, [PhyDrv]
+	int	13h
+	pop	si			; discard +00h (POP preserves CF)
+	pop	si			; discard +02h
+	pop	bx			; restore BX
+	pop	es			; restore ES
+	pop	ax			; restore LBA low
+	pop	dx			; restore LBA high
+	pop	si			; discard +0Ch
+	pop	si			; discard +0Eh
+	jnc	EndWR			; LBA read succeeded
+ReadCHS:
+	cmp	dx, Seclim		; prevent divide overflow
+	jae	DivOverFlow
+	div	Seclim			; AX = total tracks, DX = 0-based sector
+	inc	dl
+	mov	cl, dl			; CL = 1-based sector (1..63)
+	xor	dx, dx
+	div	Hdlim			; AX = cylinder, DX = head
+	cmp	ah, 4			; cylinder >= 1024?
+	jae	DivOverFlow
+	mov	dh, dl			; DH = head
+	mov	ch, al			; CH = cylinder low 8 bits
+	ror	ah, 1
+	ror	ah, 1
+	or	cl, ah			; CL = cyl[9..8] | sector
+	mov	dl, [PhyDrv]
+	mov	ax, 0201h		; INT 13h read 1 sector
+	int	13h
+	ret
+DivOverFlow:
+	stc
 EndWR:
 	ret
-
-;
-;J.K.We don't have space for the following full 32 bit division.
-; convert a logical sector into Track/sector/head.  AX has the logical
-; sector number
-; J.K. DX;AX has the sector number.
-;DODIV:
-;	push	ax
-;	mov	ax,dx
-;	 xor	 dx,dx
-;	 div	 SecLim
-;	 mov	 Temp_H,ax
-;	 pop	 ax
-;	 div	 SecLim 		 ;J.K.Temp_H;AX = total tracks, DX=sector
-;	 INC	 DL			 ;Since we assume SecLim < 255 (a byte), DH =0.
-;					 ;Cursec is 1-based.
-;	 MOV	 CURSEC, DL		 ;save it
-;	 push	 ax
-;	 mov	 ax,Temp_H
-;	 XOR	 DX,DX
-;	 DIV	 HDLIM
-;	 mov	 Temp_H,ax
-;	 pop	 ax
-;	 div	 HdLim			 ;J.K.Temp_H;AX=total cyliners,DX=head
-;	 MOV	 CURHD,DL		 ;Also, Hdlim < 255.
-;	 cmp	 Temp_H,0
-;	 ja	 TooBigToHandle
-;	 cmp	 ax, 1024
-;	 ja	 TooBigToHandle
-;	 MOV	 CURTRK,AX
-;ENDWR:  RET
-;TooBigToHandle:
-;	 stc
-;	 ret
-
-;
-; Issue one read request.  ES:BX have the transfer address, AL is the number
-; of sectors.
-;
-DOCALL: MOV	AH,ROM_DISKRD		;AC000;=2
-	MOV	DX,CURTRK
-	MOV	CL,6
-	SHL	DH,CL
-	OR	DH,CURSEC
-	MOV	CX,DX
-	XCHG	CH,CL
-	MOV	DL, PHYDRV
-	mov	dh, curhd
-	INT	13H
-	RET
 
 ;	 include ibmbtmes.inc
 	include boot.cl1			;AN003;
