@@ -1776,8 +1776,11 @@ private:
         }
 
         ExprPtr e = parse_expr_assign();
-        while (opts_.model != MemoryModel::small_model && e && e->kind == ExprKind::cast &&
-               e->type && e->type->kind == TypeKind::t_ptr && e->lhs) {
+        // A cast to a pointer, or to a pointer-sized integer, keeps an
+        // address constant a relocated address (MS C's "(WORD)&buffer").
+        while (e && e->kind == ExprKind::cast && e->type && e->lhs &&
+               (e->type->kind == TypeKind::t_ptr || e->type->kind == TypeKind::t_short ||
+                e->type->kind == TypeKind::t_ushort)) {
             if (e->lhs->kind == ExprKind::str_lit || e->lhs->kind == ExprKind::var ||
                 (e->lhs->kind == ExprKind::unary && e->lhs->op == Tok::amp)) {
                 e = e->lhs;
@@ -1900,7 +1903,22 @@ private:
                         const bool is_pas =
                             (type->kind == TypeKind::t_func) ? type->is_pascal : ds.is_pascal;
                         std::string asm_name = mangle_name(name, is_pas, false);
-                        global_syms[name] = {name, type, true, false, true, 0, asm_name};
+                        // The declaration also hides an outer local of the
+                        // same name for the rest of this block.
+                        local_scopes_.back()[name] = global_syms[name] =
+                            {name, type, true, false, true, 0, asm_name};
+                        continue;
+                    }
+                    // C89 3.1.2.2: a block-scope function declaration without
+                    // a storage class takes the linkage of a visible
+                    // file-scope declaration, else it is extern. It is never
+                    // a local object, but it does hide outer locals.
+                    if (type->kind == TypeKind::t_func) {
+                        local_scopes_.back()[name] =
+                            global_syms
+                                .try_emplace(name, VarSymbol{name, type, true, false, true, 0,
+                                                             mangle_name(name, type->is_pascal, false)})
+                                .first->second;
                         continue;
                     }
                     if (ds.is_static) {
@@ -2654,7 +2672,12 @@ public:
         : omf_(omf), parser_(parser), opts_(opts), enable_fp_(use_soft_float(opts)) {}
 
     void emit_all() {
-        // 1. Emit globals into _DATA / _BSS / CONST / <MOD>_FAR_BSS
+        // 1. Emit globals into _DATA / _BSS / CONST / <MOD>_FAR_BSS.
+        // MS C starts every multi-byte object in the WORD-aligned _DATA and
+        // _BSS on an even offset, packed structs and char arrays included.
+        const auto word_aligned = [](std::size_t offset, std::size_t size) {
+            return size > 1 ? (offset + 1U) & ~std::size_t{1} : offset;
+        };
         for (const GlobalVar& gv : parser_.globals) {
             std::size_t sz = std::max<std::size_t>(1, type_size(gv.type));
             if (!gv.has_init) {
@@ -2666,8 +2689,8 @@ public:
                     if (!gv.is_static) omf_.add_pub(gv.name, 5, static_cast<std::uint16_t>(off));
                     continue;
                 }
-                std::size_t off = omf_.bss_size;
-                omf_.bss_size += sz;
+                const std::size_t off = word_aligned(omf_.bss_size, sz);
+                omf_.bss_size = off + sz;
                 global_locs_[gv.name] = {4, static_cast<std::uint16_t>(off)};
                 if (!gv.is_static) omf_.add_pub(gv.name, 4, static_cast<std::uint16_t>(off));
                 continue;
@@ -2678,7 +2701,7 @@ public:
                                                         : type_size(item.type));
                 if (item_end > sz) sz = item_end;
             }
-            std::size_t base = omf_.data.data.size();
+            const std::size_t base = word_aligned(omf_.data.data.size(), sz);
             omf_.data.data.resize(base + sz, 0);
             global_locs_[gv.name] = {2, static_cast<std::uint16_t>(base)};
             if (!gv.is_static) omf_.add_pub(gv.name, 2, static_cast<std::uint16_t>(base));
@@ -3637,8 +3660,8 @@ private:
 
     static std::uint8_t reg_num(RegVar rv) { return static_cast<std::uint8_t>(rv); }
 
-    RegVar find_reg_var(const std::string& name) const {
-        auto loc = find_local(name);
+    RegVar find_reg_var(const Expr& e) const {
+        auto loc = find_local(e);
         if (!loc) return RegVar::none;
         auto it = reg_by_var_id_.find(loc->var_id);
         return it != reg_by_var_id_.end() ? it->second : RegVar::none;
@@ -3650,7 +3673,7 @@ private:
             cur = cur->lhs.get();
         }
         if (!cur || cur->kind != ExprKind::var) return RegVar::none;
-        return find_reg_var(cur->name);
+        return find_reg_var(*cur);
     }
 
     void emit_mov_ax_regvar(RegVar rv) {
@@ -5623,9 +5646,12 @@ private:
         }
     }
 
-    std::optional<LocalBinding> find_local(const std::string& name) const {
+    std::optional<LocalBinding> find_local(const Expr& e) const {
+        // A name the parser bound to a global (a block-scope extern, function
+        // or static declaration) hides any outer local of the same name.
+        if (!e.resolved_asm_name.empty()) return std::nullopt;
         for (auto it = local_vars_.rbegin(); it != local_vars_.rend(); ++it) {
-            auto f = it->find(name);
+            auto f = it->find(e.name);
             if (f != it->end()) return f->second;
         }
         return std::nullopt;
@@ -5661,8 +5687,8 @@ private:
         if (!e) return false;
         if (e->kind == ExprKind::var) {
             if (e->type && e->type->kind == TypeKind::t_func) return false;
-            if (find_reg_var(e->name) != RegVar::none) return false;
-            if (auto loc = find_local(e->name)) {
+            if (find_reg_var(*e) != RegVar::none) return false;
+            if (auto loc = find_local(*e)) {
                 out = {DirectMem::bp_rel, loc->bp_offset, ""};
                 return true;
             }
@@ -5746,8 +5772,8 @@ private:
     bool is_safe_cache_local(const ExprPtr& e, LocalBinding& out_lb) const {
         if (!e || e->kind != ExprKind::var) return false;
         if (unsafe_cache_var_ids_.count(-1) > 0) return false;
-        if (find_reg_var(e->name) != RegVar::none) return false;
-        auto loc = find_local(e->name);
+        if (find_reg_var(*e) != RegVar::none) return false;
+        auto loc = find_local(*e);
         if (!loc || loc->var_id == 0) return false;
         if (unsafe_cache_var_ids_.count(loc->var_id) > 0) return false;
         out_lb = *loc;
@@ -6406,7 +6432,7 @@ private:
                     if (is_far) { emit_u8(0x8C); emit_u8(0xC2); }
                     break;
                 }
-                if (const RegVar rv = find_reg_var(e->name); rv != RegVar::none) {
+                if (const RegVar rv = find_reg_var(*e); rv != RegVar::none) {
                     const std::size_t prev_pos = omf_.code.data.size();
                     emit_mov_ax_regvar(rv);
                     preserve_bx_cache_since(prev_pos);
@@ -7913,7 +7939,7 @@ private:
 
                 if (e->lhs->kind == ExprKind::var &&
                     e->lhs->type && e->lhs->type->kind == TypeKind::t_func &&
-                    !find_local(e->lhs->name).has_value()) {
+                    !find_local(*e->lhs).has_value()) {
                     auto gf = parser_.global_syms.find(e->lhs->name);
                     std::string sym = !e->lhs->resolved_asm_name.empty()
                                           ? e->lhs->resolved_asm_name
