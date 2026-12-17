@@ -437,7 +437,7 @@ ASSUME	DS:NOTHING,ES:NOTHING
 	MOV	BH,AL			; Real code to BH
 	MOV	BL,BYTE PTR [USER_IN_AX + 1]	; Sys call to BL
 TABLK2:
-	LODSW
+	LODS	WORD PTR CS:[SI]	; the table is in the code
 	CMP	AL,0FFH 		; End of table?
 	JZ	NOT_IN_TABLE		; Yes
 	CMP	AL,BL			; Found call?
@@ -455,7 +455,7 @@ GOT_CALL:
 	MOV	CL,AH
 	XOR	CH,CH			; Count of valid err codes to CX
 CHECK_CODE:
-	LODSB
+	LODS	BYTE PTR CS:[SI]
 	CMP	AL,BH			; Code OK?
 	JZ	NO_MAP			; Yes
 	LOOP	CHECK_CODE
@@ -719,8 +719,8 @@ Win386_CritEnd:
 	RET
 
 DispatchDOS:
-	PUSH	FOO			; push return address
-	PUSH	DTab			; push table address
+	PUSH	CS:FOO			; push return address
+	PUSH	CS:DTab 		; push table address
 	PUSH	AX			; push index
 	PUSH	BP
 	MOV	BP,SP

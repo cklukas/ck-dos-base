@@ -27,11 +27,8 @@ include dosseg.asm
 
 TableLook   equ -1
 
-Table	Segment
-Zero	label byte
-Table	ENDS
-
 CODE	SEGMENT BYTE PUBLIC  'CODE'
+Zero	label byte
 	ASSUME	SS:DOSGROUP,CS:DOSGROUP
 
 .xcref
@@ -276,7 +273,7 @@ ChType	Macro	ch,bits
 	db	bits
 	ENDM
 
-Table	SEGMENT
+; A constant table in the code (with DOS=HIGH in the HMA); read through CS.
 	PUBLIC	CharType
 Public FCB001S,FCB001E
 FCB001S  label byte
@@ -330,7 +327,6 @@ CharType    DB	256 dup (-1)
 	ChType	" ", <LOW (NOT (     fChk+fDelim+fSpChk))>
 	ChType	255, -1
 FCB001E label byte
-Table	ENDS
 ENDIF
 ;
 ; Get a byte from [SI], convert it to upper case, and compare for delimiter.

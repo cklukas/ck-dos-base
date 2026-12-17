@@ -30,6 +30,15 @@ MSMINOR DB      MINOR_VERSION
         I_am    MONTAB,12,<31,28,31,30,31,30,31,31,30,31,30,31> ; [SYSTEM]
 
 ;
+; The constant tables that only the kernel code reads are in CODE, so with
+; DOS=HIGH they are in the HMA, as in MS-DOS 5; the code reads them through
+; CS.  The error class tables stay with the data: INT 2Fh AX=1222h (CAL_LK)
+; reads its table from the DOS data segment.
+;
+TABLE   ENDS
+CODE    SEGMENT BYTE PUBLIC 'CODE'
+
+;
 ; This is the error code mapping table for INT 21 errors.  This table defines
 ; those error codes which are "allowed" for each system call.  If the error
 ; code ABOUT to be returned is not "allowed" for the call, the correct action
@@ -136,6 +145,9 @@ ELSE
 ENDIF
 ENDM
 
+CODE    ENDS
+TABLE   SEGMENT BYTE PUBLIC 'TABLE'
+
 PUBLIC  ERR_TABLE_21
 ERR_TABLE_21    LABEL   BYTE
     ErrTab  invalid_function,       Apperr,     Abort,      0FFh
@@ -230,6 +242,8 @@ ErrMap24    Label   BYTE
 Public  ErrMap24End
 ErrMap24End LABEL   BYTE
 
+TABLE   ENDS
+CODE    SEGMENT BYTE PUBLIC 'CODE'
 
         PUBLIC  DISPATCH,MAXCALL,MAXCOM
 
@@ -472,6 +486,9 @@ DOSTableEnd LABEL   BYTE
 
         ENDIF
 
+CODE    ENDS
+TABLE   SEGMENT BYTE PUBLIC 'TABLE'
+
 ; NOTE WARNING: This declaration of HEADER must be THE LAST thing in this
 ;       module. The reason is so that the data alignments are the same in
 ;       IBM-DOS and MS-DOS up through header.
@@ -491,6 +508,10 @@ InterCon        db      0                                                       
 SaveCurFlg      db      0                                                       ;AN000;
 ;-----------------------------------------End of Korean support  2/11/KK
 
+MSTAB001E       label byte
+
+TABLE   ENDS
+CODE    SEGMENT BYTE PUBLIC 'CODE'
 
         PUBLIC  HEADER
 Header  LABEL   BYTE
@@ -520,9 +541,10 @@ IF DEBUG
         DB      13,10,"$"
 ENDIF
 
-MSTAB001E       label byte
-
 include copyrigh.inc                                                            ;AN000;
+
+CODE    ENDS
+TABLE   SEGMENT BYTE PUBLIC 'TABLE'
 
 ; SYS init extended table,   DOS 3.3   F.C. 5/29/86
 ;

@@ -233,7 +233,7 @@ BADCALL:
         CLI
         PUSH    AX                      ; Save segment
         DosPush User_SP                 ; Stack now ordered as if INT had been used
-        CMP     CL,MAXCALL              ; This entry point doesn't get as many calls
+        CMP     CL,CS:MAXCALL              ; This entry point doesn't get as many calls
         JA      BADCALL
         MOV     AH,CL
         JMP     SHORT SavRegs
@@ -252,7 +252,7 @@ entry   COMMAND                         ; Interrupt call entry point (INT 21H)
 NOTOEM:
         ENDIF
 
-        CMP     AH,MAXCOM
+        CMP     AH,CS:MAXCOM
         JA      BadCall
 
 ;
