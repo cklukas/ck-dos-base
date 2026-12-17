@@ -842,6 +842,28 @@ DOSBASE_TEST(cl_small_model_address_through_far_pointer_is_far) {
     DOSBASE_TEST_EXPECT(!contains_seq(code, {0x33, 0xD2}));  // no xor dx, dx
 }
 
+DOSBASE_TEST(cl_local_char_array_takes_its_string_literal_initializer) {
+    // A local char array initialized from a string literal was zero-filled
+    // and the literal's bytes were never stored, so CK Basic's printer_open
+    // opened "" instead of "LPT1".  The bytes are now copied from CONST.
+    const char* src =
+        "int use(char *p);\n"
+        "int f(void) { char name[5] = \"LPT1\"; return use(name); }\n"
+        "int g(void) { char pad[8] = \"AB\"; return use(pad); }\n";
+    CompileOptions opts;
+    opts.model = MemoryModel::medium_model;
+    const auto obj = compile_c_to_omf(src, opts);
+    const auto code = extract_code_bytes(parse_omf_records(obj, 0, true));
+    const std::string bytes(obj.begin(), obj.end());
+    DOSBASE_TEST_EXPECT(bytes.find(std::string("LPT1\0AB\0", 8)) != std::string::npos);
+    // name: movsw; movsw; movsb with no zero fill beneath the whole-array copy
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xFC, 0xA5, 0xA5, 0xA4}));
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0x88, 0x46, 0xFE}));  // no mov [bp-2], al
+    // pad: zero fill of all 8 bytes, then movsw; movsb of "AB\0"
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0x89, 0x46, 0xF8, 0x89, 0x46, 0xFA}));
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xFC, 0xA5, 0xA4}));
+}
+
 DOSBASE_TEST(cl_direct_byte_and_mem_comparisons) {
     const char* src =
         "int count_digits(const char *s, char target) {\n"

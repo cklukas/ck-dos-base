@@ -4495,7 +4495,11 @@ private:
     void emit_local_init(const LocalVar& lv, bool& ax_is_zero) {
         if (lv.has_brace_init) {
             const std::size_t sz = type_size(lv.type);
-            if (sz > 0) {
+            // A string that fills the whole array needs no zero fill under its copy.
+            const bool whole_string = lv.brace_inits.size() == 1 &&
+                                      lv.brace_inits.front().is_string_bytes &&
+                                      lv.brace_inits.front().str_bytes.size() == sz;
+            if (sz > 0 && !whole_string) {
                 if (sz <= 8) {
                     if (!ax_is_zero) {
                         emit_u8(0x33); emit_u8(0xC0);  // xor ax, ax
@@ -4527,6 +4531,19 @@ private:
                 }
             }
             for (const LocalBraceItem& bi : lv.brace_inits) {
+                if (bi.is_string_bytes) {
+                    // Copy the literal's bytes from CONST; intern_string supplies the NUL.
+                    std::string text = bi.str_bytes;
+                    if (!text.empty() && text.back() == '\0') text.pop_back();
+                    emit_u8(0xBB);  // mov bx, offset CONST:str
+                    omf_.code.fixups.push_back(
+                        {omf_.code.data.size(), FixupKind::near_offset_dgroup, 3, 0});
+                    emit_u16(intern_string(text));
+                    emit_u8(0x8D); emit_bp_rm(0, lv.bp_offset + static_cast<int>(bi.offset));
+                    emit_copy_agg(bi.str_bytes.size(), false, false);
+                    ax_is_zero = false;
+                    continue;
+                }
                 if (!bi.expr) continue;
                 if (!enable_fp_ || !is_fp_type(bi.type)) {
                     if (bi.expr->kind == ExprKind::int_lit && bi.expr->int_val == 0) continue;
