@@ -2270,7 +2270,7 @@ private:
     }
 
     bool is_far_lvalue_expr(const ExprPtr& sub) const {
-        if (!sub || opts_.model == MemoryModel::small_model) return false;
+        if (!sub) return false;
         if (sub->kind == ExprKind::unary && sub->op == Tok::star) {
             return sub->lhs && sub->lhs->type && sub->lhs->type->is_far;
         }

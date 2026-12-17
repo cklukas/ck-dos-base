@@ -85,11 +85,8 @@ struct p_parms  p_p;                                                            
 struct p_parmsx p_px;                                                                                                            /* ;an000; */
                                                                                                                                  /* ;an000; */
 struct p_control_blk p_con1;                                                                                                     /* ;an000; */
-struct p_control_blk p_con2;                                                                                                     /* ;an000; */
                                                                                                                                  /* ;an000; */
 struct p_result_blk  p_result1;                                                                                                  /* ;an000; */
-struct p_result_blk  p_result2;                                                                                                  /* ;an000; */
-                                                                                                                                 /* ;an000; */
 struct p_value_blk p_noval;                                                                                                      /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -124,7 +121,6 @@ struct p_value_blk p_noval;                                                     
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
 /* defines used by total memory determination */                                                                                 /* ;an000; */
-#define GET_PSP         (unsigned char ) 0x62            /* get PSP function call */                                             /* ;an000; */
 
 #define MEMORY_DET      0x12            /* BIOS interrupt used to get total memory size */                                       /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -175,7 +171,9 @@ struct p_value_blk p_noval;                                                     
 #define TAB      '\x09'                                                                                                          /* ;an000; */
 #define BLANK   ' '                                                                                                              /* ;an000; */
                                                                                                                                  /* ;an000; */
-extern  unsigned DOS_TopOfMemory;         /* PSP Top of memory from 'C' init code  */                                            /* ;an005; */
+#define CLASSIFY (-1)                   /* DataLevel for /CLASSIFY */
+#define IsSystemCode(a) ((a) -> OwnerName[0] == 'S' && (a) -> OwnerName[1] == 'C')
+char    Switches[] = "/CLASSIFY\0/C\0/DEBUG\0/D\0/PROGRAM\0/P";
 
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -187,7 +185,11 @@ extern  unsigned DOS_TopOfMemory;         /* PSP Top of memory from 'C' init cod
         char    cmd_line[128];                                                                                                   /* ;an000; */
         char    far *cmdline;                                                                                                    /* ;an000; */
                                                                                                                                  /* ;an000; */
-        char    UseArgvZero = TRUE;                                                                                              /* ;an000; */
+        unsigned MemPsp;                /* MEM's PSP */
+        unsigned ConvTop;               /* paragraph above conventional memory */
+        unsigned char UmbLink;          /* UMB link state on entry */
+        char    HaveUmbs = FALSE;       /* UMBs linked for the walk */
+        char    LinkedUmbs = FALSE;     /* MEM linked them; INT 23h unlinks */
         char    EMSInstalledFlag = (char) 2;                                                                                     /* ;an000; */
                                                                                                                                  /* ;an000; */
         union    REGS    InRegs;                                                                                                 /* ;an000; */
@@ -224,8 +226,10 @@ void     DisplayExpandedSummary(void);                                          
                                                                                                                                  /* ;an000; */
 void     DisplayBaseDetail(void);                                                                                                /* ;an000; */
                                                                                                                                  /* ;an000; */
-void     GetFromArgvZero(unsigned,unsigned far *);                                                                               /* ;an000; */
-                                                                                                                                 /* ;an000; */
+void     DisplayClassification(void);
+unsigned long LargestBlock(char);
+void     SetUmbLink(unsigned);
+void     interrupt far CtrlCHandler(void);
 void     DisplayDeviceDriver(struct   DEVICEHEADER far *,int);                                                                   /* ;an000; */
                                                                                                                                  /* ;an000; */
 void     parse_init(void);                                                                                                       /* ;an000; */
@@ -269,6 +273,7 @@ void     main(argc,argv)                                                        
 int      argc;                                                                                                                   /* ;an000; */
 char     *argv[];                                                                                                                /* ;an000; */
 {                                                                                                                                /* ;an000; */
+        void     (interrupt far *Handler)() = CtrlCHandler;
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -284,7 +289,8 @@ char     *argv[];                                                               
         intdosx(&InRegs, &InRegs, &SegRegs);                                    /* an000; dms; invoke the INT 21        */       /* ;an000; */
                                                                                                                                  /* ;an000; */
         FP_OFF(cmdline) = 0x81;                                                 /* an000; dms; offset of command line   */       /* ;an000; */
-        FP_SEG(cmdline) = InRegs.x.bx;                                          /* an000; dms; segment of command line  */       /* ;an000; */
+        FP_SEG(cmdline) = InRegs.x.bx;
+        MemPsp = InRegs.x.bx;
                                                                                                                                  /* ;an000; */
         i = 0;                                                                  /* an000; dms; init index               */       /* ;an000; */
         while ( *cmdline != (char) '\x0d' ) cmd_line[i++] = *cmdline++;         /* an000; dms; while no CR              */       /* ;an000; */
@@ -304,12 +310,6 @@ char     *argv[];                                                               
                     printf("  /CLASSIFY or /C  Lists programs by memory usage.\n");
                     exit(0);
                 }
-                if (cmd_line[k] == '/' && (cmd_line[k + 1] == 'c' || cmd_line[k + 1] == 'C')) {
-                    DataLevel = 1;
-                    cmd_line[0] = '\x0d';
-                    cmd_line[1] = '\0';
-                    break;
-                }
                 k++;
             }
         }                                                                                                           /* ;an000; */
@@ -324,10 +324,12 @@ char     *argv[];                                                               
         parse(&InRegs,&OutRegs);                                                /* an000; dms; parse command line       */       /* ;an000; */
         while (OutRegs.x.ax == p_no_error)                                      /* an000; dms; good parse loop          */       /* ;an000; */
                 {                                                                                                                /* ;an000; */
-                if (p_result1.P_SYNONYM_Ptr == (unsigned int)p_con1.p_keyorsw)  /* an000; dms; DEBUG switch             */       /* ;an000; */
-                        DataLevel = 2;                                          /* an000; dms; flag DEBUG switch        */       /* ;an000; */
-                if (p_result2.P_SYNONYM_Ptr == (unsigned int)p_con2.p_keyorsw)  /* an000; dms; PROGRAM switch           */       /* ;an000; */
-                        DataLevel = 1;                                          /* an000; dms; flag PROGRAM switch      */       /* ;an000; */
+                switch (((char *) p_result1.P_SYNONYM_Ptr)[1])
+                        {
+                        case 'C': DataLevel = CLASSIFY; break;
+                        case 'D': DataLevel = 2; break;
+                        default:  DataLevel = 1; break;
+                        }
                 Parse_Ptr = OutRegs.x.si;                                       /* an003; dms; point to next parm       */
                 parse(&OutRegs,&OutRegs);                                       /* an000; dms; parse the line           */       /* ;an000; */
                 if (OutRegs.x.ax == p_no_error)                                 /* an000; dms; check for > 1 switch     */       /* ;an000; */
@@ -341,14 +343,42 @@ char     *argv[];                                                               
                 }                                                                                                                /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-        if (DataLevel > 0)                                                                                                       /* ;an000; */
-              {                                                                                                                  /* ;an000; */
-                DisplayBaseDetail();                                                                                             /* ;an000; */
-                }                                                                                                                /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);                                                                       /* ;an000; */
-        DisplayBaseSummary();           /* display low memory totals */                                                          /* ;an000; */
+        InRegs.h.ah = (unsigned char) 0x52;
+        intdosx(&InRegs,&OutRegs,&SegRegs);
+        FP_SEG(SysVarsPtr) = SegRegs.es;
+        FP_OFF(SysVarsPtr) = OutRegs.x.bx;
+        FP_SEG(ArenaHeadPtr) = FP_SEG(SysVarsPtr);
+        FP_OFF(ArenaHeadPtr) = FP_OFF(SysVarsPtr) - 2;
+
+        int86(MEMORY_DET,&InRegs,&OutRegs);
+        ConvTop = OutRegs.x.ax * 64;
+
+        if (DataLevel != 0)                     /* link the UMBs while MEM walks them, */
+                {                               /* as MS-DOS 5's MEM does              */
+                InRegs.x.ax = 0x5802;
+                intdos(&InRegs,&OutRegs);
+                UmbLink = OutRegs.h.al;
+                if (OutRegs.x.cflag == 0)
+                        {
+                        InRegs.x.ax = 0x2523;
+                        InRegs.x.dx = FP_OFF(Handler);
+                        SegRegs.ds = FP_SEG(Handler);
+                        intdosx(&InRegs,&OutRegs,&SegRegs);
+                        SetUmbLink(1);
+                        HaveUmbs = OutRegs.x.cflag == 0;
+                        LinkedUmbs = HaveUmbs && UmbLink == 0;
+                        }
+                }
+        if (DataLevel > 0)
+                DisplayBaseDetail();
+        if (DataLevel == CLASSIFY)
+                DisplayClassification();
+        else    {
+                Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
+                DisplayBaseSummary();
+                }
+        if (LinkedUmbs)
+                SetUmbLink(0);
                                                                                                                                  /* ;an000; */
         if (EMSInstalled() && (DataLevel > 1))                                                                                   /* ;an000; */
           DisplayEMSDetail();           /* display EMS memory totals */                                                          /* ;an000; */
@@ -359,7 +389,7 @@ char     *argv[];                                                               
                                                                                                                                  /* ;an000; */
         DisplayExtendedSummary();       /* display extended memory summary */                                                    /* ;an000; */
                                                                                                                                  /* ;an000; */
-        return;                         /* end of MEM main routine */                                                            /* ;an000; */
+        return;                         /* end of MEM main routine */
                                                                                                                                  /* ;an000; */
         }                                                                                                                        /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -390,13 +420,6 @@ void    DisplayBaseDetail()                                                     
                 Sub0_Message(Title1Msg,STDOUT,Utility_Msg_Class);                                                                /* ;an000; */
                 Sub0_Message(Title2Msg,STDOUT,Utility_Msg_Class);                                                                /* ;an000; */
                 }                                                                                                                /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        InRegs.h.ah = (unsigned char) 0x30;                                                                                      /* ;an000; */
-        intdos(&InRegs, &OutRegs);                                                                                               /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        if ( (OutRegs.h.al != (unsigned char) 3) || (OutRegs.h.ah < (unsigned char) 40) )                                        /* ;an000; */
-                UseArgvZero = TRUE;                                                                                              /* ;an000; */
-           else UseArgvZero = FALSE;                                                                                             /* ;an000; */
                                                                                                                                  /* ;an000; */
         /* Display stuff below DOS  */                                                                                           /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -430,21 +453,11 @@ void    DisplayBaseDetail()                                                     
                      &Out_Var2,                                                                                                  /* ;an000; */
                      DOSCommunicationAreaMsg);                                                                                   /* ;an000; */
                                                                                                                                  /* ;an000; */
-        /* Display the DOS data */                                                                                               /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        InRegs.h.ah = (unsigned char) 0x52;                                                                                      /* ;an000; */
-        intdosx(&InRegs,&OutRegs,&SegRegs);                                                                                      /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        FP_SEG(SysVarsPtr) = SegRegs.es;                                                                                         /* ;an000; */
-        FP_OFF(SysVarsPtr) = OutRegs.x.bx;                                                                                       /* ;an000; */
-                                                                                                                                 /* ;an000; */
         /* Display the BIO location and size */                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
         Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);                                                                       /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-        FP_SEG(ArenaHeadPtr) = FP_SEG(SysVarsPtr);
-        FP_OFF(ArenaHeadPtr) = FP_OFF(SysVarsPtr) - 2;
 
         FP_SEG(ThisArenaPtr) = *ArenaHeadPtr;
         FP_OFF(ThisArenaPtr) = 0;
@@ -490,10 +503,23 @@ void    DisplayBaseDetail()                                                     
 
         /* Display the memory data */                                                                                            /* ;an000; */
                                                                                                                                  /* ;an000; */
-        while (ThisArenaPtr -> Signature != (char) 'Z')                                                                          /* ;an000; */
+        for (;;)
               {                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-                if (ThisArenaPtr -> Owner == 8)                                                                                  /* ;an000; */
+                if (ThisArenaPtr -> Owner == 8 && IsSystemCode(ThisArenaPtr))
+                        {
+                        Out_Var1 = AddressOf((char far *)ThisArenaPtr);
+                        Out_Var2 = (long) (ThisArenaPtr -> Paragraphs) * 16l;
+                        Sub4_Message(MainLineMsg,
+                                     STDOUT,
+                                     Utility_Msg_Class,
+                                     &Out_Var1,
+                                     FP_SEG(ThisArenaPtr) + 1 < ConvTop ? IbmdosMsg : SystemMsg,
+                                     &Out_Var2,
+                                     SystemProgramMsg);
+                        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
+                        }
+                else if (ThisArenaPtr -> Owner == 8)
                       {                                                                                                          /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -594,20 +620,10 @@ void    DisplayBaseDetail()                                                     
                                    Out_Str2);                                                                                    /* ;an000; */
                         }                                                                                                        /* ;an000; */
                                                                                                                                  /* ;an000; */
-                FP_SEG(ThisArenaPtr) += ThisArenaPtr -> Paragraphs + 1;                                                          /* ;an000; */
+                if (ThisArenaPtr -> Signature == (char) 'Z') break;
+                FP_SEG(ThisArenaPtr) += ThisArenaPtr -> Paragraphs + 1;
                                                                                                                                  /* ;an000; */
                 }                                                                                                                /* ;an000; */
-        Out_Var1 = AddressOf((char far *)ThisArenaPtr);                                                                          /* ;an000; */
-        Out_Var2 = ((long) (ThisArenaPtr -> Paragraphs)) * 16l;                                                                  /* ;an000; */
-        strcpy(Out_Str1,OwnerOf(ThisArenaPtr));                                                                                  /* ;an000; */
-        strcpy(Out_Str2,TypeOf(ThisArenaPtr));                                                                                   /* ;an000; */
-        Sub4a_Message(MainLineMsg,                                                                                               /* ;an000; */
-                     STDOUT,                                                                                                     /* ;an000; */
-                     Utility_Msg_Class,                                                                                          /* ;an000; */
-                     &Out_Var1,                                                                                                  /* ;an000; */
-                     Out_Str1,                                                                                                   /* ;an000; */
-                     &Out_Var2,                                                                                                  /* ;an000; */
-                     Out_Str2);                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
         return;                         /* end of MEM main routine */                                                            /* ;an000; */
@@ -660,34 +676,215 @@ int      DeviceDriverType;                                                      
                                                                                                                                  /* ;an000; */
         }                                                                                                                        /* ;an000; */
                                                                                                                                  /* ;an000; */
-                                                                                                                                /* ;an000; */
+/*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/
+
+void SetUmbLink(Link)
+unsigned Link;
+{
+        InRegs.x.ax = 0x5803;
+        InRegs.x.bx = Link;
+        intdos(&InRegs,&OutRegs);
+}
+
+/* Ctrl-C ends MEM as it ends MS-DOS 5's: with the UMB link state restored. */
+void interrupt far CtrlCHandler()
+{
+        if (LinkedUmbs)
+                SetUmbLink(0);
+        exit(0);
+}
+
+/* The largest block a program could get below (Upper FALSE) or above 640 KB
+   once MEM has ended, as MS-DOS 5 counts it: a run of adjacent blocks that
+   are free or MEM's program block, with the arena headers between them.
+   The walk ends at the 'Z' arena, so it reaches the upper blocks only
+   while MEM has them linked.                                             */
+unsigned long LargestBlock(Upper)
+char Upper;
+{
+        struct ARENA far *Arena;
+        unsigned long Run = 0l;
+        unsigned long Largest = 0l;
+
+        FP_SEG(Arena) = *ArenaHeadPtr;
+        FP_OFF(Arena) = 0;
+        for (;;)
+                {
+                if ((FP_SEG(Arena) >= ConvTop) == Upper &&
+                    (Arena -> Owner == 0 || FP_SEG(Arena) + 1 == MemPsp))
+                        {
+                        Run += (unsigned long) Arena -> Paragraphs * 16l;
+                        if (Run > Largest) Largest = Run;
+                        Run += 16l;     /* the next header, if the run goes on */
+                        }
+                else    Run = 0l;
+                if (Arena -> Signature == (char) 'Z') break;
+                FP_SEG(Arena) += Arena -> Paragraphs + 1;
+                }
+        return Largest;
+}
+
+/*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/
+
+/* MEM /CLASSIFY as MS-DOS 5 counts it: each block's data goes to its owner's
+   name (a driver's sub-block to the driver, other system data to MSDOS, or
+   SYSTEM above conventional memory); arena headers count nowhere, except
+   between adjacent free blocks, which merge; MEM's own blocks are free.   */
+struct CLASS { char Name[9]; unsigned long Bytes; };
+#define MAXCLASS 16                     /* names per table; the rest are OTHERS */
+struct CLASSTABLE { int Count; unsigned long Free; struct CLASS Entry[MAXCLASS]; } Conv, Upper;
+
+void AddClass(Table,Name,Bytes)
+struct CLASSTABLE *Table;
+char *Name;
+unsigned long Bytes;
+{
+        int i;
+        char Key[9];
+
+        for (i = 0; i < 8 && Name[i] != NUL && Name[i] != BLANK; i++) Key[i] = Name[i];
+        Key[i] = NUL;
+        if (Bytes == 0l) return;
+        for (i = 0; i < Table -> Count && strcmp(Table -> Entry[i].Name,Key) != 0; i++);
+        if (i == Table -> Count)
+                {
+                if (i == MAXCLASS) strcpy(Table -> Entry[--i].Name,"OTHERS");
+                else    {
+                        strcpy(Table -> Entry[i].Name,Key);
+                        Table -> Entry[i].Bytes = 0l;
+                        Table -> Count++;
+                        }
+                }
+        Table -> Entry[i].Bytes += Bytes;
+}
+
+char *Kilo(Bytes)
+unsigned long Bytes;
+{
+        static char Text[8];
+        unsigned long Tenths = (Bytes * 10l + 512l) / 1024l;
+
+        sprintf(Text,"%3lu.%luK",Tenths / 10l,Tenths % 10l);
+        return Text;
+}
+
+char *Padded(Text,Width)
+char *Text;
+int Width;
+{
+        static char Field[57];
+        int i;
+
+        for (i = 0; i < Width; i++) Field[i] = *Text != NUL ? *Text++ : BLANK;
+        Field[i] = NUL;
+        return Field;
+}
+
+void PrintTotal(Label,Bytes)
+char *Label;
+unsigned long Bytes;
+{
+        printf("%s%12lu   (%s)\n",Padded(Label,56),Bytes,Kilo(Bytes));
+}
+
+void PrintClassRow(Name,Bytes)
+char *Name;
+unsigned long Bytes;
+{
+        printf("  %s%16lu      (%s)%11lX\n",Padded(Name,8),Bytes,Kilo(Bytes),Bytes);
+}
+
+void PrintClassTable(Title,Table)
+char *Title;
+struct CLASSTABLE *Table;
+{
+        int i;
+
+        printf("\n%s Memory :\n\n  Name                Size in Decimal       Size in Hex\n-------------      ---------------------   -------------\n",Title);
+        for (i = 0; i < Table -> Count; i++)
+                PrintClassRow(Table -> Entry[i].Name,Table -> Entry[i].Bytes);
+        PrintClassRow("FREE",Table -> Free);
+        printf("\nTotal  FREE :%13lu      (%s) \n",Table -> Free,Kilo(Table -> Free));
+}
+
+void DisplayClassification()
+{
+        struct ARENA far *Arena;
+        struct ARENA far *Sub;
+        struct CLASSTABLE *Table;
+        unsigned End;
+        unsigned Low;
+        unsigned long Bytes;
+        char IsFree;
+        char FreeBefore = FALSE;
+
+        FP_SEG(Arena) = *ArenaHeadPtr;
+        FP_OFF(Arena) = 0;
+        FP_OFF(Sub) = 0;
+        AddClass(&Conv,"MSDOS",(unsigned long) FP_SEG(Arena) * 16l);
+        for (;;)
+                {
+                Table = FP_SEG(Arena) < ConvTop ? &Conv : &Upper;
+                Bytes = (unsigned long) Arena -> Paragraphs * 16l;
+                IsFree = Arena -> Owner == 0 || Arena -> Owner == MemPsp;
+                if (IsFree)
+                        {
+                        if (FreeBefore) Bytes += 16l;
+                        Table -> Free += Bytes;
+                        }
+                else if (Arena -> Owner == 8 && IsSystemCode(Arena))
+                        {
+                        /* Split where it crosses the top of conventional
+                           memory, counting from its header as MS-DOS 5 does. */
+                        Low = FP_SEG(Arena) >= ConvTop ? 0 : ConvTop - FP_SEG(Arena);
+                        if (Low > Arena -> Paragraphs) Low = Arena -> Paragraphs;
+                        AddClass(&Conv,"MSDOS",(unsigned long) Low * 16l);
+                        AddClass(&Upper,"SYSTEM",Bytes - (unsigned long) Low * 16l);
+                        }
+                else if (Arena -> Owner == 8)
+                        {
+                        End = FP_SEG(Arena) + Arena -> Paragraphs + 1;
+                        for (FP_SEG(Sub) = FP_SEG(Arena) + 1; FP_SEG(Sub) < End;
+                             FP_SEG(Sub) += Sub -> Paragraphs + 1)
+                                {
+                                Bytes -= 16l;
+                                if (Sub -> Signature == 'D' || Sub -> Signature == 'I')
+                                        {
+                                        AddClass(Table,OwnerOf(Sub),(unsigned long) Sub -> Paragraphs * 16l);
+                                        Bytes -= (unsigned long) Sub -> Paragraphs * 16l;
+                                        }
+                                }
+                        AddClass(Table,Table == &Conv ? "MSDOS" : "SYSTEM",Bytes);
+                        }
+                else AddClass(Table,OwnerOf(Arena),Bytes);
+                FreeBefore = IsFree;
+                if (Arena -> Signature == (char) 'Z') break;
+                FP_SEG(Arena) += Arena -> Paragraphs + 1;
+                }
+
+        PrintClassTable("Conventional",&Conv);
+        if (HaveUmbs) PrintClassTable("Upper",&Upper);
+        printf("\n");
+        PrintTotal(HaveUmbs ? "Total bytes available to programs (Conventional+Upper) :"
+                            : "Total bytes available to programs :",Conv.Free + Upper.Free);
+        PrintTotal("Largest executable program size :",LargestBlock(FALSE));
+        if (HaveUmbs) PrintTotal("Largest available upper memory block :",LargestBlock(TRUE));
+}
+
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
 void DisplayBaseSummary()                                                                                                        /* ;an000; */
         {                                                                                                                        /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        struct  PSP_STRUC                                                                                                        /* ;an000; */
-                {                                                                                                                /* ;an000; */
-                unsigned int    int_20;                                                                                          /* ;an000; */
-                unsigned int    top_of_memory;                                                                                   /* ;an000; */
-                };                                                                                                               /* ;an000; */
                                                                                                                                  /* ;an000; */
         char     far *CarvedPtr;                                                                                                 /* ;an000; */
                                                                                                                                  /* ;an000; */
         unsigned long int total_mem;              /* total memory in system */                                                   /* ;an000; */
         unsigned long int avail_mem;              /* avail memory in system */                                                   /* ;an000; */
         unsigned long int free_mem;               /* free memory */                                                              /* ;an000; */
-        struct   PSP_STRUC far *PSPptr;                                                                                            /* ;an000; */
                                                                                                                                  /* ;an000; */
 /* skip a line */                                                                                                                /* ;an000; */
         Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);                                                                       /* ;an000; */
                                                                                                                                  /* ;an000; */
-/*  get PSP info */                                                                                                              /* ;an000; */
-        InRegs.h.ah = GET_PSP;                  /* get PSP function call */                                                      /* ;an000; */
-        intdos(&InRegs,&OutRegs);                                                                                                /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        FP_SEG(PSPptr) = OutRegs.x.bx;          /* PSP segment */                                                                /* ;an000; */
-        FP_OFF(PSPptr) = 0;                     /* offset 0 */                                                                   /* ;an000; */
 
 /* Get total memory in system */                                                                                                 /* ;an000; */
         int86(MEMORY_DET,&InRegs,&OutRegs);                                                                                      /* ;an000; */
@@ -709,8 +906,7 @@ void DisplayBaseSummary()                                                       
                                                                                                                                  /* ;an000; */
         Sub1_Message(AvailableMemoryMsg,STDOUT,Utility_Msg_Class,&avail_mem);                                                    /* ;an000; */
                                                                                                                                  /* ;an000; */
-/* Calculate the total memory used.   PSP segment * 16. Subtract from total to get free_mem */                                   /* ;an000; */
-        free_mem = (DOS_TopOfMemory * 16l) - (FP_SEG(PSPptr)*16l);                                                               /* ;an000;ac005; */
+        free_mem = LargestBlock(FALSE);
                                                                                                                                  /* ;an000; */
         Sub1_Message(FreeMemoryMsg,STDOUT,Utility_Msg_Class,&free_mem);                                                          /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -907,10 +1103,7 @@ char *OwnerOf(ArenaPtr)                                                         
 struct ARENA far *ArenaPtr;                                                                                                      /* ;an000; */
 {                                                                                                                                /* ;an000; */
                                                                                                                                  /* ;an000; */
-        char     far *StringPtr;                                                                                                 /* ;an000; */
-        unsigned far *WordPtr;                                                                                                   /* ;an000; */
         char         *o;                                                                                                         /* ;an000; */
-        unsigned far *EnvironmentSegmentPtr;                                                                                     /* ;an000; */
         unsigned     PspSegment;                                                                                                 /* ;an000; */
         int          i;                                                                                                          /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -925,74 +1118,11 @@ struct ARENA far *ArenaPtr;                                                     
          else if (PspSegment == 8) sprintf(o,Ibmbio);                                                                            /* ;an000; */
           else {                                                                                                                 /* ;an000; */
                 FP_SEG(ArenaPtr) = PspSegment-1;        /* -1 'cause Arena is 16 bytes before PSP */                             /* ;an000; */
-                StringPtr = (char far *) &(ArenaPtr -> OwnerName[0]);                                                            /* ;an000; */
-                for (i = 0; i < 8; i++) *o++ = *StringPtr++;                                                                     /* ;an000; */
+                for (i = 0; i < 8; i++) *o++ = ArenaPtr -> OwnerName[i];                                                                     /* ;an000; */
                 *o = (char) '\0';                                                                                                /* ;an000; */
                 }                                                                                                                /* ;an000; */
                                                                                                                                  /* ;an000; */
-        if (UseArgvZero) GetFromArgvZero(PspSegment,EnvironmentSegmentPtr);                                                      /* ;an000; */
-                                                                                                                                 /* ;an000; */
         return(&OwnerName[0]);                                                                                                   /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        }                                                                                                                        /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                                                                                                                                /* ;an000; */
-/*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
-                                                                                                                                 /* ;an000; */
-void         GetFromArgvZero(PspSegment,EnvironmentSegmentPtr)                                                                   /* ;an000; */
-unsigned     PspSegment;                                                                                                         /* ;an000; */
-unsigned far *EnvironmentSegmentPtr;                                                                                             /* ;an000; */
-{                                                                                                                                /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        char    far *StringPtr;                                                                                                  /* ;an000; */
-        char    *OutputPtr;                                                                                                      /* ;an000; */
-        unsigned far *WordPtr;                                                                                                   /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        OutputPtr = &OwnerName[0];                                                                                               /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        if (UseArgvZero)                                                                                                         /* ;an000; */
-              {                                                                                                                  /* ;an000; */
-                if (PspSegment < FP_SEG(ArenaHeadPtr))                                                                           /* ;an000; */
-                      {                                                                                                          /* ;an000; */
-                        if (*OutputPtr == NUL) sprintf(OutputPtr,Ibmdos);                                                        /* ;an000; */
-                        }                                                                                                        /* ;an000; */
-                 else {                                                                                                          /* ;an000; */
-                        FP_SEG(EnvironmentSegmentPtr) = PspSegment;                                                              /* ;an000; */
-                        FP_OFF(EnvironmentSegmentPtr) = 44;                                                                      /* ;an000; */
-                                                                                                                                 /* ;an000; */
-/*                         FP_SEG(StringPtr) = *EnvironmentSegmentPtr;  */                                                          /* ;an000; */
-                        FP_SEG(StringPtr) = FP_SEG(EnvironmentSegmentPtr);                                                              /* ;an000; */
-                        FP_OFF(StringPtr) = 0;                                                                                   /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                        while ( (*StringPtr != NUL) || (*(StringPtr+1) != NUL) ) StringPtr++;                                    /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                        StringPtr += 2;                                                                                          /* ;an000; */
-                        WordPtr = (unsigned far *) StringPtr;                                                                    /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                        if (*WordPtr == 1)                                                                                       /* ;an000; */
-                              {                                                                                                  /* ;an000; */
-                                StringPtr += 2;                                                                                  /* ;an000; */
-                                while (*StringPtr != NUL)                                                                        /* ;an000; */
-                                        *OutputPtr++ = *StringPtr++;                                                             /* ;an000; */
-                                *OutputPtr++ = NUL;                                                                              /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                                while ( OutputPtr > &OwnerName[0] )                                                              /* ;an000; */
-                                      { if (*OutputPtr == (char) '.') *OutputPtr = NUL;                                          /* ;an000; */
-                                        if ( (*OutputPtr == (char) '\\') || (*OutputPtr == (char) ':') )                         /* ;an000; */
-                                              { OutputPtr++;                                                                     /* ;an000; */
-                                                break;                                                                           /* ;an000; */
-                                                }                                                                                /* ;an000; */
-                                        OutputPtr--;                                                                             /* ;an000; */
-                                        }                                                                                        /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                                }                                                                                                /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                        }                                                                                                        /* ;an000; */
-                }                                                                                                                /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        strcpy(&OwnerName[0],OutputPtr);                                                                                         /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        return;                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
         }                                                                                                                        /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -1612,36 +1742,23 @@ void parse_init()                                                               
                                                                                                                                  /* ;an000; */
   p_px.p_minp             = 0;                                                                                                   /* ;an000; */
   p_px.p_maxp             = 0;                                                                                                   /* ;an000; */
-  p_px.p_maxswitch        = 2;                                                                                                   /* ;an000; */
-  p_px.p_control[0]       = &p_con1;                                                                                             /* ;an000; */
-  p_px.p_control[1]       = &p_con2;                                                                                             /* ;an000; */
-  p_px.p_keyword          = 0;                                                                                                   /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  p_con1.p_match_flag     = p_none;                                                                                              /* ;an000; */
-  p_con1.p_function_flag  = p_cap_file;                                                                                          /* ;an000; */
-  p_con1.p_result_buf     = (unsigned int)&p_result1;                                                                            /* ;an000; */
-  p_con1.p_value_list     = (unsigned int)&p_noval;                                                                              /* ;an000; */
-  p_con1.p_nid            = 1;                                                                                                   /* ;an000; */
-  strcpy(p_con1.p_keyorsw,"/DEBUG"+NUL);                                                                                         /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  p_con2.p_match_flag     = p_none;                                                                                              /* ;an000; */
-  p_con2.p_function_flag  = p_cap_file;                                                                                          /* ;an000; */
-  p_con2.p_result_buf     = (unsigned int)&p_result2;                                                                            /* ;an000; */
-  p_con2.p_value_list     = (unsigned int)&p_noval;                                                                              /* ;an000; */
-  p_con2.p_nid            = 1;                                                                                                   /* ;an000; */
-  strcpy(p_con2.p_keyorsw,"/PROGRAM"+NUL);                                                                                       /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  p_noval.p_val_num       = 0;                                                                                                   /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  p_result1.P_Type        = 0;                                                                                                   /* ;an000; */
-  p_result1.P_Item_Tag    = 0;                                                                                                   /* ;an000; */
-  p_result1.P_SYNONYM_Ptr = 0;                                                                                                   /* ;an000; */
-  p_result1.p_result_buff = 0;                                                                                                   /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  p_result2.P_Type        = 0;                                                                                                   /* ;an000; */
-  p_result2.P_Item_Tag    = 0;                                                                                                   /* ;an000; */
-  p_result2.P_SYNONYM_Ptr = 0;                                                                                                   /* ;an000; */
-  p_result2.p_result_buff = 0;                                                                                                   /* ;an000; */
+  p_px.p_maxswitch = 1;
+  p_px.p_control[0] = &p_con1;
+  p_px.p_keyword = 0;
+
+  p_con1.p_match_flag = p_none;
+  p_con1.p_function_flag  = p_cap_file;
+  p_con1.p_result_buf = (unsigned int)&p_result1;
+  p_con1.p_value_list = (unsigned int)&p_noval;
+  p_con1.p_nid = 6;
+  memcpy(p_con1.p_keyorsw,Switches,sizeof(Switches));
+
+  p_noval.p_val_num = 0;
+
+  p_result1.P_Type = 0;
+  p_result1.P_Item_Tag = 0;
+  p_result1.P_SYNONYM_Ptr = 0;
+  p_result1.p_result_buff = 0;
                                                                                                                                  /* ;an000; */
   return;                                                                                                                        /* ;an000; */
                                                                                                                                  /* ;an000; */

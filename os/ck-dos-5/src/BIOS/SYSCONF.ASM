@@ -80,7 +80,7 @@ NOEXEC	EQU	TRUE
 NOEXEC	EQU	FALSE
 	ENDIF
 
-DOSSIZE EQU	0A000H
+DOSSIZE EQU	0C000H
 ;dossize equ	 0C000H 	;J.K. for the debugging version of IBMDOS.
 
 .xlist
@@ -107,11 +107,11 @@ MULTRK_ON	EQU	10000000B	;User spcified Mutitrack=on, or System turns
 MULTRK_OFF1	EQU	00000000B	;initial value. No "Multitrack=" command entered.
 MULTRK_OFF2	EQU	00000001B	;User specified Multitrack=off.
 
-CODE segment public 'code'
+Bios_Data segment public 'code'
 	EXTRN	MulTrk_flag:word	;AN002;
 	extrn	KEYRD_Func:byte 	;AN019;
 	extrn	KEYSTS_Func:byte	;AN019;
-CODE ends
+Bios_Data ends
 ;J.K. 6/29/87 End of Multi-track definition.
 
 SYSINITSEG	SEGMENT PUBLIC 'SYSTEM_INIT'
@@ -596,7 +596,15 @@ Swit_K		label	byte	;AN019;
 P_Swit_K	db     0	;AN019;
 
 	PUBLIC	Dos_High_Flag, Dos_Umb_Flag, Umb_Head_Seg, Conv_End_Seg, Xms_Entry_Ptr
-	PUBLIC	Init_XMS_And_UMBs
+	PUBLIC	Init_XMS_And_UMBs, Prep_UMB_Table, Commit_UMB_Load
+	PUBLIC	Files_High, Fcbs_High, Cds_High, Stacks_High
+; FILESHIGH=, FCBSHIGH=, LASTDRIVEHIGH= and STACKSHIGH= (MS-DOS 7): the
+; table goes into an upper memory block when DOS=UMB provides one that holds it.
+Line_High	db	0		; this CONFIG.SYS line is a *HIGH= form
+Files_High	db	0
+Fcbs_High	db	0
+Cds_High	db	0
+Stacks_High	db	0
 Dos_High_Flag	db	0
 Dos_Umb_Flag	db	0
 Umb_Head_Seg	dw	0
@@ -785,6 +793,14 @@ CONFLP: JC	ENDCONV
 	cmp	al, LF			;AN000; LineFeed?
 	je	Blank_Line		;AN000;  then ignore this line.
 	MOV	AH,AL
+	mov	Line_High, 0
+	cmp	ah, 'a'			; a *HIGH= form ('f', 'x', 'l', 'k') is
+	jb	Low_Form		; its low form ('F', 'X', 'L', 'K')
+	cmp	ah, 'z'			; loading high; pass 0 marks the lines
+	ja	Low_Form		; it handled with 0FFh, above 'z'
+	sub	ah, 'a'-'A'
+	mov	Line_High, 1
+Low_Form:
 	CALL	GETCHR
 	jnc	TryI			;AN000;
 	cmp	Multi_Pass_ID, 2	;AN026;
@@ -1194,9 +1210,9 @@ $$EN32:
 	JMP SHORT $$DO28
 $$EN28:
 	    push   ds			;AN002;
-	    mov    ax, Code		;AN002;
+	    mov    ax, Bios_Data		;AN002;
 	    mov    ds, ax		;AN002;
-	    assume ds:Code
+	    assume ds:Bios_Data
 	    cmp    P_Mtrk, 0		;AN002;
 ;	    $IF    E			;AN002;
 	    JNE $$IF36
@@ -1426,7 +1442,7 @@ BADBRK:
 	jnz	Skip0_ResetMEMHI	;AN004; then do not
 	dec	cs:[MEMHI]		   ;AN004;Adjust MEMHI by a paragrah of DEVMARK.
 Skip0_ResetMEMHI:
-	call	Abort_UMB_Device_Load
+	call	Abort_UMB_Load
 	cmp	byte ptr es:[si], CR	;file name is CR? (Somebody entered "device=" without filename)
 	jne	BADBRK_1
 	jmp	BADOP			;show "Unrecognized command in CONFIG.SYS"
@@ -1485,7 +1501,7 @@ ERASE_DEV_do:				;AC000;; Modified to show message "Error in CONFIG.SYS..."
 	jnz	Skip1_ResetMEMHI	;AN004; then do not
 	dec	[MEMHI] 		;AN004;Adjust MEMHI by a paragrah of DEVMARK.
 Skip1_ResetMEMHI:
-	call	Abort_UMB_Device_Load
+	call	Abort_UMB_Load
 	cmp	ConfigMsgFlag, 0	;AN015;
 	je	No_Error_Line_Msg	;AN015;
 	call	Error_Line		;AN021; No "Error in CONFIG.SYS" msg for device driver. DCR D493
@@ -1620,7 +1636,7 @@ ENDDEV:
 	inc	cs:MultDeviceFlag	;AN001; Possibly multiple device driver.
 	JMP	GOODLD			;OTHERWISE PRETEND WE LOADED IT IN
 COFFJ3: mov	cs:MultDeviceFlag, 0	;AN001; Reset the flag
-	call	Commit_UMB_Device_Load
+	call	Commit_UMB_Load
 	JMP	COFF
 
 Bad_BPB_Size_Sector:
@@ -1634,7 +1650,7 @@ Bad_BPB_Size_Sector:
 	jnz	Skip2_ResetMEMHI	;AN004; then do not
 	dec	[MEMHI] 		;AN004;Adjust MEMHI by a paragrah of DEVMARK.
 Skip2_ResetMEMHI:
-	call	Abort_UMB_Device_Load
+	call	Abort_UMB_Load
 	JMP	COFF
 
 
@@ -1967,6 +1983,8 @@ $$IF64:
 $$EN64:
 	    mov    al, P_Files		;AN000;
 	    mov    Files, al		;AN000; No error. Really set the value now.
+	    mov    al, Line_High
+	    mov    Files_High, al
 ;	$ENDSRCH			;AN000;
 $$SR64:
 	jmp	Coff
@@ -2037,6 +2055,8 @@ $$EN70:
 ;	    sub    al, 'A'		;AN000; Convert it to drive number
 ;	    inc    al			;AN000; make it to be a number of drives.
 	    mov    Num_CDS, al		;AN000; No error. Really set the value now.
+	    mov    al, Line_High
+	    mov    Cds_High, al
 ;	$ENDSRCH			;AN000;
 $$SR70:
 	jmp	Coff
@@ -2224,6 +2244,8 @@ $$IF91:
 		 mov	ax, P_Stack_Size		   ;AN000;
 		 mov	Stack_Size, ax			   ;AN000;
 		 mov	word ptr Stack_Addr, -1 	   ;AN000;STACKS= been accepted.
+		 mov	al, Line_High
+		 mov	Stacks_High, al
 ;	    $ENDIF					   ;AN000;
 $$EN91:
 ;	$ENDSRCH					   ;AN000;
@@ -2390,6 +2412,8 @@ $$IF103:
 		mov    Fcbs, al 	    ;AN000; No error. Really set the value now.
 		mov    al, P_Keep	    ;AN000;
 		mov    Keep, al 	    ;AN000;
+		mov    al, Line_High
+		mov    Fcbs_High, al
 ;	    $ENDIF			;AN005;
 $$EN103:
 ;	$ENDSRCH			;AN000;
@@ -2477,9 +2501,9 @@ $$IF111:
 $$EN107:
 	    cmp    P_Swit_K, 1		;AN019;If /K entered,
 	    push   ds			;AN019;
-	    mov    ax, Code		;AN019;
+	    mov    ax, Bios_Data		;AN019;
 	    mov    ds, ax		;AN019;
-	    assume ds:Code		;AN019;
+	    assume ds:Bios_Data		;AN019;
 ;	    $IF    E			;AN019;
 	    JNE $$IF114
 	       mov    KEYRD_Func, 0	;AN019;Use the conventional keyboard functions
@@ -2988,20 +3012,17 @@ IXU_Done_Exit:
 Init_XMS_And_UMBs endp
 
 ; ---------------------------------------------------------------------------
-; DEVICEHIGH= UMB allocation & commit/abort helpers
+; DEVICEHIGH= and *HIGH= UMB allocation & commit/abort helpers
 ;   ES:SI -> ASCIIZ driver filename in CONFBOT
 ; ---------------------------------------------------------------------------
 Prep_UMB_For_Device proc near
 	cmp	cs:[Umb_Head_Seg], 0
-	jne	PUD_Start
-	ret
-PUD_Start:
+	je	PUD_Ret
 	push	ax
 	push	bx
 	push	cx
 	push	dx
 	push	ds
-	push	es
 
 	; Measure driver file size in paragraphs
 	push	es
@@ -3030,24 +3051,64 @@ PUD_Start:
 	mov	cl, 12
 	shl	dx, cl
 	or	ax, dx
-	add	ax, 2			; + DEVMARK para + safety para -> needed paras in AX
+	inc	ax			; + DEVMARK para -> needed paras in AX
+	call	Prep_UMB
 
-	; Walk UMB MCB chain starting at Umb_Head_Seg for first free block >= AX
+PUD_Pop_Ret:
+	pop	ds
+	pop	dx
+	pop	cx
+	pop	bx
+	pop	ax
+PUD_Ret:
+	ret
+Prep_UMB_For_Device endp
+
+; Prep_UMB_Table: DL nonzero for a *HIGH= command.  The table of AX entries
+; of CX bytes behind a BX-byte header, with its DEVMARK, is then allocated
+; in an upper memory block that holds it, if there is one (Commit_UMB_Load).
+; Destroys DX.
+Prep_UMB_Table proc near
+	or	dl, dl
+	jz	PUT_Ret
+	push	ax
+	mul	cx
+	add	ax, bx
+	call	ParaRound
+	inc	ax			; + DEVMARK para
+	call	Prep_UMB
+	pop	ax
+PUT_Ret:
+	ret
+Prep_UMB_Table endp
+
+; Prep_UMB: switches MEMHI/ALLOCLIM into the first free UMB larger than AX
+; paragraphs.  ROUND keeps MEMHI below ALLOCLIM, so a block of exactly AX
+; paragraphs would stop the boot with "Configuration too large for memory".
+Prep_UMB proc near
+	cmp	cs:[Umb_Head_Seg], 0
+	je	PU_Ret
+	push	bx
+	push	ds
+	push	es
+
+	; Walk UMB MCB chain starting at Umb_Head_Seg for first free block > AX
 	mov	bx, cs:[Umb_Head_Seg]
-PUD_Walk:
+PU_Walk:
 	mov	es, bx
 	cmp	word ptr es:[1], 0	; free?
-	jne	PUD_Next
+	jne	PU_Next
 	cmp	word ptr es:[3], ax
-	jae	PUD_Found
-PUD_Next:
+	ja	PU_Found
+PU_Next:
 	cmp	byte ptr es:[0], 'Z'
-	je	PUD_Pop_Ret
+	je	PU_Pop_Ret
 	add	bx, es:[3]
 	inc	bx
-	jmp	short PUD_Walk
+	jmp	short PU_Walk
 
-PUD_Found:
+PU_Found:
+	push	ax
 	push	cs
 	pop	ds
 	assume	ds:SYSINITSEG
@@ -3063,21 +3124,19 @@ PUD_Found:
 	mov	[MEMLO], 0
 	add	ax, es:[3]
 	mov	[ALLOCLIM], ax
+	pop	ax
 
-PUD_Pop_Ret:
+PU_Pop_Ret:
 	pop	es
 	pop	ds
-	pop	dx
-	pop	cx
 	pop	bx
-	pop	ax
-PUD_Ret:
+PU_Ret:
 	ret
-Prep_UMB_For_Device endp
+Prep_UMB endp
 
-Abort_UMB_Device_Load proc near
+Abort_UMB_Load proc near
 	cmp	cs:[Loading_UMB_MCB], 0
-	je	AUD_Ret
+	je	AUL_Ret
 	push	ax
 	mov	ax, cs:[Saved_Low_MemHi]
 	mov	cs:[MEMHI], ax
@@ -3086,15 +3145,15 @@ Abort_UMB_Device_Load proc near
 	mov	cs:[ALLOCLIM], ax
 	mov	cs:[Loading_UMB_MCB], 0
 	pop	ax
-AUD_Ret:
+AUL_Ret:
 	ret
-Abort_UMB_Device_Load endp
+Abort_UMB_Load endp
 
-Commit_UMB_Device_Load proc near
+Commit_UMB_Load proc near
 	cmp	cs:[Loading_UMB_MCB], 0
-	jne	CUD_Start
+	jne	CUL_Start
 	ret
-CUD_Start:
+CUL_Start:
 	push	ax
 	push	bx
 	push	cx
@@ -3106,17 +3165,16 @@ CUD_Start:
 	mov	ax, cs:[MEMHI]
 	sub	ax, bx
 	dec	ax			; AX = paragraphs used inside UMB (incl. DEVMARK)
-	jbe	CUD_Restore
+	jbe	CUL_Restore
 
 	mov	cx, es:[3]		; original free UMB size
 	mov	word ptr es:[1], 0008h	; system owner
 	mov	word ptr es:[8], 4453h	; 'SD'
 	mov	word ptr es:[10], 0
-	sub	cx, ax
-	cmp	cx, 2
-	jb	CUD_Restore		; keep entire MCB if remainder < 2 paras
+	sub	cx, ax			; ROUND left at least one paragraph:
 
-	; Split remainder free UMB MCB at BX + 1 + AX
+	; Split remainder free UMB MCB at BX + 1 + AX (of 0 paragraphs or
+	; more, as DOS's ALLOC splits a block)
 	mov	es:[3], ax
 	push	dx
 	mov	dl, es:[0]
@@ -3131,7 +3189,7 @@ CUD_Start:
 	mov	word ptr es:[8], 0
 	pop	dx
 
-CUD_Restore:
+CUL_Restore:
 	mov	ax, cs:[Saved_Low_MemHi]
 	mov	cs:[MEMHI], ax
 	mov	cs:[MEMLO], 0
@@ -3142,9 +3200,9 @@ CUD_Restore:
 	pop	cx
 	pop	bx
 	pop	ax
-CUD_Ret:
+CUL_Ret:
 	ret
-Commit_UMB_Device_Load endp
+Commit_UMB_Load endp
 
 ;Chk_IBMCACHE	 proc	 near		 ;AN024;AN026; Don't need this any more.
 					 ; IBMDOS is going to handle this through 4Bh call.

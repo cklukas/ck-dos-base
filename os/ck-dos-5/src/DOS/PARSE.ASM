@@ -286,8 +286,7 @@ issep   proc    near
 	push    cx
 	push    di
 	push    es
-	mov     cx,cs
-	mov     es,cx
+	getdseg <es>			; sepchrs is DOS data
 	mov     cx,seplen
 	mov     di,offset dosgroup:sepchrs
 	repne   scasb

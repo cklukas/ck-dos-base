@@ -120,6 +120,7 @@ read_volume_id:
 
 	pop	DI			; Restore Current BDS
 	pop	DS
+	mov	es,cs:[BiosDataSeg]	; ES:BX -> SECTORS READ_SECTOR READS
 	mov	al,byte ptr ds:[di].cFAT    ; # of fats
 	mov	cx,word ptr ds:[di].csecfat ; sectors / fat
 	mul	cl			    ; size taken by fats

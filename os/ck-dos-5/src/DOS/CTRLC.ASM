@@ -352,11 +352,12 @@ Break	<DIVISION OVERFLOW INTERRUPT>
 ; Default handler for division overflow trap
 	procedure   DIVOV,NEAR
 ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
-	MOV	SI,OFFSET DOSGROUP:DIVMES
-	MOV	BX,DivMesLen
 	getdseg <AX>		; DOS data segment
 	MOV	SS,AX
 	MOV	SP,OFFSET DOSGROUP:AUXSTACK ; Enough stack for interrupts
+ASSUME	SS:DOSGROUP
+	MOV	SI,OFFSET DOSGROUP:DIVMES
+	MOV	BX,SS:[DivMesLen]	; DOS data, like the message
 	CALL	OutMes
 	JMP	ctrlc_abort		; Use Ctrl-C abort on divide overflow
 EndProc DIVOV

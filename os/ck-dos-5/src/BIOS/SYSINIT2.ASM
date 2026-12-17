@@ -48,7 +48,7 @@ NOEXEC	EQU	TRUE
 NOEXEC	EQU	FALSE
 	ENDIF
 
-DOSSIZE EQU	0A000H
+DOSSIZE EQU	0C000H
 
 .xlist
 ;	INCLUDE dossym.INC
@@ -64,9 +64,9 @@ DOSSIZE EQU	0A000H
 	ENDIF
 	ENDIF
 
-code segment public 'code'
+Bios_Data segment public 'code'
 	extrn EC35_Flag: byte
-code ends
+Bios_Data ends
 
 SYSINITSEG	SEGMENT PUBLIC 'SYSTEM_INIT' BYTE
 
@@ -133,9 +133,9 @@ SetParms:
 	jz	Not_EC35
 
 	mov	cl, byte ptr drive	; which drive was this for?
-	mov	ax, Code		; get Code segment
+	mov	ax, Bios_Data		; get Code segment
 	mov	ds, ax			; set code segment
-	assume ds:code
+	assume ds:Bios_Data
 	mov	al, 1			; assume drive 0
 	shl	al, cl			; set proper bit depending on drive
 	or	ds:EC35_Flag, al	; set the bit in the permanent flags
@@ -1505,12 +1505,16 @@ COMTAB	LABEL	BYTE
 	DB	6,"DEVICE",   'D'
 	DB	3,"DOS",      'O'
 	DB	5,"FILES",    'F'
-	DB	4,"FCBS",     'X'
+	DB	9,"FILESHIGH",'f'       ; the *HIGH forms (MS-DOS 7) are
+	DB	4,"FCBS",     'X'       ; their low forms in lower case
+	DB	8,"FCBSHIGH", 'x'
 	DB	9,"LASTDRIVE",'L'
+	DB     13,"LASTDRIVEHIGH",'l'
 	db     10,"MULTITRACK", 'M'     ;AN002;
 	DB	8,"DRIVPARM", 'P'       ; RS for DOS 3.2
 		IF     STACKSW
 	DB	6,"STACKS",   'K'       ; BAS for DOS 3.2
+	DB     10,"STACKSHIGH",'k'
 		ENDIF
 	DB	7,"COUNTRY",  'Q'
 	DB	5,"SHELL",    'S'

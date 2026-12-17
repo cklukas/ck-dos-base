@@ -69,13 +69,21 @@ CODE		SEGMENT BYTE PUBLIC 'CODE'
 	PUBLIC	DOS_RELOC_ENTRY
 
 ;
-; First bytes of the DOS code.  Everything below DosCodeStart is DOS data
+; First bytes of the DOS code.  Everything below DosDataEnd is DOS data
 ; (START, CONSTANTS, DATA, TABLE); with DOS=HIGH that part stays in
 ; conventional memory and only the code runs in the HMA.  DosDSeg holds the
 ; segment of the DOS data; the code reaches its data through it (getdseg,
 ; DosData in DOSMAC.INC) and never through CS.
 ;
-	PUBLIC	DosCodeStart, DosDSeg
+; In the HMA the resident code of IO.SYS (Bios_Code, FFFF:00E0h on) takes
+; the place of the DOS data, which is not copied there, and of the gap up
+; to DosCodeStart.  SYSINIT puts it there only when it ends below
+; DosCodeStart; in conventional memory the gap is left out.
+;
+BIOS_HMA_GAP	EQU	0A00h
+	PUBLIC	DosDataEnd, DosCodeStart, DosDSeg
+DosDataEnd	LABEL	BYTE
+	DB	BIOS_HMA_GAP DUP (0)
 DosCodeStart	LABEL	BYTE
 DosDSeg 	DW	0
 
@@ -265,14 +273,18 @@ LOW_STUB_LEN       EQU (LOW_STUB_END - LOW_STUB_TEMPLATE)
 ;        SI    = UMB_HEAD (0 if none)
 ;        DI    = CONV_END_ARENA (0 if none)
 ;        ES    = with AX = 0FFFFh: conventional segment for the DOS data
-;   Out: CX    = bytes used at the conventional segment: all of DOSGROUP
-;                and the boot DPBs, or with AX = 0FFFFh the DOS data only
+;   Out: CX    = bytes used at the conventional segment: the DOS data and,
+;                unless AX = 0FFFFh, the code and the boot DPBs behind it
+;        DX    = OFFSET DosCodeStart
 ;
-; With AX = 0FFFFh the kernel is split.  All of it is copied to the HMA and
-; its code runs there, but the DOS data (everything below DosCodeStart) is
-; used from the copy at ES:0000.  A program that follows INT 21h AH=52h, the
-; NUL device header or the swappable data area then stays below 1 MB, and
-; Windows 386 enhanced mode finds the DOS data where it can instance it.
+; The DOS data (everything below DosDataEnd) goes to the conventional
+; segment, at AX or ES; the code follows it there without the gap in front
+; of DosCodeStart, its segment chosen to match.  With AX = 0FFFFh the code
+; (and the CALL 5 entry at FFFF:00D0h) is copied to the HMA and runs there,
+; and the DOS data is used from the copy at ES:0000.  A program that
+; follows INT 21h AH=52h, the NUL device header or the swappable data area
+; then stays below 1 MB, and Windows 386 enhanced mode finds the DOS data
+; where it can instance it.
 ; The boot DPBs behind the kernel are used in the HMA.
 ;
 ; Every far pointer of the kernel into itself is corrected here by its
@@ -297,29 +309,44 @@ DOS_RELOC_ENTRY PROC FAR
 	ASSUME	DS:DOSGROUP,ES:DOSGROUP
 	CLD
 
-	MOV	SI,OFFSET DOSGROUP:DOS_TEMP_SIZE_BYTES
-	MOV	CX,DS:[SI]
-	XOR	SI,SI
-	XOR	DI,DI
-	CMP	AX,0FFFFh
-	JNE	DRE_COPY
-	MOV	SI,0010h
-	MOV	DI,0010h
-	SUB	CX,0010h
-DRE_COPY:
-	REP	MOVSB
-
 	; BX = segment of the DOS data, AX = segment of the DOS code
+	MOV	CX,[DOS_TEMP_SIZE_BYTES]
 	MOV	BX,AX
 	CMP	AX,0FFFFh
-	JNE	DRE_HAVE_DATA
+	JNE	DRE_LOW
+	MOV	SI,OFFSET DOSGROUP:CALL5_HMA_JMP ; the CALL 5 entry, FFFF:00D0h,
+	MOV	DI,SI
+	MOVSW
+	MOVSW
+	MOVSB
+	MOV	SI,OFFSET DOSGROUP:DosCodeStart	; and the code to the HMA; the
+	MOV	DI,SI			; data is used low, and the BIOS
+	SUB	CX,SI			; code goes in front of the code
+	REP	MOVSB
 	MOV	BX,[BP+12]
-	MOV	ES,BX			; the DOS data again, to conventional memory
+	JMP	SHORT DRE_DATA
+DRE_LOW:
+	MOV	SI,OFFSET DOSGROUP:DosCodeStart
+	MOV	AX,SI			; AX = BX + (DosDataEnd rounded up
+	AND	AL,0F0h			;	- DosCodeStart rounded down) / 16
+	NEG	AX
+	ADD	AX,OFFSET DOSGROUP:DosDataEnd + 15
+	AND	AL,0F0h
+	SAR	AX,1
+	SAR	AX,1
+	SAR	AX,1
+	SAR	AX,1
+	ADD	AX,BX
+	MOV	ES,AX
+	MOV	DI,SI
+	SUB	CX,SI
+	REP	MOVSB			; the code, right behind the data
+DRE_DATA:
+	MOV	ES,BX			; the DOS data, to conventional memory
 	XOR	SI,SI
 	XOR	DI,DI
-	MOV	CX,OFFSET DOSGROUP:DosCodeStart
+	MOV	CX,OFFSET DOSGROUP:DosDataEnd
 	REP	MOVSB
-DRE_HAVE_DATA:
 	MOV	ES,AX
 	MOV	ES:[DosDSeg],BX 	; the code finds its data through this
 
@@ -435,8 +462,8 @@ DRE_CDS_DONE:
 	MOV	WORD PTR ES:[A20_FIXUP_OFF],OFFSET DOSGROUP:IRETT
 
 DRE_PATCH_STUB:
-	MOV	CX,ES:[DOS_TEMP_SIZE_BYTES]	; bytes used at a conventional target
-	MOV	DI,CX				; all of the kernel, for the HMA mark
+	MOV	CX,ES:[DOS_TEMP_SIZE_BYTES]	; the end of the kernel
+	MOV	DI,CX				; for the HMA mark
 	MOV	ES,ES:[LOW_STUB_SEG]
 	ASSUME	ES:NOTHING
 	MOV	ES:[0002h],AX
@@ -453,14 +480,23 @@ DRE_PATCH_STUB:
 	MOV	WORD PTR ES:[LS_SEG_CALL5_REL],AX
 	MOV	WORD PTR ES:[LS_SEG_INT2F_REL],AX
 	CMP	AX,0FFFFh
-	JNE	DRE_FINISH
+	JNE	DRE_LOW_SIZE
 	MOV	BYTE PTR ES:[0000h],1
 	ADD	DI,15
 	AND	DI,0FFF0h
 	MOV	ES:[0008h],DI
-	MOV	CX,OFFSET DOSGROUP:DosCodeStart ; only the DOS data stays low
-
+	MOV	CX,OFFSET DOSGROUP:DosDataEnd ; only the DOS data stays low
+	JMP	SHORT DRE_FINISH
+DRE_LOW_SIZE:
+	SUB	AX,BX			; CX = the end of the code, from BX:0
+	SHL	AX,1
+	SHL	AX,1
+	SHL	AX,1
+	SHL	AX,1
+	ADD	CX,AX
+	MOV	AX,BX
 DRE_FINISH:
+	MOV	DX,OFFSET DOSGROUP:DosCodeStart
 	ADD	SP,12
 	POP	ES
 	POP	DS
