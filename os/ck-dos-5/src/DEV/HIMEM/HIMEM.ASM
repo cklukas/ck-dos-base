@@ -243,11 +243,8 @@ A20_STILL_EN:
         RET
 
 FN_LOC_EN_A20:
-        CMP     WORD PTR CS:[LOCAL_A20_CNT],0
-        JNE     LOC_EN_INC
-        CALL    ENABLE_A20
-LOC_EN_INC:
-        INC     WORD PTR CS:[LOCAL_A20_CNT]
+        CALL    ENABLE_A20              ; even with a count: a program may
+        INC     WORD PTR CS:[LOCAL_A20_CNT] ; have turned it off itself
         MOV     AX,1
         XOR     BL,BL
         RET
