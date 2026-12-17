@@ -2241,7 +2241,11 @@ const char *ckb_draw(const char *mml, unsigned length, CkbVarptrStrResolver reso
 void ckb_beep(void)
 {
     union REGS regs = {0};
-    if (!tty_console()) return;
+    /* QBasic 1.0 sends BEL to redirected output as the byte itself. */
+    if (!tty_console()) {
+        fputc(7, stdout);
+        return;
+    }
     /* Dispatch BIOS INT 10h teletype BEL (AX=0E07h) just as QBasic 1.0 does;
      * the active VGA BIOS owns BEL tone generation. */
     regs.x.ax = 0x0e07;

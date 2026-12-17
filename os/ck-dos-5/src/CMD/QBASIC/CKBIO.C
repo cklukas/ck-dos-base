@@ -17,7 +17,6 @@
 #include <i86.h>
 #endif
 #include <malloc.h>
-#include <share.h>
 #include <process.h>
 #else
 #include <sys/stat.h>
@@ -44,10 +43,12 @@ int file_open(const Channel *file)
 
 /* Printer state belongs to the device, as in QBasic: LPRINT and every channel
  * open on LPTn share one print head column, and WIDTH LPRINT / WIDTH "LPTn:"
- * set the width that LPRINT and later OPENs of that printer use. */
-enum { PRINTERS = 3, WIDTH_UNLIMITED = 255 };
+ * set the width that LPRINT and later OPENs of that printer use. WIDTH
+ * "COMn:" likewise sets the width later OPENs of that port use. */
+enum { PRINTERS = 3, SERIAL_PORTS = 2, WIDTH_UNLIMITED = 255 };
 static unsigned printer_column[PRINTERS];
 static unsigned char printer_width[PRINTERS] = {80, 80, 80};
+static unsigned char serial_width[SERIAL_PORTS] = {WIDTH_UNLIMITED, WIDTH_UNLIMITED};
 
 void reset_printers(void)
 {
@@ -56,6 +57,7 @@ void reset_printers(void)
         printer_column[i] = 0;
         printer_width[i] = 80;
     }
+    serial_width[0] = serial_width[1] = WIDTH_UNLIMITED;
 }
 
 /* A name whose first colon follows two or more characters is a device name,
@@ -139,8 +141,10 @@ static void open_device(Parser *p, Channel *file, int device, unsigned unit,
         if (binary < 0) fail(p, "Bad file name");
         else file->stream = printer_open(p, unit);
     } else if (device == DEVICE_CONS) {
+        /* CONS: and redirected PRINT reach the console in program order. */
         file->stream = fopen("CON", "wb");
         if (!file->stream) fail(p, "Device unavailable");
+        else setvbuf(file->stream, NULL, _IONBF, 0);
     }
     if (error_message) return;
     file->device = (unsigned char)device;
@@ -181,7 +185,7 @@ static int channel_error(Channel *file)
 int file_eof(Parser *p, Channel *file)
 {
     int c;
-    if (file->serial) return ckb_serial_count(file->serial) == 0;
+    if (file->serial) return ckb_serial_eof(file->serial);
     if (file->device) {
         fail(p, device_position_error(file));
         return 1;
@@ -214,32 +218,44 @@ typedef struct {
     FILE *stream;
     CkbSerial *serial;
     unsigned *column;
-    int device, binary;
+    int device, binary, serial_mode;
     unsigned width;
 } FormatOutput;
 
-static void printer_raw(FormatOutput *output, const char *bytes, unsigned length)
+static void device_raw(FormatOutput *output, const char *bytes, unsigned length)
 {
-    if (fwrite(bytes, 1, length, output->stream) != length) fail(output->parser, "Write error");
+    const char *error = NULL;
+    if (output->serial) error = ckb_serial_write(output->serial, bytes, length);
+    else if (fwrite(bytes, 1, length, output->stream) != length) error = "Write error";
+    if (error) fail(output->parser, error);
 }
 
-/* The printer device as QBasic 1.0 drives it: CR is followed by LF, control
- * characters do not move the column (backspace moves it back), and reaching
- * the width ends the line. BIN sends CR alone and never ends a line. */
-static void printer_put(FormatOutput *output, char c)
+/* LPTn: and COMn: as QBasic 1.0 drives them: control characters do not move
+ * the column (backspace moves it back), CR returns it, and reaching the width
+ * ends the line. A printer follows CR with LF, a COM channel only with LF;
+ * BIN sends CR alone and never ends a line, and on COM counts no column.
+ * COM's ASC expands a tab to the next multiple of eight columns. */
+static void device_put(FormatOutput *output, char c)
 {
     unsigned *column = output->column;
+    int crlf = output->serial ? (output->serial_mode & (CKB_SERIAL_LF | CKB_SERIAL_BIN)) == CKB_SERIAL_LF
+                              : !output->binary;
+    if (c == '\t' && (output->serial_mode & CKB_SERIAL_ASC)) {
+        do device_put(output, ' '); while (*column % 8 && !error_message);
+        return;
+    }
     if (c == '\r') {
-        printer_raw(output, "\r\n", output->binary ? 1 : 2);
+        device_raw(output, "\r\n", crlf ? 2 : 1);
         *column = 0;
         return;
     }
-    printer_raw(output, &c, 1);
+    device_raw(output, &c, 1);
+    if (output->serial_mode & CKB_SERIAL_BIN) return;
     if (c == '\b') {
         if (*column) --*column;
     } else if ((unsigned char)c >= ' ' && ++*column >= output->width &&
                !output->binary && output->width != WIDTH_UNLIMITED) {
-        printer_raw(output, "\r\n", 2);
+        device_raw(output, "\r\n", crlf ? 2 : 1);
         *column = 0;
     }
 }
@@ -251,12 +267,12 @@ static int screen_video(void)
     return ckb_con_direct_active() || ckb_con_redirected();
 }
 
-static void screen_write(FormatOutput *output, const char *bytes, unsigned length)
+static void screen_write(FormatOutput *output, const char *bytes, unsigned length, int video)
 {
     unsigned i, start = 0;
     for (i = 0; i <= length && !error_message; ++i) {
         if (i < length && bytes[i] != '\r') continue;
-        if (screen_video()) {
+        if (video) {
             ckb_con_write(bytes + start, i - start);
             if (i < length) ckb_con_newline();
             *output->column = ckb_con_column();
@@ -274,15 +290,14 @@ static void write_format(void *context, const char *bytes, unsigned length)
     FormatOutput *output = context;
     unsigned i;
     if (error_message) return;
-    if (output->serial) {
-        const char *error = ckb_serial_write(output->serial, bytes, length);
-        if (error) fail(output->parser, error);
-        if (length && (bytes[length - 1] == '\n' || bytes[length - 1] == '\r')) *output->column = 0;
-        else *output->column += length;
-    } else if (output->device == DEVICE_LPT) {
-        for (i = 0; i < length && !error_message; ++i) printer_put(output, bytes[i]);
-    } else if (output->device == DEVICE_SCRN) screen_write(output, bytes, length);
-    else write_bytes(output->parser, output->stream, output->column, bytes, length);
+    if (output->device == DEVICE_LPT || output->serial) {
+        for (i = 0; i < length && !error_message; ++i) device_put(output, bytes[i]);
+    } else if (output->device == DEVICE_SCRN) screen_write(output, bytes, length, screen_video());
+    else if (output->stream == stdout) screen_write(output, bytes, length, ckb_con_direct_active());
+    else {
+        if (output->device == DEVICE_CONS) fflush(stdout);
+        write_bytes(output->parser, output->stream, output->column, bytes, length);
+    }
 }
 
 static void format_item(CkbFormat *format, const Value *value, FormatOutput *output)
@@ -299,21 +314,18 @@ static void print_text(FormatOutput *output, const char *text)
 
 static void print_newline(FormatOutput *output)
 {
-    if (output->device == DEVICE_LPT) {
-        printer_put(output, '\r');
-        if (output->binary) printer_raw(output, "\n", 1);
-    } else print_text(output, output->serial ? ckb_serial_newline(output->serial) :
-                              output->device == DEVICE_CONS ? "\r\n" : "\n");
+    if (output->device == DEVICE_LPT || output->serial) {
+        device_put(output, '\r');
+        if (output->binary) device_raw(output, "\n", 1);
+    } else print_text(output, output->device == DEVICE_CONS ? "\r\n" : "\n");
 }
 
 /* The line width that ends a PRINT line, or 0 where lines never end. */
 static unsigned output_width(const FormatOutput *output)
 {
-    if (output->device == DEVICE_LPT)
-        return output->width == WIDTH_UNLIMITED ? 0 : output->width;
     if (output->device == DEVICE_SCRN) return screen_video() ? ckb_con_width() : 80U;
     if (output->stream == stdout) return ckb_con_direct_active() ? ckb_con_width() : 80U;
-    return 0;
+    return output->width == WIDTH_UNLIMITED ? 0 : output->width;
 }
 
 static void format_output(FormatOutput *output, Parser *p, Channel *file)
@@ -324,7 +336,8 @@ static void format_output(FormatOutput *output, Parser *p, Channel *file)
     output->column = file ? &file->column : &screen_column;
     output->device = file ? file->device : DEVICE_FILE;
     output->binary = file && file->binary;
-    output->width = file ? file->width : 0;
+    output->serial_mode = file && file->serial ? ckb_serial_mode(file->serial) : 0;
+    output->width = file ? file->width : WIDTH_UNLIMITED;
     if (output->device == DEVICE_LPT) output->column = &printer_column[file->unit - 1];
     else if (output->device == DEVICE_SCRN && screen_video()) {
         /* The screen's own column, which redirected PRINT output does not move. */
@@ -361,6 +374,42 @@ static void print_using(Parser *p, int run, FormatOutput *output)
     }
 }
 
+/* PRINT's comma moves to the next 14-column zone. A zone without all its 14
+ * columns inside the width starts the next line instead, unless the line is
+ * still empty. */
+static void print_comma(FormatOutput *output, unsigned width)
+{
+    unsigned spaces = 14 - *output->column % 14;
+    if (!width || *output->column + spaces + 14 <= width) {
+        while (spaces-- && !error_message) print_text(output, " ");
+    } else if (*output->column) print_newline(output);
+}
+
+/* An item that does not fit the rest of the line starts the next. */
+static void print_item(FormatOutput *output, unsigned width, const char __far *text, unsigned length)
+{
+    char chunk[128];
+    if (width && *output->column && *output->column + length > width) print_newline(output);
+    while (length && !error_message) {
+        unsigned n = length < sizeof(chunk) ? length : sizeof(chunk);
+        _fmemcpy(chunk, text, n);
+        write_format(output, chunk, n);
+        text += n;
+        length -= n;
+    }
+}
+
+/* Screen PRINT for compiled code: an item (text), a comma (NULL text) or the
+ * end of the line (NULL text, length 1), by the rules print_statement uses. */
+void print_screen(Parser *p, const char __far *text, unsigned length)
+{
+    FormatOutput output;
+    format_output(&output, p, NULL);
+    if (text) print_item(&output, output_width(&output), text, length);
+    else if (length) print_newline(&output);
+    else print_comma(&output, output_width(&output));
+}
+
 void print_statement(Parser *p, int run, int printer)
 {
     Value v;
@@ -394,14 +443,7 @@ void print_statement(Parser *p, int run, int printer)
         if (take(p, ';')) trailing = 1;
         else if (take(p, ',')) {
             trailing = 1;
-            if (run) {
-                unsigned i, spaces = 14 - *output.column % 14;
-                if (width && *output.column + spaces >= width) {
-                    print_newline(&output);
-                } else {
-                    for (i = 0; i < spaces; ++i) print_text(&output, " ");
-                }
-            }
+            if (run) print_comma(&output, width);
         } else if (take_word(p, "TAB") || word(p, "SPC")) {
             int is_tab = p->token != T_NAME || !word(p, "SPC");
             long count;
@@ -411,20 +453,14 @@ void print_statement(Parser *p, int run, int printer)
             expect(p, ')', "Expected: )");
             trailing = 1;
             if (run && !error_message) {
+                /* Both count modulo the line width, which is 255 where lines never end. */
+                long modulus = width ? width : WIDTH_UNLIMITED;
                 if (is_tab) {
-                    unsigned target_col;
-                    if (count < 1) count = 1;
-                    target_col = (unsigned)((count - 1) % (long)(width ? width : 80U));
-                    if (*output.column > target_col) print_newline(&output);
-                    while (*output.column < target_col && !error_message)
-                        print_text(&output, " ");
-                } else if (count > 0) {
-                    long i;
-                    if (count > 32767) count = 32767;
-                    if (output.device && width) count %= (long)width;
-                    for (i = 0; i < count && !error_message; ++i)
-                        print_text(&output, " ");
-                }
+                    long target = count < 1 ? 0 : (count - 1) % modulus;
+                    if ((long)*output.column > target) print_newline(&output);
+                    count = target - (long)*output.column;
+                } else count = count > 0 ? count % modulus : 0;
+                for (; count > 0 && !error_message; --count) print_text(&output, " ");
             }
         } else {
             trailing = 0;
@@ -442,10 +478,7 @@ void print_statement(Parser *p, int run, int printer)
                     strcat(number, " ");
                     length = (unsigned)strlen(number);
                 }
-                /* A device item that does not fit the rest of the line starts the next. */
-                if (output.device && width && *output.column && *output.column + length > width)
-                    print_newline(&output);
-                write_format(&output, text, length);
+                print_item(&output, width, text, length);
             }
             if (!end_statement(p) && p->token != ';' && p->token != ',')
                 fail(p, "Expected: PRINT separator");
@@ -531,18 +564,93 @@ void seek_file(Parser *p, Channel *file, long position)
         fail(p, "Read error");
 }
 
-static FILE *open_file(const char *name, const char *mode, int sharing)
+enum { PATH_LENGTH_MAX = 129 };
+
+static int path_separator(char c)
 {
-#if defined(__WATCOMC__) || defined(_MSDOS)
-    static const int share_modes[] = {0, SH_DENYNO, SH_DENYRD, SH_DENYWR, SH_DENYRW};
-    if (sharing != SHARE_DEFAULT) {
-        _doserrno = 0;
-        return _fsopen(name, mode, share_modes[sharing]);
+    return c == '\\' || c == '/';
+}
+
+/* One name of a path, upper-cased and fitted to 8.3 as QBasic 1.0 fits it: a
+ * longer name without a dot gains one after eight characters, a longer
+ * extension is cut to three. Returns the fitted length, or -1 for a bad name;
+ * wildcards are bad only in the last name. */
+static int path_name(const char *name, unsigned length, int last, char *out)
+{
+    const char *dot = memchr(name, '.', length);
+    unsigned i, base = dot ? (unsigned)(dot - name) : length, n = 0;
+    for (i = 0; i < length; ++i) {
+        unsigned char c = (unsigned char)name[i];
+        if (c < ' ' || strchr("\"+,;<=>[]|", c) || (last && (c == '*' || c == '?')))
+            return -1;
     }
-#else
-    (void)sharing;
-#endif
-    return fopen(name, mode);
+    if (dot && (base == 0 || base > 8 || memchr(dot + 1, '.', length - base - 1))) return -1;
+    for (i = 0; i < base && i < 8; ++i) out[n++] = name[i];
+    if (dot || base > 8) {
+        const char *extension = dot ? dot + 1 : name + 8;
+        unsigned extension_length = (unsigned)(name + length - extension);
+        out[n++] = '.';
+        for (i = 0; i < extension_length && i < 3; ++i) out[n++] = extension[i];
+    }
+    for (i = 0; i < n; ++i) out[i] = (char)toupper((unsigned char)out[i]);
+    return (int)n;
+}
+
+/* The full path QBasic 1.0 opens for a disk file name: the drive, the current
+ * directory for a relative name, then each name fitted by path_name with "."
+ * dropped and ".." removing the name before it. Separators are kept as
+ * written. Returns NULL or QBasic's error. */
+static const char *file_path(const char *name, char *path)
+{
+    union REGS registers;
+    unsigned length;
+    memset(&registers, 0, sizeof(registers));
+    if (name[0] && name[1] == ':') {
+        path[0] = (char)toupper((unsigned char)name[0]);
+        name += 2;
+    } else {
+        registers.h.ah = 0x19;
+        intdos(&registers, &registers);
+        path[0] = (char)('A' + registers.h.al);
+    }
+    path[1] = ':';
+    if (path_separator(*name)) {
+        path[2] = *name++;
+        length = 3;
+    } else {
+        path[2] = '\\';
+        registers.h.ah = 0x47;
+        registers.h.dl = (unsigned char)(path[0] - 'A' + 1);
+        registers.x.si = (unsigned)(path + 3);
+        intdos(&registers, &registers);
+        if (registers.x.cflag) return "Device unavailable";
+        length = 3 + (unsigned)strlen(path + 3);
+        if (length > 3) path[length++] = '\\';
+    }
+    while (*name) {
+        const char *end = name;
+        char fitted[13];
+        int n;
+        while (*end && !path_separator(*end)) ++end;
+        n = (int)(end - name);
+        if (n <= 2 && name[0] == '.' && name[n - 1] == '.') {
+            if (length + n > PATH_LENGTH_MAX) return "Bad file name";
+            if (n == 2) {
+                while (length > 3 && path_separator(path[length - 1])) --length;
+                if (length == 3) return "Bad file name";
+                while (!path_separator(path[length - 1])) --length;
+            }
+        } else {
+            n = path_name(name, (unsigned)n, !*end, fitted);
+            if (n < 0 || length + n + (*end != 0) > PATH_LENGTH_MAX) return "Bad file name";
+            memcpy(path + length, fitted, (unsigned)n);
+            length += (unsigned)n;
+            if (*end) path[length++] = *end;
+        }
+        name = *end ? end + 1 : end;
+    }
+    path[length] = 0;
+    return NULL;
 }
 
 static int sharing_error(void)
@@ -558,6 +666,54 @@ static int sharing_error(void)
     return 0;
 }
 
+/* QBasic 1.0's answer to a DOS error from opening a file in a mode. */
+static const char *open_error(int mode, unsigned error)
+{
+    if (error == 3) return "Path not found";
+    if (error == 5) {
+        union REGS registers;
+        memset(&registers, 0, sizeof(registers));
+        registers.h.ah = 0x59;
+        int86(0x21, &registers, &registers);
+        if (registers.w.ax == 5) return "Path/File access error";
+        if (registers.w.ax == 32 || registers.w.ax == 33) return "Permission denied";
+    }
+    return mode == FILE_INPUT ? "File not found" : mode == FILE_OUTPUT ? "Too many files" :
+           "Path/File access error";
+}
+
+/* Opens path as QBasic 1.0 does: INPUT reads, OUTPUT writes and APPEND both
+ * from the end; RANDOM and BINARY take their ACCESS, or without one try read
+ * and write, then write, then read. A missing file other than for INPUT is
+ * created and opened again. Returns the DOS handle, or -1 with *error set. */
+static int open_disk_file(const char *path, int mode, int access, int sharing, const char **error)
+{
+    static const unsigned char share_bits[] = {0, 0x40, 0x30, 0x20, 0x10};
+    unsigned dos_mode = mode == FILE_INPUT ? 0 : mode == FILE_OUTPUT ? 1 : mode == FILE_APPEND ? 2 :
+                        access == ACCESS_READ ? 0 : access == ACCESS_WRITE ? 1 : 2;
+    unsigned status;
+    int handle;
+    dos_mode |= share_bits[sharing];
+    status = _dos_open(path, dos_mode, &handle);
+    while (status == 5 && !access && (mode == FILE_BINARY || mode == FILE_RANDOM) && (dos_mode & 3))
+        status = _dos_open(path, --dos_mode, &handle);
+    if (status == 2 && mode != FILE_INPUT) {
+        status = _dos_creat(path, 0, &handle);
+        if (status) {
+            *error = status == 2 ? "File not found" : open_error(mode, 0);
+            return -1;
+        }
+        _dos_close(handle);
+        status = _dos_open(path, dos_mode, &handle);
+    }
+    if (status) {
+        *error = open_error(mode, status);
+        return -1;
+    }
+    if (mode == FILE_APPEND) lseek(handle, 0, SEEK_END);
+    return handle;
+}
+
 static void file_io_error(Parser *p, const char *message)
 {
     fail(p, sharing_error() ? "Permission denied" : message);
@@ -567,11 +723,12 @@ void open_statement(Parser *p, int run)
 {
     Value v;
     Channel *file;
-    int mode = FILE_RANDOM, access = ACCESS_READ | ACCESS_WRITE;
+    int mode = FILE_RANDOM, access = 0;
     long width = 128;
-    int sharing = SHARE_DEFAULT, share_error, device;
-    unsigned unit;
-    const char *options;
+    int sharing = SHARE_DEFAULT, device, handle;
+    unsigned unit, i;
+    const char *options, *error;
+    char path[PATH_LENGTH_MAX + 1];
     expression(p, &v, 1, 0, run);
     if (!v.string) fail(p, "Type mismatch");
     if (take_word(p, "FOR")) {
@@ -609,22 +766,31 @@ void open_statement(Parser *p, int run)
         else if (device != DEVICE_FILE && device != DEVICE_COM)
             open_device(p, file, device, unit, options, mode);
         else if (device == DEVICE_COM) {
-            const char *error;
             if (mode == FILE_BINARY) error = "Bad file mode";
-            else if (mode == FILE_APPEND || access != (ACCESS_READ | ACCESS_WRITE))
+            else if (mode == FILE_APPEND || (access && access != (ACCESS_READ | ACCESS_WRITE)))
                 error = "Device unavailable";
             else error = ckb_serial_open(ckb_string_bytes(&v), &file->serial);
             if (error) fail(p, error);
             else {
                 file->mode = mode;
                 file->access = mode == FILE_INPUT ? ACCESS_READ :
-                    mode == FILE_OUTPUT || mode == FILE_APPEND ? ACCESS_WRITE : access;
+                    mode == FILE_OUTPUT ? ACCESS_WRITE : ACCESS_READ | ACCESS_WRITE;
                 file->column = 0;
+                file->width = serial_width[unit - 1];
+                file->record_length = mode == FILE_RANDOM ? (unsigned)width : 0;
             }
         }
         else if (mode == FILE_RANDOM && (width < 1 || width > 32767))
             fail(p, "Illegal function call");
+        else if (!v.length) fail(p, "Bad file number");
+        else if ((error = file_path(ckb_string_bytes(&v), path)) != NULL) fail(p, error);
         else {
+            /* A file open on any channel cannot be opened again to write. */
+            for (i = 0; i < FILE_MAX && (mode == FILE_OUTPUT || mode == FILE_APPEND); ++i)
+                if (channels[i].path && strcmp(channels[i].path, path) == 0) {
+                    fail(p, "File already open");
+                    return;
+                }
             if (mode == FILE_RANDOM) {
                 file->record = calloc(1, (unsigned)width);
                 if (!file->record) {
@@ -633,24 +799,33 @@ void open_statement(Parser *p, int run)
                 }
                 file->record_length = (unsigned)width;
             }
-            if (mode == FILE_BINARY || mode == FILE_RANDOM) {
-                file->stream = open_file(ckb_string_bytes(&v), access & ACCESS_WRITE ? "r+b" : "rb", sharing);
-                if (!file->stream && errno == ENOENT && (access & ACCESS_WRITE))
-                    file->stream = open_file(ckb_string_bytes(&v), "w+b", sharing);
-            } else file->stream = open_file(ckb_string_bytes(&v), mode == FILE_INPUT ? "rb" :
-                                                mode == FILE_APPEND ? "a" : "w", sharing);
+            /* Not strdup: that would link the runtime's larger DOS module. */
+            file->path = malloc(strlen(path) + 1);
+            if (file->path) strcpy(file->path, path);
+            else {
+                release_channel(file);
+                fail(p, "Out of memory");
+                return;
+            }
+            handle = open_disk_file(path, mode, access, sharing, &error);
+            if (!access) access = ACCESS_READ | ACCESS_WRITE;
+            if (handle >= 0) {
+                file->stream = fdopen(handle, mode == FILE_INPUT ? "rb" : mode == FILE_OUTPUT ? "w" :
+                                              mode == FILE_APPEND ? "a" :
+                                              access & ACCESS_WRITE ? "r+b" : "rb");
+                if (!file->stream) {
+                    close(handle);
+                    error = "Too many files";
+                }
+            }
             if (!file->stream) {
-                free(file->record);
-                file->record = NULL;
-                if (errno == EMFILE) fail(p, "Too many files");
-                else if (sharing != SHARE_DEFAULT && (share_error = sharing_error()) != 0)
-                    fail(p, share_error == 75 ? "Path/File access error" : "Permission denied");
-                else fail(p, mode == FILE_INPUT || !(access & ACCESS_WRITE) ?
-                             "File not found" : "Cannot open output file");
+                release_channel(file);
+                fail(p, error);
                 return;
             }
             if (sharing != SHARE_DEFAULT) setvbuf(file->stream, NULL, _IONBF, 0);
             file->column = 0;
+            file->width = WIDTH_UNLIMITED;
             file->mode = mode;
             file->access = access;
         }
@@ -815,28 +990,40 @@ void file_transfer(Parser *p, int run, int writing)
     }
 }
 
+/* LOCK and UNLOCK as QBasic 1.0 checks them: a RANDOM or BINARY channel
+ * validates its record range (a printer counts records of one byte) and a
+ * device then refuses, while a sequential file ignores the range and locks
+ * the whole file. */
 void file_lock_statement(Parser *p, int run, int unlocking)
 {
     Channel *file = file_number(p, run);
-    long first = 1, last = 0;
-    unsigned long start, count, width;
+    long first = 1, last = 1;
+    unsigned long start = 0, count = 0xffffffffUL, width;
     int range = take(p, ',');
     if (range) {
-        first = last = integer_operand(p, numeric(p, run), run);
+        if (!word(p, "TO")) first = last = integer_operand(p, numeric(p, run), run);
         if (take_word(p, "TO")) last = integer_operand(p, numeric(p, run), run);
     }
     if (!run || error_message) return;
-    if (!file->stream || (range && file->mode != FILE_BINARY && file->mode != FILE_RANDOM)) {
-        fail(p, "Bad file mode");
+    if (!file_open(file)) {
+        fail(p, "Bad file number");
         return;
     }
-    width = file->mode == FILE_RANDOM ? file->record_length : 1;
-    if (first < 1 || (range && (last < first || (unsigned long)last > 0xffffffffUL / width))) {
-        fail(p, "Bad record number");
+    if (range && (file->mode == FILE_BINARY || file->mode == FILE_RANDOM)) {
+        width = file->mode == FILE_RANDOM && file->device != DEVICE_LPT ? file->record_length : 1;
+        if (first < 1 || last < 1 || last < first - 1 ||
+            (unsigned long)(first - 1) > 0xffffffffUL / width ||
+            (unsigned long)(last - first + 1) > 0xffffffffUL / width) {
+            fail(p, "Bad record number");
+            return;
+        }
+        start = (unsigned long)(first - 1) * width;
+        count = (unsigned long)(last - first + 1) * width;
+    }
+    if (!file->stream || file->device) {
+        fail(p, "Permission denied");
         return;
     }
-    start = (unsigned long)(first - 1) * width;
-    count = range ? (unsigned long)(last - first + 1) * width : 0xffffffffUL;
 #if defined(__WATCOMC__) || defined(_MSDOS)
     if (fflush(file->stream) != 0) {
         file_io_error(p, "Write error");
@@ -910,8 +1097,14 @@ static void release_file_record(Channel *file)
 const char *release_channel(Channel *file)
 {
     const char *error = NULL;
+    unsigned written;
     if (file->serial) error = ckb_serial_close(file->serial);
+    /* QBasic 1.0 cuts an OUTPUT file to what was written only when it closes. */
+    if (file->stream && file->mode == FILE_OUTPUT && !file->device && fflush(file->stream) == 0)
+        _dos_write(fileno(file->stream), "", 0, &written);
     if (file->stream && fclose(file->stream) != 0) error = "Write error";
+    free(file->path);
+    file->path = NULL;
     file->serial = NULL;
     file->stream = NULL;
     file->device = DEVICE_FILE;
@@ -2473,9 +2666,9 @@ static void screen_width(Parser *p, int cols, int rows)
 }
 
 /* WIDTH LPRINT n, WIDTH "device", n and WIDTH #file, n, with QBasic 1.0's
- * answers: a printer keeps the width for LPRINT and later OPENs, an open
- * printer channel keeps its own, and CONS:, COMn: and disk files accept a
- * width without using it. */
+ * answers: a printer or COM port keeps the width for later OPENs (a printer
+ * for LPRINT too), an open printer, COM or disk file channel keeps its own,
+ * and CONS: accepts a width without using it. */
 static void device_width(Parser *p, Channel *file, const char *name, long width)
 {
     unsigned unit = 0;
@@ -2486,8 +2679,9 @@ static void device_width(Parser *p, Channel *file, const char *name, long width)
         fail(p, "Illegal function call");
     } else if (file) {
         if (!file_open(file)) fail(p, "Bad file number");
-        else if (device == DEVICE_LPT) file->width = (unsigned char)width;
+        else if (device == DEVICE_LPT || device == DEVICE_FILE) file->width = (unsigned char)width;
     } else if (device == DEVICE_LPT) printer_width[unit - 1] = (unsigned char)width;
+    else if (device == DEVICE_COM) serial_width[unit - 1] = (unsigned char)width;
     else if (device == DEVICE_SCRN) screen_width(p, (int)width, -1);
 }
 

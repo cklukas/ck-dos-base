@@ -2725,63 +2725,28 @@ int ckb_vm_execute(void)
             unsigned kind = code[pc++];
             Parser dp;
             memset(&dp, 0, sizeof(dp));
-            if (kind == 2U) {
-                unsigned width = ckb_con_direct_active() ? ckb_con_width() : 80U;
-                unsigned spaces = 14U - screen_column % 14U;
-                static const char sp14[] = "              ";
-                if (screen_column + spaces >= width) {
-                    if (ckb_con_direct_active()) { ckb_con_newline(); screen_column = 0; }
-                    else write_bytes(&dp, stdout, &screen_column, "\n", 1);
-                } else {
-                    write_bytes(&dp, stdout, &screen_column, sp14, spaces);
-                }
-            } else if (kind == 0U) {
+            if (kind == 2U) print_screen(&dp, NULL, 0);
+            else if (kind == 0U) {
                 VmVal *pv = &vstack[--sp];
-                if (pv->kind == '$') {
-                    char sbuf[256];
-                    unsigned rem = pv->length, off = 0;
-                    while (rem > 0 && !error_message) {
-                        unsigned chunk = rem > sizeof(sbuf) ? (unsigned)sizeof(sbuf) : rem;
-                        _fmemcpy(sbuf, pv->u.fs + off, chunk);
-                        /* Note: write_format wraps on direct/80 col? Simple console text matches write_bytes unless > width */
-                        write_bytes(&dp, stdout, &screen_column, sbuf, chunk);
-                        off += chunk;
-                        rem -= chunk;
-                    }
-                } else {
+                if (pv->kind == '$') print_screen(&dp, pv->u.fs, pv->length);
+                else {
                     CkbValue nv;
                     char nbuf[48];
-                    unsigned nlen;
                     INIT_VALUE(&nv);
                     nv.kind = pv->kind;
                     nv.number = (pv->kind == '%' || pv->kind == '&') ? (double)pv->u.i : pv->u.f;
                     ckb_number_text(nbuf, &nv);
-                    nlen = (unsigned)strlen(nbuf);
-                    nbuf[nlen++] = ' ';
-                    nbuf[nlen] = '\0';
-                    if ((ckb_con_direct_active() ? ckb_con_width() : 80U) - screen_column < nlen &&
-                        screen_column > 0) {
-                        if (ckb_con_direct_active()) { ckb_con_newline(); screen_column = 0; }
-                        else write_bytes(&dp, stdout, &screen_column, "\n", 1);
-                    }
-                    write_bytes(&dp, stdout, &screen_column, nbuf, nlen);
+                    strcat(nbuf, " ");
+                    print_screen(&dp, nbuf, (unsigned)strlen(nbuf));
                 }
             }
             break;
         }
 
         case OP_PRINT_END: {
-            unsigned nl = code[pc++];
-            if (nl) {
-                if (ckb_con_direct_active()) {
-                    ckb_con_newline();
-                    screen_column = 0;
-                } else {
-                    Parser dp;
-                    memset(&dp, 0, sizeof(dp));
-                    write_bytes(&dp, stdout, &screen_column, "\n", 1);
-                }
-            }
+            Parser dp;
+            memset(&dp, 0, sizeof(dp));
+            if (code[pc++]) print_screen(&dp, NULL, 1);
             break;
         }
 

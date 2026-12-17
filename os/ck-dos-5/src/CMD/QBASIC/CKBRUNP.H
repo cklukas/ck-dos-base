@@ -229,6 +229,7 @@ struct FieldBinding {
 typedef struct {
     FILE *stream;
     CkbSerial *serial;
+    char *path;                                /* disk files: the full path opened */
     unsigned column;
     int mode, access;
     unsigned char device, unit, binary, width; /* device channels only */
@@ -296,6 +297,7 @@ typedef struct {
 #define file_position ckbr_file_position
 #define seek_file ckbr_seek_file
 #define print_statement ckbr_print_statement
+#define print_screen ckbr_print_screen
 #define write_statement ckbr_write_statement
 #define open_statement ckbr_open_statement
 #define file_transfer ckbr_file_transfer
@@ -524,6 +526,7 @@ int file_eof(Parser *p, Channel *file);
 long file_position(Parser *p, Channel *file, int which);
 void seek_file(Parser *p, Channel *file, long position);
 void print_statement(Parser *p, int run, int printer);
+void print_screen(Parser *p, const char __far *text, unsigned length);
 void write_statement(Parser *p, int run);
 void open_statement(Parser *p, int run);
 void file_transfer(Parser *p, int run, int writing);
