@@ -1036,7 +1036,10 @@ EndProc IOCTL_FAT32_KERNEL
 ;         ES:BP -> [THISDPB]
 ;         SS    =  DOSGROUP
 ; Output: Matching preceding VFAT 0x0F entries marked 0E5h and buffers marked
-;         dirty. Preserves AX, BX, CX, DX, SI, DI, DS, ES, BP.
+;         dirty.  Stepping back to the previous sector can move the entry's
+;         sector to another buffer, so DS:DI and DS:BX return pointing at
+;         [CURBUF] and the entry there; the caller marks that buffer dirty
+;         after the call.  Preserves AX, CX, DX, SI, ES, BP.
 ;==============================================================================
         procedure VFAT_CLEANUP_ORPHAN_LFN,NEAR
         ASSUME  DS:NOTHING, ES:NOTHING, SS:DOSGROUP
@@ -1080,9 +1083,9 @@ vcol_ck:
         LEA     BX,[DI.BUFINSIZ]        ; BX = start of 512-byte sector data
 
 vcol_walk:
-        SUB     SI,32
-        CMP     SI,BX
-        JB      vcol_need_prev
+        CMP     SI,BX                   ; the sector's first entry? (with one
+        JBE     vcol_need_prev          ; buffer the sector can start at 0014h,
+        SUB     SI,32                   ; so BX-32 would wrap)
         JMP     vcol_check_ent
 vcol_need_prev:
 
@@ -1182,19 +1185,29 @@ vcol_already_dirty:
 
 vcol_done:
         POP     CX                      ; stepped_back flag
-        POP     BX                      ; saved HIGH_SECTOR
-        POP     DX                      ; orig_sec_lo
-        POP     AX                      ; orig_sec_hi
-        OR      CX,CX
-        JZ      vcol_restore_hsec
+        JCXZ    vcol_restore_hsec
         ; Reload original directory sector so [CURBUF] points back to it
+        MOV     SI,SP
+        MOV     DX,SS:[SI+2]            ; orig_sec_lo
+        MOV     AX,SS:[SI+4]            ; orig_sec_hi
         Context DS
         MOV     [HIGH_SECTOR],AX
         MOV     [ALLOWED],allowed_FAIL + allowed_RETRY
         XOR     AL,AL
         invoke  GETBUFFR
+        JC      vcol_restore_hsec
+        ; It may sit in another buffer now: move the saved DS:DI and BX with it
+        MOV     SI,SP
+        LES     DI,[CURBUF]
+        OR      ES:[DI.buf_flags],buf_isDIR
+        MOV     AX,DI
+        SUB     AX,SS:[SI+12]           ; saved DI
+        ADD     SS:[SI+20],AX           ; saved BX
+        MOV     SS:[SI+12],DI
+        MOV     SS:[SI+10],ES           ; saved DS
 vcol_restore_hsec:
-        MOV     SS:[HIGH_SECTOR],BX
+        POP     SS:[HIGH_SECTOR]
+        ADD     SP,4                    ; orig_sec_lo/hi
 
         POP     BP
         POP     ES
