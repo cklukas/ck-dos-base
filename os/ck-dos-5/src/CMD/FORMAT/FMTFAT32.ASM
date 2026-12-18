@@ -250,8 +250,8 @@ ftf_chk_existing:
         jc      ftf_pass_through
         cmp     word ptr [fmt_extdpb + 17], 0
         jne     ftf_pass_through
-        mov     ax, word ptr [fmt_extdpb + 49]
-        or      ax, word ptr [fmt_extdpb + 51]
+        mov     ax, word ptr [fmt_extdpb + 51]
+        or      ax, word ptr [fmt_extdpb + 53]
         jz      ftf_pass_through
         jmp     short ftf_do_fat32
 

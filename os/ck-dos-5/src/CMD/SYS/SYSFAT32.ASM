@@ -95,9 +95,9 @@ SYS_TRY_FAT32   PROC    NEAR
         cmp     word ptr [f32_extdpb + 17], 0
         jne     stf_not_fat32_j
 
-        ; Sanity check: dpb_x_fat_size (DPB+2Fh = +49) must be non-zero
-        mov     ax, word ptr [f32_extdpb + 49]
-        or      ax, word ptr [f32_extdpb + 51]
+        ; Sanity check: dpb_x_fat_size (DPB+31h = +51) must be non-zero
+        mov     ax, word ptr [f32_extdpb + 51]
+        or      ax, word ptr [f32_extdpb + 53]
         jnz     stf_is_fat32
 stf_not_fat32_j:
         jmp     stf_not_fat32

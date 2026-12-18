@@ -202,8 +202,8 @@ CHKF32_IS_FAT32 proc    near
         jc      cif_no
         cmp     word ptr [chk_extdpb + 17], 0
         jne     cif_no
-        mov     ax, word ptr [chk_extdpb + 49]
-        or      ax, word ptr [chk_extdpb + 51]
+        mov     ax, word ptr [chk_extdpb + 51]
+        or      ax, word ptr [chk_extdpb + 53]
         jz      cif_no
         clc
         jmp     short cif_ret
@@ -248,11 +248,11 @@ cf32_have_drv:
         int     21h
         jc      cf32_not_fat32
 
-        ; Check dpb_FAT_size (+17) == 0 and dpb_x_fat_size (+49) != 0
+        ; Check dpb_FAT_size (+17) == 0 and dpb_x_fat_size (+51) != 0
         cmp     word ptr [chk_extdpb + 17], 0
         jne     cf32_not_fat32
-        mov     ax, word ptr [chk_extdpb + 49]
-        or      ax, word ptr [chk_extdpb + 51]
+        mov     ax, word ptr [chk_extdpb + 51]
+        or      ax, word ptr [chk_extdpb + 53]
         jz      cf32_not_fat32
         jmp     short cf32_is_fat32
 
@@ -301,18 +301,18 @@ cf32_is_fat32:
         mov     al, byte ptr [chk_extdpb + 0Ah] ; dpb_FAT_count
         mov     chk_num_fats, al
 
-        mov     ax, word ptr [chk_extdpb + 37]  ; dpb_x_fsinfo
+        mov     ax, word ptr [chk_extdpb + 39]  ; dpb_x_fsinfo
         mov     chk_fsinfo_sec, ax
-        mov     ax, word ptr [chk_extdpb + 39]  ; dpb_x_bkboot
+        mov     ax, word ptr [chk_extdpb + 41]  ; dpb_x_bkboot
         mov     chk_bkboot_sec, ax
 
-        mov     ax, word ptr [chk_extdpb + 41]  ; dpb_x_first_sec
-        mov     dx, word ptr [chk_extdpb + 43]
+        mov     ax, word ptr [chk_extdpb + 43]  ; dpb_x_first_sec
+        mov     dx, word ptr [chk_extdpb + 45]
         mov     chk_data_lo, ax
         mov     chk_data_hi, dx
 
-        mov     ax, word ptr [chk_extdpb + 45]  ; dpb_x_max_clus (count + 1)
-        mov     dx, word ptr [chk_extdpb + 47]
+        mov     ax, word ptr [chk_extdpb + 47]  ; dpb_x_max_clus (count + 1)
+        mov     dx, word ptr [chk_extdpb + 49]
         mov     chk_maxc_lo, ax
         mov     chk_maxc_hi, dx
         sub     ax, 1
@@ -320,13 +320,13 @@ cf32_is_fat32:
         mov     chk_totc_lo, ax
         mov     chk_totc_hi, dx
 
-        mov     ax, word ptr [chk_extdpb + 49]  ; dpb_x_fat_size
-        mov     dx, word ptr [chk_extdpb + 51]
+        mov     ax, word ptr [chk_extdpb + 51]  ; dpb_x_fat_size
+        mov     dx, word ptr [chk_extdpb + 53]
         mov     chk_fatsz_lo, ax
         mov     chk_fatsz_hi, dx
 
-        mov     ax, word ptr [chk_extdpb + 53]  ; dpb_x_root_clus
-        mov     dx, word ptr [chk_extdpb + 55]
+        mov     ax, word ptr [chk_extdpb + 55]  ; dpb_x_root_clus
+        mov     dx, word ptr [chk_extdpb + 57]
         mov     chk_root_lo, ax
         mov     chk_root_hi, dx
 
