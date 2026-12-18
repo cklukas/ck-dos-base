@@ -1241,7 +1241,11 @@ EndProc VFAT_CLEANUP_ORPHAN_LFN
 
         EnterCrit critDisk
         invoke  FATREAD_CDS
-        JNC     ckl_cds_ok
+        JC      ckl_bad_drv_crit
+        LES     BP,[THISDPB]            ; ES:BP -> DPB
+        CMP     ES:[BP.dpb_sector_size],512 ; the packets carry 512-byte
+        JE      ckl_cds_ok              ; directory sectors
+ckl_bad_drv_crit:
         LeaveCrit critDisk
 ckl_bad_drv_pop:
         POP     AX
@@ -1250,7 +1254,6 @@ ckl_bad_drv_pop:
         return
 
 ckl_cds_ok:
-        LES     BP,[THISDPB]            ; ES:BP -> DPB
         POP     AX
         CMP     AL,01h
         JE      ckl_read_sec

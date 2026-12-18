@@ -89,6 +89,7 @@ include version.inc
 	I_Need	   UMB_LINK_STATE,BYTE
 	I_Need	   Special_Version,WORD      ;AN007;special version number
 	I_Need	   Fake_Count,BYTE	     ;AN008;fake version count
+	I_Need	   CK_CONFIG_OPEN,BYTE	     ;INT 2Fh CE10h/CE11h still allowed
 
 IF	BUFFERFLAG
 	extrn	restore_user_map:near
@@ -236,6 +237,7 @@ exec_check_environ:
 
 	TEST	BYTE PTR exec_func,exec_func_overlay	; overlays... no environment
 	JNZ	exec_read_header
+	DosData <MOV	DS:[CK_CONFIG_OPEN],0>	; a program runs: CONFIG.SYS is done
 	LDS	SI,exec_blk		; get block
 	MOV	AX,[SI].Exec1_environ	; address of environ
 	OR	AX,AX
