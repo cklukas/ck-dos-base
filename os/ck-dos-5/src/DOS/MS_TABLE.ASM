@@ -523,7 +523,7 @@ Header  LABEL   BYTE
         ENDIF
 
         IF      NOT IBM
-        DB      13,10,"MS-DOS version "
+        DB      13,10,"CK-DOS Version "
         DB      MAJOR_VERSION + "0"
         DB      "."
         DB      (MINOR_VERSION / 10) + "0"
@@ -533,7 +533,7 @@ Header  LABEL   BYTE
         DB      "H"
         ENDIF
 
-	DB	13,10, "Copyright 1981,82,83,84,88 Microsoft Corp.",13,10,"$"
+	DB	13,10, "(C)Copyright 2026 C. Klukas",13,10,"$"
 	ENDIF
 
 IF DEBUG
