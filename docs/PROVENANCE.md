@@ -40,6 +40,11 @@ That repair restores damaged bytes, original line endings, and build scripts;
 it is not presented as a new operating-system implementation. The vendored
 snapshot's MIT license is retained at `third_party/ms-dos-4/LICENSE`.
 
+Files changed in the snapshot since it was vendored, each to make the `ckcl`
+build behave as Microsoft's build of the same source does, are listed under
+`local_changes` in `docs/MSDOS_SOURCE.lock.json` and in
+`docs/dos4/provenance.md`.
+
 The snapshot includes historical build executables because they are part of
 the licensed upstream tree. CK-DOS Base CI does not redistribute them in native
 tool packages, and the native tools do not invoke them.

@@ -12,6 +12,20 @@ description: Provenance, MIT licensing, encoding-repair lineage, and strict isol
 - **Encoding-Repaired Snapshot:** Vendored from `https://github.com/chasonr/MS-DOS.git` (`release-1`, commit `95deabd0d309ac8157f0c738a22910508de64050`, tree `a74039742f9f419a138d3eb613a285ef7ef43ccb`), restoring original CP437 byte sequences damaged by UTF-8 conversion in the initial archive.
 - **License Preservation:** Retained verbatim at `third_party/ms-dos-4/LICENSE` and `NOTICE`.
 
+## Changes to the snapshot
+
+The snapshot is changed only where a latent defect in the source makes the
+`ckcl` build behave differently from Microsoft's own build. Each change is
+listed under `local_changes` in `docs/MSDOS_SOURCE.lock.json`, with the
+snapshot's SHA-256 of the file, the changed file's, and the reason.
+
+| File | Change | Why |
+|---|---|---|
+| `src/CMD/ATTRIB/ATTRIBA.ASM` | `_GETPSPBYTE` and `_PUTPSPBYTE` save and restore SI and DI | They loaded SI and DI without saving them. MS C 5.1 keeps ATTRIB's loop counters on the frame, so the original ATTRIB.EXE works; `ckcl` keeps them in SI and DI, as the C convention allows, and ATTRIB failed with "Extended Error 2". |
+| `src/CMD/ATTRIB/ATTRIB.C` | `Regular_attrib()` declares `char string[17]` | It stores the NUL at `string[16]`. In MS C 5.1's frame that byte lands on `status`, which is 0 there; in `ckcl`'s it lands on the saved BP and ATTRIB faulted after listing a file. |
+
+CK-DOS 5 carries the same two changes (`os/ck-dos-5/src/CMD/ATTRIB`).
+
 ## Zero Historical Binary Execution
 
 Although the preserved `third_party/ms-dos-4` snapshot contains 1988 build tools as part of its historical archive, `ckdist` **never executes them and never ships them in native SDK packages**:

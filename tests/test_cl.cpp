@@ -842,6 +842,48 @@ DOSBASE_TEST(cl_small_model_address_through_far_pointer_is_far) {
     DOSBASE_TEST_EXPECT(!contains_seq(code, {0x33, 0xD2}));  // no xor dx, dx
 }
 
+DOSBASE_TEST(cl_local_char_array_takes_its_string_literal_initializer) {
+    // A local char array initialized from a string literal was zero-filled
+    // and the literal's bytes were never stored, so CK Basic's printer_open
+    // opened "" instead of "LPT1".  The bytes are now copied from CONST.
+    const char* src =
+        "int use(char *p);\n"
+        "int f(void) { char name[5] = \"LPT1\"; return use(name); }\n"
+        "int g(void) { char pad[8] = \"AB\"; return use(pad); }\n";
+    CompileOptions opts;
+    opts.model = MemoryModel::medium_model;
+    const auto obj = compile_c_to_omf(src, opts);
+    const auto code = extract_code_bytes(parse_omf_records(obj, 0, true));
+    const std::string bytes(obj.begin(), obj.end());
+    DOSBASE_TEST_EXPECT(bytes.find(std::string("LPT1\0AB\0", 8)) != std::string::npos);
+    // name: movsw; movsw; movsb with no zero fill beneath the whole-array copy
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xFC, 0xA5, 0xA5, 0xA4}));
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0x88, 0x46, 0xFE}));  // no mov [bp-2], al
+    // pad: zero fill of all 8 bytes, then movsw; movsb of "AB\0"
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0x89, 0x46, 0xF8, 0x89, 0x46, 0xFA}));
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xFC, 0xA5, 0xA4}));
+}
+
+DOSBASE_TEST(cl_far_before_star_qualifies_the_pointer_not_the_function) {
+    // MS C binds near/far to the item on its right: 'char far *f(void)' is a
+    // near function returning a far pointer.  ckcl made f a far function.
+    const char* src =
+        "char far *f(void) { return (char far *)0; }\n"
+        "char far *(*fp)(void) = f;\n"
+        "char far * far h(void) { return f(); }\n"
+        "int fp_size(void) { return (int)sizeof(fp); }\n"
+        "int pp_size(void) { return (int)(sizeof(char far **) * 10 + sizeof(*(char far **)0)); }\n";
+    const auto obj = compile_c_to_omf(src, CompileOptions{});
+    const auto recs = parse_omf_records(obj, 0, true);
+    const auto code = extract_code_bytes(recs);
+    const std::string dump = dump_all_omf(recs);
+    DOSBASE_TEST_EXPECT(dump.find("pointer32") == std::string::npos);  // no far call or far fp
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xB8, 0x02, 0x00}));       // sizeof(fp) == 2
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xCB}));                    // h still returns far
+    // 'char far **' is a near pointer to a far pointer: 2 * 10 + 4 (va_arg relies on it)
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xB8, 0x18, 0x00}));
+}
+
 DOSBASE_TEST(cl_direct_byte_and_mem_comparisons) {
     const char* src =
         "int count_digits(const char *s, char target) {\n"

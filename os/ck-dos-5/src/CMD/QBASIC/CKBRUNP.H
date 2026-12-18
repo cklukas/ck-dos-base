@@ -229,9 +229,11 @@ struct FieldBinding {
 typedef struct {
     FILE *stream;
     CkbSerial *serial;
+    char *path;                                /* disk files: the full path opened */
     unsigned column;
     int mode, access;
     unsigned char device, unit, binary, width; /* device channels only */
+    unsigned char number;                      /* the file number it is open as */
     unsigned pushback;                         /* KYBD: byte + 1, or 0 */
     unsigned record_length;
     char *record;
@@ -255,6 +257,7 @@ typedef struct {
 #define take ckbr_take
 #define take_word ckbr_take_word
 #define expect ckbr_expect
+#define expect_token ckbr_expect_token
 #define expect_word ckbr_expect_word
 #define end_statement ckbr_end_statement
 #define identifier ckbr_identifier
@@ -285,17 +288,22 @@ typedef struct {
 #define integer_operand ckbr_integer_operand
 #define expression ckbr_expression
 #define numeric ckbr_numeric
+#define integer_expression ckbr_integer_expression
+#define string_expression ckbr_string_expression
 #define implicit_array ckbr_implicit_array
 #define array_cell ckbr_array_cell
 #define lvalue ckbr_lvalue
 #define write_bytes ckbr_write_bytes
 
 #define file_number ckbr_file_number
+#define channel ckbr_channel
 #define file_open ckbr_file_open
 #define file_eof ckbr_file_eof
 #define file_position ckbr_file_position
 #define seek_file ckbr_seek_file
 #define print_statement ckbr_print_statement
+#define print_screen ckbr_print_screen
+#define print_screen_separator ckbr_print_screen_separator
 #define write_statement ckbr_write_statement
 #define open_statement ckbr_open_statement
 #define file_transfer ckbr_file_transfer
@@ -462,6 +470,7 @@ int word(const Parser *p, const char *text);
 int take(Parser *p, int token);
 int take_word(Parser *p, const char *text);
 int expect(Parser *p, int token, const char *message);
+int expect_token(Parser *p, int token);
 int expect_word(Parser *p, const char *text, const char *message);
 int end_statement(const Parser *p);
 unsigned identifier(Parser *p, char *name, char *kind);
@@ -493,6 +502,8 @@ void string_value(Parser *p, Value *v);
 long integer_operand(Parser *p, double value, int run);
 void expression(Parser *p, Value *v, int minimum, unsigned depth, int run);
 double numeric(Parser *p, int run);
+long integer_expression(Parser *p, int run);
+int string_expression(Parser *p, Value *v, int run);
 void implicit_array(Parser *p, Variable *v, unsigned dimensions);
 unsigned array_cell(Parser *p, int id, int run);
 Reference lvalue(Parser *p, int run);
@@ -519,11 +530,14 @@ int ckb_vm_execute(void);
 
 /* Exported from CKBIO.C */
 Channel *file_number(Parser *p, int run);
+Channel *channel(unsigned number);
 int file_open(const Channel *file);
 int file_eof(Parser *p, Channel *file);
 long file_position(Parser *p, Channel *file, int which);
 void seek_file(Parser *p, Channel *file, long position);
 void print_statement(Parser *p, int run, int printer);
+void print_screen(Parser *p, const char __far *text, unsigned length);
+void print_screen_separator(Parser *p, int separator);
 void write_statement(Parser *p, int run);
 void open_statement(Parser *p, int run);
 void file_transfer(Parser *p, int run, int writing);

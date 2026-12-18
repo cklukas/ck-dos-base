@@ -17,24 +17,40 @@
 #include <i86.h>
 #endif
 #include <malloc.h>
-#include <share.h>
 #include <process.h>
 #else
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 
+/* File numbers run 1-255 as in QBasic 1.0; any FILE_MAX of them can be open
+ * at once. Returns the channel open as number, or else the lowest closed one
+ * (a spare that OPEN refuses when all are open) stamped with number. */
+static Channel spare_channel;
+
+Channel *channel(unsigned number)
+{
+    Channel *closed = &spare_channel;
+    unsigned i;
+    for (i = FILE_MAX; i-- > 0;) {
+        if (!file_open(&channels[i])) closed = &channels[i];
+        else if (channels[i].number == number) return &channels[i];
+    }
+    closed->number = (unsigned char)number;
+    return closed;
+}
+
 Channel *file_number(Parser *p, int run)
 {
     long n;
     take(p, '#');
-    n = integer_operand(p, numeric(p, run), run);
-    if (!run || error_message) return &channels[0];
-    if (n < 1 || n > FILE_MAX) {
+    n = integer_expression(p, run);
+    if (!run || error_message) return &spare_channel;
+    if (n < 1 || n > 255) {
         fail(p, "Bad file number");
-        return &channels[0];
+        return &spare_channel;
     }
-    return &channels[n - 1];
+    return channel((unsigned)n);
 }
 
 int file_open(const Channel *file)
@@ -44,10 +60,12 @@ int file_open(const Channel *file)
 
 /* Printer state belongs to the device, as in QBasic: LPRINT and every channel
  * open on LPTn share one print head column, and WIDTH LPRINT / WIDTH "LPTn:"
- * set the width that LPRINT and later OPENs of that printer use. */
-enum { PRINTERS = 3, WIDTH_UNLIMITED = 255 };
+ * set the width that LPRINT and later OPENs of that printer use. WIDTH
+ * "COMn:" likewise sets the width later OPENs of that port use. */
+enum { PRINTERS = 3, SERIAL_PORTS = 2, WIDTH_UNLIMITED = 255 };
 static unsigned printer_column[PRINTERS];
 static unsigned char printer_width[PRINTERS] = {80, 80, 80};
+static unsigned char serial_width[SERIAL_PORTS] = {WIDTH_UNLIMITED, WIDTH_UNLIMITED};
 
 void reset_printers(void)
 {
@@ -56,6 +74,7 @@ void reset_printers(void)
         printer_column[i] = 0;
         printer_width[i] = 80;
     }
+    serial_width[0] = serial_width[1] = WIDTH_UNLIMITED;
 }
 
 /* A name whose first colon follows two or more characters is a device name,
@@ -139,8 +158,10 @@ static void open_device(Parser *p, Channel *file, int device, unsigned unit,
         if (binary < 0) fail(p, "Bad file name");
         else file->stream = printer_open(p, unit);
     } else if (device == DEVICE_CONS) {
+        /* CONS: and redirected PRINT reach the console in program order. */
         file->stream = fopen("CON", "wb");
         if (!file->stream) fail(p, "Device unavailable");
+        else setvbuf(file->stream, NULL, _IONBF, 0);
     }
     if (error_message) return;
     file->device = (unsigned char)device;
@@ -181,7 +202,7 @@ static int channel_error(Channel *file)
 int file_eof(Parser *p, Channel *file)
 {
     int c;
-    if (file->serial) return ckb_serial_count(file->serial) == 0;
+    if (file->serial) return ckb_serial_eof(file->serial);
     if (file->device) {
         fail(p, device_position_error(file));
         return 1;
@@ -214,32 +235,44 @@ typedef struct {
     FILE *stream;
     CkbSerial *serial;
     unsigned *column;
-    int device, binary;
+    int device, binary, serial_mode;
     unsigned width;
 } FormatOutput;
 
-static void printer_raw(FormatOutput *output, const char *bytes, unsigned length)
+static void device_raw(FormatOutput *output, const char *bytes, unsigned length)
 {
-    if (fwrite(bytes, 1, length, output->stream) != length) fail(output->parser, "Write error");
+    const char *error = NULL;
+    if (output->serial) error = ckb_serial_write(output->serial, bytes, length);
+    else if (fwrite(bytes, 1, length, output->stream) != length) error = "Write error";
+    if (error) fail(output->parser, error);
 }
 
-/* The printer device as QBasic 1.0 drives it: CR is followed by LF, control
- * characters do not move the column (backspace moves it back), and reaching
- * the width ends the line. BIN sends CR alone and never ends a line. */
-static void printer_put(FormatOutput *output, char c)
+/* LPTn: and COMn: as QBasic 1.0 drives them: control characters do not move
+ * the column (backspace moves it back), CR returns it, and reaching the width
+ * ends the line. A printer follows CR with LF, a COM channel only with LF;
+ * BIN sends CR alone and never ends a line, and on COM counts no column.
+ * COM's ASC expands a tab to the next multiple of eight columns. */
+static void device_put(FormatOutput *output, char c)
 {
     unsigned *column = output->column;
+    int crlf = output->serial ? (output->serial_mode & (CKB_SERIAL_LF | CKB_SERIAL_BIN)) == CKB_SERIAL_LF
+                              : !output->binary;
+    if (c == '\t' && (output->serial_mode & CKB_SERIAL_ASC)) {
+        do device_put(output, ' '); while (*column % 8 && !error_message);
+        return;
+    }
     if (c == '\r') {
-        printer_raw(output, "\r\n", output->binary ? 1 : 2);
+        device_raw(output, "\r\n", crlf ? 2 : 1);
         *column = 0;
         return;
     }
-    printer_raw(output, &c, 1);
+    device_raw(output, &c, 1);
+    if (output->serial_mode & CKB_SERIAL_BIN) return;
     if (c == '\b') {
         if (*column) --*column;
     } else if ((unsigned char)c >= ' ' && ++*column >= output->width &&
                !output->binary && output->width != WIDTH_UNLIMITED) {
-        printer_raw(output, "\r\n", 2);
+        device_raw(output, "\r\n", crlf ? 2 : 1);
         *column = 0;
     }
 }
@@ -251,12 +284,12 @@ static int screen_video(void)
     return ckb_con_direct_active() || ckb_con_redirected();
 }
 
-static void screen_write(FormatOutput *output, const char *bytes, unsigned length)
+static void screen_write(FormatOutput *output, const char *bytes, unsigned length, int video)
 {
     unsigned i, start = 0;
     for (i = 0; i <= length && !error_message; ++i) {
         if (i < length && bytes[i] != '\r') continue;
-        if (screen_video()) {
+        if (video) {
             ckb_con_write(bytes + start, i - start);
             if (i < length) ckb_con_newline();
             *output->column = ckb_con_column();
@@ -274,15 +307,14 @@ static void write_format(void *context, const char *bytes, unsigned length)
     FormatOutput *output = context;
     unsigned i;
     if (error_message) return;
-    if (output->serial) {
-        const char *error = ckb_serial_write(output->serial, bytes, length);
-        if (error) fail(output->parser, error);
-        if (length && (bytes[length - 1] == '\n' || bytes[length - 1] == '\r')) *output->column = 0;
-        else *output->column += length;
-    } else if (output->device == DEVICE_LPT) {
-        for (i = 0; i < length && !error_message; ++i) printer_put(output, bytes[i]);
-    } else if (output->device == DEVICE_SCRN) screen_write(output, bytes, length);
-    else write_bytes(output->parser, output->stream, output->column, bytes, length);
+    if (output->device == DEVICE_LPT || output->serial) {
+        for (i = 0; i < length && !error_message; ++i) device_put(output, bytes[i]);
+    } else if (output->device == DEVICE_SCRN) screen_write(output, bytes, length, screen_video());
+    else if (output->stream == stdout) screen_write(output, bytes, length, ckb_con_direct_active());
+    else {
+        if (output->device == DEVICE_CONS) fflush(stdout);
+        write_bytes(output->parser, output->stream, output->column, bytes, length);
+    }
 }
 
 static void format_item(CkbFormat *format, const Value *value, FormatOutput *output)
@@ -299,21 +331,18 @@ static void print_text(FormatOutput *output, const char *text)
 
 static void print_newline(FormatOutput *output)
 {
-    if (output->device == DEVICE_LPT) {
-        printer_put(output, '\r');
-        if (output->binary) printer_raw(output, "\n", 1);
-    } else print_text(output, output->serial ? ckb_serial_newline(output->serial) :
-                              output->device == DEVICE_CONS ? "\r\n" : "\n");
+    if (output->device == DEVICE_LPT || output->serial) {
+        device_put(output, '\r');
+        if (output->binary) device_raw(output, "\n", 1);
+    } else print_text(output, output->device == DEVICE_CONS ? "\r\n" : "\n");
 }
 
 /* The line width that ends a PRINT line, or 0 where lines never end. */
 static unsigned output_width(const FormatOutput *output)
 {
-    if (output->device == DEVICE_LPT)
-        return output->width == WIDTH_UNLIMITED ? 0 : output->width;
     if (output->device == DEVICE_SCRN) return screen_video() ? ckb_con_width() : 80U;
     if (output->stream == stdout) return ckb_con_direct_active() ? ckb_con_width() : 80U;
-    return 0;
+    return output->width == WIDTH_UNLIMITED ? 0 : output->width;
 }
 
 static void format_output(FormatOutput *output, Parser *p, Channel *file)
@@ -324,7 +353,8 @@ static void format_output(FormatOutput *output, Parser *p, Channel *file)
     output->column = file ? &file->column : &screen_column;
     output->device = file ? file->device : DEVICE_FILE;
     output->binary = file && file->binary;
-    output->width = file ? file->width : 0;
+    output->serial_mode = file && file->serial ? ckb_serial_mode(file->serial) : 0;
+    output->width = file ? file->width : WIDTH_UNLIMITED;
     if (output->device == DEVICE_LPT) output->column = &printer_column[file->unit - 1];
     else if (output->device == DEVICE_SCRN && screen_video()) {
         /* The screen's own column, which redirected PRINT output does not move. */
@@ -339,9 +369,8 @@ static void print_using(Parser *p, int run, FormatOutput *output)
     Value format, item;
     CkbFormat state;
     int trailing = 0;
-    expression(p, &format, 1, 0, run);
-    if (!format.string) fail(p, "Type mismatch");
-    expect(p, ';', "Expected: ;");
+    string_expression(p, &format, run);
+    expect_token(p, ';');
     ckb_format_init(&state, ckb_string_bytes(&format), format.length);
     if (run && !error_message && end_statement(p)) {
         INIT_VALUE(&item);
@@ -359,6 +388,48 @@ static void print_using(Parser *p, int run, FormatOutput *output)
         ckb_format_finish(&state, write_format, output);
         if (!trailing && !error_message) print_newline(output);
     }
+}
+
+/* PRINT's comma moves to the next 14-column zone. A zone without all its 14
+ * columns inside the width starts the next line instead, unless the line is
+ * still empty. */
+static void print_comma(FormatOutput *output, unsigned width)
+{
+    unsigned spaces = 14 - *output->column % 14;
+    if (!width || *output->column + spaces + 14 <= width) {
+        while (spaces-- && !error_message) print_text(output, " ");
+    } else if (*output->column) print_newline(output);
+}
+
+/* An item that does not fit the rest of the line starts the next. */
+static void print_item(FormatOutput *output, unsigned width, const char __far *text, unsigned length)
+{
+    char chunk[128];
+    if (width && *output->column && *output->column + length > width) print_newline(output);
+    while (length && !error_message) {
+        unsigned n = length < sizeof(chunk) ? length : sizeof(chunk);
+        _fmemcpy(chunk, text, n);
+        write_format(output, chunk, n);
+        text += n;
+        length -= n;
+    }
+}
+
+/* Screen PRINT for compiled code, by the rules print_statement uses: an item,
+ * then a separator, ',' or '\n' for the end of the line. */
+void print_screen(Parser *p, const char __far *text, unsigned length)
+{
+    FormatOutput output;
+    format_output(&output, p, NULL);
+    print_item(&output, output_width(&output), text, length);
+}
+
+void print_screen_separator(Parser *p, int separator)
+{
+    FormatOutput output;
+    format_output(&output, p, NULL);
+    if (separator == ',') print_comma(&output, output_width(&output));
+    else print_newline(&output);
 }
 
 void print_statement(Parser *p, int run, int printer)
@@ -379,7 +450,7 @@ void print_statement(Parser *p, int run, int printer)
     }
     if (!printer && take(p, '#')) {
         Channel *file = file_number(p, run);
-        expect(p, ',', "Expected: ,");
+        expect_token(p, ',');
         if (run && !file_open(file)) fail(p, "Bad file number");
         else if (run && !text_output(file)) fail(p, "Bad file mode");
         format_output(&output, p, file);
@@ -394,37 +465,24 @@ void print_statement(Parser *p, int run, int printer)
         if (take(p, ';')) trailing = 1;
         else if (take(p, ',')) {
             trailing = 1;
-            if (run) {
-                unsigned i, spaces = 14 - *output.column % 14;
-                if (width && *output.column + spaces >= width) {
-                    print_newline(&output);
-                } else {
-                    for (i = 0; i < spaces; ++i) print_text(&output, " ");
-                }
-            }
+            if (run) print_comma(&output, width);
         } else if (take_word(p, "TAB") || word(p, "SPC")) {
             int is_tab = p->token != T_NAME || !word(p, "SPC");
             long count;
             if (!is_tab) scan(p);
-            expect(p, '(', "Expected: (");
-            count = integer_operand(p, numeric(p, run), run);
-            expect(p, ')', "Expected: )");
+            expect_token(p, '(');
+            count = integer_expression(p, run);
+            expect_token(p, ')');
             trailing = 1;
             if (run && !error_message) {
+                /* Both count modulo the line width, which is 255 where lines never end. */
+                long modulus = width ? width : WIDTH_UNLIMITED;
                 if (is_tab) {
-                    unsigned target_col;
-                    if (count < 1) count = 1;
-                    target_col = (unsigned)((count - 1) % (long)(width ? width : 80U));
-                    if (*output.column > target_col) print_newline(&output);
-                    while (*output.column < target_col && !error_message)
-                        print_text(&output, " ");
-                } else if (count > 0) {
-                    long i;
-                    if (count > 32767) count = 32767;
-                    if (output.device && width) count %= (long)width;
-                    for (i = 0; i < count && !error_message; ++i)
-                        print_text(&output, " ");
-                }
+                    long target = count < 1 ? 0 : (count - 1) % modulus;
+                    if ((long)*output.column > target) print_newline(&output);
+                    count = target - (long)*output.column;
+                } else count = count > 0 ? count % modulus : 0;
+                for (; count > 0 && !error_message; --count) print_text(&output, " ");
             }
         } else {
             trailing = 0;
@@ -442,10 +500,7 @@ void print_statement(Parser *p, int run, int printer)
                     strcat(number, " ");
                     length = (unsigned)strlen(number);
                 }
-                /* A device item that does not fit the rest of the line starts the next. */
-                if (output.device && width && *output.column && *output.column + length > width)
-                    print_newline(&output);
-                write_format(&output, text, length);
+                print_item(&output, width, text, length);
             }
             if (!end_statement(p) && p->token != ';' && p->token != ',')
                 fail(p, "Expected: PRINT separator");
@@ -462,7 +517,7 @@ void write_statement(Parser *p, int run)
     format_output(&output, p, NULL);
     if (take(p, '#')) {
         Channel *file = file_number(p, run);
-        expect(p, ',', "Expected: ,");
+        expect_token(p, ',');
         if (run && !text_output(file)) fail(p, "Bad file mode");
         format_output(&output, p, file);
     }
@@ -531,18 +586,113 @@ void seek_file(Parser *p, Channel *file, long position)
         fail(p, "Read error");
 }
 
-static FILE *open_file(const char *name, const char *mode, int sharing)
+enum { PATH_LENGTH_MAX = 129 };
+
+static int path_separator(char c)
 {
-#if defined(__WATCOMC__) || defined(_MSDOS)
-    static const int share_modes[] = {0, SH_DENYNO, SH_DENYRD, SH_DENYWR, SH_DENYRW};
-    if (sharing != SHARE_DEFAULT) {
-        _doserrno = 0;
-        return _fsopen(name, mode, share_modes[sharing]);
+    return c == '\\' || c == '/';
+}
+
+/* One name of a path, upper-cased and fitted to 8.3 as QBasic 1.0 fits it: a
+ * longer name without a dot gains one after eight characters, a longer
+ * extension is cut to three. Returns the fitted length, or -1 for a bad name;
+ * wildcards are bad only in the last name. */
+static int path_name(const char *name, unsigned length, int last, char *out)
+{
+    const char *dot = memchr(name, '.', length);
+    unsigned i, base = dot ? (unsigned)(dot - name) : length, n = 0;
+    for (i = 0; i < length; ++i) {
+        unsigned char c = (unsigned char)name[i];
+        if (c < ' ' || strchr("\"+,;<=>[]|", c) || (last && (c == '*' || c == '?')))
+            return -1;
     }
-#else
-    (void)sharing;
-#endif
-    return fopen(name, mode);
+    if (dot && (base == 0 || base > 8 || memchr(dot + 1, '.', length - base - 1))) return -1;
+    for (i = 0; i < base && i < 8; ++i) out[n++] = name[i];
+    if (dot || base > 8) {
+        const char *extension = dot ? dot + 1 : name + 8;
+        unsigned extension_length = (unsigned)(name + length - extension);
+        out[n++] = '.';
+        for (i = 0; i < extension_length && i < 3; ++i) out[n++] = extension[i];
+    }
+    for (i = 0; i < n; ++i) out[i] = (char)toupper((unsigned char)out[i]);
+    return (int)n;
+}
+
+/* The full path QBasic 1.0 opens for a disk file name: the drive, the current
+ * directory for a relative name, then each name fitted by path_name with "."
+ * dropped and ".." removing the name before it. Separators are kept as
+ * written; wild permits wildcards in the last name. Returns NULL or QBasic's
+ * error. */
+static const char *file_path(const char *name, char *path, int wild)
+{
+    union REGS registers;
+    unsigned length;
+    memset(&registers, 0, sizeof(registers));
+    if (name[0] && name[1] == ':') {
+        path[0] = (char)toupper((unsigned char)name[0]);
+        name += 2;
+    } else {
+        registers.h.ah = 0x19;
+        intdos(&registers, &registers);
+        path[0] = (char)('A' + registers.h.al);
+    }
+    path[1] = ':';
+    if (path_separator(*name)) {
+        path[2] = *name++;
+        length = 3;
+    } else {
+        path[2] = '\\';
+        registers.h.ah = 0x47;
+        registers.h.dl = (unsigned char)(path[0] - 'A' + 1);
+        registers.x.si = (unsigned)(path + 3);
+        intdos(&registers, &registers);
+        if (registers.x.cflag) return "Device unavailable";
+        length = 3 + (unsigned)strlen(path + 3);
+        if (length > 3) path[length++] = '\\';
+    }
+    while (*name) {
+        const char *end = name;
+        char fitted[13];
+        int n;
+        while (*end && !path_separator(*end)) ++end;
+        n = (int)(end - name);
+        if (n <= 2 && name[0] == '.' && name[n - 1] == '.') {
+            if (length + n > PATH_LENGTH_MAX) return "Bad file name";
+            if (n == 2) {
+                while (length > 3 && path_separator(path[length - 1])) --length;
+                if (length == 3) return "Bad file name";
+                while (!path_separator(path[length - 1])) --length;
+            }
+        } else {
+            n = path_name(name, (unsigned)n, !*end && !wild, fitted);
+            if (n < 0 || length + n + (*end != 0) > PATH_LENGTH_MAX) return "Bad file name";
+            memcpy(path + length, fitted, (unsigned)n);
+            length += (unsigned)n;
+            if (*end) path[length++] = *end;
+        }
+        name = *end ? end + 1 : end;
+    }
+    path[length] = 0;
+    return NULL;
+}
+
+/* The full path of a KILL or NAME operand, which may not name a device. */
+static const char *disk_path(const Value *name, char *path, int wild)
+{
+    unsigned unit;
+    const char *options, *text = ckb_string_bytes(name);
+    if (memchr(text, 0, name->length) || device_name(text, &unit, &options) != DEVICE_FILE)
+        return "Bad file name";
+    return file_path(text, path, wild);
+}
+
+/* Whether a disk file is open on any channel, by the full path it was opened by. */
+static int path_open(const char *path)
+{
+    unsigned i;
+    for (i = 0; i < FILE_MAX; ++i)
+        if (channels[i].path && strcmp(channels[i].path, path) == 0) return 1;
+    return 0;
 }
 
 static int sharing_error(void)
@@ -558,6 +708,54 @@ static int sharing_error(void)
     return 0;
 }
 
+/* QBasic 1.0's answer to a DOS error from opening a file in a mode. */
+static const char *open_error(int mode, unsigned error)
+{
+    if (error == 3) return "Path not found";
+    if (error == 5) {
+        union REGS registers;
+        memset(&registers, 0, sizeof(registers));
+        registers.h.ah = 0x59;
+        int86(0x21, &registers, &registers);
+        if (registers.w.ax == 5) return "Path/File access error";
+        if (registers.w.ax == 32 || registers.w.ax == 33) return "Permission denied";
+    }
+    return mode == FILE_INPUT ? "File not found" : mode == FILE_OUTPUT ? "Too many files" :
+           "Path/File access error";
+}
+
+/* Opens path as QBasic 1.0 does: INPUT reads, OUTPUT writes and APPEND both
+ * from the end; RANDOM and BINARY take their ACCESS, or without one try read
+ * and write, then write, then read. A missing file other than for INPUT is
+ * created and opened again. Returns the DOS handle, or -1 with *error set. */
+static int open_disk_file(const char *path, int mode, int access, int sharing, const char **error)
+{
+    static const unsigned char share_bits[] = {0, 0x40, 0x30, 0x20, 0x10};
+    unsigned dos_mode = mode == FILE_INPUT ? 0 : mode == FILE_OUTPUT ? 1 : mode == FILE_APPEND ? 2 :
+                        access == ACCESS_READ ? 0 : access == ACCESS_WRITE ? 1 : 2;
+    unsigned status;
+    int handle;
+    dos_mode |= share_bits[sharing];
+    status = _dos_open(path, dos_mode, &handle);
+    while (status == 5 && !access && (mode == FILE_BINARY || mode == FILE_RANDOM) && (dos_mode & 3))
+        status = _dos_open(path, --dos_mode, &handle);
+    if (status == 2 && mode != FILE_INPUT) {
+        status = _dos_creat(path, 0, &handle);
+        if (status) {
+            *error = status == 2 ? "File not found" : open_error(mode, 0);
+            return -1;
+        }
+        _dos_close(handle);
+        status = _dos_open(path, dos_mode, &handle);
+    }
+    if (status) {
+        *error = open_error(mode, status);
+        return -1;
+    }
+    if (mode == FILE_APPEND) lseek(handle, 0, SEEK_END);
+    return handle;
+}
+
 static void file_io_error(Parser *p, const char *message)
 {
     fail(p, sharing_error() ? "Permission denied" : message);
@@ -567,13 +765,13 @@ void open_statement(Parser *p, int run)
 {
     Value v;
     Channel *file;
-    int mode = FILE_RANDOM, access = ACCESS_READ | ACCESS_WRITE;
+    int mode = FILE_RANDOM, access = 0;
     long width = 128;
-    int sharing = SHARE_DEFAULT, share_error, device;
+    int sharing = SHARE_DEFAULT, device, handle;
     unsigned unit;
-    const char *options;
-    expression(p, &v, 1, 0, run);
-    if (!v.string) fail(p, "Type mismatch");
+    const char *options, *error;
+    char path[PATH_LENGTH_MAX + 1];
+    string_expression(p, &v, run);
     if (take_word(p, "FOR")) {
         if (take_word(p, "INPUT")) mode = FILE_INPUT;
         else if (take_word(p, "OUTPUT")) mode = FILE_OUTPUT;
@@ -597,34 +795,46 @@ void open_statement(Parser *p, int run)
     }
     expect_word(p, "AS", "Expected: AS");
     file = file_number(p, run);
-    if (mode == FILE_RANDOM && take_word(p, "LEN")) {
-        expect(p, '=', "Expected: =");
-        width = integer_operand(p, numeric(p, run), run);
+    /* LEN is an INTEGER in any mode; -1 asks for the default of 128. */
+    if (take_word(p, "LEN")) {
+        expect_token(p, '=');
+        width = integer_expression(p, run);
+        if (width < -32768L || width > 32767L) fail(p, "Overflow");
+        else if (width == -1) width = 128;
     }
     if (run && !error_message) {
         if (file_open(file)) fail(p, "File already open");
+        else if (file == &spare_channel) fail(p, "Too many files");
         else if (memchr(ckb_string_bytes(&v), 0, v.length)) fail(p, "Bad file name");
         else if ((device = device_name(ckb_string_bytes(&v), &unit, &options)) == DEVICE_BAD)
             fail(p, "Bad file name");
+        else if (device == DEVICE_FILE && !v.length) fail(p, "Bad file number");
+        else if (device == DEVICE_FILE && (error = file_path(ckb_string_bytes(&v), path, 0)) != NULL)
+            fail(p, error);
+        else if (width < 1) fail(p, "Illegal function call");
         else if (device != DEVICE_FILE && device != DEVICE_COM)
             open_device(p, file, device, unit, options, mode);
         else if (device == DEVICE_COM) {
-            const char *error;
             if (mode == FILE_BINARY) error = "Bad file mode";
-            else if (mode == FILE_APPEND || access != (ACCESS_READ | ACCESS_WRITE))
+            else if (mode == FILE_APPEND || (access && access != (ACCESS_READ | ACCESS_WRITE)))
                 error = "Device unavailable";
             else error = ckb_serial_open(ckb_string_bytes(&v), &file->serial);
             if (error) fail(p, error);
             else {
                 file->mode = mode;
                 file->access = mode == FILE_INPUT ? ACCESS_READ :
-                    mode == FILE_OUTPUT || mode == FILE_APPEND ? ACCESS_WRITE : access;
+                    mode == FILE_OUTPUT ? ACCESS_WRITE : ACCESS_READ | ACCESS_WRITE;
                 file->column = 0;
+                file->width = serial_width[unit - 1];
+                file->record_length = mode == FILE_RANDOM ? (unsigned)width : 0;
             }
         }
-        else if (mode == FILE_RANDOM && (width < 1 || width > 32767))
-            fail(p, "Illegal function call");
         else {
+            /* A file open on any channel cannot be opened again to write. */
+            if ((mode == FILE_OUTPUT || mode == FILE_APPEND) && path_open(path)) {
+                fail(p, "File already open");
+                return;
+            }
             if (mode == FILE_RANDOM) {
                 file->record = calloc(1, (unsigned)width);
                 if (!file->record) {
@@ -633,24 +843,33 @@ void open_statement(Parser *p, int run)
                 }
                 file->record_length = (unsigned)width;
             }
-            if (mode == FILE_BINARY || mode == FILE_RANDOM) {
-                file->stream = open_file(ckb_string_bytes(&v), access & ACCESS_WRITE ? "r+b" : "rb", sharing);
-                if (!file->stream && errno == ENOENT && (access & ACCESS_WRITE))
-                    file->stream = open_file(ckb_string_bytes(&v), "w+b", sharing);
-            } else file->stream = open_file(ckb_string_bytes(&v), mode == FILE_INPUT ? "rb" :
-                                                mode == FILE_APPEND ? "a" : "w", sharing);
+            /* Not strdup: that would link the runtime's larger DOS module. */
+            file->path = malloc(strlen(path) + 1);
+            if (file->path) strcpy(file->path, path);
+            else {
+                release_channel(file);
+                fail(p, "Out of memory");
+                return;
+            }
+            handle = open_disk_file(path, mode, access, sharing, &error);
+            if (!access) access = ACCESS_READ | ACCESS_WRITE;
+            if (handle >= 0) {
+                file->stream = fdopen(handle, mode == FILE_INPUT ? "rb" : mode == FILE_OUTPUT ? "w" :
+                                              mode == FILE_APPEND ? "a" :
+                                              access & ACCESS_WRITE ? "r+b" : "rb");
+                if (!file->stream) {
+                    close(handle);
+                    error = "Too many files";
+                }
+            }
             if (!file->stream) {
-                free(file->record);
-                file->record = NULL;
-                if (errno == EMFILE) fail(p, "Too many files");
-                else if (sharing != SHARE_DEFAULT && (share_error = sharing_error()) != 0)
-                    fail(p, share_error == 75 ? "Path/File access error" : "Permission denied");
-                else fail(p, mode == FILE_INPUT || !(access & ACCESS_WRITE) ?
-                             "File not found" : "Cannot open output file");
+                release_channel(file);
+                fail(p, error);
                 return;
             }
             if (sharing != SHARE_DEFAULT) setvbuf(file->stream, NULL, _IONBF, 0);
             file->column = 0;
+            file->width = WIDTH_UNLIMITED;
             file->mode = mode;
             file->access = access;
         }
@@ -701,7 +920,7 @@ void file_transfer(Parser *p, int run, int writing)
     if (take(p, ',')) {
         if (p->token != ',' && !end_statement(p)) {
             positioned = 1;
-            position = integer_operand(p, numeric(p, run), run);
+            position = integer_expression(p, run);
         }
         if (take(p, ',')) {
             operand = 1;
@@ -815,28 +1034,40 @@ void file_transfer(Parser *p, int run, int writing)
     }
 }
 
+/* LOCK and UNLOCK as QBasic 1.0 checks them: a RANDOM or BINARY channel
+ * other than SCRN: validates its record range (a printer counts records of
+ * one byte) and a device then refuses, while a sequential file ignores the
+ * range and locks the whole file. */
 void file_lock_statement(Parser *p, int run, int unlocking)
 {
     Channel *file = file_number(p, run);
-    long first = 1, last = 0;
-    unsigned long start, count, width;
+    long first = 1, last = 1;
+    unsigned long start = 0, count = 0xffffffffUL, width;
     int range = take(p, ',');
     if (range) {
-        first = last = integer_operand(p, numeric(p, run), run);
-        if (take_word(p, "TO")) last = integer_operand(p, numeric(p, run), run);
+        if (!word(p, "TO")) first = last = integer_expression(p, run);
+        if (take_word(p, "TO")) last = integer_expression(p, run);
     }
     if (!run || error_message) return;
-    if (!file->stream || (range && file->mode != FILE_BINARY && file->mode != FILE_RANDOM)) {
-        fail(p, "Bad file mode");
+    if (!file_open(file)) {
+        fail(p, "Bad file number");
         return;
     }
-    width = file->mode == FILE_RANDOM ? file->record_length : 1;
-    if (first < 1 || (range && (last < first || (unsigned long)last > 0xffffffffUL / width))) {
-        fail(p, "Bad record number");
+    if (range && (file->mode == FILE_BINARY || file->mode == FILE_RANDOM) && file->device != DEVICE_SCRN) {
+        width = file->mode == FILE_RANDOM && file->device != DEVICE_LPT ? file->record_length : 1;
+        if (first < 1 || last < 1 || last < first - 1 ||
+            (unsigned long)(first - 1) > 0xffffffffUL / width ||
+            (unsigned long)(last - first + 1) > 0xffffffffUL / width) {
+            fail(p, "Bad record number");
+            return;
+        }
+        start = (unsigned long)(first - 1) * width;
+        count = (unsigned long)(last - first + 1) * width;
+    }
+    if (!file->stream || file->device) {
+        fail(p, "Permission denied");
         return;
     }
-    start = (unsigned long)(first - 1) * width;
-    count = range ? (unsigned long)(last - first + 1) * width : 0xffffffffUL;
 #if defined(__WATCOMC__) || defined(_MSDOS)
     if (fflush(file->stream) != 0) {
         file_io_error(p, "Write error");
@@ -863,8 +1094,8 @@ void field_statement(Parser *p, int run)
         long width;
         Reference ref;
         FieldBinding *binding;
-        expect(p, ',', "Expected: ,");
-        width = integer_operand(p, numeric(p, run), run);
+        expect_token(p, ',');
+        width = integer_expression(p, run);
         expect_word(p, "AS", "Expected: AS");
         ref = lvalue(p, run);
         if (error_message || !ref.target) return;
@@ -910,8 +1141,14 @@ static void release_file_record(Channel *file)
 const char *release_channel(Channel *file)
 {
     const char *error = NULL;
+    unsigned written;
     if (file->serial) error = ckb_serial_close(file->serial);
+    /* QBasic 1.0 cuts an OUTPUT file to what was written only when it closes. */
+    if (file->stream && file->mode == FILE_OUTPUT && !file->device && fflush(file->stream) == 0)
+        _dos_write(fileno(file->stream), "", 0, &written);
     if (file->stream && fclose(file->stream) != 0) error = "Write error";
+    free(file->path);
+    file->path = NULL;
     file->serial = NULL;
     file->stream = NULL;
     file->device = DEVICE_FILE;
@@ -925,18 +1162,42 @@ void close_file(Parser *p, Channel *file)
     if (error) fail(p, error);
 }
 
+/* NAME as QBasic 1.0: both names fitted, neither open, then DOS's error. */
 void rename_statement(Parser *p, int run)
 {
     Value from, to;
+    char old_path[PATH_LENGTH_MAX + 1], new_path[PATH_LENGTH_MAX + 1];
+    const char *error;
     expression(p, &from, 1, 0, run);
     expect_word(p, "AS", "Expected: AS");
     expression(p, &to, 1, 0, run);
     if (!from.string || !to.string) fail(p, "Type mismatch");
-    if (run && !error_message) {
-        if (memchr(ckb_string_bytes(&from), 0, from.length) || memchr(ckb_string_bytes(&to), 0, to.length))
-            fail(p, "Bad file name");
-        else if (rename(ckb_string_bytes(&from), ckb_string_bytes(&to)) != 0) fail(p, "File not found");
+    if (!run || error_message) return;
+    if ((error = disk_path(&from, old_path, 0)) == NULL && (error = disk_path(&to, new_path, 0)) == NULL) {
+        if (path_open(old_path) || path_open(new_path)) error = "File already open";
+        else if (rename(old_path, new_path) != 0)
+            error = _doserrno == 2 ? "File not found" : _doserrno == 3 ? "Path not found" :
+                    _doserrno == 5 ? "File already exists" : "Illegal function call";
     }
+    if (error) fail(p, error);
+}
+
+/* KILL as QBasic 1.0: each file matching the fitted name is deleted in turn,
+ * stopping at one that is open on any channel. */
+static void kill_files(Parser *p, const Value *name)
+{
+    char path[PATH_LENGTH_MAX + 13], *base;
+    struct find_t found;
+    const char *error = disk_path(name, path, 1);
+    if (!error && _dos_findfirst(path, 0, &found)) error = "File not found";
+    for (base = path + strlen(path); !error && !path_separator(base[-1]); --base) {}
+    while (!error) {
+        strcpy(base, found.name);
+        if (path_open(path)) error = "File already open";
+        else if (unlink(path) != 0) error = errno == ENOENT ? "File not found" : "Path/File access error";
+        else if (_dos_findnext(&found)) return;
+    }
+    fail(p, error);
 }
 
 
@@ -945,9 +1206,12 @@ void path_statement(Parser *p, int run, int operation)
     Value path;
     const char *name;
     int result;
-    expression(p, &path, 1, 0, run);
-    if (!path.string) fail(p, "Type mismatch");
+    string_expression(p, &path, run);
     if (!run || error_message) return;
+    if (operation == DELETE_FILE) {
+        kill_files(p, &path);
+        return;
+    }
     name = ckb_string_bytes(&path);
     if (!path.length || memchr(name, 0, path.length)) {
         fail(p, "Bad file name");
@@ -962,11 +1226,10 @@ void path_statement(Parser *p, int run, int operation)
 #endif
         break;
     case CHANGE_DIRECTORY: result = chdir(name); break;
-    case REMOVE_DIRECTORY: result = rmdir(name); break;
-    default: result = unlink(name); break;
+    default: result = rmdir(name); break;
     }
     if (result == 0) return;
-    if (errno == ENOENT) fail(p, operation == DELETE_FILE ? "File not found" : "Path not found");
+    if (errno == ENOENT) fail(p, "Path not found");
     else fail(p, "Path/File access error");
 }
 
@@ -975,8 +1238,7 @@ void environment_statement(Parser *p, int run)
     Value assignment;
     const char *text;
     int result;
-    expression(p, &assignment, 1, 0, run);
-    if (!assignment.string) fail(p, "Type mismatch");
+    string_expression(p, &assignment, run);
     if (!run || error_message) return;
     text = ckb_string_bytes(&assignment);
     if (memchr(text, 0, assignment.length)) {
@@ -993,8 +1255,7 @@ void shell_statement(Parser *p, int run)
     const char *text;
     INIT_VALUE(&command);
     command.string = 1;
-    if (!end_statement(p)) expression(p, &command, 1, 0, run);
-    if (!command.string) fail(p, "Type mismatch");
+    if (!end_statement(p)) string_expression(p, &command, run);
     if (!run || error_message) return;
     text = ckb_string_bytes(&command);
     if (command.length > 122 || memchr(text, 0, command.length) ||
@@ -1058,7 +1319,7 @@ void line_input_statement(Parser *p, int run)
     unsigned n = 0;
     int c;
     Reference ref;
-    expect(p, ',', "Expected: ,");
+    expect_token(p, ',');
     ref = lvalue(p, run);
     if (ref.target && ref.kind != '$') fail(p, "Type mismatch");
     if (!run || error_message || device_unreadable(p, file)) return;
@@ -1137,7 +1398,7 @@ static void input_file_field(Parser *p, Channel *file, Reference ref)
 void input_file_statement(Parser *p, int run)
 {
     Channel *file = file_number(p, run);
-    expect(p, ',', "Expected: ,");
+    expect_token(p, ',');
     if (run && !error_message && !device_unreadable(p, file) &&
         ((!file->stream && file->device != DEVICE_KYBD) || file->mode != FILE_INPUT))
         fail(p, "Input past end of file");
@@ -1262,9 +1523,9 @@ void environment_function(Parser *p, Value *value, unsigned depth, int run)
     long index = 0;
     int length;
     INIT_VALUE(&arg);
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     expression(p, &arg, 1, depth + 1, run);
-    expect(p, ')', "Expected: )");
+    expect_token(p, ')');
     value->kind = '$';
     value->string = 1;
     if (record_size(arg.kind)) fail(p, "Type mismatch");
@@ -1315,7 +1576,7 @@ int builtin(Parser *p, Value *v, unsigned depth, int run, int id, int length)
         }
     }
     scan(p);
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     if (p->token != ')') do {
         if (n == 3) {
             fail(p, "Too many arguments");
@@ -1325,7 +1586,7 @@ int builtin(Parser *p, Value *v, unsigned depth, int run, int id, int length)
         }
         expression(p, &args[n++], 1, depth + 1, run);
     } while (!error_message && take(p, ','));
-    expect(p, ')', "Expected: )");
+    expect_token(p, ')');
     if (!error_message) {
         if (length && n == 1 && record_size(args[0].kind)) {
             v->number = record_size(args[0].kind);
@@ -1361,12 +1622,12 @@ void input_string(Parser *p, Value *v, unsigned depth, int run)
     Channel *file;
     long count;
     char *bytes;
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     expression(p, &length, 1, depth + 1, run);
     if (length.string || record_size(length.kind)) fail(p, "Type mismatch");
-    expect(p, ',', "Expected: ,");
+    expect_token(p, ',');
     file = file_number(p, run);
-    expect(p, ')', "Expected: )");
+    expect_token(p, ')');
     v->string = 1;
     if (!run || error_message) return;
     count = integer_operand(p, length.number, run);
@@ -1404,7 +1665,7 @@ void swap_statement(Parser *p, int run)
     Value a, b;
     unsigned size;
     char __far *x, *y;
-    if (!expect(p, ',', "Expected: ,")) return;
+    if (!expect_token(p, ',')) return;
     right = lvalue(p, run);
     if (error_message || !left.target || !right.target) return;
     if (left.kind != right.kind) {
@@ -1444,7 +1705,7 @@ void justify_assign(Parser *p, int run, int right)
     Value value, replacement;
     unsigned width, count, offset;
     char *field, *destination;
-    expect(p, '=', "Expected: =");
+    expect_token(p, '=');
     expression(p, &replacement, 1, 0, run);
     if (!ref.target || error_message) return;
     if (!right && record_size(ref.kind) && record_size(replacement.kind)) {
@@ -1488,13 +1749,13 @@ void mid_assign(Parser *p, int run)
     long from, requested = STRING_MAX;
     Value value, replacement;
     char *field;
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     ref = lvalue(p, run);
-    expect(p, ',', "Expected: ,");
-    from = integer_operand(p, numeric(p, run), run);
-    if (take(p, ',')) requested = integer_operand(p, numeric(p, run), run);
-    expect(p, ')', "Expected: )");
-    expect(p, '=', "Expected: =");
+    expect_token(p, ',');
+    from = integer_expression(p, run);
+    if (take(p, ',')) requested = integer_expression(p, run);
+    expect_token(p, ')');
+    expect_token(p, '=');
     expression(p, &replacement, 1, 0, run);
     if (!ref.target) return;
     if (ref.kind != '$' || !replacement.string) fail(p, "Type mismatch");
@@ -1526,17 +1787,17 @@ int parse_gfx_coord(Parser *p, int run, int *x_out, int *y_out)
 {
     int step = take_word(p, "STEP");
     double wx, wy;
-    if (!expect(p, '(', "Expected: (")) return 0;
+    if (!expect_token(p, '(')) return 0;
     if (ckb_window_active()) {
         wx = numeric(p, run);
-        if (!expect(p, ',', "Expected: ,")) return 0;
+        if (!expect_token(p, ',')) return 0;
         wy = numeric(p, run);
     } else {
-        wx = (double)integer_operand(p, numeric(p, run), run);
-        if (!expect(p, ',', "Expected: ,")) return 0;
-        wy = (double)integer_operand(p, numeric(p, run), run);
+        wx = (double)integer_expression(p, run);
+        if (!expect_token(p, ',')) return 0;
+        wy = (double)integer_expression(p, run);
     }
-    if (!expect(p, ')', "Expected: )")) return 0;
+    if (!expect_token(p, ')')) return 0;
     if (run && !error_message) {
         ckb_gfx_map_coord(wx, wy, step, x_out, y_out);
     } else {
@@ -1578,11 +1839,11 @@ void gfx_line_statement(Parser *p, int run)
         has_first = 1;
         if (!parse_gfx_coord(p, run, &x1, &y1)) return;
     }
-    if (!expect(p, '-', "Expected: -")) return;
+    if (!expect_token(p, '-')) return;
     if (!parse_gfx_coord(p, run, &x2, &y2)) return;
     if (take(p, ',')) {
         if (p->token != ',' && !end_statement(p))
-            color = (int)integer_operand(p, numeric(p, run), run);
+            color = (int)integer_expression(p, run);
         if (take(p, ',')) {
             if (take_word(p, "BF")) box = 2;
             else if (take_word(p, "B")) box = 1;
@@ -1600,11 +1861,11 @@ void gfx_circle_statement(Parser *p, int run)
     int x = 0, y = 0, color = -1, hs = 0, he = 0, ha = 0;
     double radius, sa = 0.0, ea = 0.0, asp = 1.0;
     if (!parse_gfx_coord(p, run, &x, &y)) return;
-    if (!expect(p, ',', "Expected: ,")) return;
+    if (!expect_token(p, ',')) return;
     radius = numeric(p, run);
     if (take(p, ',')) {
         if (p->token != ',' && !end_statement(p))
-            color = (int)integer_operand(p, numeric(p, run), run);
+            color = (int)integer_expression(p, run);
         if (take(p, ',')) {
             if (p->token != ',' && !end_statement(p)) { hs = 1; sa = numeric(p, run); }
             if (take(p, ',')) {
@@ -1625,10 +1886,10 @@ void gfx_paint_statement(Parser *p, int run)
     if (!parse_gfx_coord(p, run, &x, &y)) return;
     if (take(p, ',')) {
         if (p->token != ',' && !end_statement(p))
-            fill_c = (int)integer_operand(p, numeric(p, run), run);
+            fill_c = (int)integer_expression(p, run);
         if (take(p, ',')) {
             if (p->token != ',' && !end_statement(p))
-                border_c = (int)integer_operand(p, numeric(p, run), run);
+                border_c = (int)integer_expression(p, run);
             if (take(p, ',') && !end_statement(p)) {
                 Value tile;
                 expression(p, &tile, 1, 0, run);
@@ -1647,9 +1908,9 @@ void gfx_get_statement(Parser *p, int run)
     unsigned cap = 0;
     unsigned char __far *buf;
     if (!parse_gfx_coord(p, run, &x1, &y1)) return;
-    if (!expect(p, '-', "Expected: -")) return;
+    if (!expect_token(p, '-')) return;
     if (!parse_gfx_coord(p, run, &x2, &y2)) return;
-    if (!expect(p, ',', "Expected: ,")) return;
+    if (!expect_token(p, ',')) return;
     buf = resolve_sprite_buffer(p, run, &cap);
     if (run && !error_message && buf) {
         const char *err = ckb_gfx_get(x1, y1, x2, y2, buf, cap);
@@ -1663,7 +1924,7 @@ void gfx_put_statement(Parser *p, int run)
     unsigned cap = 0;
     unsigned char __far *buf;
     if (!parse_gfx_coord(p, run, &x, &y)) return;
-    if (!expect(p, ',', "Expected: ,")) return;
+    if (!expect_token(p, ',')) return;
     buf = resolve_sprite_buffer(p, run, &cap);
     if (take(p, ',')) {
         if (take_word(p, "PSET")) action = CKB_PUT_PSET;
@@ -1697,12 +1958,12 @@ void array_bound(Parser *p, Value *value, int run)
     char name[BASIC_NAME_MAX + 1], kind;
     int unsuffixed;
     if (!upper) scan(p);
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     unsuffixed = unsuffixed_name(p);
     if (!identifier(p, name, &kind)) return;
     id = named_variable(p, name, kind, 1, 0, unsuffixed, 0);
-    if (take(p, ',')) dimension = integer_operand(p, numeric(p, run), run);
-    expect(p, ')', "Expected: )");
+    if (take(p, ',')) dimension = integer_expression(p, run);
+    expect_token(p, ')');
     value->kind = '&';
     if (run && id >= 0 && !error_message) {
         Variable *v = array_storage(id);
@@ -2119,7 +2380,7 @@ void carry_fields(int restore)
 void cls_statement(Parser *p, int run)
 {
     int mode = -1;
-    if (!end_statement(p)) mode = (int)integer_operand(p, numeric(p, run), run);
+    if (!end_statement(p)) mode = (int)integer_expression(p, run);
     if (run && !error_message) {
         ckb_cls_mode(mode);
         screen_column = 0;
@@ -2129,10 +2390,10 @@ void cls_statement(Parser *p, int run)
 void color_statement(Parser *p, int run)
 {
     int fg = -1, bg = -1;
-    if (!end_statement(p) && p->token != ',') fg = (int)integer_operand(p, numeric(p, run), run);
+    if (!end_statement(p) && p->token != ',') fg = (int)integer_expression(p, run);
     if (take(p, ',')) {
         if (p->token != ',' && !end_statement(p))
-            bg = (int)integer_operand(p, numeric(p, run), run);
+            bg = (int)integer_expression(p, run);
         if (take(p, ',') && !end_statement(p)) (void)numeric(p, run);
     }
     if (run && !error_message) ckb_color(fg, bg);
@@ -2341,9 +2602,9 @@ static int resolve_lvalue_far_addr(Parser *p, int run, unsigned *seg_out,
 void varseg_function(Parser *p, Value *v, int run)
 {
     unsigned seg = 0, off = 0;
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     resolve_lvalue_far_addr(p, run, &seg, &off, NULL);
-    expect(p, ')', "Expected: )");
+    expect_token(p, ')');
     v->kind = '%';
     if (run && !error_message) v->number = (double)(short)seg;
 }
@@ -2351,9 +2612,9 @@ void varseg_function(Parser *p, Value *v, int run)
 void varptr_function(Parser *p, Value *v, int run)
 {
     unsigned seg = 0, off = 0;
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     resolve_lvalue_far_addr(p, run, &seg, &off, NULL);
-    expect(p, ')', "Expected: )");
+    expect_token(p, ')');
     v->kind = '%';
     if (run && !error_message) v->number = (double)(short)off;
 }
@@ -2363,9 +2624,9 @@ void varptr_str_function(Parser *p, Value *v, int run)
     Reference ref;
     unsigned char tag = 4U;
     unsigned code = 0U;
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     ref = lvalue(p, run);
-    expect(p, ')', "Expected: )");
+    expect_token(p, ')');
     v->kind = '$';
     v->string = 1;
     if (!run || error_message || !ref.target) {
@@ -2393,13 +2654,13 @@ void varptr_str_function(Parser *p, Value *v, int run)
 void sadd_function(Parser *p, Value *v, int run, unsigned depth)
 {
     Parser save_p;
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     save_p = *p;
     v->kind = '%';
     if (p->token == T_NAME) {
         Reference ref = lvalue(p, run);
         if (!error_message && p->token == ')' && ref.target && ref.kind == '$' && !ref.target->array) {
-            expect(p, ')', "Expected: )");
+            expect_token(p, ')');
             if (run) {
                 VarShadow *s = bind_scalar_shadow(ref.target);
                 v->number = (double)(short)s->str_desc[1];
@@ -2412,7 +2673,7 @@ void sadd_function(Parser *p, Value *v, int run, unsigned depth)
     {
         Value sv;
         expression(p, &sv, 1, depth + 1U, run);
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
         if (!error_message && !sv.string) fail(p, "Type mismatch");
         else if (run && !error_message) {
             VarShadow *s = &var_shadows[var_shadow_next++ % VAR_SHADOW_MAX];
@@ -2432,15 +2693,15 @@ void screen_statement(Parser *p, int run)
 {
     int mode = -1, cs = -1, ap = -1, vp = -1;
     if (p->token != ',' && !end_statement(p))
-        mode = (int)integer_operand(p, numeric(p, run), run);
+        mode = (int)integer_expression(p, run);
     if (take(p, ',')) {
         if (p->token != ',' && !end_statement(p))
-            cs = (int)integer_operand(p, numeric(p, run), run);
+            cs = (int)integer_expression(p, run);
         if (take(p, ',')) {
             if (p->token != ',' && !end_statement(p))
-                ap = (int)integer_operand(p, numeric(p, run), run);
+                ap = (int)integer_expression(p, run);
             if (take(p, ',') && !end_statement(p))
-                vp = (int)integer_operand(p, numeric(p, run), run);
+                vp = (int)integer_expression(p, run);
         }
     }
     if (mode == -1 && cs == -1 && ap == -1 && vp == -1) {
@@ -2456,9 +2717,9 @@ void screen_statement(Parser *p, int run)
 
 void pcopy_statement(Parser *p, int run)
 {
-    int src = (int)integer_operand(p, numeric(p, run), run), dst;
-    expect(p, ',', "Expected: ,");
-    dst = (int)integer_operand(p, numeric(p, run), run);
+    int src = (int)integer_expression(p, run), dst;
+    expect_token(p, ',');
+    dst = (int)integer_expression(p, run);
     if (run && !error_message) {
         const char *err = ckb_pcopy(src, dst);
         if (err) fail(p, err);
@@ -2473,9 +2734,9 @@ static void screen_width(Parser *p, int cols, int rows)
 }
 
 /* WIDTH LPRINT n, WIDTH "device", n and WIDTH #file, n, with QBasic 1.0's
- * answers: a printer keeps the width for LPRINT and later OPENs, an open
- * printer channel keeps its own, and CONS:, COMn: and disk files accept a
- * width without using it. */
+ * answers: a printer or COM port keeps the width for later OPENs (a printer
+ * for LPRINT too), an open printer, COM or disk file channel keeps its own,
+ * and CONS: accepts a width without using it. */
 static void device_width(Parser *p, Channel *file, const char *name, long width)
 {
     unsigned unit = 0;
@@ -2486,8 +2747,9 @@ static void device_width(Parser *p, Channel *file, const char *name, long width)
         fail(p, "Illegal function call");
     } else if (file) {
         if (!file_open(file)) fail(p, "Bad file number");
-        else if (device == DEVICE_LPT) file->width = (unsigned char)width;
+        else if (device == DEVICE_LPT || device == DEVICE_FILE) file->width = (unsigned char)width;
     } else if (device == DEVICE_LPT) printer_width[unit - 1] = (unsigned char)width;
+    else if (device == DEVICE_COM) serial_width[unit - 1] = (unsigned char)width;
     else if (device == DEVICE_SCRN) screen_width(p, (int)width, -1);
 }
 
@@ -2500,33 +2762,33 @@ void width_statement(Parser *p, int run)
     if (take_word(p, "LPRINT")) device = "LPT1:";
     else if (p->token == '#') {
         file = file_number(p, run);
-        expect(p, ',', "Expected: ,");
+        expect_token(p, ',');
     } else if (p->token != ',' && !end_statement(p)) {
         expression(p, &first, 1, 0, run);
         if (record_size(first.kind)) fail(p, "Type mismatch");
         else if (!first.string) cols = (int)integer_operand(p, first.number, run);
         else {
             device = ckb_string_bytes(&first);
-            expect(p, ',', "Expected: ,");
+            expect_token(p, ',');
         }
     }
     if (file || device) {
-        long width = integer_operand(p, numeric(p, run), run);
+        long width = integer_expression(p, run);
         if (run && !error_message) device_width(p, file, device, width);
         return;
     }
     if (take(p, ',') && !end_statement(p))
-        rows = (int)integer_operand(p, numeric(p, run), run);
+        rows = (int)integer_expression(p, run);
     if (run && !error_message) screen_width(p, cols, rows);
 }
 
 void palette_statement(Parser *p, int run)
 {
     if (!end_statement(p)) {
-        int attr = (int)integer_operand(p, numeric(p, run), run);
+        int attr = (int)integer_expression(p, run);
         long color;
-        expect(p, ',', "Expected: ,");
-        color = integer_operand(p, numeric(p, run), run);
+        expect_token(p, ',');
+        color = integer_expression(p, run);
         if (run && !error_message) {
             const char *err = ckb_palette(attr, color);
             if (err) fail(p, err);
@@ -2538,13 +2800,13 @@ void locate_statement(Parser *p, int run)
 {
     int row = -1, col = -1, cursor = -1, extra;
     if (p->token != ',' && !end_statement(p))
-        row = (int)integer_operand(p, numeric(p, run), run);
+        row = (int)integer_expression(p, run);
     if (take(p, ',')) {
         if (p->token != ',' && !end_statement(p))
-            col = (int)integer_operand(p, numeric(p, run), run);
+            col = (int)integer_expression(p, run);
         if (take(p, ',')) {
             if (p->token != ',' && !end_statement(p))
-                cursor = (int)integer_operand(p, numeric(p, run), run);
+                cursor = (int)integer_expression(p, run);
             for (extra = 0; extra < 2 && take(p, ','); ++extra)
                 if (p->token != ',' && !end_statement(p)) (void)numeric(p, run);
         }
@@ -2561,9 +2823,9 @@ void view_statement(Parser *p, int run)
     if (take_word(p, "PRINT")) {
         int top = -1, bottom = -1;
         if (!end_statement(p)) {
-            top = (int)integer_operand(p, numeric(p, run), run);
+            top = (int)integer_expression(p, run);
             expect_word(p, "TO", "Expected: TO");
-            bottom = (int)integer_operand(p, numeric(p, run), run);
+            bottom = (int)integer_expression(p, run);
         }
         if (run && !error_message) {
             const char *err = ckb_view_print(top, bottom);
@@ -2578,21 +2840,21 @@ void view_statement(Parser *p, int run)
     } else {
         int is_scr = take_word(p, "SCREEN");
         int x1 = 0, y1 = 0, x2 = 0, y2 = 0, fc = -1, bc = -1;
-        if (!expect(p, '(', "Expected: (")) return;
-        x1 = (int)integer_operand(p, numeric(p, run), run);
-        if (!expect(p, ',', "Expected: ,")) return;
-        y1 = (int)integer_operand(p, numeric(p, run), run);
-        if (!expect(p, ')', "Expected: )") || !expect(p, '-', "Expected: -") ||
-            !expect(p, '(', "Expected: (")) return;
-        x2 = (int)integer_operand(p, numeric(p, run), run);
-        if (!expect(p, ',', "Expected: ,")) return;
-        y2 = (int)integer_operand(p, numeric(p, run), run);
-        if (!expect(p, ')', "Expected: )")) return;
+        if (!expect_token(p, '(')) return;
+        x1 = (int)integer_expression(p, run);
+        if (!expect_token(p, ',')) return;
+        y1 = (int)integer_expression(p, run);
+        if (!expect_token(p, ')') || !expect_token(p, '-') ||
+            !expect_token(p, '(')) return;
+        x2 = (int)integer_expression(p, run);
+        if (!expect_token(p, ',')) return;
+        y2 = (int)integer_expression(p, run);
+        if (!expect_token(p, ')')) return;
         if (take(p, ',')) {
             if (p->token != ',' && !end_statement(p))
-                fc = (int)integer_operand(p, numeric(p, run), run);
+                fc = (int)integer_expression(p, run);
             if (take(p, ',') && !end_statement(p))
-                bc = (int)integer_operand(p, numeric(p, run), run);
+                bc = (int)integer_expression(p, run);
         }
         if (run && !error_message) {
             const char *err = ckb_view_gfx(0, is_scr, x1, y1, x2, y2, fc, bc);
@@ -2611,16 +2873,16 @@ void window_statement(Parser *p, int run)
     } else {
         int is_scr = take_word(p, "SCREEN");
         double x1, y1, x2, y2;
-        if (!expect(p, '(', "Expected: (")) return;
+        if (!expect_token(p, '(')) return;
         x1 = numeric(p, run);
-        if (!expect(p, ',', "Expected: ,")) return;
+        if (!expect_token(p, ',')) return;
         y1 = numeric(p, run);
-        if (!expect(p, ')', "Expected: )") || !expect(p, '-', "Expected: -") ||
-            !expect(p, '(', "Expected: (")) return;
+        if (!expect_token(p, ')') || !expect_token(p, '-') ||
+            !expect_token(p, '(')) return;
         x2 = numeric(p, run);
-        if (!expect(p, ',', "Expected: ,")) return;
+        if (!expect_token(p, ',')) return;
         y2 = numeric(p, run);
-        if (!expect(p, ')', "Expected: )")) return;
+        if (!expect_token(p, ')')) return;
         if (run && !error_message) {
             const char *err = ckb_window(0, is_scr, x1, y1, x2, y2);
             if (err) fail(p, err);
@@ -2631,9 +2893,7 @@ void window_statement(Parser *p, int run)
 void draw_statement(Parser *p, int run)
 {
     Value mml;
-    expression(p, &mml, 1, 0, run);
-    if (!mml.string) fail(p, "Type mismatch");
-    else if (run && !error_message) {
+    if (string_expression(p, &mml, run) && run && !error_message) {
         const char *err = ckb_draw(ckb_string_bytes(&mml), mml.length, resolve_varptr_str);
         if (err) fail(p, err);
     }
@@ -2644,8 +2904,8 @@ void poke_statement(Parser *p, int run, unsigned seg)
     unsigned addr = 0;
     long val;
     if (!parse_u16_addr(p, run, &addr)) return;
-    expect(p, ',', "Expected: ,");
-    val = integer_operand(p, numeric(p, run), run);
+    expect_token(p, ',');
+    val = integer_expression(p, run);
     if (run && !error_message) {
         if (val < 0 || val > 255L)
             fail(p, "Illegal function call");
@@ -2665,8 +2925,8 @@ void out_statement(Parser *p, int run)
     unsigned port = 0;
     long val;
     if (!parse_u16_addr(p, run, &port)) return;
-    expect(p, ',', "Expected: ,");
-    val = integer_operand(p, numeric(p, run), run);
+    expect_token(p, ',');
+    val = integer_expression(p, run);
     if (run && !error_message) {
         if (val < -128L || val > 255L) fail(p, "Illegal function call");
 #if defined(__WATCOMC__) || defined(_MSDOS)
@@ -2680,10 +2940,10 @@ void wait_statement(Parser *p, int run)
     unsigned port = 0;
     long and_mask, xor_mask = 0;
     if (!parse_u16_addr(p, run, &port)) return;
-    expect(p, ',', "Expected: ,");
-    and_mask = integer_operand(p, numeric(p, run), run);
+    expect_token(p, ',');
+    and_mask = integer_expression(p, run);
     if (take(p, ',') && !end_statement(p))
-        xor_mask = integer_operand(p, numeric(p, run), run);
+        xor_mask = integer_expression(p, run);
     if (run && !error_message) {
         if (and_mask < 0 || and_mask > 255L || xor_mask < 0 || xor_mask > 255L) {
             fail(p, "Illegal function call");
@@ -2699,9 +2959,9 @@ void wait_statement(Parser *p, int run)
 void inp_function(Parser *p, Value *v, int run)
 {
     unsigned port = 0;
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     parse_u16_addr(p, run, &port);
-    expect(p, ')', "Expected: )");
+    expect_token(p, ')');
     v->kind = '%';
     if (run && !error_message) {
 #if defined(__WATCOMC__) || defined(_MSDOS)
@@ -2717,11 +2977,10 @@ void bsave_statement(Parser *p, int run)
     Value path;
     unsigned off = 0;
     long len;
-    expression(p, &path, 1, 0, run);
-    if (!path.string) { fail(p, "Type mismatch"); return; }
-    if (!expect(p, ',', "Expected: ,") || !parse_u16_addr(p, run, &off) ||
-        !expect(p, ',', "Expected: ,")) return;
-    len = integer_operand(p, numeric(p, run), run);
+    if (!string_expression(p, &path, run)) return;
+    if (!expect_token(p, ',') || !parse_u16_addr(p, run, &off) ||
+        !expect_token(p, ',')) return;
+    len = integer_expression(p, run);
     if (!run || error_message) return;
     if (len < 0 || len > 65535L) { fail(p, "Illegal function call"); return; }
     if (!path.length || path.length > TEXT_INPUT_MAX) { fail(p, "Bad file name"); return; }
@@ -2765,8 +3024,7 @@ void bload_statement(Parser *p, int run)
     Value path;
     int has_off = 0;
     unsigned off = 0;
-    expression(p, &path, 1, 0, run);
-    if (!path.string) { fail(p, "Type mismatch"); return; }
+    if (!string_expression(p, &path, run)) return;
     if (take(p, ',') && !end_statement(p)) {
         has_off = 1;
         if (!parse_u16_addr(p, run, &off)) return;
@@ -2824,7 +3082,7 @@ void call_absolute_statement(Parser *p, int run)
     unsigned arg_offs[PARAM_MAX];
     unsigned argc = 0, i, target_off = 0;
     memset(args, 0, sizeof(args));
-    if (!expect(p, '(', "Expected: (")) return;
+    if (!expect_token(p, '(')) return;
     for (;;) {
         Parser scan_p = *p;
         int depth = 0;
@@ -2878,7 +3136,7 @@ void call_absolute_statement(Parser *p, int run)
                     if (!a->str_buf) { fail(p, "Out of memory"); goto cleanup; }
                     _fmemcpy(a->str_buf, rd, rsize);
                     arg_offs[argc++] = (unsigned)(size_t)a->str_buf;
-                    expect(p, ',', "Expected: ,");
+                    expect_token(p, ',');
                     continue;
                 }
                 fetch_reference(p, a->ref, 1, &cur);
@@ -2899,10 +3157,10 @@ void call_absolute_statement(Parser *p, int run)
                 ? (unsigned)(size_t)a->str_desc
                 : (unsigned)(size_t)a->num_slot;
             ++argc;
-            expect(p, ',', "Expected: ,");
+            expect_token(p, ',');
         } else {
             parse_u16_addr(p, run, &target_off);
-            expect(p, ')', "Expected: )");
+            expect_token(p, ')');
             break;
         }
     }
@@ -2949,7 +3207,7 @@ cleanup:
 void sound_statement(Parser *p, int run)
 {
     double freq = numeric(p, run), dur;
-    expect(p, ',', "Expected: ,");
+    expect_token(p, ',');
     dur = numeric(p, run);
     if (run && !error_message) {
         const char *err = ckb_sound(freq, dur, NULL);
@@ -2960,9 +3218,7 @@ void sound_statement(Parser *p, int run)
 void play_statement(Parser *p, int run)
 {
     Value mml;
-    expression(p, &mml, 1, 0, run);
-    if (!mml.string) fail(p, "Type mismatch");
-    else if (run && !error_message) {
+    if (string_expression(p, &mml, run) && run && !error_message) {
         const char *err = ckb_play(ckb_string_bytes(&mml), mml.length, NULL, resolve_varptr_str);
         if (err) fail(p, err);
     }
@@ -2971,7 +3227,7 @@ void play_statement(Parser *p, int run)
 void sleep_statement(Parser *p, int run)
 {
     long secs = 0;
-    if (!end_statement(p)) secs = integer_operand(p, numeric(p, run), run);
+    if (!end_statement(p)) secs = integer_expression(p, run);
     if (run && !error_message) ckb_sleep(secs, NULL);
 }
 
@@ -2982,7 +3238,7 @@ void pset_statement(Parser *p, int run)
     if (is_preset) scan(p);
     if (parse_gfx_coord(p, run, &x, &y)) {
         if (take(p, ',') && !end_statement(p))
-            color = (int)integer_operand(p, numeric(p, run), run);
+            color = (int)integer_expression(p, run);
         if (run && !error_message) {
             const char *err = ckb_pset(x, y, color, is_preset);
             if (err) fail(p, err);
@@ -3005,17 +3261,17 @@ void seek_statement(Parser *p, int run)
 {
     Channel *file = file_number(p, run);
     long position;
-    expect(p, ',', "Expected: ,");
-    position = integer_operand(p, numeric(p, run), run);
+    expect_token(p, ',');
+    position = integer_expression(p, run);
     if (run && !error_message) seek_file(p, file, position);
 }
 
 void peek_function(Parser *p, Value *v, int run, unsigned seg)
 {
     unsigned addr = 0;
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     parse_u16_addr(p, run, &addr);
-    expect(p, ')', "Expected: )");
+    expect_token(p, ')');
     v->kind = '%';
     if (run && !error_message) {
 #if defined(__WATCOMC__) || defined(_MSDOS)
@@ -3031,11 +3287,11 @@ void pmap_function(Parser *p, Value *v, int run)
 {
     double coord;
     long func;
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     coord = numeric(p, run);
-    expect(p, ',', "Expected: ,");
-    func = integer_operand(p, numeric(p, run), run);
-    expect(p, ')', "Expected: )");
+    expect_token(p, ',');
+    func = integer_expression(p, run);
+    expect_token(p, ')');
     v->kind = '!';
     if (run && !error_message) {
         const char *err = NULL;
@@ -3047,13 +3303,13 @@ void pmap_function(Parser *p, Value *v, int run)
 void screen_function(Parser *p, Value *v, int run)
 {
     long row, col, flag = 0;
-    expect(p, '(', "Expected: (");
-    row = integer_operand(p, numeric(p, run), run);
-    expect(p, ',', "Expected: ,");
-    col = integer_operand(p, numeric(p, run), run);
+    expect_token(p, '(');
+    row = integer_expression(p, run);
+    expect_token(p, ',');
+    col = integer_expression(p, run);
     if (take(p, ','))
-        flag = integer_operand(p, numeric(p, run), run);
-    expect(p, ')', "Expected: )");
+        flag = integer_expression(p, run);
+    expect_token(p, ')');
     v->kind = '%';
     if (run && !error_message) {
         const char *err = NULL;
@@ -3065,11 +3321,11 @@ void screen_function(Parser *p, Value *v, int run)
 void point_function(Parser *p, Value *v, int run)
 {
     double first;
-    expect(p, '(', "Expected: (");
+    expect_token(p, '(');
     first = numeric(p, run);
     if (take(p, ',')) {
         double second = numeric(p, run);
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
         v->kind = '%';
         if (run && !error_message) {
             int px = 0, py = 0;
@@ -3085,7 +3341,7 @@ void point_function(Parser *p, Value *v, int run)
         }
     } else {
         long fn = integer_operand(p, first, run);
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
         v->kind = (fn >= 2 && ckb_window_active()) ? '!' : '%';
         if (run && !error_message) {
             const char *err = NULL;

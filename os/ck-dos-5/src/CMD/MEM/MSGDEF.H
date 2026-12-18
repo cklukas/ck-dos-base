@@ -48,7 +48,17 @@
 #define ProgramMsg			49
 #define EnvironMsg			50
 #define DataMsg 			51
-#define SystemMsg			52
+#define ConvMemoryMsg			59
+#define UpperMemoryMsg			60
+#define TotalFreeMsg			61
+#define FreeNameMsg			62
+#define ClassTitle1Msg			63
+#define ClassTitle2Msg			64
+#define TotalUpperAvailMsg		65
+#define LargestProgramMsg		66
+#define LargestUmbMsg			67
+#define SystemMsg			69
+#define TotalAvailMsg			70
 
 
 #define ParseError1Msg			01

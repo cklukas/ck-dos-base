@@ -6,5 +6,19 @@
   "commit": "95deabd0d309ac8157f0c738a22910508de64050",
   "tree": "a74039742f9f419a138d3eb613a285ef7ef43ccb",
   "license": "MIT",
-  "reason": "Repairs damaged bytes, line endings, and build scripts in the published archive."
+  "reason": "Repairs damaged bytes, line endings, and build scripts in the published archive.",
+  "local_changes": [
+    {
+      "path": "src/CMD/ATTRIB/ATTRIBA.ASM",
+      "snapshot_sha256": "c1edbb565c4c218efaa7ce68e04a6da38e4abc4ddc17c4022687f1ce45e69257",
+      "sha256": "9fdb34e47bdb4d383a019e0597f2d03b1fc87c5de47ccd6bf82fd1b9cddc6bba",
+      "reason": "_GETPSPBYTE and _PUTPSPBYTE save and restore SI and DI. They loaded them without saving them, which the C calling convention does not allow; MS C 5.1 kept ATTRIB's loop counters on the frame and hid it, ckcl keeps them in SI and DI and ATTRIB failed with \"Extended Error 2\"."
+    },
+    {
+      "path": "src/CMD/ATTRIB/ATTRIB.C",
+      "snapshot_sha256": "c66d21d85117893f73d46ac485cab87b936d74beb458d0b9294a09113a15d98b",
+      "sha256": "5a0070740b52a6995f7e1f261ffd285fe41772071ad478ef762a656050c409d5",
+      "reason": "Regular_attrib() declares char string[17] instead of string[16]: it stores the NUL at string[16]. In MS C 5.1's frame that byte lands on the local status, which is 0 there anyway; in ckcl's it lands on the saved BP and ATTRIB faulted after listing a file."
+    }
+  ]
 }
