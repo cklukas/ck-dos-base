@@ -872,18 +872,13 @@ void open_statement(Parser *p, int run)
         file->access = mode == FILE_INPUT ? ACCESS_READ :
             mode == FILE_OUTPUT ? ACCESS_WRITE : ACCESS_READ | ACCESS_WRITE;
         file->width = serial_width[unit - 1];
-        file->record_length = mode == FILE_RANDOM ? (unsigned)width : 0;
         if (error) fail(p, error);
     } else if (device != DEVICE_FILE) {
         open_device(p, file, device, unit, options, mode);
     } else {
-        if (mode == FILE_RANDOM) {
-            file->record = calloc(1, (unsigned)width);
-            file->record_length = (unsigned)width;
-        }
         /* Not strdup: that would link the runtime's larger DOS module. */
         file->path = malloc(strlen(path) + 1);
-        if (!file->path || (mode == FILE_RANDOM && !file->record)) fail(p, "Out of memory");
+        if (!file->path) fail(p, "Out of memory");
         else {
             strcpy(file->path, path);
             handle = open_disk_file(path, mode, access, sharing, &error);
@@ -902,6 +897,12 @@ void open_statement(Parser *p, int run)
             file->width = WIDTH_UNLIMITED;
             file->access = access;
         }
+    }
+    /* A disk or COM RANDOM channel has a record of LEN bytes. */
+    if (!error_message && mode == FILE_RANDOM && device != DEVICE_LPT) {
+        file->record = calloc(1, (unsigned)width);
+        file->record_length = (unsigned)width;
+        if (!file->record) fail(p, "Out of memory");
     }
     if (error_message) {
         free_channel(file);
@@ -943,12 +944,35 @@ static void random_record_read(Parser *p, Channel *file)
         file_io_error(p, "Read error");
 }
 
+/* Moves n bytes of a GET or PUT between the channel and bytes: COM waits
+ * for every byte, a file read short of the end leaves zeros. */
+static int move_bytes(Parser *p, Channel *file, char *bytes, unsigned n, int writing)
+{
+    const char *error = NULL;
+    if (file->serial) {
+        error = writing ? ckb_serial_write(file->serial, bytes, n) : ckb_serial_read(file->serial, bytes, n);
+        if (error) fail(p, error);
+        return !error;
+    }
+    if (writing) {
+        if (fwrite(bytes, 1, n, file->stream) != n) error = "Write error";
+    } else {
+        unsigned count = (unsigned)fread(bytes, 1, n, file->stream);
+        if (ferror(file->stream)) error = "Read error";
+        else memset(bytes + count, 0, n - count);
+    }
+    if (error) file_io_error(p, error);
+    return !error;
+}
+
+/* GET and PUT. A printer's RANDOM record holds no bytes. On COM a record
+ * number is the count of record bytes to move, and a variable takes none. */
 void file_transfer(Parser *p, int run, int writing)
 {
     Channel *file = file_number(p, run, NUMBER_MASKED);
     Reference ref;
     Value value;
-    long position = 0;
+    long position = 0, rec_start = 0;
     int positioned = 0, operand = 0;
     unsigned size;
     char *bytes;
@@ -964,71 +988,67 @@ void file_transfer(Parser *p, int run, int writing)
     }
     if (!run || error_message) return;
     if (file->device == DEVICE_LPT && file->mode == FILE_RANDOM) {
-        fail(p, "Illegal function call"); return;
+        fail(p, operand ? "Bad record length" : "Illegal function call");
+        return;
     }
-    if (!file->stream || file->device || (file->mode != FILE_BINARY && file->mode != FILE_RANDOM) ||
+    if ((!file->stream && !file->serial) || file->device ||
+        (file->mode != FILE_BINARY && file->mode != FILE_RANDOM) ||
         !(file->access & (writing ? ACCESS_WRITE : ACCESS_READ))) {
-        fail(p, "Bad file mode"); return;
+        fail(p, "Bad file mode");
+        return;
     }
     if (!operand && file->mode == FILE_BINARY) {
         fail(p, "Expected: ,");
         return;
     }
-    clearerr(file->stream);
-    if (positioned) seek_file(p, file, position);
-    else if (fseek(file->stream, 0, SEEK_CUR) != 0) file_io_error(p, "Read error");
+    size = file->record_length;
+    if (file->serial) {
+        if (positioned && position < 1) fail(p, "Bad record number");
+        else if (positioned && (operand || position > (long)size)) fail(p, "Illegal function call");
+        else if (positioned) size = (unsigned)position;
+    } else {
+        clearerr(file->stream);
+        if (positioned) seek_file(p, file, position);
+        else if (fseek(file->stream, 0, SEEK_CUR) != 0) file_io_error(p, "Read error");
+        rec_start = ftell(file->stream);
+    }
     if (error_message) return;
-    if (file->mode == FILE_RANDOM && !operand) {
-        if (writing) {
-            if (fwrite(file->record, 1, file->record_length, file->stream) != file->record_length)
-                file_io_error(p, "Write error");
-        } else random_record_read(p, file);
+    if (!operand) {
+        if (!file->serial && !writing) random_record_read(p, file);
+        else if (move_bytes(p, file, file->record, size, writing) && !writing)
+            memset(file->record + size, ' ', file->record_length - size);
         return;
     }
     if (!ref.target) return;
-    {
-        long rec_start = file->mode == FILE_RANDOM ? ftell(file->stream) : 0L;
-        if (file->mode == FILE_RANDOM && ref.kind == '$' && !ref.width) {
-            unsigned char len2[2];
-            if (writing) {
-                fetch_reference(p, ref, 1, &value);
-                if (error_message) return;
-                if (2U + value.length > file->record_length) {
-                    fail(p, "Bad record length");
-                    return;
-                }
-                len2[0] = (unsigned char)(value.length & 0xffU);
-                len2[1] = (unsigned char)(value.length >> 8);
-                if (fwrite(len2, 1, 2, file->stream) != 2 ||
-                    (value.length && fwrite(ckb_string_bytes(&value), 1, value.length, file->stream) != value.length)) {
-                    file_io_error(p, "Write error");
-                    return;
-                }
-            } else {
-                unsigned slen = 0;
-                INIT_VALUE(&value);
-                value.string = 1;
-                value.kind = '$';
-                if (fread(len2, 1, 2, file->stream) == 2)
-                    slen = (unsigned)len2[0] | ((unsigned)len2[1] << 8);
-                else if (ferror(file->stream)) { file_io_error(p, "Read error"); return; }
-                if (2U + slen > file->record_length) {
-                    fail(p, "Bad record length");
-                    return;
-                }
-                bytes = ckb_string_buffer(&value, slen);
-                if (!bytes) { fail(p, "Out of memory"); return; }
-                if (slen) {
-                    size_t got = fread(bytes, 1, slen, file->stream);
-                    if (ferror(file->stream)) { file_io_error(p, "Read error"); return; }
-                    if (got < slen) memset(bytes + got, 0, slen - got);
-                }
-                assign_reference(p, ref, &value, 1);
+    if (file->mode == FILE_RANDOM && ref.kind == '$' && !ref.width) {
+        /* A variable-length string goes with its length in two bytes. */
+        unsigned char length[2];
+        if (writing) {
+            fetch_reference(p, ref, 1, &value);
+            if (error_message) return;
+            if (2U + value.length > file->record_length) {
+                fail(p, "Bad record length");
+                return;
             }
-            if (!error_message)
-                fseek(file->stream, rec_start + (long)file->record_length, SEEK_SET);
-            return;
+            length[0] = (unsigned char)value.length;
+            length[1] = (unsigned char)(value.length >> 8);
+            if (!move_bytes(p, file, (char *)length, 2, 1) ||
+                !move_bytes(p, file, (char *)ckb_string_bytes(&value), value.length, 1)) return;
+        } else {
+            INIT_VALUE(&value);
+            value.string = 1;
+            value.kind = '$';
+            if (!move_bytes(p, file, (char *)length, 2, 0)) return;
+            size = (unsigned)length[0] | ((unsigned)length[1] << 8);
+            if (2U + size > file->record_length) {
+                fail(p, "Bad record length");
+                return;
+            }
+            bytes = ckb_string_buffer(&value, size);
+            if (!bytes) fail(p, "Out of memory");
+            else if (move_bytes(p, file, bytes, size, 0)) assign_reference(p, ref, &value, 1);
         }
+    } else {
         fetch_reference(p, ref, 1, &value);
         if (error_message) return;
         size = value.string ? value.length : member_size(ref.kind, ref.width);
@@ -1037,36 +1057,31 @@ void file_transfer(Parser *p, int run, int writing)
             return;
         }
         if (record_size(ref.kind)) {
-            char __far *frec = (char __far *)value.record;
-            unsigned char rbuf[256];
-            unsigned off = 0;
-            while (off < size) {
-                unsigned n = (size - off) > sizeof(rbuf) ? sizeof(rbuf) : (size - off);
-                if (!writing) {
-                    size_t got = fread(rbuf, 1, n, file->stream);
-                    if (ferror(file->stream)) { file_io_error(p, "Read error"); return; }
-                    if (got < n) memset(rbuf + got, 0, n - got);
-                    _fmemcpy(frec + off, rbuf, n);
-                } else {
-                    _fmemcpy(rbuf, frec + off, n);
-                    if (fwrite(rbuf, 1, n, file->stream) != n) { file_io_error(p, "Write error"); return; }
-                }
-                off += n;
+            char __far *record = (char __far *)value.record;
+            char buffer[256];
+            unsigned offset, n;
+            for (offset = 0; offset < size; offset += n) {
+                n = size - offset > sizeof(buffer) ? sizeof(buffer) : size - offset;
+                if (writing) _fmemcpy(buffer, record + offset, n);
+                if (!move_bytes(p, file, buffer, n, writing)) return;
+                if (!writing) _fmemcpy(record + offset, buffer, n);
             }
         } else {
             if (value.string) bytes = ckb_string_buffer_at(&value);
-            else { bytes = value.text; if (writing) packed_number(bytes, ref.kind, &value.number, 1); }
+            else {
+                bytes = value.text;
+                if (writing) packed_number(bytes, ref.kind, &value.number, 1);
+            }
+            if (!move_bytes(p, file, bytes, size, writing)) return;
             if (!writing) {
-                size_t count = fread(bytes, 1, size, file->stream);
-                if (ferror(file->stream)) { file_io_error(p, "Read error"); return; }
-                memset(bytes + count, 0, size - count);
                 if (!value.string) packed_number(bytes, ref.kind, &value.number, 0);
                 assign_reference(p, ref, &value, 1);
-            } else if (fwrite(bytes, 1, size, file->stream) != size) file_io_error(p, "Write error");
+            }
         }
-        if (file->mode == FILE_RANDOM && !error_message)
-            fseek(file->stream, rec_start + (long)file->record_length, SEEK_SET);
     }
+    /* A file's RANDOM record ends where the next begins. */
+    if (!error_message && !file->serial && file->mode == FILE_RANDOM)
+        fseek(file->stream, rec_start + (long)file->record_length, SEEK_SET);
 }
 
 /* LOCK and UNLOCK as QBasic 1.0 checks them: a RANDOM or BINARY channel
@@ -1119,8 +1134,7 @@ void field_statement(Parser *p, int run)
 {
     Channel *file = file_number(p, run, NUMBER_ANY);
     unsigned offset = 0;
-    if (run && !error_message && (!file->stream || file->mode != FILE_RANDOM))
-        fail(p, "Bad file mode");
+    if (run && !error_message && file->mode != FILE_RANDOM) fail(p, "Bad file mode");
     do {
         long width;
         Reference ref;
