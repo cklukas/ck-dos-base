@@ -1,1895 +1,2135 @@
-; Copyright (c) 2026 C. Klukas. All rights reserved.
-; SPDX-License-Identifier: MIT
-; Standalone CK-DOS 5 command help corpus (63 topics, 69 aliases).
-; Source: os/ck-dos-5/src/CMD/HELP/topics.json.
+; Generated from CMD/HELP/topics.json.  Do not edit by hand.
 
-HELP_DATA_VERSION EQU 1
-HELP_TOPIC_COUNT  EQU 63
-HELP_ALIAS_COUNT  EQU 69
-HELP_TOPIC_SIZE   EQU 15
-HELP_ALIAS_SIZE   EQU 3
-HELP_POOL_SIZE    EQU 25753
+HELP_TOPIC_COUNT EQU 71
+HELP_TOPIC_SIZE  EQU 15
+HELP_ALIAS_COUNT EQU 82
 
-; id, title, summary, syntax, details, see-also offsets into HELP_POOL,
-; then the syntax, detail and see-also counts.
+; Per-topic record, fifteen bytes each: six pool offsets (id, title,
+; summary, syntax list, detail list, see-also list) and three counts
+; (syntax lines, detail paragraphs, see-also links).  List elements sit
+; back-to-back in HELP_POOL, each terminated with a zero byte.
 HELP_TOPICS LABEL BYTE
-        DW 0,7,23,82,129,469
-        DB 1,2,3        ; ATTRIB
-        DW 490,497,511,554,644,1184
-        DB 2,3,3        ; BACKUP
-        DW 1212,1218,1243,1278,1293,1407
-        DB 1,1,2        ; BREAK
-        DW 1425,1430,1459,1505,1541,1781
-        DB 1,2,3        ; CALL
-        DW 1800,1803,1821,1864,1882,2048
-        DB 1,1,4        ; CD
-        DW 2076,2081,2098,2140,2151,2331
-        DB 1,1,2        ; CHCP
-        DW 2345,2352,2365,2419,2457,2801
-        DB 1,2,3        ; CHKDSK
-        DW 2827,2831,2848,2867,2871,2984
-        DB 1,1,2        ; CLS
-        DW 3000,3008,3026,3068,3136,3672
-        DB 1,3,3        ; COMMAND
-        DW 3694,3699,3721,3757,3802,4129
-        DB 1,2,2        ; COMP
-        DW 4146,4151,4173,4199,4255,4502
-        DB 1,2,4        ; COPY
-        DW 4524,4529,4550,4591,4603,4776
-        DB 1,1,2        ; CTTY
-        DW 4791,4796,4808,4842,4858,5055
-        DB 1,2,2        ; DATE
-        DW 5069,5075,5092,5143,5182,5659
-        DB 1,3,2        ; DEBUG
-        DW 5677,5681,5694,5742,5770,5916
-        DB 1,2,3        ; DEL
-        DW 5939,5943,5961,6018,6053,6238
-        DB 1,2,3        ; DIR
-        DW 6253,6262,6280,6320,6359,6605
-        DB 1,2,3        ; DISKCOMP
-        DW 6635,6644,6659,6713,6747,7011
-        DB 1,2,3        ; DISKCOPY
-        DW 7042,7049,7076,7135,7303,7618
-        DB 3,2,2        ; DOSKEY
-        DW 7637,7642,7672,7715,7734,7866
-        DB 1,1,2        ; ECHO
-        DW 7883,7888,7931,7994,8043,8565
-        DB 1,3,4        ; EDIT
-        DW 8593,8599,8611,8658,8688,8983
-        DB 1,2,2        ; EDLIN
-        DW 8999,9007,9029,9075,9126,9488
-        DB 1,2,2        ; EXE2BIN
-        DW 9506,9511,9535,9572,9577,9738
-        DB 1,1,2        ; EXIT
-        DW 9753,9760,9784,9840,9896,10139
-        DB 1,2,3        ; EXPAND
-        DW 10165,10168,10186,10232,10311,10835
-        DB 2,3,2        ; FC
-        DW 10848,10853,10875,10909,10963,11331
-        DB 1,2,3        ; FIND
-        DW 11351,11355,11372,11411,11445,11625
-        DB 1,2,2        ; FOR
-        DW 11636,11643,11657,11690,11816,12414
-        DB 2,3,4        ; FORMAT
-        DW 12447,12452,12479,12526,12537,12664
-        DB 1,1,2        ; GOTO
-        DW 12677,12682,12719,12780,12793,13283
-        DB 1,3,3        ; HELP
-        DW 13304,13307,13337,13373,13400,13568
-        DB 1,2,2        ; IF
-        DW 13580,13585,13608,13660,13694,14002
-        DB 1,2,2        ; JOIN
-        DW 14018,14024,14037,14087,14109,14454
-        DB 1,2,2        ; LABEL
-        DW 14471,14474,14507,14571,14655,14940
-        DB 2,2,2        ; LH
-        DW 14964,14972,14999,15073,15117,15400
-        DB 1,2,3        ; LOADFIX
-        DW 15422,15425,15444,15465,15481,15573
-        DB 1,1,3        ; MD
-        DW 15592,15596,15610,15641,15663,16015
-        DB 1,2,4        ; MEM
-        DW 16043,16048,16060,16098,16139,16445
-        DB 2,2,3        ; MORE
-        DW 16465,16470,16493,16538,16564,16770
-        DB 1,2,3        ; PATH
-        DW 16791,16797,16816,16866,16872,16977
-        DB 1,1,2        ; PAUSE
-        DW 16992,16999,17021,17049,17063,17311
-        DB 1,2,2        ; PROMPT
-        DW 17327,17334,17382,17443,17518,18036
-        DB 1,3,2        ; QBASIC
-        DW 18053,18056,18075,18103,18119,18221
-        DB 1,1,3        ; RD
-        DW 18240,18248,18271,18319,18361,18735
-        DB 2,2,2        ; RECOVER
-        DW 18759,18763,18782,18814,18828,18939
-        DB 1,1,2        ; REM
-        DW 18953,18957,18985,19014,19051,19244
-        DB 1,2,3        ; REN
-        DW 19268,19276,19290,19344,19404,19931
-        DB 1,3,2        ; REPLACE
-        DW 19950,19958,19982,20024,20126,20649
-        DB 2,3,3        ; RESTORE
-        DW 20675,20679,20701,20751,20770,20973
-        DB 1,2,2        ; SET
-        DW 20989,20996,21018,21093,21175,21579
-        DB 2,2,3        ; SETVER
-        DW 21602,21608,21631,21670,21676,21783
-        DB 1,1,2        ; SHIFT
-        DW 21799,21804,21814,21848,21897,22171
-        DB 2,2,2        ; SORT
-        DW 22186,22192,22222,22261,22296,22571
-        DB 1,2,3        ; SUBST
-        DW 22596,22600,22620,22659,22693,23074
-        DB 1,2,2        ; SYS
-        DW 23089,23094,23106,23140,23158,23377
-        DB 1,2,2        ; TIME
-        DW 23391,23396,23411,23456,23486,23844
-        DB 1,2,3        ; TREE
-        DW 23861,23870,23889,23923,23947,24074
-        DB 1,1,2        ; TRUENAME
-        DW 24091,24096,24116,24138,24162,24267
-        DB 1,1,2        ; TYPE
-        DW 24281,24285,24302,24350,24354,24544
-        DB 1,1,3        ; VER
-        DW 24564,24571,24590,24619,24635,24744
-        DB 1,1,2        ; VERIFY
-        DW 24762,24766,24787,24817,24830,24948
-        DB 1,1,2        ; VOL
-        DW 24960,24966,24987,25021,25091,25729
-        DB 1,3,3        ; XCOPY
+        DW 0,7,23,82,129,469 ; ATTRIB
+        DB 1,2,3
+        DW 483,492,526,577,655,988 ; AUTOEXEC
+        DB 4,2,5
+        DW 1029,1036,1050,1093,1180,1494 ; BACKUP
+        DB 2,2,3
+        DW 1515,1521,1546,1581,1596,1710 ; BREAK
+        DB 1,1,2
+        DW 1722,1727,1756,1802,1838,2078 ; CALL
+        DB 1,2,3
+        DW 2092,2095,2113,2165,2183,2610 ; CD
+        DB 1,3,5
+        DW 2641,2646,2663,2705,2716,2896 ; CHCP
+        DB 1,1,2
+        DW 2905,2912,2947,3002,3040,3372 ; CHKDSK
+        DB 1,2,4
+        DW 3397,3403,3442,3499,3519,3839 ; CKLFN
+        DB 2,2,5
+        DW 3874,3878,3895,3914,3918,4031 ; CLS
+        DB 1,1,2
+        DW 4043,4051,4069,4111,4187,4501 ; COMMAND
+        DB 2,2,3
+        DW 4515,4520,4542,4578,4623,4950 ; COMP
+        DB 1,2,2
+        DW 4962,4969,4999,5056,5222,5578 ; CONFIG
+        DB 4,2,5
+        DW 5623,5628,5650,5702,5758,6171 ; COPY
+        DB 1,3,5
+        DW 6194,6199,6220,6261,6273,6446 ; CTTY
+        DB 1,1,2
+        DW 6456,6461,6473,6507,6523,6720 ; DATE
+        DB 1,2,2
+        DW 6729,6735,6752,6803,6842,7319 ; DEBUG
+        DB 1,3,2
+        DW 7331,7335,7348,7398,7426,7826 ; DEL
+        DB 1,3,5
+        DW 7854,7858,7876,7934,7974,8300 ; DIR
+        DB 1,2,4
+        DW 8321,8330,8348,8388,8427,8673 ; DISKCOMP
+        DB 1,2,3
+        DW 8694,8703,8718,8772,8806,9070 ; DISKCOPY
+        DB 1,2,3
+        DW 9092,9099,9126,9185,9318,9624 ; DOSKEY
+        DB 3,2,4
+        DW 9648,9657,9690,9752,9788,10111 ; DOSSHELL
+        DB 1,2,4
+        DW 10132,10137,10167,10210,10229,10361 ; ECHO
+        DB 1,1,2
+        DW 10373,10378,10421,10478,10527,10861 ; EDIT
+        DB 1,2,5
+        DW 10895,10901,10913,10960,10990,11285 ; EDLIN
+        DB 1,2,2
+        DW 11295,11302,11339,11390,11492,11847 ; EMM386
+        DB 3,2,4
+        DW 11878,11886,11908,11954,12005,12367 ; EXE2BIN
+        DB 1,2,2
+        DW 12377,12382,12406,12443,12448,12609 ; EXIT
+        DB 1,1,2
+        DW 12619,12626,12650,12706,12762,13005 ; EXPAND
+        DB 1,2,3
+        DW 13024,13027,13045,13091,13164,13475 ; FC
+        DB 2,2,2
+        DW 13485,13491,13531,13589,13627,13967 ; FDISK
+        DB 3,2,3
+        DW 13985,13990,14012,14046,14100,14468 ; FIND
+        DB 1,2,3
+        DW 14483,14487,14504,14543,14577,14757 ; FOR
+        DB 1,2,2
+        DW 14764,14771,14807,14857,14960,15300 ; FORMAT
+        DB 2,2,5
+        DW 15332,15337,15364,15411,15422,15549 ; GOTO
+        DB 1,1,2
+        DW 15557,15562,15599,15647,15660,15938 ; HELP
+        DB 1,2,5
+        DW 15970,15976,16015,16066,16090,16418 ; HIMEM
+        DB 1,2,4
+        DW 16449,16452,16482,16518,16545,16713 ; IF
+        DB 1,2,2
+        DW 16722,16727,16750,16802,16836,17144 ; JOIN
+        DB 1,2,2
+        DW 17155,17161,17174,17224,17246,17591 ; LABEL
+        DB 1,2,2
+        DW 17602,17605,17638,17692,17776,18051 ; LH
+        DB 2,2,5
+        DW 18093,18101,18128,18202,18246,18529 ; LOADFIX
+        DB 1,2,3
+        DW 18543,18546,18565,18599,18615,18794 ; MD
+        DB 1,2,4
+        DW 18816,18820,18834,18890,18935,19276 ; MEM
+        DB 1,2,5
+        DW 19307,19312,19324,19362,19403,19709 ; MORE
+        DB 2,2,3
+        DW 19724,19729,19752,19797,19823,20029 ; PATH
+        DB 1,2,3
+        DW 20045,20051,20070,20120,20126,20231 ; PAUSE
+        DB 1,1,2
+        DW 20240,20247,20269,20297,20311,20559 ; PROMPT
+        DB 1,2,2
+        DW 20568,20575,20610,20662,20744,21056 ; QBASIC
+        DB 2,2,2
+        DW 21066,21069,21088,21125,21141,21424 ; RD
+        DB 1,2,5
+        DW 21450,21458,21481,21529,21571,21945 ; RECOVER
+        DB 2,2,2
+        DW 21961,21965,21984,22016,22030,22141 ; REM
+        DB 1,1,2
+        DW 22151,22155,22183,22209,22246,22570 ; REN
+        DB 1,2,4
+        DW 22596,22604,22618,22672,22740,23066 ; REPLACE
+        DB 2,2,2
+        DW 23077,23085,23109,23151,23253,23552 ; RESTORE
+        DB 2,2,3
+        DW 23570,23574,23596,23646,23665,23868 ; SET
+        DB 1,2,2
+        DW 23880,23887,23917,23975,24057,24386 ; SETVER
+        DB 2,2,4
+        DW 24413,24419,24442,24481,24487,24594 ; SHIFT
+        DB 1,1,2
+        DW 24604,24609,24619,24653,24702,24976 ; SORT
+        DB 2,2,2
+        DW 24986,24992,25022,25061,25096,25371 ; SUBST
+        DB 1,2,3
+        DW 25390,25394,25429,25484,25518,25935 ; SYS
+        DB 1,3,3
+        DW 25952,25957,25969,26003,26021,26240 ; TIME
+        DB 1,2,2
+        DW 26249,26254,26269,26314,26344,26702 ; TREE
+        DB 1,2,3
+        DW 26714,26723,26742,26776,26800,26927 ; TRUENAME
+        DB 1,1,2
+        DW 26935,26940,26960,27010,27034,27270 ; TYPE
+        DB 1,2,4
+        DW 27290,27294,27311,27366,27370,27596 ; VER
+        DB 1,2,5
+        DW 27627,27634,27653,27682,27698,27807 ; VERIFY
+        DB 1,1,2
+        DW 27818,27826,27866,27919,27968,28307 ; VERSION
+        DB 1,2,4
+        DW 28331,28335,28356,28386,28399,28517 ; VOL
+        DB 1,1,2
+        DW 28525,28531,28552,28586,28655,28977 ; XCOPY
+        DB 2,2,3
 
-; Every spelling, sorted, so the guest resolves one with a binary search.
+; Sorted case-folded lookup table: pool offset of name, topic index.
 HELP_ALIASES LABEL BYTE
+        DW 0
+        DB 0 ; ATTRIB
         DW 483
-        DB 0        ; ATTRIB
-        DW 1205
-        DB 1        ; BACKUP
-        DW 1419
-        DB 2        ; BREAK
-        DW 1795
-        DB 3        ; CALL
-        DW 2067
-        DB 4        ; CD
-        DW 2340
-        DB 5        ; CHCP
-        DW 2070
-        DB 4        ; CHDIR
-        DW 2820
-        DB 6        ; CHKDSK
-        DW 2996
-        DB 7        ; CLS
-        DW 3686
-        DB 8        ; COMMAND
-        DW 4141
-        DB 9        ; COMP
-        DW 4519
-        DB 10        ; COPY
-        DW 4786
-        DB 11        ; CTTY
-        DW 5064
-        DB 12        ; DATE
-        DW 5671
-        DB 13        ; DEBUG
-        DW 5929
-        DB 14        ; DEL
-        DW 6249
-        DB 15        ; DIR
-        DW 6626
-        DB 16        ; DISKCOMP
-        DW 7033
-        DB 17        ; DISKCOPY
-        DW 7630
-        DB 18        ; DOSKEY
-        DW 7878
-        DB 19        ; ECHO
-        DW 8588
-        DB 20        ; EDIT
-        DW 8993
-        DB 21        ; EDLIN
-        DW 5933
-        DB 14        ; ERASE
-        DW 9498
-        DB 22        ; EXE2BIN
-        DW 9748
-        DB 23        ; EXIT
-        DW 10158
-        DB 24        ; EXPAND
-        DW 10845
-        DB 25        ; FC
-        DW 11346
-        DB 26        ; FIND
-        DW 11632
-        DB 27        ; FOR
-        DW 12440
-        DB 28        ; FORMAT
-        DW 12672
-        DB 29        ; GOTO
-        DW 13299
-        DB 30        ; HELP
-        DW 13577
-        DB 31        ; IF
-        DW 14013
-        DB 32        ; JOIN
-        DW 14465
-        DB 33        ; LABEL
-        DW 14952
-        DB 34        ; LH
-        DW 15414
-        DB 35        ; LOADFIX
-        DW 14955
-        DB 34        ; LOADHIGH
-        DW 15583
-        DB 36        ; MD
-        DW 16039
-        DB 37        ; MEM
-        DW 15586
-        DB 36        ; MKDIR
-        DW 16460
-        DB 38        ; MORE
-        DW 16786
-        DB 39        ; PATH
-        DW 16986
-        DB 40        ; PAUSE
-        DW 17320
-        DB 41        ; PROMPT
-        DW 18046
-        DB 42        ; QBASIC
-        DW 18231
-        DB 43        ; RD
-        DW 18751
-        DB 44        ; RECOVER
-        DW 18949
-        DB 45        ; REM
-        DW 19257
-        DB 46        ; REN
-        DW 19261
-        DB 46        ; RENAME
-        DW 19942
-        DB 47        ; REPLACE
-        DW 20667
-        DB 48        ; RESTORE
-        DW 18234
-        DB 43        ; RMDIR
-        DW 20985
-        DB 49        ; SET
-        DW 21595
-        DB 50        ; SETVER
-        DW 21793
-        DB 51        ; SHIFT
-        DW 22181
-        DB 52        ; SORT
-        DW 22590
-        DB 53        ; SUBST
-        DW 23085
-        DB 54        ; SYS
-        DW 23386
-        DB 55        ; TIME
-        DW 23856
-        DB 56        ; TREE
-        DW 24082
-        DB 57        ; TRUENAME
-        DW 24276
-        DB 58        ; TYPE
-        DW 24560
-        DB 59        ; VER
-        DW 24755
-        DB 60        ; VERIFY
-        DW 24956
-        DB 61        ; VOL
-        DW 25747
-        DB 62        ; XCOPY
+        DB 1 ; AUTOEXEC
+        DW 1016
+        DB 1 ; AUTOEXEC.BAT
+        DW 1029
+        DB 2 ; BACKUP
+        DW 1515
+        DB 3 ; BREAK
+        DW 1722
+        DB 4 ; CALL
+        DW 2092
+        DB 5 ; CD
+        DW 2641
+        DB 6 ; CHCP
+        DW 2635
+        DB 5 ; CHDIR
+        DW 2905
+        DB 7 ; CHKDSK
+        DW 3397
+        DB 8 ; CKLFN
+        DW 3874
+        DB 9 ; CLS
+        DW 4043
+        DB 10 ; COMMAND
+        DW 4515
+        DB 11 ; COMP
+        DW 4962
+        DB 12 ; CONFIG
+        DW 5612
+        DB 12 ; CONFIG.SYS
+        DW 5623
+        DB 13 ; COPY
+        DW 6194
+        DB 14 ; CTTY
+        DW 6456
+        DB 15 ; DATE
+        DW 6729
+        DB 16 ; DEBUG
+        DW 7331
+        DB 17 ; DEL
+        DW 7854
+        DB 18 ; DIR
+        DW 8321
+        DB 19 ; DISKCOMP
+        DW 8694
+        DB 20 ; DISKCOPY
+        DW 9092
+        DB 21 ; DOSKEY
+        DW 9648
+        DB 22 ; DOSSHELL
+        DW 10132
+        DB 23 ; ECHO
+        DW 10373
+        DB 24 ; EDIT
+        DW 10895
+        DB 25 ; EDLIN
+        DW 11295
+        DB 26 ; EMM386
+        DW 11867
+        DB 26 ; EMM386.EXE
+        DW 7848
+        DB 17 ; ERASE
+        DW 11878
+        DB 27 ; EXE2BIN
+        DW 12377
+        DB 28 ; EXIT
+        DW 12619
+        DB 29 ; EXPAND
+        DW 13024
+        DB 30 ; FC
+        DW 13485
+        DB 31 ; FDISK
+        DW 13985
+        DB 32 ; FIND
+        DW 14483
+        DB 33 ; FOR
+        DW 14764
+        DB 34 ; FORMAT
+        DW 15332
+        DB 35 ; GOTO
+        DW 15557
+        DB 36 ; HELP
+        DW 15970
+        DB 37 ; HIMEM
+        DW 16439
+        DB 37 ; HIMEM.SYS
+        DW 16449
+        DB 38 ; IF
+        DW 16722
+        DB 39 ; JOIN
+        DW 17155
+        DB 40 ; LABEL
+        DW 3870
+        DB 8 ; LFN
+        DW 17602
+        DB 41 ; LH
+        DW 18093
+        DB 42 ; LOADFIX
+        DW 18084
+        DB 41 ; LOADHIGH
+        DW 18543
+        DB 43 ; MD
+        DW 18816
+        DB 44 ; MEM
+        DW 18810
+        DB 43 ; MKDIR
+        DW 19307
+        DB 45 ; MORE
+        DW 19724
+        DB 46 ; PATH
+        DW 20045
+        DB 47 ; PAUSE
+        DW 20240
+        DB 48 ; PROMPT
+        DW 20568
+        DB 49 ; QBASIC
+        DW 21066
+        DB 50 ; RD
+        DW 21450
+        DB 51 ; RECOVER
+        DW 21961
+        DB 52 ; REM
+        DW 22151
+        DB 53 ; REN
+        DW 22589
+        DB 53 ; RENAME
+        DW 22596
+        DB 54 ; REPLACE
+        DW 23077
+        DB 55 ; RESTORE
+        DW 21444
+        DB 50 ; RMDIR
+        DW 23570
+        DB 56 ; SET
+        DW 23880
+        DB 57 ; SETVER
+        DW 24413
+        DB 58 ; SHIFT
+        DW 24604
+        DB 59 ; SORT
+        DW 24986
+        DB 60 ; SUBST
+        DW 25390
+        DB 61 ; SYS
+        DW 25952
+        DB 62 ; TIME
+        DW 26249
+        DB 63 ; TREE
+        DW 26714
+        DB 64 ; TRUENAME
+        DW 26935
+        DB 65 ; TYPE
+        DW 27290
+        DB 66 ; VER
+        DW 27627
+        DB 67 ; VERIFY
+        DW 27818
+        DB 68 ; VERSION
+        DW 28331
+        DB 69 ; VOL
+        DW 28525
+        DB 70 ; XCOPY
 
 HELP_POOL LABEL BYTE
-        DB 'ATTRIB',0,'File attr'
-        DB 'ibutes',0,'Displays '
-        DB 'or changes read-'
-        DB 'only and archive'
-        DB ' file attributes'
-        DB '.',0,'ATTRIB [+R|-R]'
-        DB ' [+A|-A] [drive:'
-        DB '][path]file [/S]'
-        DB 0,'ATTRIB reports '
-        DB 'the read-only an'
-        DB 'd archive attrib'
-        DB 'utes of every ma'
-        DB 'tching file. A p'
-        DB 'lus or minus ope'
-        DB 'rand sets or cle'
-        DB 'ars an attribute'
-        DB ' before the repo'
-        DB 'rt is written.',0,'T'
-        DB 'his build parses'
-        DB ' only the R and '
-        DB 'A attribute lett'
-        DB 'ers; hidden and '
-        DB 'system letters a'
-        DB 're not accepted.'
-        DB ' /S extends the '
-        DB 'operation to mat'
-        DB 'ching files in e'
-        DB 'very directory b'
-        DB 'elow the named p'
-        DB 'ath.',0,'DEL',0,'DIR',0,'XCO'
-        DB 'PY',0,'ATTRIB',0,'BACKUP'
-        DB 0,'Back up files',0,'B'
-        DB 'acks up files fr'
-        DB 'om one disk onto'
-        DB ' another.',0,'BACKUP'
-        DB ' source drive: ['
-        DB '/S] [/M] [/A] [/'
-        DB 'F[:size]] [/D:da'
-        DB 'te] [/T:time]',0,'  '
-        DB '     [/L[:logfil'
-        DB 'e]]',0,'BACKUP needs'
-        DB ' a source file s'
-        DB 'pecification and'
-        DB ' a target drive.'
-        DB ' It copies file '
-        DB 'by file rather t'
-        DB 'han making a dis'
-        DB 'k image, and it '
-        DB 'never backs up t'
-        DB 'he two hidden sy'
-        DB 'stem files.',0,'/S i'
-        DB 'ncludes subdirec'
-        DB 'tories, /M limit'
-        DB 's the run to fil'
-        DB 'es whose archive'
-        DB ' attribute is se'
-        DB 't, and /A adds t'
-        DB 'o the files alre'
-        DB 'ady on the targe'
-        DB 't instead of rep'
-        DB 'lacing them.',0,'/D '
-        DB 'and /T restrict '
-        DB 'the run to files'
-        DB ' changed on or a'
-        DB 'fter the given d'
-        DB 'ate and time. Di'
-        DB 'skette targets a'
-        DB 're formatted by '
-        DB 'default; /F choo'
-        DB 'ses a capacity s'
-        DB 'uch as 360, 720,'
-        DB ' 1200, or 1440 k'
-        DB 'ilobytes. /L wri'
-        DB 'tes a log file.',0
-        DB 'FORMAT',0,'RESTORE',0,'X'
-        DB 'COPY',0,'BACKUP',0,'BREA'
-        DB 'K',0,'Extended Ctrl+'
-        DB 'C checking',0,'Contr'
-        DB 'ols extended Ctr'
-        DB 'l+C checking.',0,'BR'
-        DB 'EAK [ON|OFF]',0,'Wit'
-        DB 'h no operand, BR'
-        DB 'EAK reports the '
-        DB 'current state. O'
-        DB 'N and OFF change'
-        DB ' the shell',39,'s ext'
-        DB 'ended Ctrl+C che'
-        DB 'cking setting.',0,'C'
-        DB 'TTY',0,'VERIFY',0,'BREAK'
-        DB 0,'CALL',0,'Call a com'
-        DB 'mand or batch fi'
-        DB 'le',0,'Calls a batch'
-        DB ' or executable f'
-        DB 'ile and returns.'
-        DB 0,'CALL [drive:][p'
-        DB 'ath]file [argume'
-        DB 'nts]',0,'CALL search'
-        DB 'es the current d'
-        DB 'irectory and PAT'
-        DB 'H for a batch fi'
-        DB 'le, passes its a'
-        DB 'rguments, and re'
-        DB 'sumes the caller'
-        DB ' when the batch '
-        DB 'finishes.',0,'If the'
-        DB ' target is not a'
-        DB ' batch file, CAL'
-        DB 'L executes the s'
-        DB 'upplied command '
-        DB 'line and returns'
-        DB ' after it comple'
-        DB 'tes.',0,'GOTO',0,'IF',0,'SHI'
-        DB 'FT',0,'CALL',0,'CD',0,'Curre'
-        DB 'nt directory',0,'Dis'
-        DB 'plays or changes'
-        DB ' the current dir'
-        DB 'ectory.',0,'CD [driv'
-        DB 'e:][path]',0,'Withou'
-        DB 't a path, CD dis'
-        DB 'plays the curren'
-        DB 't drive and dire'
-        DB 'ctory. A drive-q'
-        DB 'ualified directo'
-        DB 'ry updates that '
-        DB 'drive; changing '
-        DB 'drives remains a'
-        DB ' separate drive-'
-        DB 'letter command.',0
-        DB 'DIR',0,'MD',0,'RD',0,'TRUENA'
-        DB 'ME',0,'CD',0,'CHDIR',0,'CHCP'
-        DB 0,'Active code pag'
-        DB 'e',0,'Displays or ch'
-        DB 'anges the active'
-        DB ' code page.',0,'CHCP'
-        DB ' [nnn]',0,'Without a'
-        DB ' number, CHCP re'
-        DB 'ports the active'
-        DB ' code page. Supp'
-        DB 'lying a prepared'
-        DB ' three-digit cod'
-        DB 'e-page identifie'
-        DB 'r switches the a'
-        DB 'ctive console an'
-        DB 'd device code pa'
-        DB 'ge when NLSFUNC '
-        DB 'is loaded.',0,'CTTY',0
-        DB 'VER',0,'CHCP',0,'CHKDSK',0
-        DB 'Check a disk',0,'Che'
-        DB 'cks a disk and r'
-        DB 'eports its file '
-        DB 'and memory statu'
-        DB 's.',0,'CHKDSK [drive'
-        DB ':][[path]file] ['
-        DB '/F] [/V]',0,'CHKDSK '
-        DB 'reports allocati'
-        DB 'on, directory, a'
-        DB 'nd free-space to'
-        DB 'tals for the sel'
-        DB 'ected drive toge'
-        DB 'ther with the me'
-        DB 'mory available t'
-        DB 'o the session. O'
-        DB 'ne optional oper'
-        DB 'and names a driv'
-        DB 'e or a file spec'
-        DB 'ification to che'
-        DB 'ck.',0,'/F writes co'
-        DB 'rrections for th'
-        DB 'e allocation fau'
-        DB 'lts it finds; wi'
-        DB 'thout it the rep'
-        DB 'ort changes noth'
-        DB 'ing. /V names ev'
-        DB 'ery file as the '
-        DB 'scan reaches it.'
-        DB 0,'FORMAT',0,'MEM',0,'RECO'
-        DB 'VER',0,'CHKDSK',0,'CLS',0,'C'
-        DB 'lear the screen',0
-        DB 'Clears the scree'
-        DB 'n.',0,'CLS',0,'CLS clear'
-        DB 's the current te'
-        DB 'xt console using'
-        DB ' its configured '
-        DB 'blank cell and r'
-        DB 'eturns the curso'
-        DB 'r to the home po'
-        DB 'sition.',0,'ECHO',0,'PRO'
-        DB 'MPT',0,'CLS',0,'COMMAND',0
-        DB 'Command processo'
-        DB 'r',0,'Starts a secon'
-        DB 'dary DOS command'
-        DB ' processor.',0,'COMM'
-        DB 'AND [drive:][pat'
-        DB 'h] [/P] [/F] [/D'
-        DB '] [/E:nnnnn] [/M'
-        DB 'SG] [/C string]',0
-        DB 'COMMAND starts a'
-        DB ' second copy of '
-        DB 'the command proc'
-        DB 'essor. The optio'
-        DB 'nal path tells t'
-        DB 'hat copy where t'
-        DB 'o reload itself '
-        DB 'from. /P makes i'
-        DB 't permanent, so '
-        DB 'EXIT will not en'
-        DB 'd it.',0,'/C runs th'
-        DB 'e rest of the li'
-        DB 'ne as a single c'
-        DB 'ommand and then '
-        DB 'exits, so it has'
-        DB ' to come last; i'
-        DB 't also cancels /'
-        DB 'P. /E sets the e'
-        DB 'nvironment size '
-        DB 'in bytes and acc'
-        DB 'epts 160 through'
-        DB ' 32768.',0,'/D suppr'
-        DB 'esses the startu'
-        DB 'p date and time '
-        DB 'prompt, /F answe'
-        DB 'rs every critica'
-        DB 'l-error request '
-        DB 'with failure, an'
-        DB 'd /MSG keeps the'
-        DB ' extended messag'
-        DB 'e block resident'
-        DB ' and is accepted'
-        DB ' only together w'
-        DB 'ith /P.',0,'EXIT',0,'PAT'
-        DB 'H',0,'SET',0,'COMMAND',0,'CO'
-        DB 'MP',0,'Compare file '
-        DB 'contents',0,'Compare'
-        DB 's the contents o'
-        DB 'f two files.',0,'COM'
-        DB 'P [drive:][path]'
-        DB 'file1 [drive:][p'
-        DB 'ath]file2',0,'COMP c'
-        DB 'ompares two file'
-        DB 's byte for byte '
-        DB 'and prints the o'
-        DB 'ffset and both v'
-        DB 'alues at each di'
-        DB 'fference. It aba'
-        DB 'ndons a pair aft'
-        DB 'er ten mismatche'
-        DB 's.',0,'Either operan'
-        DB 'd may be left ou'
-        DB 't; COMP then pro'
-        DB 'mpts for the mis'
-        DB 'sing name. Files'
-        DB ' of unequal size'
-        DB ' are reported wi'
-        DB 'thout being comp'
-        DB 'ared, and after '
-        DB 'each pair it ask'
-        DB 's whether to com'
-        DB 'pare more files.'
-        DB 0,'DISKCOMP',0,'FC',0,'COM'
-        DB 'P',0,'COPY',0,'Copy or c'
-        DB 'ombine files',0,'Cop'
-        DB 'ies or combines '
-        DB 'files.',0,'COPY sour'
-        DB 'ce [+ source ...'
-        DB '] [destination] '
-        DB '[/A] [/B] [/V]',0,'C'
-        DB 'OPY accepts one '
-        DB 'or more sources '
-        DB 'joined by plus s'
-        DB 'igns. The final '
-        DB 'operand may name'
-        DB ' the destination'
-        DB '; otherwise the '
-        DB 'current director'
-        DB 'y and source nam'
-        DB 'e are used.',0,'/A s'
-        DB 'elects text hand'
-        DB 'ling, /B selects'
-        DB ' binary handling'
-        DB ', and /V request'
-        DB 's write verifica'
-        DB 'tion.',0,'DEL',0,'DIR',0,'RE'
-        DB 'N',0,'TYPE',0,'COPY',0,'CTTY'
-        DB 0,'Controlling ter'
-        DB 'minal',0,'Changes th'
-        DB 'e controlling te'
-        DB 'rminal device.',0,'C'
-        DB 'TTY device',0,'CTTY '
-        DB 'redirects standa'
-        DB 'rd console input'
-        DB ' and output for '
-        DB 'the command proc'
-        DB 'essor to a chara'
-        DB 'cter device such'
-        DB ' as AUX, COM1, o'
-        DB 'r CON. CTTY CON '
-        DB 'restores the loc'
-        DB 'al keyboard and '
-        DB 'screen.',0,'CHCP',0,'ECH'
-        DB 'O',0,'CTTY',0,'DATE',0,'Syst'
-        DB 'em date',0,'Displays'
-        DB ' or sets the sys'
-        DB 'tem date.',0,'DATE ['
-        DB 'mm-dd-yy]',0,'With n'
-        DB 'o operand, DATE '
-        DB 'displays the cur'
-        DB 'rent date and pr'
-        DB 'ompts for a repl'
-        DB 'acement. Enter a'
-        DB 'ccepts the curre'
-        DB 'nt value.',0,'Accept'
-        DB 'ed dates use mon'
-        DB 'th, day, and yea'
-        DB 'r fields and mus'
-        DB 't fall from 1980'
-        DB ' through 2099.',0,'T'
-        DB 'IME',0,'VER',0,'DATE',0,'DEB'
-        DB 'UG',0,'Program debug'
-        DB 'ger',0,'Loads a prog'
-        DB 'ram for testing '
-        DB 'with the DOS deb'
-        DB 'ugger.',0,'DEBUG [[d'
-        DB 'rive:][path]file'
-        DB ' [arguments]]',0,'DE'
-        DB 'BUG loads the na'
-        DB 'med file togethe'
-        DB 'r with any follo'
-        DB 'wing arguments a'
-        DB 'nd then presents'
-        DB ' its own prompt.'
-        DB ' Without a file '
-        DB 'it starts with a'
-        DB 'n empty workspac'
-        DB 'e.',0,'Single-letter'
-        DB ' commands assemb'
-        DB 'le, compare, dum'
-        DB 'p, enter, fill, '
-        DB 'go, add hexadeci'
-        DB 'mal values, read'
-        DB ' ports, load, mo'
-        DB 've, name, write '
-        DB 'ports, proceed, '
-        DB 'quit, show regis'
-        DB 'ters, search, tr'
-        DB 'ace, unassemble,'
-        DB ' and write.',0,'The '
-        DB 'X commands manag'
-        DB 'e expanded memor'
-        DB 'y: XA allocates '
-        DB 'pages, XD releas'
-        DB 'es a handle, XM '
-        DB 'maps a page, and'
-        DB ' XS reports hand'
-        DB 'le status.',0,'EXE2B'
-        DB 'IN',0,'MEM',0,'DEBUG',0,'DEL'
-        DB 0,'Delete files',0,'De'
-        DB 'letes files; /P '
-        DB 'prompts before e'
-        DB 'ach deletion.',0,'DE'
-        DB 'L [drive:][path]'
-        DB 'file [/P]',0,'DEL ac'
-        DB 'cepts DOS wildca'
-        DB 'rds and removes '
-        DB 'matching files. '
-        DB 'Directories are '
-        DB 'not removed.',0,'/P '
-        DB 'asks for confirm'
-        DB 'ation before eac'
-        DB 'h matching file '
-        DB 'is deleted.',0,'COPY'
-        DB 0,'DIR',0,'REN',0,'DEL',0,'ERA'
-        DB 'SE',0,'DIR',0,'Directory'
-        DB ' listing',0,'Display'
-        DB 's a directory; /'
-        DB 'P pauses and /W '
-        DB 'uses wide format'
-        DB '.',0,'DIR [drive:][p'
-        DB 'ath][file] [/P] '
-        DB '[/W]',0,'DIR lists m'
-        DB 'atching files an'
-        DB 'd directories, i'
-        DB 'ncluding DOS att'
-        DB 'ributes, sizes, '
-        DB 'and free-space t'
-        DB 'otals for the se'
-        DB 'lected drive.',0,'/P'
-        DB ' pauses after ea'
-        DB 'ch screen and /W'
-        DB ' uses a compact '
-        DB 'wide listing.',0,'CD'
-        DB 0,'MD',0,'TYPE',0,'DIR',0,'DIS'
-        DB 'KCOMP',0,'Compare di'
-        DB 'skettes',0,'Compares'
-        DB ' the contents of'
-        DB ' two diskettes.',0
-        DB 'DISKCOMP [drive1'
-        DB ': [drive2:]] [/1'
-        DB '] [/8]',0,'DISKCOMP '
-        DB 'compares two dis'
-        DB 'kettes track by '
-        DB 'track and names '
-        DB 'each track and s'
-        DB 'ide that differs'
-        DB '. Given fewer th'
-        DB 'an two drives it'
-        DB ' prompts for eac'
-        DB 'h diskette in tu'
-        DB 'rn.',0,'/1 compares '
-        DB 'the first side o'
-        DB 'nly. /8 compares'
-        DB ' only the first '
-        DB 'eight sectors of'
-        DB ' each track.',0,'COM'
-        DB 'P',0,'DISKCOPY',0,'FORMA'
-        DB 'T',0,'DISKCOMP',0,'DISKC'
-        DB 'OPY',0,'Copy diskett'
-        DB 'es',0,'Copies the wh'
-        DB 'ole contents of '
-        DB 'one diskette to '
-        DB 'another.',0,'DISKCOP'
-        DB 'Y [drive1: [driv'
-        DB 'e2:]] [/1]',0,'DISKC'
-        DB 'OPY duplicates a'
-        DB 'n entire diskett'
-        DB 'e and formats th'
-        DB 'e target when it'
-        DB 's layout does no'
-        DB 't already match '
-        DB 'the source. Give'
-        DB 'n fewer than two'
-        DB ' drives it promp'
-        DB 'ts for the diske'
-        DB 'ttes to swap.',0,'/1'
-        DB ' copies the firs'
-        DB 't side only. Wha'
-        DB 'tever the target'
-        DB ' diskette held b'
-        DB 'efore is replace'
-        DB 'd.',0,'DISKCOMP',0,'FORM'
-        DB 'AT',0,'XCOPY',0,'DISKCOP'
-        DB 'Y',0,'DOSKEY',0,'Command'
-        DB ' history and mac'
-        DB 'ros',0,'Edits comman'
-        DB 'd lines, recalls'
-        DB ' commands, and c'
-        DB 'reates macros.',0,'D'
-        DB 'OSKEY [/REINSTAL'
-        DB 'L] [/LISTSIZE=si'
-        DB 'ze] [/MACROS[:AL'
-        DB 'L|exename]]',0,'    '
-        DB '   [/HISTORY] [/'
-        DB 'INSERT|/OVERSTRI'
-        DB 'KE] [/EXENAME=ex'
-        DB 'ename]',0,'       [/'
-        DB 'MACROFILE=filena'
-        DB 'me] [macroname=['
-        DB 'text]]',0,'Running D'
-        DB 'OSKEY enables th'
-        DB 'e resident comma'
-        DB 'nd-line editor. '
-        DB '/REINSTALL clear'
-        DB 's history; /LIST'
-        DB 'SIZE, /INSERT, a'
-        DB 'nd /OVERSTRIKE a'
-        DB 'djust editor beh'
-        DB 'avior.',0,'/HISTORY '
-        DB 'displays history'
-        DB '. /MACROS and /E'
-        DB 'XENAME select ma'
-        DB 'cro namespaces; '
-        DB '/MACROFILE loads'
-        DB ' name=value defi'
-        DB 'nitions. Macro t'
-        DB 'ext supports arg'
-        DB 'uments and $T co'
-        DB 'mmand separators'
-        DB '.',0,'HELP',0,'PROMPT',0,'DO'
-        DB 'SKEY',0,'ECHO',0,'Displa'
-        DB 'y text and comma'
-        DB 'nd echo',0,'Displays'
-        DB ' text or control'
-        DB 's command echoin'
-        DB 'g.',0,'ECHO [ON|OFF|'
-        DB 'text]',0,'ECHO ON an'
-        DB 'd ECHO OFF contr'
-        DB 'ol batch command'
-        DB ' display. With n'
-        DB 'o operand, ECHO '
-        DB 'reports that sta'
-        DB 'te; any other op'
-        DB 'erand is printed'
-        DB ' as text.',0,'PROMPT'
-        DB 0,'TYPE',0,'ECHO',0,'EDIT',0
-        DB 'CK Edit full-scr'
-        DB 'een text editor '
-        DB '(EDIT.COM)',0,'Start'
-        DB 's CK Edit (EDIT.'
-        DB 'COM) to create a'
-        DB 'nd edit ASCII te'
-        DB 'xt files.',0,'EDIT ['
-        DB '[drive:][path]fi'
-        DB 'le] [/B] [/G] [/'
-        DB 'H] [/NOHI]',0,'CK Ed'
-        DB 'it (shipped as E'
-        DB 'DIT.COM for DOS '
-        DB 'compatibility) o'
-        DB 'pens an ASCII te'
-        DB 'xt file in a ful'
-        DB 'l-screen editor '
-        DB 'with pull-down m'
-        DB 'enus, dialogs, m'
-        DB 'ouse support, cl'
-        DB 'ipboard commands'
-        DB ', search, and re'
-        DB 'place.',0,'/B select'
-        DB 's monochrome att'
-        DB 'ributes, /G enab'
-        DB 'les fast CGA upd'
-        DB 'ates, /H uses 43'
-        DB '/50 EGA/VGA rows'
-        DB ', and /NOHI disa'
-        DB 'bles bright back'
-        DB 'ground colors. F'
-        DB '1 opens built-in'
-        DB ' editor help.',0,'Co'
-        DB 'pyright (c) 2026'
-        DB ' C. Klukas. Deve'
-        DB 'loped clean-room'
-        DB ' in 16-bit x86 a'
-        DB 'ssembly under th'
-        DB 'e MIT License, w'
-        DB 'ith zero Microso'
-        DB 'ft MS-DOS 5 EDIT'
-        DB ' or QBasic sourc'
-        DB 'e code or help d'
-        DB 'ata.',0,'EDLIN',0,'HELP',0
-        DB 'QBASIC',0,'TYPE',0,'EDIT'
-        DB 0,'EDLIN',0,'Line edit'
-        DB 'or',0,'Edits a text '
-        DB 'file one numbere'
-        DB 'd line at a time'
-        DB '.',0,'EDLIN [drive:]'
-        DB '[path]file [/B]',0
-        DB 'EDLIN requires a'
-        DB ' file name. An e'
-        DB 'xisting file is '
-        DB 'loaded for editi'
-        DB 'ng and a new nam'
-        DB 'e starts an empt'
-        DB 'y one. Its own p'
-        DB 'rompt accepts co'
-        DB 'mmands that act '
-        DB 'on line numbers.'
-        DB 0,'/B reads the wh'
-        DB 'ole file instead'
-        DB ' of stopping at '
-        DB 'the first end-of'
-        DB '-file character,'
-        DB ' which matters f'
-        DB 'or files that ca'
-        DB 'rry one in the m'
-        DB 'iddle.',0,'EDIT',0,'TYPE'
-        DB 0,'EDLIN',0,'EXE2BIN',0,'C'
-        DB 'onvert EXE to bi'
-        DB 'nary',0,'Converts an'
-        DB ' executable file'
-        DB ' to binary forma'
-        DB 't.',0,'EXE2BIN [driv'
-        DB 'e:][path]input ['
-        DB '[drive:][path]ou'
-        DB 'tput]',0,'EXE2BIN tu'
-        DB 'rns a relocatabl'
-        DB 'e executable int'
-        DB 'o a plain memory'
-        DB ' image. The inpu'
-        DB 't name is requir'
-        DB 'ed; without an o'
-        DB 'utput name the i'
-        DB 'nput name is reu'
-        DB 'sed with a BIN e'
-        DB 'xtension.',0,'A file'
-        DB ' that still need'
-        DB 's segment fix-up'
-        DB 's cannot be conv'
-        DB 'erted until a ba'
-        DB 'se segment is su'
-        DB 'pplied, and EXE2'
-        DB 'BIN prompts for '
-        DB 'that value in he'
-        DB 'xadecimal. Files'
-        DB ' it cannot conve'
-        DB 'rt are reported '
-        DB 'and left alone.',0
-        DB 'DEBUG',0,'MEM',0,'EXE2BI'
-        DB 'N',0,'EXIT',0,'Exit the '
-        DB 'command prompt',0,'E'
-        DB 'xits a secondary'
-        DB ' command process'
-        DB 'or.',0,'EXIT',0,'EXIT en'
-        DB 'ds a secondary C'
-        DB 'OMMAND.COM shell'
-        DB ' and returns to '
-        DB 'the parent progr'
-        DB 'am or command pr'
-        DB 'ocessor. It has '
-        DB 'no effect in a p'
-        DB 'ermanent top-lev'
-        DB 'el shell started'
-        DB ' with /P.',0,'CALL',0,'H'
-        DB 'ELP',0,'EXIT',0,'EXPAND',0
-        DB 'Expand compresse'
-        DB 'd files',0,'Decompre'
-        DB 'sses one or more'
-        DB ' compressed dist'
-        DB 'ribution files.',0
-        DB 'EXPAND [drive:]['
-        DB 'path]source [[dr'
-        DB 'ive:][path]desti'
-        DB 'nation]',0,'EXPAND u'
-        DB 'npacks distribut'
-        DB 'ion files stored'
-        DB ' in compressed f'
-        DB 'ormat and writes'
-        DB ' the expanded ou'
-        DB 'tput to the name'
-        DB 'd destination fi'
-        DB 'le or directory.'
-        DB 0,'Already-uncompr'
-        DB 'essed input file'
-        DB 's are copied unc'
-        DB 'hanged so setup '
-        DB 'scripts can proc'
-        DB 'ess mixed media '
-        DB 'uniformly.',0,'COPY',0
-        DB 'REPLACE',0,'XCOPY',0,'EX'
-        DB 'PAND',0,'FC',0,'Compare '
-        DB 'two files',0,'Compar'
-        DB 'es two files and'
-        DB ' lists the diffe'
-        DB 'rences.',0,'FC [/A] '
-        DB '[/C] [/L] [/LB:n'
-        DB '] [/N] [/T] [/W]'
-        DB ' [/nnnn] file1 f'
-        DB 'ile2',0,'FC /B file1'
-        DB ' file2',0,'FC needs '
-        DB 'exactly two file'
-        DB ' operands. /B fo'
-        DB 'rces a byte comp'
-        DB 'arison; otherwis'
-        DB 'e files whose ex'
-        DB 'tension is EXE, '
-        DB 'OBJ, LIB, COM, B'
-        DB 'IN, or SYS are c'
-        DB 'ompared as bytes'
-        DB ' and all others '
-        DB 'as lines of text'
-        DB '.',0,'/A prints only'
-        DB ' the first and l'
-        DB 'ast line of each'
-        DB ' differing block'
-        DB ', /C ignores let'
-        DB 'ter case, /W ign'
-        DB 'ores runs of whi'
-        DB 'te space, /N num'
-        DB 'bers the lines, '
-        DB 'and /T keeps tab'
-        DB ' characters inst'
-        DB 'ead of expanding'
-        DB ' them.',0,'/nnnn set'
-        DB 's how many conse'
-        DB 'cutive equal lin'
-        DB 'es end a differe'
-        DB 'nce, and /LB:n s'
-        DB 'ets the internal'
-        DB ' line buffer. A '
-        DB 'byte comparison '
-        DB 'rejects /L and /'
-        DB 'N.',0,'COMP',0,'FIND',0,'FC',0
-        DB 'FIND',0,'Search file'
-        DB 's for text',0,'Searc'
-        DB 'hes files for a '
-        DB 'text string.',0,'FIN'
-        DB 'D [/V] [/C] [/N]'
-        DB ' "string" [[driv'
-        DB 'e:][path]file ..'
-        DB '.]',0,'FIND prints e'
-        DB 'very line of the'
-        DB ' named files tha'
-        DB 't contains the q'
-        DB 'uoted string, an'
-        DB 'd repeats the fi'
-        DB 'le name as a hea'
-        DB 'ding. With no fi'
-        DB 'le operand it re'
-        DB 'ads the standard'
-        DB ' input, so it ca'
-        DB 'n end a pipe.',0,'Th'
-        DB 'e comparison kee'
-        DB 'ps letter case. '
-        DB '/V prints the li'
-        DB 'nes that do not '
-        DB 'contain the stri'
-        DB 'ng, /C prints on'
-        DB 'ly the count of '
-        DB 'matching lines, '
-        DB 'and /N puts the '
-        DB 'line number in f'
-        DB 'ront of each lin'
-        DB 'e.',0,'MORE',0,'SORT',0,'TYP'
-        DB 'E',0,'FIND',0,'FOR',0,'Repea'
-        DB 't a command',0,'Runs'
-        DB ' a command for e'
-        DB 'ach item in a se'
-        DB 't.',0,'FOR %variable'
-        DB ' IN (set) DO com'
-        DB 'mand',0,'FOR substit'
-        DB 'utes one percent'
-        DB ' variable into t'
-        DB 'he command for e'
-        DB 'ach item in the '
-        DB 'parenthesized se'
-        DB 't.',0,'Items contain'
-        DB 'ing DOS wildcard'
-        DB 's expand to matc'
-        DB 'hing directory e'
-        DB 'ntries before ex'
-        DB 'ecution.',0,'IF',0,'SET',0
-        DB 'FOR',0,'FORMAT',0,'Forma'
-        DB 't a disk',0,'Formats'
-        DB ' a disk for use '
-        DB 'with DOS.',0,'FORMAT'
-        DB ' drive: [/V[:lab'
-        DB 'el]] [/S] [/B] ['
-        DB '/1] [/4] [/8] [/'
-        DB 'T:tracks]',0,'      '
-        DB ' [/N:sectors] [/'
-        DB 'F:size] [/SELECT'
-        DB '] [/BACKUP] [/AU'
-        DB 'TOTEST]',0,'FORMAT p'
-        DB 'repares the disk'
-        DB ' in the named dr'
-        DB 'ive and takes ex'
-        DB 'actly one drive '
-        DB 'operand. /V reco'
-        DB 'rds a volume lab'
-        DB 'el, /S copies th'
-        DB 'e system files a'
-        DB 'fterwards, and /'
-        DB 'B reserves room '
-        DB 'for them without'
-        DB ' copying.',0,'Layout'
-        DB ' comes from /T f'
-        DB 'or tracks, from '
-        DB '1 through 1024, '
-        DB '/N for sectors p'
-        DB 'er track, from 1'
-        DB ' through 64, and'
-        DB ' /F for a named '
-        DB 'capacity such as'
-        DB ' 360, 720, 1200,'
-        DB ' or 1440 kilobyt'
-        DB 'es. /1 formats o'
-        DB 'ne side; /4 and '
-        DB '/8 select reduce'
-        DB 'd layouts.',0,'/SELE'
-        DB 'CT, /BACKUP, and'
-        DB ' /AUTOTEST are t'
-        DB 'he unattended en'
-        DB 'try points used '
-        DB 'by installation '
-        DB 'programs. This b'
-        DB 'uild ships those'
-        DB ' twelve switches'
-        DB ' and no quick or'
-        DB ' unconditional f'
-        DB 'ormat switch.',0,'CH'
-        DB 'KDSK',0,'DISKCOPY',0,'LA'
-        DB 'BEL',0,'SYS',0,'FORMAT',0,'G'
-        DB 'OTO',0,'Branch withi'
-        DB 'n a batch file',0,'B'
-        DB 'ranches to a lab'
-        DB 'el in the curren'
-        DB 't batch file.',0,'GO'
-        DB 'TO label',0,'GOTO se'
-        DB 'arches labels in'
-        DB ' the current bat'
-        DB 'ch file and cont'
-        DB 'inues after the '
-        DB 'matching label. '
-        DB 'It is rejected o'
-        DB 'utside batch exe'
-        DB 'cution.',0,'CALL',0,'IF',0
-        DB 'GOTO',0,'HELP',0,'CK Hel'
-        DB 'p command refere'
-        DB 'nce (HELP.COM)',0,'S'
-        DB 'tarts CK Help (H'
-        DB 'ELP.COM) to brow'
-        DB 'se CK-DOS 5 comm'
-        DB 'and topics.',0,'HELP'
-        DB ' [topic]',0,'CK Help'
-        DB ' (shipped as HEL'
-        DB 'P.COM) opens the'
-        DB ' full-screen CK-'
-        DB 'DOS 5 command re'
-        DB 'ference. Supplyi'
-        DB 'ng a command nam'
-        DB 'e opens that top'
-        DB 'ic directly; typ'
-        DB 'ing in Search fi'
-        DB 'lters topics int'
-        DB 'eractively.',0,'Alte'
-        DB 'rnate command sp'
-        DB 'ellings resolve '
-        DB 'to one entry (fo'
-        DB 'r example HELP C'
-        DB 'HDIR and HELP CD'
-        DB '). Esc clears an'
-        DB ' active search f'
-        DB 'ilter or exits b'
-        DB 'ack to DOS.',0,'Copy'
-        DB 'right (c) 2026 C'
-        DB '. Klukas. Indepe'
-        DB 'ndently authored'
-        DB ' clean-room soft'
-        DB 'ware and command'
-        DB ' reference under'
-        DB ' the MIT License'
-        DB '; zero Microsoft'
-        DB ' DOSHELP.HLP cod'
-        DB 'e or text is use'
-        DB 'd.',0,'EDIT',0,'QBASIC',0,'V'
-        DB 'ER',0,'HELP',0,'IF',0,'Condi'
-        DB 'tional command e'
-        DB 'xecution',0,'Conditi'
-        DB 'onally runs a ba'
-        DB 'tch command.',0,'IF '
-        DB '[NOT] condition '
-        DB 'command',0,'IF suppo'
-        DB 'rts ERRORLEVEL n'
-        DB ', EXIST path, an'
-        DB 'd string1==strin'
-        DB 'g2 conditions. N'
-        DB 'OT may invert a '
-        DB 'condition.',0,'The t'
-        DB 'railing command '
-        DB 'runs only when t'
-        DB 'he resulting con'
-        DB 'dition is true.',0
-        DB 'FOR',0,'GOTO',0,'IF',0,'JOIN'
-        DB 0,'Join a drive to'
-        DB ' a path',0,'Joins a '
-        DB 'disk drive to a '
-        DB 'directory on ano'
-        DB 'ther drive.',0,'JOIN'
-        DB ' [drive1: [drive'
-        DB '2:]path] [/D]',0,'Wi'
-        DB 'th no operands J'
-        DB 'OIN lists the jo'
-        DB 'ins in effect. G'
-        DB 'iven a drive and'
-        DB ' a path, the who'
-        DB 'le of that drive'
-        DB ' appears below t'
-        DB 'he named directo'
-        DB 'ry, which has to'
-        DB ' exist and be em'
-        DB 'pty.',0,'/D cancels '
-        DB 'the join for the'
-        DB ' named drive. A '
-        DB 'drive cannot be '
-        DB 'joined to itself'
-        DB ', and a joined d'
-        DB 'rive is no longe'
-        DB 'r reached throug'
-        DB 'h its own letter'
-        DB '.',0,'SUBST',0,'TREE',0,'JOI'
-        DB 'N',0,'LABEL',0,'Volume l'
-        DB 'abel',0,'Creates, ch'
-        DB 'anges, or delete'
-        DB 's a disk volume '
-        DB 'label.',0,'LABEL [dr'
-        DB 'ive:][label]',0,'LAB'
-        DB 'EL shows the cur'
-        DB 'rent label and s'
-        DB 'erial number of '
-        DB 'the selected dri'
-        DB 've and then writ'
-        DB 'es the new one. '
-        DB 'A label holds up'
-        DB ' to eleven chara'
-        DB 'cters and follow'
-        DB 's the file-name '
-        DB 'character rules.'
-        DB 0,'With no label o'
-        DB 'n the command li'
-        DB 'ne LABEL prompts'
-        DB ' for one; an emp'
-        DB 'ty answer offers'
-        DB ' to delete the e'
-        DB 'xisting label. S'
-        DB 'ubstituted, assi'
-        DB 'gned, and networ'
-        DB 'k drives are ref'
-        DB 'used.',0,'FORMAT',0,'VOL'
-        DB 0,'LABEL',0,'LH',0,'Load a'
-        DB ' program into up'
-        DB 'per memory',0,'Loads'
-        DB ' a program into '
-        DB 'upper memory blo'
-        DB 'cks (UMBs) when '
-        DB 'available.',0,'LOADH'
-        DB 'IGH [drive:][pat'
-        DB 'h]filename [para'
-        DB 'meters]',0,'LH [driv'
-        DB 'e:][path]filenam'
-        DB 'e [parameters]',0,'L'
-        DB 'H (or LOADHIGH) '
-        DB 'links upper memo'
-        DB 'ry blocks into t'
-        DB 'he DOS allocatio'
-        DB 'n chain and atte'
-        DB 'mpts to load a t'
-        DB 'erminate-and-sta'
-        DB 'y-resident utili'
-        DB 'ty or program ab'
-        DB 'ove 640 KB.',0,'If u'
-        DB 'pper memory is u'
-        DB 'navailable or no'
-        DB ' UMB is large en'
-        DB 'ough, DOS automa'
-        DB 'tically loads th'
-        DB 'e program into c'
-        DB 'onventional memo'
-        DB 'ry instead.',0,'LOAD'
-        DB 'FIX',0,'MEM',0,'LH',0,'LOADH'
-        DB 'IGH',0,'LOADFIX',0,'Load'
-        DB ' above the first'
-        DB ' 64 KB',0,'Ensures a'
-        DB ' program is load'
-        DB 'ed above the fir'
-        DB 'st 64 KB of conv'
-        DB 'entional memory.'
-        DB 0,'LOADFIX [drive:'
-        DB '][path]filename '
-        DB '[parameters]',0,'Som'
-        DB 'e older packed e'
-        DB 'xecutables fail '
-        DB 'with a packed-fi'
-        DB 'le error when DO'
-        DB 'S frees low conv'
-        DB 'entional memory '
-        DB 'and loads them b'
-        DB 'elow segment 100'
-        DB '0h (64 KB).',0,'LOAD'
-        DB 'FIX reserves any'
-        DB ' free memory bel'
-        DB 'ow 64 KB before '
-        DB 'launching the ta'
-        DB 'rget program and'
-        DB ' releases that r'
-        DB 'eservation when '
-        DB 'the program term'
-        DB 'inates.',0,'LH',0,'MEM',0,'S'
-        DB 'ETVER',0,'LOADFIX',0,'MD'
-        DB 0,'Create a direct'
-        DB 'ory',0,'Creates a di'
-        DB 'rectory.',0,'MD [dri'
-        DB 've:]path',0,'MD crea'
-        DB 'tes one director'
-        DB 'y at the resolve'
-        DB 'd DOS path. Its '
-        DB 'parent directory'
-        DB ' must already ex'
-        DB 'ist.',0,'CD',0,'DIR',0,'RD',0,'M'
-        DB 'D',0,'MKDIR',0,'MEM',0,'Memo'
-        DB 'ry report',0,'Displa'
-        DB 'ys used and free'
-        DB ' memory.',0,'MEM [/P'
-        DB 'ROGRAM|/DEBUG]',0,'M'
-        DB 'EM reports total'
-        DB ' and available c'
-        DB 'onventional memo'
-        DB 'ry, the largest '
-        DB 'program that wil'
-        DB 'l still fit, and'
-        DB ' the expanded an'
-        DB 'd extended memor'
-        DB 'y the session ca'
-        DB 'n see. It takes '
-        DB 'no file operands'
-        DB '.',0,'/PROGRAM lists'
-        DB ' the programs he'
-        DB 'ld in memory wit'
-        DB 'h their addresse'
-        DB 's, names, and si'
-        DB 'zes. /DEBUG adds'
-        DB ' the system data'
-        DB ', device drivers'
-        DB ', and expanded-m'
-        DB 'emory handles to'
-        DB ' that listing.',0,'C'
-        DB 'HKDSK',0,'DEBUG',0,'LH',0,'L'
-        DB 'OADFIX',0,'MEM',0,'MORE',0
-        DB 'Page output',0,'Disp'
-        DB 'lays output one '
-        DB 'screen at a time'
-        DB '.',0,'MORE < [drive:'
-        DB '][path]file',0,'comm'
-        DB 'and | MORE',0,'MORE '
-        DB 'reads the standa'
-        DB 'rd input and wri'
-        DB 'tes it one scree'
-        DB 'n at a time, wai'
-        DB 'ting for a key a'
-        DB 't the foot of ea'
-        DB 'ch screen. It ac'
-        DB 'cepts no command'
-        DB '-line operands, '
-        DB 'so its input has'
-        DB ' to be redirecte'
-        DB 'd or piped.',0,'The '
-        DB 'page height foll'
-        DB 'ows the current '
-        DB 'text mode and fa'
-        DB 'lls back to twen'
-        DB 'ty-five lines wh'
-        DB 'en that mode can'
-        DB 'not be read.',0,'FIN'
-        DB 'D',0,'SORT',0,'TYPE',0,'MORE'
-        DB 0,'PATH',0,'Executable'
-        DB ' search path',0,'Dis'
-        DB 'plays or sets th'
-        DB 'e executable sea'
-        DB 'rch path.',0,'PATH ['
-        DB '[drive:]path[;..'
-        DB '.]]',0,'Without an o'
-        DB 'perand, PATH dis'
-        DB 'plays the execut'
-        DB 'able search path'
-        DB '. PATH ; clears '
-        DB 'it; any other va'
-        DB 'lue replaces it.'
-        DB 0,'Unqualified bat'
-        DB 'ch and executabl'
-        DB 'e names are sear'
-        DB 'ched through the'
-        DB ' semicolon-separ'
-        DB 'ated directories'
-        DB '.',0,'CD',0,'SET',0,'TRUENAM'
-        DB 'E',0,'PATH',0,'PAUSE',0,'Pau'
-        DB 'se a batch file',0
-        DB 'Suspends batch p'
-        DB 'rocessing until '
-        DB 'a key is pressed'
-        DB '.',0,'PAUSE',0,'PAUSE pr'
-        DB 'ints a continuat'
-        DB 'ion message and '
-        DB 'suspends the act'
-        DB 'ive batch flow u'
-        DB 'ntil the session'
-        DB ' receives a key.'
-        DB 0,'ECHO',0,'REM',0,'PAUSE',0
-        DB 'PROMPT',0,'Command p'
-        DB 'rompt format',0,'Cha'
-        DB 'nges the command'
-        DB ' prompt.',0,'PROMPT '
-        DB '[text]',0,'PROMPT st'
-        DB 'ores the supplie'
-        DB 'd pattern in the'
-        DB ' PROMPT environm'
-        DB 'ent variable. Wi'
-        DB 'th no operand, i'
-        DB 't restores the n'
-        DB 'ative default.',0,'D'
-        DB 'ollar codes inse'
-        DB 'rt values such a'
-        DB 's drive, path, t'
-        DB 'ime, date, versi'
-        DB 'on, punctuation,'
-        DB ' escape, backspa'
-        DB 'ce, and a litera'
-        DB 'l dollar sign.',0,'E'
-        DB 'CHO',0,'SET',0,'PROMPT',0,'Q'
-        DB 'BASIC',0,'CK Basic e'
-        DB 'nvironment & int'
-        DB 'erpreter (QBASIC'
-        DB '.EXE)',0,'Starts CK '
-        DB 'Basic (QBASIC.EX'
-        DB 'E) to edit and r'
-        DB 'un BASIC program'
-        DB 's.',0,'QBASIC [/B] ['
-        DB '/EDITOR] [/G] [/'
-        DB 'H] [/MBF] [/NOHI'
-        DB '] [[/RUN] [drive'
-        DB ':][path]file]',0,'CK'
-        DB ' Basic (shipped '
-        DB 'under the compat'
-        DB 'ible executable '
-        DB 'name QBASIC.EXE)'
-        DB ' edits and runs '
-        DB 'structured BASIC'
-        DB ' programs (.BAS)'
-        DB ' with SUB and FU'
-        DB 'NCTION procedure'
-        DB 's, menus, steppi'
-        DB 'ng, and an Immed'
-        DB 'iate window.',0,'/RU'
-        DB 'N loads and exec'
-        DB 'utes the named p'
-        DB 'rogram directly;'
-        DB ' /EDITOR chains '
-        DB 'to CK Edit (EDIT'
-        DB '.COM); /MBF sele'
-        DB 'cts Microsoft Bi'
-        DB 'nary Format for '
-        DB 'MKS$/MKD$/CVS/CV'
-        DB 'D.',0,'Copyright (c)'
-        DB ' 2026 C. Klukas.'
-        DB ' Developed clean'
-        DB '-room from publi'
-        DB 'c specifications'
-        DB ' and behavioral '
-        DB 'testing under th'
-        DB 'e MIT License, w'
-        DB 'ith zero Microso'
-        DB 'ft QBasic source'
-        DB ' code or help da'
-        DB 'ta.',0,'EDIT',0,'HELP',0,'QB'
-        DB 'ASIC',0,'RD',0,'Remove a'
-        DB ' directory',0,'Remov'
-        DB 'es an empty dire'
-        DB 'ctory.',0,'RD [drive'
-        DB ':]path',0,'RD remove'
-        DB 's one empty dire'
-        DB 'ctory. It refuse'
-        DB 's the current di'
-        DB 'rectory and any '
-        DB 'directory that i'
-        DB 's not empty.',0,'CD',0
-        DB 'DIR',0,'MD',0,'RD',0,'RMDIR',0
-        DB 'RECOVER',0,'Recover '
-        DB 'a damaged file',0,'R'
-        DB 'ecovers a file o'
-        DB 'r a disk with da'
-        DB 'maged sectors.',0,'R'
-        DB 'ECOVER [drive:]['
-        DB 'path]file',0,'RECOVE'
-        DB 'R drive:',0,'Given a'
-        DB ' file, RECOVER r'
-        DB 'eads it sector b'
-        DB 'y sector and reb'
-        DB 'uilds it from th'
-        DB 'e sectors that s'
-        DB 'till read. The f'
-        DB 'ile keeps its na'
-        DB 'me and loses wha'
-        DB 'tever the damage'
-        DB 'd sectors held.',0
-        DB 'Given only a dri'
-        DB 've, RECOVER rebu'
-        DB 'ilds the whole r'
-        DB 'oot directory an'
-        DB 'd names what it '
-        DB 'finds FILE0001.R'
-        DB 'EC upwards, so e'
-        DB 'very file has to'
-        DB ' be identified b'
-        DB 'y hand. Substitu'
-        DB 'ted, assigned, a'
-        DB 'nd network drive'
-        DB 's are refused.',0,'C'
-        DB 'HKDSK',0,'DISKCOPY',0,'R'
-        DB 'ECOVER',0,'REM',0,'Batch'
-        DB '-file comment',0,'Ad'
-        DB 'ds a comment to '
-        DB 'a batch file.',0,'RE'
-        DB 'M [comment]',0,'REM '
-        DB 'ignores the rema'
-        DB 'inder of its lin'
-        DB 'e. It is commonl'
-        DB 'y used to annota'
-        DB 'te batch files w'
-        DB 'ithout changing '
-        DB 'execution.',0,'CALL',0
-        DB 'GOTO',0,'REM',0,'REN',0,'Ren'
-        DB 'ame files or dir'
-        DB 'ectories',0,'Renames'
-        DB ' a file or direc'
-        DB 'tory.',0,'REN [drive'
-        DB ':][path]source d'
-        DB 'estination',0,'REN c'
-        DB 'hanges a file or'
-        DB ' directory name '
-        DB 'without moving i'
-        DB 't to another dri'
-        DB 've or directory.'
-        DB 0,'A wildcard sour'
-        DB 'ce may rename mu'
-        DB 'ltiple entries w'
-        DB 'hen the destinat'
-        DB 'ion is an unqual'
-        DB 'ified DOS wildca'
-        DB 'rd pattern.',0,'COPY'
-        DB 0,'DEL',0,'DIR',0,'REN',0,'REN'
-        DB 'AME',0,'REPLACE',0,'Repl'
-        DB 'ace files',0,'Replac'
-        DB 'es or adds files'
-        DB ' from one direct'
-        DB 'ory to another.',0
-        DB 'REPLACE source ['
-        DB 'drive:][path] [/'
-        DB 'A] [/P] [/R] [/S'
-        DB '] [/U] [/W]',0,'REPL'
-        DB 'ACE copies files'
-        DB ' from the source'
-        DB ' specification o'
-        DB 'ver files of the'
-        DB ' same name in th'
-        DB 'e target directo'
-        DB 'ry. Without a ta'
-        DB 'rget operand the'
-        DB ' current directo'
-        DB 'ry is used.',0,'/A a'
-        DB 'dds only the fil'
-        DB 'es that are miss'
-        DB 'ing from the tar'
-        DB 'get and cannot b'
-        DB 'e combined with '
-        DB '/S or /U. /S sea'
-        DB 'rches every dire'
-        DB 'ctory below the '
-        DB 'target for names'
-        DB ' to replace, and'
-        DB ' /U replaces onl'
-        DB 'y files older th'
-        DB 'an their source.'
-        DB 0,'/P asks before '
-        DB 'each file, /R al'
-        DB 'lows read-only f'
-        DB 'iles to be overw'
-        DB 'ritten, and /W w'
-        DB 'aits for a key s'
-        DB 'o that a diskett'
-        DB 'e can be swapped'
-        DB ' before the sear'
-        DB 'ch starts.',0,'COPY',0
-        DB 'XCOPY',0,'REPLACE',0,'RE'
-        DB 'STORE',0,'Restore ba'
-        DB 'cked-up files',0,'Re'
-        DB 'stores files tha'
-        DB 't were saved by '
-        DB 'BACKUP.',0,'RESTORE '
-        DB 'drive: [drive:]['
-        DB 'path]file [/S] ['
-        DB '/P] [/M] [/N]',0,'  '
-        DB '      [/B:date] '
-        DB '[/A:date] [/E:ti'
-        DB 'me] [/L:time]',0,'RE'
-        DB 'STORE reads a ba'
-        DB 'ckup set from th'
-        DB 'e first drive an'
-        DB 'd writes the sel'
-        DB 'ected files back'
-        DB '. Both the sourc'
-        DB 'e drive and a ta'
-        DB 'rget file specif'
-        DB 'ication are requ'
-        DB 'ired.',0,'/S restore'
-        DB 's subdirectories'
-        DB ', /P asks before'
-        DB ' replacing hidde'
-        DB 'n or read-only f'
-        DB 'iles, /M restore'
-        DB 's only files cha'
-        DB 'nged since the b'
-        DB 'ackup, and /N re'
-        DB 'stores only file'
-        DB 's that no longer'
-        DB ' exist on the ta'
-        DB 'rget.',0,'/B and /A '
-        DB 'restore files la'
-        DB 'st changed on or'
-        DB ' before, and on '
-        DB 'or after, the gi'
-        DB 'ven date. /E and'
-        DB ' /L restore file'
-        DB 's last changed a'
-        DB 't or earlier tha'
-        DB 'n, and at or lat'
-        DB 'er than, the giv'
-        DB 'en time.',0,'BACKUP',0
-        DB 'COPY',0,'XCOPY',0,'RESTO'
-        DB 'RE',0,'SET',0,'Environme'
-        DB 'nt variables',0,'Dis'
-        DB 'plays, sets, or '
-        DB 'removes environm'
-        DB 'ent variables.',0,'S'
-        DB 'ET [name=[value]'
-        DB ']',0,'Without an ass'
-        DB 'ignment, SET lis'
-        DB 'ts environment v'
-        DB 'ariables. NAME=v'
-        DB 'alue creates or '
-        DB 'replaces a value'
-        DB '; NAME= removes '
-        DB 'it.',0,'Variable nam'
-        DB 'es are matched w'
-        DB 'ithout regard to'
-        DB ' case and are st'
-        DB 'ored in canonica'
-        DB 'l uppercase.',0,'PAT'
-        DB 'H',0,'PROMPT',0,'SET',0,'SET'
-        DB 'VER',0,'Version tabl'
-        DB 'e manager',0,'Displa'
-        DB 'ys or modifies t'
-        DB 'he DOS version n'
-        DB 'umber reported t'
-        DB 'o specific progr'
-        DB 'ams.',0,'SETVER [dri'
-        DB 've:path] [filena'
-        DB 'me n.nn]',0,'SETVER '
-        DB '[drive:path] fil'
-        DB 'ename /DELETE [/'
-        DB 'QUIET]',0,'With no p'
-        DB 'rogram operand, '
-        DB 'SETVER lists the'
-        DB ' active version-'
-        DB 'table entries. S'
-        DB 'upplying an exec'
-        DB 'utable file name'
-        DB ' and version (su'
-        DB 'ch as 4.00 or 3.'
-        DB '30) records the '
-        DB 'version DOS repo'
-        DB 'rts to that prog'
-        DB 'ram via INT 21h '
-        DB 'function 30h.',0,'/D'
-        DB 'ELETE removes an'
-        DB ' entry from the '
-        DB 'table, and /QUIE'
-        DB 'T suppresses con'
-        DB 'firmation messag'
-        DB 'es during deleti'
-        DB 'on. Load DEVICE='
-        DB 'SETVER.EXE in CO'
-        DB 'NFIG.SYS when pe'
-        DB 'rsistent boot-ti'
-        DB 'me overrides are'
-        DB ' required.',0,'LOADF'
-        DB 'IX',0,'MEM',0,'VER',0,'SETVE'
-        DB 'R',0,'SHIFT',0,'Shift ba'
-        DB 'tch parameters',0,'S'
-        DB 'hifts batch para'
-        DB 'meters %1 throug'
-        DB 'h %9.',0,'SHIFT',0,'SHIF'
-        DB 'T discards the c'
-        DB 'urrent %1 batch '
-        DB 'argument and mov'
-        DB 'es the remaining'
-        DB ' positional argu'
-        DB 'ments down one n'
-        DB 'umber.',0,'CALL',0,'GOTO'
-        DB 0,'SHIFT',0,'SORT',0,'Sort'
-        DB ' text',0,'Sorts text'
-        DB ' and writes the '
-        DB 'result.',0,'SORT [/R'
-        DB '] [/+n]',0,'SORT [/R'
-        DB '] [/+n] < input '
-        DB '> output',0,'SORT re'
-        DB 'ads the standard'
-        DB ' input, orders t'
-        DB 'he lines it find'
-        DB 's, and writes th'
-        DB 'em to the standa'
-        DB 'rd output. It ac'
-        DB 'cepts no file op'
-        DB 'erands, so its i'
-        DB 'nput and output '
-        DB 'have to be redir'
-        DB 'ected or piped.',0
-        DB '/R reverses the '
-        DB 'order. /+n start'
-        DB 's each compariso'
-        DB 'n at column n in'
-        DB 'stead of the fir'
-        DB 'st column.',0,'FIND',0
-        DB 'MORE',0,'SORT',0,'SUBST',0
-        DB 'Substitute a dri'
-        DB 've for a path',0,'Su'
-        DB 'bstitutes a driv'
-        DB 'e letter for a p'
-        DB 'ath.',0,'SUBST [driv'
-        DB 'e1: [drive2:]pat'
-        DB 'h] [/D]',0,'With no '
-        DB 'operands SUBST l'
-        DB 'ists the substit'
-        DB 'utions in effect'
-        DB '. Given a free d'
-        DB 'rive letter and '
-        DB 'a path, that let'
-        DB 'ter then stands '
-        DB 'for the path in '
-        DB 'every command th'
-        DB 'at follows.',0,'/D c'
-        DB 'ancels the subst'
-        DB 'itution for the '
-        DB 'named drive. A d'
-        DB 'rive cannot be s'
-        DB 'ubstituted for a'
-        DB ' path that lies '
-        DB 'on itself.',0,'JOIN',0
-        DB 'PATH',0,'TRUENAME',0,'SU'
-        DB 'BST',0,'SYS',0,'Transfer'
-        DB ' the system',0,'Copi'
-        DB 'es the DOS syste'
-        DB 'm files to a dis'
-        DB 'k.',0,'SYS [source-d'
-        DB 'rive:] target-dr'
-        DB 'ive:',0,'SYS copies '
-        DB 'IO.SYS and MSDOS'
-        DB '.SYS to the targ'
-        DB 'et disk so that '
-        DB 'it can start DOS'
-        DB '. A target drive'
-        DB ' is required and'
-        DB ' may not be the '
-        DB 'current drive; a'
-        DB ' source drive ma'
-        DB 'y be given in fr'
-        DB 'ont of it.',0,'The t'
-        DB 'arget has to hav'
-        DB 'e room for the s'
-        DB 'ystem files wher'
-        DB 'e the loader exp'
-        DB 'ects them, which'
-        DB ' normally means '
-        DB 'a disk formatted'
-        DB ' with that space'
-        DB ' reserved. Netwo'
-        DB 'rk, substituted,'
-        DB ' and assigned dr'
-        DB 'ives are refused'
-        DB '.',0,'FORMAT',0,'VER',0,'SYS'
-        DB 0,'TIME',0,'System tim'
-        DB 'e',0,'Displays or se'
-        DB 'ts the system ti'
-        DB 'me.',0,'TIME [hh:mm['
-        DB ':ss]]',0,'With no op'
-        DB 'erand, TIME disp'
-        DB 'lays the current'
-        DB ' time and prompt'
-        DB 's for a replacem'
-        DB 'ent. Enter accep'
-        DB 'ts the current v'
-        DB 'alue.',0,'Hours use '
-        DB '0 through 23; mi'
-        DB 'nutes and second'
-        DB 's use 0 through '
-        DB '59. A fractional'
-        DB ' suffix is accep'
-        DB 'ted and ignored.'
-        DB 0,'DATE',0,'VER',0,'TIME',0,'T'
-        DB 'REE',0,'Directory tr'
-        DB 'ee',0,'Displays the '
-        DB 'directory struct'
-        DB 'ure of a drive.',0
-        DB 'TREE [drive:][pa'
-        DB 'th] [/F] [/A]',0,'TR'
-        DB 'EE walks the dir'
-        DB 'ectories below t'
-        DB 'he named path, o'
-        DB 'r below the curr'
-        DB 'ent directory wh'
-        DB 'en no path is gi'
-        DB 'ven, and draws e'
-        DB 'ach level with t'
-        DB 'he line-drawing '
-        DB 'characters of th'
-        DB 'e active code pa'
-        DB 'ge.',0,'/F also list'
-        DB 's the files in e'
-        DB 'very directory i'
-        DB 't reaches. /A dr'
-        DB 'aws the tree wit'
-        DB 'h plain text cha'
-        DB 'racters instead,'
-        DB ' for printers an'
-        DB 'd code pages tha'
-        DB 't cannot show th'
-        DB 'e line-drawing s'
-        DB 'et.',0,'CD',0,'DIR',0,'JOIN',0
-        DB 'TREE',0,'TRUENAME',0,'Re'
-        DB 'solve a DOS path'
-        DB 0,'Displays the fu'
-        DB 'lly resolved pat'
-        DB 'h.',0,'TRUENAME [dri'
-        DB 've:][path]',0,'TRUEN'
-        DB 'AME resolves the'
-        DB ' supplied DOS pa'
-        DB 'th against the c'
-        DB 'urrent drive and'
-        DB ' directory and p'
-        DB 'rints its canoni'
-        DB 'cal drive-qualif'
-        DB 'ied form.',0,'CD',0,'PAT'
-        DB 'H',0,'TRUENAME',0,'TYPE',0
-        DB 'Display a text f'
-        DB 'ile',0,'Displays a t'
-        DB 'ext file.',0,'TYPE ['
-        DB 'drive:][path]fil'
-        DB 'e',0,'TYPE writes th'
-        DB 'e selected file '
-        DB 'bytes to the cur'
-        DB 'rent command out'
-        DB 'put. It does not'
-        DB ' edit or convert'
-        DB ' the file.',0,'DIR',0,'E'
-        DB 'CHO',0,'TYPE',0,'VER',0,'CK-'
-        DB 'DOS 5 version',0,'Di'
-        DB 'splays the CK-DO'
-        DB 'S 5 operating-sy'
-        DB 'stem version.',0,'VE'
-        DB 'R',0,'VER prints the'
-        DB ' active CK-DOS 5'
-        DB ' version banner '
-        DB 'on standard outp'
-        DB 'ut. Programs tha'
-        DB 't query INT 21h '
-        DB 'function 30h rec'
-        DB 'eive the active '
-        DB 'DOS version or a'
-        DB 'ny per-program o'
-        DB 'verride configur'
-        DB 'ed with SETVER.',0
-        DB 'HELP',0,'SETVER',0,'VOL',0
-        DB 'VER',0,'VERIFY',0,'Write'
-        DB ' verification',0,'Co'
-        DB 'ntrols write ver'
-        DB 'ification.',0,'VERIF'
-        DB 'Y [ON|OFF]',0,'With '
-        DB 'no operand, VERI'
-        DB 'FY reports the c'
-        DB 'urrent state. ON'
-        DB ' and OFF change '
-        DB 'the shell',39,'s writ'
-        DB 'e-verification s'
-        DB 'etting.',0,'BREAK',0,'CO'
-        DB 'PY',0,'VERIFY',0,'VOL',0,'Di'
-        DB 'sk volume identi'
-        DB 'ty',0,'Displays a di'
-        DB 'sk volume label.'
-        DB 0,'VOL [drive:]',0,'VO'
-        DB 'L prints the vol'
-        DB 'ume label and se'
-        DB 'rial number for '
-        DB 'the selected dri'
-        DB 've, or for the c'
-        DB 'urrent drive whe'
-        DB 'n none is suppli'
-        DB 'ed.',0,'DIR',0,'VER',0,'VOL',0
-        DB 'XCOPY',0,'Copy direc'
-        DB 'tory trees',0,'Copie'
-        DB 's files and dire'
-        DB 'ctory trees.',0,'XCO'
-        DB 'PY source [desti'
-        DB 'nation] [/A|/M] '
-        DB '[/D:date] [/E] ['
-        DB '/P] [/S] [/V] [/'
-        DB 'W]',0,'XCOPY copies '
-        DB 'the files that m'
-        DB 'atch the source '
-        DB 'specification, u'
-        DB 'sing the current'
-        DB ' directory when '
-        DB 'no destination i'
-        DB 's given. It read'
-        DB 's as many files '
-        DB 'as memory allows'
-        DB ' before writing '
-        DB 'them, so it cros'
-        DB 'ses a tree faste'
-        DB 'r than a plain c'
-        DB 'opy.',0,'/S copies t'
-        DB 'he directories b'
-        DB 'elow the source '
-        DB 'that contain fil'
-        DB 'es, and /E also '
-        DB 'creates the empt'
-        DB 'y ones. /A copie'
-        DB 's files whose ar'
-        DB 'chive attribute '
-        DB 'is set and leave'
-        DB 's it alone; /M c'
-        DB 'opies the same f'
-        DB 'iles and clears '
-        DB 'it.',0,'/D copies on'
-        DB 'ly files dated o'
-        DB 'n or after the g'
-        DB 'iven date, writt'
-        DB 'en in the format'
-        DB ' of the active c'
-        DB 'ountry setting. '
-        DB '/P asks before e'
-        DB 'ach file, /V ver'
-        DB 'ifies each write'
-        DB ', and /W waits f'
-        DB 'or a key before '
-        DB 'the copy starts.'
-        DB 0,'COPY',0,'REPLACE',0,'TR'
-        DB 'EE',0,'XCOPY',0
-
+        DB 041H,054H,054H,052H,049H,042H,000H,046H,069H,06CH,065H,020H,061H,074H,074H,072H
+        DB 069H,062H,075H,074H,065H,073H,000H,044H,069H,073H,070H,06CH,061H,079H,073H,020H
+        DB 06FH,072H,020H,063H,068H,061H,06EH,067H,065H,073H,020H,072H,065H,061H,064H,02DH
+        DB 06FH,06EH,06CH,079H,020H,061H,06EH,064H,020H,061H,072H,063H,068H,069H,076H,065H
+        DB 020H,066H,069H,06CH,065H,020H,061H,074H,074H,072H,069H,062H,075H,074H,065H,073H
+        DB 02EH,000H,041H,054H,054H,052H,049H,042H,020H,05BH,02BH,052H,07CH,02DH,052H,05DH
+        DB 020H,05BH,02BH,041H,07CH,02DH,041H,05DH,020H,05BH,064H,072H,069H,076H,065H,03AH
+        DB 05DH,05BH,070H,061H,074H,068H,05DH,066H,069H,06CH,065H,020H,05BH,02FH,053H,05DH
+        DB 000H,041H,054H,054H,052H,049H,042H,020H,072H,065H,070H,06FH,072H,074H,073H,020H
+        DB 074H,068H,065H,020H,072H,065H,061H,064H,02DH,06FH,06EH,06CH,079H,020H,061H,06EH
+        DB 064H,020H,061H,072H,063H,068H,069H,076H,065H,020H,061H,074H,074H,072H,069H,062H
+        DB 075H,074H,065H,073H,020H,06FH,066H,020H,065H,076H,065H,072H,079H,020H,06DH,061H
+        DB 074H,063H,068H,069H,06EH,067H,020H,066H,069H,06CH,065H,02EH,020H,041H,020H,070H
+        DB 06CH,075H,073H,020H,06FH,072H,020H,06DH,069H,06EH,075H,073H,020H,06FH,070H,065H
+        DB 072H,061H,06EH,064H,020H,073H,065H,074H,073H,020H,06FH,072H,020H,063H,06CH,065H
+        DB 061H,072H,073H,020H,061H,06EH,020H,061H,074H,074H,072H,069H,062H,075H,074H,065H
+        DB 020H,062H,065H,066H,06FH,072H,065H,020H,074H,068H,065H,020H,072H,065H,070H,06FH
+        DB 072H,074H,020H,069H,073H,020H,077H,072H,069H,074H,074H,065H,06EH,02EH,000H,054H
+        DB 068H,069H,073H,020H,062H,075H,069H,06CH,064H,020H,070H,061H,072H,073H,065H,073H
+        DB 020H,06FH,06EH,06CH,079H,020H,074H,068H,065H,020H,052H,020H,061H,06EH,064H,020H
+        DB 041H,020H,061H,074H,074H,072H,069H,062H,075H,074H,065H,020H,06CH,065H,074H,074H
+        DB 065H,072H,073H,03BH,020H,068H,069H,064H,064H,065H,06EH,020H,061H,06EH,064H,020H
+        DB 073H,079H,073H,074H,065H,06DH,020H,06CH,065H,074H,074H,065H,072H,073H,020H,061H
+        DB 072H,065H,020H,06EH,06FH,074H,020H,061H,063H,063H,065H,070H,074H,065H,064H,02EH
+        DB 020H,02FH,053H,020H,065H,078H,074H,065H,06EH,064H,073H,020H,074H,068H,065H,020H
+        DB 06FH,070H,065H,072H,061H,074H,069H,06FH,06EH,020H,074H,06FH,020H,06DH,061H,074H
+        DB 063H,068H,069H,06EH,067H,020H,066H,069H,06CH,065H,073H,020H,069H,06EH,020H,065H
+        DB 076H,065H,072H,079H,020H,064H,069H,072H,065H,063H,074H,06FH,072H,079H,020H,062H
+        DB 065H,06CH,06FH,077H,020H,074H,068H,065H,020H,06EH,061H,06DH,065H,064H,020H,070H
+        DB 061H,074H,068H,02EH,000H,044H,045H,04CH,000H,044H,049H,052H,000H,058H,043H,04FH
+        DB 050H,059H,000H,041H,055H,054H,04FH,045H,058H,045H,043H,000H,053H,074H,061H,072H
+        DB 074H,075H,070H,020H,062H,061H,074H,063H,068H,020H,066H,069H,06CH,065H,020H,028H
+        DB 041H,055H,054H,04FH,045H,058H,045H,043H,02EH,042H,041H,054H,029H,000H,052H,075H
+        DB 06EH,073H,020H,061H,075H,074H,06FH,06DH,061H,074H,069H,063H,061H,06CH,06CH,079H
+        DB 020H,061H,074H,020H,062H,06FH,06FH,074H,020H,072H,069H,067H,068H,074H,020H,061H
+        DB 066H,074H,065H,072H,020H,043H,04FH,04EH,046H,049H,047H,02EH,053H,059H,053H,02EH
+        DB 000H,050H,041H,054H,048H,020H,043H,03AH,05CH,044H,04FH,053H,03BH,043H,03AH,05CH
+        DB 044H,045H,056H,054H,04FH,04FH,04CH,053H,000H,050H,052H,04FH,04DH,050H,054H,020H
+        DB 024H,050H,024H,047H,000H,04CH,048H,020H,043H,03AH,05CH,044H,04FH,053H,05CH,044H
+        DB 04FH,053H,04BH,045H,059H,020H,03EH,04EH,055H,04CH,000H,04CH,048H,020H,043H,03AH
+        DB 05CH,044H,04FH,053H,05CH,043H,04BH,04CH,046H,04EH,02EH,043H,04FH,04DH,000H,043H
+        DB 03AH,05CH,041H,055H,054H,04FH,045H,058H,045H,043H,02EH,042H,041H,054H,020H,072H
+        DB 075H,06EH,073H,020H,044H,04FH,053H,020H,063H,06FH,06DH,06DH,061H,06EH,064H,073H
+        DB 020H,065H,061H,063H,068H,020H,074H,069H,06DH,065H,020H,074H,068H,065H,020H,050H
+        DB 043H,020H,073H,074H,061H,072H,074H,073H,02EH,020H,055H,073H,065H,020H,050H,041H
+        DB 054H,048H,020H,073H,06FH,020H,044H,04FH,053H,020H,066H,069H,06EH,064H,073H,020H
+        DB 063H,06FH,06DH,06DH,061H,06EH,064H,073H,020H,066H,072H,06FH,06DH,020H,061H,06EH
+        DB 079H,020H,066H,06FH,06CH,064H,065H,072H,02CH,020H,061H,06EH,064H,020H,050H,052H
+        DB 04FH,04DH,050H,054H,020H,024H,050H,024H,047H,020H,074H,06FH,020H,073H,068H,06FH
+        DB 077H,020H,074H,068H,065H,020H,063H,075H,072H,072H,065H,06EH,074H,020H,064H,072H
+        DB 069H,076H,065H,020H,061H,06EH,064H,020H,070H,061H,074H,068H,02EH,000H,055H,073H
+        DB 065H,020H,04CH,048H,020H,028H,04CH,06FH,061H,064H,020H,048H,069H,067H,068H,029H
+        DB 020H,074H,06FH,020H,070H,06CH,061H,063H,065H,020H,062H,061H,063H,06BH,067H,072H
+        DB 06FH,075H,06EH,064H,020H,068H,065H,06CH,070H,065H,072H,073H,020H,06CH,069H,06BH
+        DB 065H,020H,044H,04FH,053H,04BH,045H,059H,020H,028H,063H,06FH,06DH,06DH,061H,06EH
+        DB 064H,020H,068H,069H,073H,074H,06FH,072H,079H,029H,020H,061H,06EH,064H,020H,043H
+        DB 04BH,04CH,046H,04EH,020H,028H,04CH,06FH,06EH,067H,020H,046H,069H,06CH,065H,06EH
+        DB 061H,06DH,065H,073H,029H,020H,069H,06EH,020H,055H,070H,070H,065H,072H,020H,04DH
+        DB 065H,06DH,06FH,072H,079H,020H,028H,030H,020H,062H,079H,074H,065H,073H,020H,06FH
+        DB 066H,020H,06CH,06FH,077H,020H,052H,041H,04DH,029H,02EH,020H,045H,064H,069H,074H
+        DB 020H,077H,069H,074H,068H,020H,045H,044H,049H,054H,020H,043H,03AH,05CH,041H,055H
+        DB 054H,04FH,045H,058H,045H,043H,02EH,042H,041H,054H,02EH,000H,043H,04BH,04CH,046H
+        DB 04EH,000H,043H,04FH,04EH,046H,049H,047H,000H,044H,04FH,053H,04BH,045H,059H,000H
+        DB 04CH,048H,000H,050H,041H,054H,048H,000H,041H,055H,054H,04FH,045H,058H,045H,043H
+        DB 02EH,042H,041H,054H,000H,042H,041H,043H,04BH,055H,050H,000H,042H,061H,063H,06BH
+        DB 020H,075H,070H,020H,066H,069H,06CH,065H,073H,000H,042H,061H,063H,06BH,073H,020H
+        DB 075H,070H,020H,066H,069H,06CH,065H,073H,020H,066H,072H,06FH,06DH,020H,06FH,06EH
+        DB 065H,020H,064H,069H,073H,06BH,020H,06FH,06EH,074H,06FH,020H,061H,06EH,06FH,074H
+        DB 068H,065H,072H,02EH,000H,042H,041H,043H,04BH,055H,050H,020H,073H,072H,063H,020H
+        DB 064H,072H,069H,076H,065H,03AH,020H,05BH,02FH,053H,05DH,020H,05BH,02FH,04DH,05DH
+        DB 020H,05BH,02FH,041H,05DH,020H,05BH,02FH,046H,05BH,03AH,073H,069H,07AH,065H,05DH
+        DB 05DH,000H,020H,020H,020H,020H,020H,020H,020H,05BH,02FH,044H,03AH,064H,061H,074H
+        DB 065H,05DH,020H,05BH,02FH,054H,03AH,074H,069H,06DH,065H,05DH,020H,05BH,02FH,04CH
+        DB 05BH,03AH,06CH,06FH,067H,066H,069H,06CH,065H,05DH,05DH,000H,043H,06FH,070H,069H
+        DB 065H,073H,020H,06DH,061H,074H,063H,068H,069H,06EH,067H,020H,066H,069H,06CH,065H
+        DB 073H,020H,074H,06FH,020H,074H,068H,065H,020H,074H,061H,072H,067H,065H,074H,020H
+        DB 064H,072H,069H,076H,065H,020H,077H,069H,074H,068H,06FH,075H,074H,020H,063H,06FH
+        DB 070H,079H,069H,06EH,067H,020H,074H,068H,065H,020H,074H,077H,06FH,020H,068H,069H
+        DB 064H,064H,065H,06EH,020H,073H,079H,073H,074H,065H,06DH,020H,066H,069H,06CH,065H
+        DB 073H,02EH,020H,02FH,053H,020H,069H,06EH,063H,06CH,075H,064H,065H,073H,020H,073H
+        DB 075H,062H,066H,06FH,06CH,064H,065H,072H,073H,02CH,020H,02FH,04DH,020H,063H,06FH
+        DB 070H,069H,065H,073H,020H,06DH,06FH,064H,069H,066H,069H,065H,064H,020H,066H,069H
+        DB 06CH,065H,073H,02CH,020H,061H,06EH,064H,020H,02FH,041H,020H,061H,070H,070H,065H
+        DB 06EH,064H,073H,020H,074H,06FH,020H,061H,06EH,020H,065H,078H,069H,073H,074H,069H
+        DB 06EH,067H,020H,062H,061H,063H,06BH,075H,070H,02EH,000H,02FH,044H,020H,061H,06EH
+        DB 064H,020H,02FH,054H,020H,066H,069H,06CH,074H,065H,072H,020H,062H,079H,020H,064H
+        DB 061H,074H,065H,020H,061H,06EH,064H,020H,074H,069H,06DH,065H,02EH,020H,046H,06CH
+        DB 06FH,070H,070H,069H,065H,073H,020H,061H,072H,065H,020H,066H,06FH,072H,06DH,061H
+        DB 074H,074H,065H,064H,020H,062H,079H,020H,064H,065H,066H,061H,075H,06CH,074H,020H
+        DB 028H,02FH,046H,020H,063H,068H,06FH,06FH,073H,065H,073H,020H,033H,036H,030H,02CH
+        DB 020H,037H,032H,030H,02CH,020H,031H,032H,030H,030H,02CH,020H,06FH,072H,020H,031H
+        DB 034H,034H,030H,020H,04BH,042H,029H,02EH,020H,02FH,04CH,020H,077H,072H,069H,074H
+        DB 065H,073H,020H,061H,020H,062H,061H,063H,06BH,075H,070H,020H,06CH,06FH,067H,020H
+        DB 066H,069H,06CH,065H,02EH,000H,046H,04FH,052H,04DH,041H,054H,000H,052H,045H,053H
+        DB 054H,04FH,052H,045H,000H,058H,043H,04FH,050H,059H,000H,042H,052H,045H,041H,04BH
+        DB 000H,045H,078H,074H,065H,06EH,064H,065H,064H,020H,043H,074H,072H,06CH,02BH,043H
+        DB 020H,063H,068H,065H,063H,06BH,069H,06EH,067H,000H,043H,06FH,06EH,074H,072H,06FH
+        DB 06CH,073H,020H,065H,078H,074H,065H,06EH,064H,065H,064H,020H,043H,074H,072H,06CH
+        DB 02BH,043H,020H,063H,068H,065H,063H,06BH,069H,06EH,067H,02EH,000H,042H,052H,045H
+        DB 041H,04BH,020H,05BH,04FH,04EH,07CH,04FH,046H,046H,05DH,000H,057H,069H,074H,068H
+        DB 020H,06EH,06FH,020H,06FH,070H,065H,072H,061H,06EH,064H,02CH,020H,042H,052H,045H
+        DB 041H,04BH,020H,072H,065H,070H,06FH,072H,074H,073H,020H,074H,068H,065H,020H,063H
+        DB 075H,072H,072H,065H,06EH,074H,020H,073H,074H,061H,074H,065H,02EH,020H,04FH,04EH
+        DB 020H,061H,06EH,064H,020H,04FH,046H,046H,020H,063H,068H,061H,06EH,067H,065H,020H
+        DB 074H,068H,065H,020H,073H,068H,065H,06CH,06CH,027H,073H,020H,065H,078H,074H,065H
+        DB 06EH,064H,065H,064H,020H,043H,074H,072H,06CH,02BH,043H,020H,063H,068H,065H,063H
+        DB 06BH,069H,06EH,067H,020H,073H,065H,074H,074H,069H,06EH,067H,02EH,000H,043H,054H
+        DB 054H,059H,000H,056H,045H,052H,049H,046H,059H,000H,043H,041H,04CH,04CH,000H,043H
+        DB 061H,06CH,06CH,020H,061H,020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H,06FH,072H
+        DB 020H,062H,061H,074H,063H,068H,020H,066H,069H,06CH,065H,000H,043H,061H,06CH,06CH
+        DB 073H,020H,061H,020H,062H,061H,074H,063H,068H,020H,06FH,072H,020H,065H,078H,065H
+        DB 063H,075H,074H,061H,062H,06CH,065H,020H,066H,069H,06CH,065H,020H,061H,06EH,064H
+        DB 020H,072H,065H,074H,075H,072H,06EH,073H,02EH,000H,043H,041H,04CH,04CH,020H,05BH
+        DB 064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,066H,069H,06CH
+        DB 065H,020H,05BH,061H,072H,067H,075H,06DH,065H,06EH,074H,073H,05DH,000H,043H,041H
+        DB 04CH,04CH,020H,073H,065H,061H,072H,063H,068H,065H,073H,020H,074H,068H,065H,020H
+        DB 063H,075H,072H,072H,065H,06EH,074H,020H,064H,069H,072H,065H,063H,074H,06FH,072H
+        DB 079H,020H,061H,06EH,064H,020H,050H,041H,054H,048H,020H,066H,06FH,072H,020H,061H
+        DB 020H,062H,061H,074H,063H,068H,020H,066H,069H,06CH,065H,02CH,020H,070H,061H,073H
+        DB 073H,065H,073H,020H,069H,074H,073H,020H,061H,072H,067H,075H,06DH,065H,06EH,074H
+        DB 073H,02CH,020H,061H,06EH,064H,020H,072H,065H,073H,075H,06DH,065H,073H,020H,074H
+        DB 068H,065H,020H,063H,061H,06CH,06CH,065H,072H,020H,077H,068H,065H,06EH,020H,074H
+        DB 068H,065H,020H,062H,061H,074H,063H,068H,020H,066H,069H,06EH,069H,073H,068H,065H
+        DB 073H,02EH,000H,049H,066H,020H,074H,068H,065H,020H,074H,061H,072H,067H,065H,074H
+        DB 020H,069H,073H,020H,06EH,06FH,074H,020H,061H,020H,062H,061H,074H,063H,068H,020H
+        DB 066H,069H,06CH,065H,02CH,020H,043H,041H,04CH,04CH,020H,065H,078H,065H,063H,075H
+        DB 074H,065H,073H,020H,074H,068H,065H,020H,073H,075H,070H,070H,06CH,069H,065H,064H
+        DB 020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H,06CH,069H,06EH,065H,020H,061H,06EH
+        DB 064H,020H,072H,065H,074H,075H,072H,06EH,073H,020H,061H,066H,074H,065H,072H,020H
+        DB 069H,074H,020H,063H,06FH,06DH,070H,06CH,065H,074H,065H,073H,02EH,000H,047H,04FH
+        DB 054H,04FH,000H,049H,046H,000H,053H,048H,049H,046H,054H,000H,043H,044H,000H,043H
+        DB 075H,072H,072H,065H,06EH,074H,020H,064H,069H,072H,065H,063H,074H,06FH,072H,079H
+        DB 000H,044H,069H,073H,070H,06CH,061H,079H,073H,020H,06FH,072H,020H,063H,068H,061H
+        DB 06EH,067H,065H,073H,020H,074H,068H,065H,020H,063H,075H,072H,072H,065H,06EH,074H
+        DB 020H,064H,069H,072H,065H,063H,074H,06FH,072H,079H,020H,028H,066H,06FH,06CH,064H
+        DB 065H,072H,029H,02EH,000H,043H,044H,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH
+        DB 05BH,070H,061H,074H,068H,05DH,000H,057H,069H,074H,068H,06FH,075H,074H,020H,061H
+        DB 020H,070H,061H,074H,068H,02CH,020H,043H,044H,020H,073H,068H,06FH,077H,073H,020H
+        DB 079H,06FH,075H,072H,020H,063H,075H,072H,072H,065H,06EH,074H,020H,064H,072H,069H
+        DB 076H,065H,020H,061H,06EH,064H,020H,066H,06FH,06CH,064H,065H,072H,020H,028H,066H
+        DB 06FH,072H,020H,065H,078H,061H,06DH,070H,06CH,065H,020H,043H,03AH,05CH,044H,04FH
+        DB 043H,053H,029H,02EH,020H,054H,079H,070H,065H,020H,043H,044H,020H,02EH,02EH,020H
+        DB 074H,06FH,020H,067H,06FH,020H,075H,070H,020H,06FH,06EH,065H,020H,066H,06FH,06CH
+        DB 064H,065H,072H,02CH,020H,06FH,072H,020H,043H,044H,020H,05CH,020H,074H,06FH,020H
+        DB 06AH,075H,06DH,070H,020H,074H,06FH,020H,074H,068H,065H,020H,074H,06FH,070H,02DH
+        DB 06CH,065H,076H,065H,06CH,020H,072H,06FH,06FH,074H,020H,066H,06FH,06CH,064H,065H
+        DB 072H,02EH,000H,041H,020H,064H,072H,069H,076H,065H,020H,06CH,065H,074H,074H,065H
+        DB 072H,020H,070H,06CH,075H,073H,020H,070H,061H,074H,068H,020H,063H,068H,061H,06EH
+        DB 067H,065H,073H,020H,074H,068H,065H,020H,061H,063H,074H,069H,076H,065H,020H,066H
+        DB 06FH,06CH,064H,065H,072H,020H,06FH,06EH,020H,074H,068H,061H,074H,020H,064H,072H
+        DB 069H,076H,065H,020H,077H,069H,074H,068H,06FH,075H,074H,020H,073H,077H,069H,074H
+        DB 063H,068H,069H,06EH,067H,020H,074H,06FH,020H,069H,074H,03BH,020H,074H,079H,070H
+        DB 065H,020H,061H,020H,064H,072H,069H,076H,065H,020H,06CH,065H,074H,074H,065H,072H
+        DB 020H,061H,06CH,06FH,06EH,065H,020H,028H,073H,075H,063H,068H,020H,061H,073H,020H
+        DB 044H,03AH,029H,020H,074H,06FH,020H,073H,077H,069H,074H,063H,068H,020H,064H,072H
+        DB 069H,076H,065H,073H,02EH,000H,057H,068H,065H,06EH,020H,043H,04BH,04CH,046H,04EH
+        DB 020H,069H,073H,020H,06CH,06FH,061H,064H,065H,064H,02CH,020H,043H,044H,020H,061H
+        DB 063H,063H,065H,070H,074H,073H,020H,061H,06EH,064H,020H,064H,069H,073H,070H,06CH
+        DB 061H,079H,073H,020H,04CH,06FH,06EH,067H,020H,046H,069H,06CH,065H,06EH,061H,06DH
+        DB 065H,073H,020H,077H,069H,074H,068H,020H,073H,070H,061H,063H,065H,073H,020H,077H
+        DB 068H,065H,06EH,020H,077H,072H,061H,070H,070H,065H,064H,020H,069H,06EH,020H,071H
+        DB 075H,06FH,074H,065H,073H,02CH,020H,073H,075H,063H,068H,020H,061H,073H,020H,043H
+        DB 044H,020H,022H,04DH,079H,020H,044H,06FH,063H,075H,06DH,065H,06EH,074H,073H,022H
+        DB 02EH,000H,043H,04BH,04CH,046H,04EH,000H,044H,049H,052H,000H,04DH,044H,000H,052H
+        DB 044H,000H,054H,052H,055H,045H,04EH,041H,04DH,045H,000H,043H,048H,044H,049H,052H
+        DB 000H,043H,048H,043H,050H,000H,041H,063H,074H,069H,076H,065H,020H,063H,06FH,064H
+        DB 065H,020H,070H,061H,067H,065H,000H,044H,069H,073H,070H,06CH,061H,079H,073H,020H
+        DB 06FH,072H,020H,063H,068H,061H,06EH,067H,065H,073H,020H,074H,068H,065H,020H,061H
+        DB 063H,074H,069H,076H,065H,020H,063H,06FH,064H,065H,020H,070H,061H,067H,065H,02EH
+        DB 000H,043H,048H,043H,050H,020H,05BH,06EH,06EH,06EH,05DH,000H,057H,069H,074H,068H
+        DB 06FH,075H,074H,020H,061H,020H,06EH,075H,06DH,062H,065H,072H,02CH,020H,043H,048H
+        DB 043H,050H,020H,072H,065H,070H,06FH,072H,074H,073H,020H,074H,068H,065H,020H,061H
+        DB 063H,074H,069H,076H,065H,020H,063H,06FH,064H,065H,020H,070H,061H,067H,065H,02EH
+        DB 020H,053H,075H,070H,070H,06CH,079H,069H,06EH,067H,020H,061H,020H,070H,072H,065H
+        DB 070H,061H,072H,065H,064H,020H,074H,068H,072H,065H,065H,02DH,064H,069H,067H,069H
+        DB 074H,020H,063H,06FH,064H,065H,02DH,070H,061H,067H,065H,020H,069H,064H,065H,06EH
+        DB 074H,069H,066H,069H,065H,072H,020H,073H,077H,069H,074H,063H,068H,065H,073H,020H
+        DB 074H,068H,065H,020H,061H,063H,074H,069H,076H,065H,020H,063H,06FH,06EH,073H,06FH
+        DB 06CH,065H,020H,061H,06EH,064H,020H,064H,065H,076H,069H,063H,065H,020H,063H,06FH
+        DB 064H,065H,020H,070H,061H,067H,065H,020H,077H,068H,065H,06EH,020H,04EH,04CH,053H
+        DB 046H,055H,04EH,043H,020H,069H,073H,020H,06CH,06FH,061H,064H,065H,064H,02EH,000H
+        DB 043H,054H,054H,059H,000H,056H,045H,052H,000H,043H,048H,04BH,044H,053H,04BH,000H
+        DB 043H,068H,065H,063H,06BH,020H,061H,020H,064H,069H,073H,06BH,020H,028H,046H,041H
+        DB 054H,031H,032H,02CH,020H,046H,041H,054H,031H,036H,02CH,020H,046H,041H,054H,033H
+        DB 032H,029H,000H,043H,068H,065H,063H,06BH,073H,020H,061H,020H,064H,069H,073H,06BH
+        DB 020H,066H,06FH,072H,020H,065H,072H,072H,06FH,072H,073H,020H,061H,06EH,064H,020H
+        DB 072H,065H,070H,06FH,072H,074H,073H,020H,073H,070H,061H,063H,065H,020H,061H,06EH
+        DB 064H,020H,06DH,065H,06DH,06FH,072H,079H,02EH,000H,043H,048H,04BH,044H,053H,04BH
+        DB 020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH,05BH,070H,061H,074H,068H,05DH
+        DB 066H,069H,06CH,065H,05DH,020H,05BH,02FH,046H,05DH,020H,05BH,02FH,056H,05DH,000H
+        DB 053H,063H,061H,06EH,073H,020H,046H,041H,054H,031H,032H,02CH,020H,046H,041H,054H
+        DB 031H,036H,02CH,020H,061H,06EH,064H,020H,06EH,061H,074H,069H,076H,065H,020H,046H
+        DB 041H,054H,033H,032H,020H,064H,072H,069H,076H,065H,073H,020H,066H,06FH,072H,020H
+        DB 065H,072H,072H,06FH,072H,073H,020H,061H,06EH,064H,020H,072H,065H,070H,06FH,072H
+        DB 074H,073H,020H,074H,06FH,074H,061H,06CH,02CH,020H,075H,073H,065H,064H,02CH,020H
+        DB 061H,06EH,064H,020H,066H,072H,065H,065H,020H,073H,070H,061H,063H,065H,020H,028H
+        DB 069H,06EH,063H,06CH,075H,064H,069H,06EH,067H,020H,076H,06FH,06CH,075H,06DH,065H
+        DB 073H,020H,06FH,076H,065H,072H,020H,032H,020H,047H,042H,029H,02EH,020H,057H,061H
+        DB 06CH,06BH,073H,020H,032H,038H,02DH,062H,069H,074H,020H,046H,041H,054H,033H,032H
+        DB 020H,063H,068H,061H,069H,06EH,073H,020H,061H,06EH,064H,020H,063H,068H,065H,063H
+        DB 06BH,073H,020H,056H,046H,041H,054H,020H,065H,06EH,074H,072H,069H,065H,073H,02EH
+        DB 000H,02FH,046H,020H,072H,065H,070H,061H,069H,072H,073H,020H,070H,072H,06FH,062H
+        DB 06CH,065H,06DH,073H,020H,06FH,06EH,020H,064H,069H,073H,06BH,02CH,020H,069H,06EH
+        DB 063H,06CH,075H,064H,069H,06EH,067H,020H,06CH,06FH,073H,074H,020H,063H,06CH,075H
+        DB 073H,074H,065H,072H,073H,020H,061H,06EH,064H,020H,06FH,075H,074H,02DH,06FH,066H
+        DB 02DH,073H,079H,06EH,063H,020H,046H,041H,054H,033H,032H,020H,046H,053H,049H,06EH
+        DB 066H,06FH,020H,063H,06FH,075H,06EH,074H,073H,02EH,020H,057H,069H,074H,068H,06FH
+        DB 075H,074H,020H,02FH,046H,02CH,020H,043H,048H,04BH,044H,053H,04BH,020H,063H,068H
+        DB 061H,06EH,067H,065H,073H,020H,06EH,06FH,074H,068H,069H,06EH,067H,02EH,020H,02FH
+        DB 056H,020H,06CH,069H,073H,074H,073H,020H,065H,076H,065H,072H,079H,020H,066H,069H
+        DB 06CH,065H,020H,063H,068H,065H,063H,06BH,065H,064H,02EH,000H,046H,044H,049H,053H
+        DB 04BH,000H,046H,04FH,052H,04DH,041H,054H,000H,04DH,045H,04DH,000H,052H,045H,043H
+        DB 04FH,056H,045H,052H,000H,043H,04BH,04CH,046H,04EH,000H,056H,046H,041H,054H,020H
+        DB 04CH,06FH,06EH,067H,020H,046H,069H,06CH,065H,06EH,061H,06DH,065H,073H,020H,064H
+        DB 072H,069H,076H,065H,072H,020H,028H,043H,04BH,04CH,046H,04EH,02EH,043H,04FH,04DH
+        DB 029H,000H,045H,06EH,061H,062H,06CH,065H,073H,020H,032H,035H,035H,02DH,063H,068H
+        DB 061H,072H,020H,04CH,06FH,06EH,067H,020H,046H,069H,06CH,065H,06EH,061H,06DH,065H
+        DB 073H,020H,077H,069H,074H,068H,020H,030H,020H,042H,020H,06CH,06FH,077H,020H,052H
+        DB 041H,04DH,020H,069H,06EH,020H,055H,04DH,042H,02EH,000H,05BH,04CH,048H,05DH,020H
+        DB 043H,04BH,04CH,046H,04EH,000H,043H,04BH,04CH,046H,04EH,020H,02FH,055H,000H,045H
+        DB 06EH,061H,062H,06CH,065H,073H,020H,057H,069H,06EH,064H,06FH,077H,073H,020H,039H
+        DB 035H,02FH,039H,038H,02DH,063H,06FH,06DH,070H,061H,074H,069H,062H,06CH,065H,020H
+        DB 056H,046H,041H,054H,020H,04CH,06FH,06EH,067H,020H,046H,069H,06CH,065H,06EH,061H
+        DB 06DH,065H,073H,020H,028H,075H,070H,020H,074H,06FH,020H,032H,035H,035H,020H,063H
+        DB 068H,061H,072H,073H,020H,077H,069H,074H,068H,020H,073H,070H,061H,063H,065H,073H
+        DB 020H,061H,06EH,064H,020H,06DH,069H,078H,065H,064H,020H,063H,061H,073H,065H,029H
+        DB 020H,06FH,06EH,020H,046H,041H,054H,031H,032H,02CH,020H,046H,041H,054H,031H,036H
+        DB 02CH,020H,061H,06EH,064H,020H,046H,041H,054H,033H,032H,020H,064H,072H,069H,076H
+        DB 065H,073H,020H,076H,069H,061H,020H,049H,04EH,054H,020H,032H,031H,068H,020H,041H
+        DB 048H,03DH,037H,031H,068H,02EH,000H,04CH,06FH,061H,064H,020H,069H,06EH,020H,041H
+        DB 055H,054H,04FH,045H,058H,045H,043H,02EH,042H,041H,054H,020H,077H,069H,074H,068H
+        DB 020H,04CH,048H,020H,043H,03AH,05CH,044H,04FH,053H,05CH,043H,04BH,04CH,046H,04EH
+        DB 02EH,043H,04FH,04DH,020H,028H,030H,020H,042H,020H,06CH,06FH,077H,020H,052H,041H
+        DB 04DH,029H,02EH,020H,045H,06EH,061H,062H,06CH,065H,073H,020H,071H,075H,06FH,074H
+        DB 065H,064H,020H,06EH,061H,06DH,065H,073H,020H,069H,06EH,020H,044H,049H,052H,02CH
+        DB 020H,04DH,044H,02CH,020H,052H,044H,02CH,020H,043H,044H,02CH,020H,043H,04FH,050H
+        DB 059H,02CH,020H,054H,059H,050H,045H,02CH,020H,052H,045H,04EH,02CH,020H,044H,045H
+        DB 04CH,02EH,020H,043H,04BH,04CH,046H,04EH,020H,02FH,055H,020H,075H,06EH,06CH,06FH
+        DB 061H,064H,073H,03BH,020H,061H,075H,074H,06FH,02DH,073H,075H,073H,070H,065H,06EH
+        DB 064H,073H,020H,069H,06EH,020H,057H,069H,06EH,020H,033H,02EH,078H,02EH,000H,041H
+        DB 055H,054H,04FH,045H,058H,045H,043H,000H,043H,04FH,04EH,046H,049H,047H,000H,044H
+        DB 049H,052H,000H,04CH,048H,000H,056H,045H,052H,053H,049H,04FH,04EH,000H,04CH,046H
+        DB 04EH,000H,043H,04CH,053H,000H,043H,06CH,065H,061H,072H,020H,074H,068H,065H,020H
+        DB 073H,063H,072H,065H,065H,06EH,000H,043H,06CH,065H,061H,072H,073H,020H,074H,068H
+        DB 065H,020H,073H,063H,072H,065H,065H,06EH,02EH,000H,043H,04CH,053H,000H,043H,04CH
+        DB 053H,020H,063H,06CH,065H,061H,072H,073H,020H,074H,068H,065H,020H,063H,075H,072H
+        DB 072H,065H,06EH,074H,020H,074H,065H,078H,074H,020H,063H,06FH,06EH,073H,06FH,06CH
+        DB 065H,020H,075H,073H,069H,06EH,067H,020H,069H,074H,073H,020H,063H,06FH,06EH,066H
+        DB 069H,067H,075H,072H,065H,064H,020H,062H,06CH,061H,06EH,06BH,020H,063H,065H,06CH
+        DB 06CH,020H,061H,06EH,064H,020H,072H,065H,074H,075H,072H,06EH,073H,020H,074H,068H
+        DB 065H,020H,063H,075H,072H,073H,06FH,072H,020H,074H,06FH,020H,074H,068H,065H,020H
+        DB 068H,06FH,06DH,065H,020H,070H,06FH,073H,069H,074H,069H,06FH,06EH,02EH,000H,045H
+        DB 043H,048H,04FH,000H,050H,052H,04FH,04DH,050H,054H,000H,043H,04FH,04DH,04DH,041H
+        DB 04EH,044H,000H,043H,06FH,06DH,06DH,061H,06EH,064H,020H,070H,072H,06FH,063H,065H
+        DB 073H,073H,06FH,072H,000H,053H,074H,061H,072H,074H,073H,020H,061H,020H,073H,065H
+        DB 063H,06FH,06EH,064H,061H,072H,079H,020H,044H,04FH,053H,020H,063H,06FH,06DH,06DH
+        DB 061H,06EH,064H,020H,070H,072H,06FH,063H,065H,073H,073H,06FH,072H,02EH,000H,043H
+        DB 04FH,04DH,04DH,041H,04EH,044H,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH
+        DB 070H,061H,074H,068H,05DH,020H,05BH,02FH,050H,05DH,020H,05BH,02FH,046H,05DH,020H
+        DB 05BH,02FH,044H,05DH,020H,05BH,02FH,045H,03AH,06EH,06EH,06EH,06EH,06EH,05DH,000H
+        DB 020H,020H,020H,020H,020H,020H,020H,020H,05BH,02FH,04DH,053H,047H,05DH,020H,05BH
+        DB 02FH,043H,020H,073H,074H,072H,069H,06EH,067H,05DH,000H,053H,074H,061H,072H,074H
+        DB 073H,020H,061H,06EH,06FH,074H,068H,065H,072H,020H,063H,06FH,070H,079H,020H,06FH
+        DB 066H,020H,043H,04FH,04DH,04DH,041H,04EH,044H,02EH,043H,04FH,04DH,02EH,020H,02FH
+        DB 050H,020H,06DH,061H,06BH,065H,073H,020H,069H,074H,020H,070H,065H,072H,06DH,061H
+        DB 06EH,065H,06EH,074H,020H,028H,045H,058H,049H,054H,020H,077H,069H,06CH,06CH,020H
+        DB 06EH,06FH,074H,020H,063H,06CH,06FH,073H,065H,020H,069H,074H,029H,02EH,020H,02FH
+        DB 043H,020H,072H,075H,06EH,073H,020H,06FH,06EH,065H,020H,063H,06FH,06DH,06DH,061H
+        DB 06EH,064H,020H,061H,06EH,064H,020H,065H,078H,069H,074H,073H,020H,028H,06DH,075H
+        DB 073H,074H,020H,063H,06FH,06DH,065H,020H,06CH,061H,073H,074H,03BH,020H,063H,061H
+        DB 06EH,063H,065H,06CH,073H,020H,02FH,050H,029H,02EH,020H,02FH,045H,020H,073H,065H
+        DB 074H,073H,020H,065H,06EH,076H,069H,072H,06FH,06EH,06DH,065H,06EH,074H,020H,073H
+        DB 069H,07AH,065H,020H,028H,031H,036H,030H,02DH,033H,032H,037H,036H,038H,029H,02EH
+        DB 000H,02FH,044H,020H,073H,06BH,069H,070H,073H,020H,074H,068H,065H,020H,064H,061H
+        DB 074H,065H,020H,061H,06EH,064H,020H,074H,069H,06DH,065H,020H,070H,072H,06FH,06DH
+        DB 070H,074H,02CH,020H,02FH,046H,020H,066H,061H,069H,06CH,073H,020H,063H,072H,069H
+        DB 074H,069H,063H,061H,06CH,020H,065H,072H,072H,06FH,072H,073H,020H,061H,075H,074H
+        DB 06FH,06DH,061H,074H,069H,063H,061H,06CH,06CH,079H,02CH,020H,061H,06EH,064H,020H
+        DB 02FH,04DH,053H,047H,020H,06BH,065H,065H,070H,073H,020H,065H,078H,074H,065H,06EH
+        DB 064H,065H,064H,020H,06DH,065H,073H,073H,061H,067H,065H,073H,020H,072H,065H,073H
+        DB 069H,064H,065H,06EH,074H,020H,028H,072H,065H,071H,075H,069H,072H,065H,073H,020H
+        DB 02FH,050H,029H,02EH,000H,045H,058H,049H,054H,000H,050H,041H,054H,048H,000H,053H
+        DB 045H,054H,000H,043H,04FH,04DH,050H,000H,043H,06FH,06DH,070H,061H,072H,065H,020H
+        DB 066H,069H,06CH,065H,020H,063H,06FH,06EH,074H,065H,06EH,074H,073H,000H,043H,06FH
+        DB 06DH,070H,061H,072H,065H,073H,020H,074H,068H,065H,020H,063H,06FH,06EH,074H,065H
+        DB 06EH,074H,073H,020H,06FH,066H,020H,074H,077H,06FH,020H,066H,069H,06CH,065H,073H
+        DB 02EH,000H,043H,04FH,04DH,050H,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH
+        DB 070H,061H,074H,068H,05DH,066H,069H,06CH,065H,031H,020H,05BH,064H,072H,069H,076H
+        DB 065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,066H,069H,06CH,065H,032H,000H,043H
+        DB 04FH,04DH,050H,020H,063H,06FH,06DH,070H,061H,072H,065H,073H,020H,074H,077H,06FH
+        DB 020H,066H,069H,06CH,065H,073H,020H,062H,079H,074H,065H,020H,066H,06FH,072H,020H
+        DB 062H,079H,074H,065H,020H,061H,06EH,064H,020H,070H,072H,069H,06EH,074H,073H,020H
+        DB 074H,068H,065H,020H,06FH,066H,066H,073H,065H,074H,020H,061H,06EH,064H,020H,062H
+        DB 06FH,074H,068H,020H,076H,061H,06CH,075H,065H,073H,020H,061H,074H,020H,065H,061H
+        DB 063H,068H,020H,064H,069H,066H,066H,065H,072H,065H,06EH,063H,065H,02EH,020H,049H
+        DB 074H,020H,061H,062H,061H,06EH,064H,06FH,06EH,073H,020H,061H,020H,070H,061H,069H
+        DB 072H,020H,061H,066H,074H,065H,072H,020H,074H,065H,06EH,020H,06DH,069H,073H,06DH
+        DB 061H,074H,063H,068H,065H,073H,02EH,000H,045H,069H,074H,068H,065H,072H,020H,06FH
+        DB 070H,065H,072H,061H,06EH,064H,020H,06DH,061H,079H,020H,062H,065H,020H,06CH,065H
+        DB 066H,074H,020H,06FH,075H,074H,03BH,020H,043H,04FH,04DH,050H,020H,074H,068H,065H
+        DB 06EH,020H,070H,072H,06FH,06DH,070H,074H,073H,020H,066H,06FH,072H,020H,074H,068H
+        DB 065H,020H,06DH,069H,073H,073H,069H,06EH,067H,020H,06EH,061H,06DH,065H,02EH,020H
+        DB 046H,069H,06CH,065H,073H,020H,06FH,066H,020H,075H,06EH,065H,071H,075H,061H,06CH
+        DB 020H,073H,069H,07AH,065H,020H,061H,072H,065H,020H,072H,065H,070H,06FH,072H,074H
+        DB 065H,064H,020H,077H,069H,074H,068H,06FH,075H,074H,020H,062H,065H,069H,06EH,067H
+        DB 020H,063H,06FH,06DH,070H,061H,072H,065H,064H,02CH,020H,061H,06EH,064H,020H,061H
+        DB 066H,074H,065H,072H,020H,065H,061H,063H,068H,020H,070H,061H,069H,072H,020H,069H
+        DB 074H,020H,061H,073H,06BH,073H,020H,077H,068H,065H,074H,068H,065H,072H,020H,074H
+        DB 06FH,020H,063H,06FH,06DH,070H,061H,072H,065H,020H,06DH,06FH,072H,065H,020H,066H
+        DB 069H,06CH,065H,073H,02EH,000H,044H,049H,053H,04BH,043H,04FH,04DH,050H,000H,046H
+        DB 043H,000H,043H,04FH,04EH,046H,049H,047H,000H,043H,04FH,04EH,046H,049H,047H,02EH
+        DB 053H,059H,053H,020H,073H,074H,061H,072H,074H,075H,070H,020H,064H,069H,072H,065H
+        DB 063H,074H,069H,076H,065H,073H,000H,050H,06CH,061H,069H,06EH,02DH,045H,06EH,067H
+        DB 06CH,069H,073H,068H,020H,067H,075H,069H,064H,065H,020H,074H,06FH,020H,043H,04FH
+        DB 04EH,046H,049H,047H,02EH,053H,059H,053H,020H,06DH,065H,06DH,06FH,072H,079H,020H
+        DB 061H,06EH,064H,020H,062H,06FH,06FH,074H,020H,073H,065H,074H,075H,070H,02EH,000H
+        DB 044H,045H,056H,049H,043H,045H,03DH,043H,03AH,05CH,044H,04FH,053H,05CH,048H,049H
+        DB 04DH,045H,04DH,02EH,053H,059H,053H,020H,020H,020H,026H,020H,020H,044H,04FH,053H
+        DB 03DH,048H,049H,047H,048H,02CH,055H,04DH,042H,000H,044H,045H,056H,049H,043H,045H
+        DB 03DH,043H,03AH,05CH,044H,04FH,053H,05CH,045H,04DH,04DH,033H,038H,036H,02EH,045H
+        DB 058H,045H,020H,052H,041H,04DH,020H,07CH,020H,04EH,04FH,045H,04DH,053H,000H,046H
+        DB 049H,04CH,045H,053H,03DH,033H,030H,020H,07CH,020H,046H,049H,04CH,045H,053H,048H
+        DB 049H,047H,048H,03DH,033H,030H,020H,020H,020H,046H,043H,042H,053H,048H,049H,047H
+        DB 048H,03DH,034H,02CH,030H,000H,04CH,041H,053H,054H,044H,052H,049H,056H,045H,048H
+        DB 049H,047H,048H,03DH,045H,020H,020H,053H,054H,041H,043H,04BH,053H,048H,049H,047H
+        DB 048H,03DH,039H,02CH,031H,032H,038H,020H,020H,056H,045H,052H,053H,049H,04FH,04EH
+        DB 03DH,037H,02EH,031H,030H,000H,043H,03AH,05CH,043H,04FH,04EH,046H,049H,047H,02EH
+        DB 053H,059H,053H,020H,072H,075H,06EH,073H,020H,066H,069H,072H,073H,074H,020H,061H
+        DB 074H,020H,062H,06FH,06FH,074H,02EH,020H,050H,075H,074H,020H,048H,049H,04DH,045H
+        DB 04DH,02EH,053H,059H,053H,020H,066H,069H,072H,073H,074H,020H,077H,069H,074H,068H
+        DB 020H,044H,04FH,053H,03DH,048H,049H,047H,048H,02CH,055H,04DH,042H,020H,074H,06FH
+        DB 020H,06CH,06FH,061H,064H,020H,044H,04FH,053H,020H,069H,06EH,074H,06FH,020H,048H
+        DB 04DH,041H,020H,028H,07EH,036H,033H,035H,02DH,036H,033H,038H,020H,04BH,042H,020H
+        DB 066H,072H,065H,065H,021H,029H,02EH,020H,041H,064H,064H,020H,045H,04DH,04DH,033H
+        DB 038H,036H,02EH,045H,058H,045H,020H,052H,041H,04DH,020H,06FH,06EH,020H,033H,038H
+        DB 036H,02BH,020H,066H,06FH,072H,020H,045H,04DH,053H,02FH,056H,043H,050H,049H,02CH
+        DB 020H,06FH,072H,020H,04EH,04FH,045H,04DH,053H,020H,066H,06FH,072H,020H,06DH,061H
+        DB 078H,020H,055H,04DH,042H,073H,02EH,000H,046H,043H,042H,053H,048H,049H,047H,048H
+        DB 03DH,02CH,020H,04CH,041H,053H,054H,044H,052H,049H,056H,045H,048H,049H,047H,048H
+        DB 03DH,02CH,020H,053H,054H,041H,043H,04BH,053H,048H,049H,047H,048H,03DH,020H,073H
+        DB 061H,076H,065H,020H,06CH,06FH,077H,020H,052H,041H,04DH,020H,073H,061H,066H,065H
+        DB 06CH,079H,020H,077H,069H,074H,068H,020H,057H,069H,06EH,064H,06FH,077H,073H,020H
+        DB 033H,02EH,031H,02EH,020H,04BH,065H,065H,070H,020H,046H,049H,04CH,045H,053H,03DH
+        DB 020H,028H,06EH,06FH,074H,020H,046H,049H,04CH,045H,053H,048H,049H,047H,048H,03DH
+        DB 029H,020H,061H,06EH,064H,020H,064H,065H,066H,061H,075H,06CH,074H,020H,056H,045H
+        DB 052H,053H,049H,04FH,04EH,03DH,035H,02EH,030H,030H,020H,066H,06FH,072H,020H,057H
+        DB 069H,06EH,020H,033H,02EH,031H,03BH,020H,075H,073H,065H,020H,056H,045H,052H,053H
+        DB 049H,04FH,04EH,03DH,037H,02EH,031H,030H,020H,066H,06FH,072H,020H,044H,04FH,053H
+        DB 020H,037H,020H,074H,06FH,06FH,06CH,073H,02EH,000H,041H,055H,054H,04FH,045H,058H
+        DB 045H,043H,000H,045H,04DH,04DH,033H,038H,036H,000H,048H,049H,04DH,045H,04DH,000H
+        DB 04DH,045H,04DH,000H,056H,045H,052H,053H,049H,04FH,04EH,000H,043H,04FH,04EH,046H
+        DB 049H,047H,02EH,053H,059H,053H,000H,043H,04FH,050H,059H,000H,043H,06FH,070H,079H
+        DB 020H,06FH,072H,020H,063H,06FH,06DH,062H,069H,06EH,065H,020H,066H,069H,06CH,065H
+        DB 073H,000H,043H,06FH,070H,069H,065H,073H,020H,06FH,06EH,065H,020H,06FH,072H,020H
+        DB 06DH,06FH,072H,065H,020H,066H,069H,06CH,065H,073H,020H,074H,06FH,020H,061H,06EH
+        DB 06FH,074H,068H,065H,072H,020H,06EH,061H,06DH,065H,020H,06FH,072H,020H,066H,06FH
+        DB 06CH,064H,065H,072H,02EH,000H,043H,04FH,050H,059H,020H,073H,06FH,075H,072H,063H
+        DB 065H,020H,05BH,02BH,020H,073H,06FH,075H,072H,063H,065H,020H,02EH,02EH,02EH,05DH
+        DB 020H,05BH,064H,065H,073H,074H,069H,06EH,061H,074H,069H,06FH,06EH,05DH,020H,05BH
+        DB 02FH,041H,05DH,020H,05BH,02FH,042H,05DH,020H,05BH,02FH,056H,05DH,000H,043H,04FH
+        DB 050H,059H,020H,063H,06FH,070H,069H,065H,073H,020H,061H,020H,066H,069H,06CH,065H
+        DB 020H,074H,06FH,020H,061H,020H,06EH,065H,077H,020H,06EH,061H,06DH,065H,020H,06FH
+        DB 072H,020H,066H,06FH,06CH,064H,065H,072H,02EH,020H,04AH,06FH,069H,06EH,069H,06EH
+        DB 067H,020H,073H,06FH,075H,072H,063H,065H,073H,020H,077H,069H,074H,068H,020H,070H
+        DB 06CH,075H,073H,020H,073H,069H,067H,06EH,073H,020H,028H,02BH,029H,020H,06DH,065H
+        DB 072H,067H,065H,073H,020H,074H,068H,065H,06DH,020H,069H,06EH,074H,06FH,020H,06FH
+        DB 06EH,065H,020H,064H,065H,073H,074H,069H,06EH,061H,074H,069H,06FH,06EH,020H,066H
+        DB 069H,06CH,065H,02EH,020H,049H,066H,020H,079H,06FH,075H,020H,06FH,06DH,069H,074H
+        DB 020H,064H,065H,073H,074H,069H,06EH,061H,074H,069H,06FH,06EH,02CH,020H,066H,069H
+        DB 06CH,065H,073H,020H,063H,06FH,070H,079H,020H,069H,06EH,074H,06FH,020H,074H,068H
+        DB 065H,020H,063H,075H,072H,072H,065H,06EH,074H,020H,066H,06FH,06CH,064H,065H,072H
+        DB 02EH,000H,02FH,041H,020H,074H,072H,065H,061H,074H,073H,020H,066H,069H,06CH,065H
+        DB 073H,020H,061H,073H,020H,074H,065H,078H,074H,020H,028H,073H,074H,06FH,070H,070H
+        DB 069H,06EH,067H,020H,061H,074H,020H,043H,074H,072H,06CH,02BH,05AH,029H,02CH,020H
+        DB 02FH,042H,020H,063H,06FH,070H,069H,065H,073H,020H,065H,078H,061H,063H,074H,020H
+        DB 072H,061H,077H,020H,062H,079H,074H,065H,073H,020H,028H,072H,065H,063H,06FH,06DH
+        DB 06DH,065H,06EH,064H,065H,064H,020H,066H,06FH,072H,020H,062H,069H,06EH,061H,072H
+        DB 079H,020H,066H,069H,06CH,065H,073H,029H,02CH,020H,061H,06EH,064H,020H,02FH,056H
+        DB 020H,076H,065H,072H,069H,066H,069H,065H,073H,020H,077H,072H,069H,074H,065H,073H
+        DB 02EH,000H,057H,068H,065H,06EH,020H,043H,04BH,04CH,046H,04EH,020H,069H,073H,020H
+        DB 06CH,06FH,061H,064H,065H,064H,02CH,020H,077H,072H,061H,070H,020H,06EH,061H,06DH
+        DB 065H,073H,020H,063H,06FH,06EH,074H,061H,069H,06EH,069H,06EH,067H,020H,073H,070H
+        DB 061H,063H,065H,073H,020H,069H,06EH,020H,071H,075H,06FH,074H,065H,073H,03AH,020H
+        DB 043H,04FH,050H,059H,020H,043H,03AH,05CH,043H,04FH,04EH,046H,049H,047H,02EH,053H
+        DB 059H,053H,020H,022H,04DH,079H,020H,042H,061H,063H,06BH,075H,070H,020H,043H,06FH
+        DB 06EH,066H,069H,067H,02EH,074H,078H,074H,022H,02EH,000H,043H,04BH,04CH,046H,04EH
+        DB 000H,044H,045H,04CH,000H,044H,049H,052H,000H,052H,045H,04EH,000H,054H,059H,050H
+        DB 045H,000H,043H,054H,054H,059H,000H,043H,06FH,06EH,074H,072H,06FH,06CH,06CH,069H
+        DB 06EH,067H,020H,074H,065H,072H,06DH,069H,06EH,061H,06CH,000H,043H,068H,061H,06EH
+        DB 067H,065H,073H,020H,074H,068H,065H,020H,063H,06FH,06EH,074H,072H,06FH,06CH,06CH
+        DB 069H,06EH,067H,020H,074H,065H,072H,06DH,069H,06EH,061H,06CH,020H,064H,065H,076H
+        DB 069H,063H,065H,02EH,000H,043H,054H,054H,059H,020H,064H,065H,076H,069H,063H,065H
+        DB 000H,043H,054H,054H,059H,020H,072H,065H,064H,069H,072H,065H,063H,074H,073H,020H
+        DB 073H,074H,061H,06EH,064H,061H,072H,064H,020H,063H,06FH,06EH,073H,06FH,06CH,065H
+        DB 020H,069H,06EH,070H,075H,074H,020H,061H,06EH,064H,020H,06FH,075H,074H,070H,075H
+        DB 074H,020H,066H,06FH,072H,020H,074H,068H,065H,020H,063H,06FH,06DH,06DH,061H,06EH
+        DB 064H,020H,070H,072H,06FH,063H,065H,073H,073H,06FH,072H,020H,074H,06FH,020H,061H
+        DB 020H,063H,068H,061H,072H,061H,063H,074H,065H,072H,020H,064H,065H,076H,069H,063H
+        DB 065H,020H,073H,075H,063H,068H,020H,061H,073H,020H,041H,055H,058H,02CH,020H,043H
+        DB 04FH,04DH,031H,02CH,020H,06FH,072H,020H,043H,04FH,04EH,02EH,020H,043H,054H,054H
+        DB 059H,020H,043H,04FH,04EH,020H,072H,065H,073H,074H,06FH,072H,065H,073H,020H,074H
+        DB 068H,065H,020H,06CH,06FH,063H,061H,06CH,020H,06BH,065H,079H,062H,06FH,061H,072H
+        DB 064H,020H,061H,06EH,064H,020H,073H,063H,072H,065H,065H,06EH,02EH,000H,043H,048H
+        DB 043H,050H,000H,045H,043H,048H,04FH,000H,044H,041H,054H,045H,000H,053H,079H,073H
+        DB 074H,065H,06DH,020H,064H,061H,074H,065H,000H,044H,069H,073H,070H,06CH,061H,079H
+        DB 073H,020H,06FH,072H,020H,073H,065H,074H,073H,020H,074H,068H,065H,020H,073H,079H
+        DB 073H,074H,065H,06DH,020H,064H,061H,074H,065H,02EH,000H,044H,041H,054H,045H,020H
+        DB 05BH,06DH,06DH,02DH,064H,064H,02DH,079H,079H,05DH,000H,057H,069H,074H,068H,020H
+        DB 06EH,06FH,020H,06FH,070H,065H,072H,061H,06EH,064H,02CH,020H,044H,041H,054H,045H
+        DB 020H,064H,069H,073H,070H,06CH,061H,079H,073H,020H,074H,068H,065H,020H,063H,075H
+        DB 072H,072H,065H,06EH,074H,020H,064H,061H,074H,065H,020H,061H,06EH,064H,020H,070H
+        DB 072H,06FH,06DH,070H,074H,073H,020H,066H,06FH,072H,020H,061H,020H,072H,065H,070H
+        DB 06CH,061H,063H,065H,06DH,065H,06EH,074H,02EH,020H,045H,06EH,074H,065H,072H,020H
+        DB 061H,063H,063H,065H,070H,074H,073H,020H,074H,068H,065H,020H,063H,075H,072H,072H
+        DB 065H,06EH,074H,020H,076H,061H,06CH,075H,065H,02EH,000H,041H,063H,063H,065H,070H
+        DB 074H,065H,064H,020H,064H,061H,074H,065H,073H,020H,075H,073H,065H,020H,06DH,06FH
+        DB 06EH,074H,068H,02CH,020H,064H,061H,079H,02CH,020H,061H,06EH,064H,020H,079H,065H
+        DB 061H,072H,020H,066H,069H,065H,06CH,064H,073H,020H,061H,06EH,064H,020H,06DH,075H
+        DB 073H,074H,020H,066H,061H,06CH,06CH,020H,066H,072H,06FH,06DH,020H,031H,039H,038H
+        DB 030H,020H,074H,068H,072H,06FH,075H,067H,068H,020H,032H,030H,039H,039H,02EH,000H
+        DB 054H,049H,04DH,045H,000H,056H,045H,052H,000H,044H,045H,042H,055H,047H,000H,050H
+        DB 072H,06FH,067H,072H,061H,06DH,020H,064H,065H,062H,075H,067H,067H,065H,072H,000H
+        DB 04CH,06FH,061H,064H,073H,020H,061H,020H,070H,072H,06FH,067H,072H,061H,06DH,020H
+        DB 066H,06FH,072H,020H,074H,065H,073H,074H,069H,06EH,067H,020H,077H,069H,074H,068H
+        DB 020H,074H,068H,065H,020H,044H,04FH,053H,020H,064H,065H,062H,075H,067H,067H,065H
+        DB 072H,02EH,000H,044H,045H,042H,055H,047H,020H,05BH,05BH,064H,072H,069H,076H,065H
+        DB 03AH,05DH,05BH,070H,061H,074H,068H,05DH,066H,069H,06CH,065H,020H,05BH,061H,072H
+        DB 067H,075H,06DH,065H,06EH,074H,073H,05DH,05DH,000H,044H,045H,042H,055H,047H,020H
+        DB 06CH,06FH,061H,064H,073H,020H,074H,068H,065H,020H,06EH,061H,06DH,065H,064H,020H
+        DB 066H,069H,06CH,065H,020H,074H,06FH,067H,065H,074H,068H,065H,072H,020H,077H,069H
+        DB 074H,068H,020H,061H,06EH,079H,020H,066H,06FH,06CH,06CH,06FH,077H,069H,06EH,067H
+        DB 020H,061H,072H,067H,075H,06DH,065H,06EH,074H,073H,020H,061H,06EH,064H,020H,074H
+        DB 068H,065H,06EH,020H,070H,072H,065H,073H,065H,06EH,074H,073H,020H,069H,074H,073H
+        DB 020H,06FH,077H,06EH,020H,070H,072H,06FH,06DH,070H,074H,02EH,020H,057H,069H,074H
+        DB 068H,06FH,075H,074H,020H,061H,020H,066H,069H,06CH,065H,020H,069H,074H,020H,073H
+        DB 074H,061H,072H,074H,073H,020H,077H,069H,074H,068H,020H,061H,06EH,020H,065H,06DH
+        DB 070H,074H,079H,020H,077H,06FH,072H,06BH,073H,070H,061H,063H,065H,02EH,000H,053H
+        DB 069H,06EH,067H,06CH,065H,02DH,06CH,065H,074H,074H,065H,072H,020H,063H,06FH,06DH
+        DB 06DH,061H,06EH,064H,073H,020H,061H,073H,073H,065H,06DH,062H,06CH,065H,02CH,020H
+        DB 063H,06FH,06DH,070H,061H,072H,065H,02CH,020H,064H,075H,06DH,070H,02CH,020H,065H
+        DB 06EH,074H,065H,072H,02CH,020H,066H,069H,06CH,06CH,02CH,020H,067H,06FH,02CH,020H
+        DB 061H,064H,064H,020H,068H,065H,078H,061H,064H,065H,063H,069H,06DH,061H,06CH,020H
+        DB 076H,061H,06CH,075H,065H,073H,02CH,020H,072H,065H,061H,064H,020H,070H,06FH,072H
+        DB 074H,073H,02CH,020H,06CH,06FH,061H,064H,02CH,020H,06DH,06FH,076H,065H,02CH,020H
+        DB 06EH,061H,06DH,065H,02CH,020H,077H,072H,069H,074H,065H,020H,070H,06FH,072H,074H
+        DB 073H,02CH,020H,070H,072H,06FH,063H,065H,065H,064H,02CH,020H,071H,075H,069H,074H
+        DB 02CH,020H,073H,068H,06FH,077H,020H,072H,065H,067H,069H,073H,074H,065H,072H,073H
+        DB 02CH,020H,073H,065H,061H,072H,063H,068H,02CH,020H,074H,072H,061H,063H,065H,02CH
+        DB 020H,075H,06EH,061H,073H,073H,065H,06DH,062H,06CH,065H,02CH,020H,061H,06EH,064H
+        DB 020H,077H,072H,069H,074H,065H,02EH,000H,054H,068H,065H,020H,058H,020H,063H,06FH
+        DB 06DH,06DH,061H,06EH,064H,073H,020H,06DH,061H,06EH,061H,067H,065H,020H,065H,078H
+        DB 070H,061H,06EH,064H,065H,064H,020H,06DH,065H,06DH,06FH,072H,079H,03AH,020H,058H
+        DB 041H,020H,061H,06CH,06CH,06FH,063H,061H,074H,065H,073H,020H,070H,061H,067H,065H
+        DB 073H,02CH,020H,058H,044H,020H,072H,065H,06CH,065H,061H,073H,065H,073H,020H,061H
+        DB 020H,068H,061H,06EH,064H,06CH,065H,02CH,020H,058H,04DH,020H,06DH,061H,070H,073H
+        DB 020H,061H,020H,070H,061H,067H,065H,02CH,020H,061H,06EH,064H,020H,058H,053H,020H
+        DB 072H,065H,070H,06FH,072H,074H,073H,020H,068H,061H,06EH,064H,06CH,065H,020H,073H
+        DB 074H,061H,074H,075H,073H,02EH,000H,045H,058H,045H,032H,042H,049H,04EH,000H,04DH
+        DB 045H,04DH,000H,044H,045H,04CH,000H,044H,065H,06CH,065H,074H,065H,020H,066H,069H
+        DB 06CH,065H,073H,000H,044H,065H,06CH,065H,074H,065H,073H,020H,066H,069H,06CH,065H
+        DB 073H,03BH,020H,02FH,050H,020H,061H,073H,06BH,073H,020H,062H,065H,066H,06FH,072H
+        DB 065H,020H,064H,065H,06CH,065H,074H,069H,06EH,067H,020H,065H,061H,063H,068H,020H
+        DB 066H,069H,06CH,065H,02EH,000H,044H,045H,04CH,020H,05BH,064H,072H,069H,076H,065H
+        DB 03AH,05DH,05BH,070H,061H,074H,068H,05DH,066H,069H,06CH,065H,020H,05BH,02FH,050H
+        DB 05DH,000H,044H,045H,04CH,020H,072H,065H,06DH,06FH,076H,065H,073H,020H,06DH,061H
+        DB 074H,063H,068H,069H,06EH,067H,020H,066H,069H,06CH,065H,073H,020H,028H,077H,069H
+        DB 06CH,064H,063H,061H,072H,064H,073H,020H,06CH,069H,06BH,065H,020H,02AH,02EH,042H
+        DB 041H,04BH,020H,061H,072H,065H,020H,073H,075H,070H,070H,06FH,072H,074H,065H,064H
+        DB 029H,02EH,020H,046H,06FH,06CH,064H,065H,072H,073H,020H,061H,072H,065H,020H,06EH
+        DB 06FH,074H,020H,064H,065H,06CH,065H,074H,065H,064H,03BH,020H,075H,073H,065H,020H
+        DB 052H,044H,020H,074H,06FH,020H,072H,065H,06DH,06FH,076H,065H,020H,061H,06EH,020H
+        DB 065H,06DH,070H,074H,079H,020H,066H,06FH,06CH,064H,065H,072H,02EH,000H,02FH,050H
+        DB 020H,070H,072H,06FH,06DH,070H,074H,073H,020H,066H,06FH,072H,020H,063H,06FH,06EH
+        DB 066H,069H,072H,06DH,061H,074H,069H,06FH,06EH,020H,062H,065H,066H,06FH,072H,065H
+        DB 020H,065H,061H,063H,068H,020H,064H,065H,06CH,065H,074H,069H,06FH,06EH,02EH,020H
+        DB 057H,068H,065H,06EH,020H,043H,04BH,04CH,046H,04EH,020H,069H,073H,020H,06CH,06FH
+        DB 061H,064H,065H,064H,02CH,020H,071H,075H,06FH,074H,065H,064H,020H,04CH,06FH,06EH
+        DB 067H,020H,046H,069H,06CH,065H,06EH,061H,06DH,065H,073H,020H,061H,06EH,064H,020H
+        DB 04CH,046H,04EH,020H,077H,069H,06CH,064H,063H,061H,072H,064H,073H,020H,077H,06FH
+        DB 072H,06BH,020H,064H,069H,072H,065H,063H,074H,06CH,079H,02EH,000H,045H,076H,065H
+        DB 06EH,020H,077H,069H,074H,068H,06FH,075H,074H,020H,043H,04BH,04CH,046H,04EH,020H
+        DB 06CH,06FH,061H,064H,065H,064H,02CH,020H,064H,065H,06CH,065H,074H,069H,06EH,067H
+        DB 020H,061H,020H,066H,069H,06CH,065H,020H,062H,079H,020H,069H,074H,073H,020H,038H
+        DB 02EH,033H,020H,073H,068H,06FH,072H,074H,020H,06EH,061H,06DH,065H,020H,061H,075H
+        DB 074H,06FH,06DH,061H,074H,069H,063H,061H,06CH,06CH,079H,020H,063H,06CH,065H,061H
+        DB 06EH,073H,020H,075H,070H,020H,069H,074H,073H,020H,056H,046H,041H,054H,020H,06CH
+        DB 06FH,06EH,067H,02DH,066H,069H,06CH,065H,06EH,061H,06DH,065H,020H,065H,06EH,074H
+        DB 072H,069H,065H,073H,020H,073H,06FH,020H,06EH,06FH,020H,06FH,072H,070H,068H,061H
+        DB 06EH,020H,065H,06EH,074H,072H,069H,065H,073H,020H,072H,065H,06DH,061H,069H,06EH
+        DB 02EH,000H,043H,04BH,04CH,046H,04EH,000H,043H,04FH,050H,059H,000H,044H,049H,052H
+        DB 000H,052H,044H,000H,052H,045H,04EH,000H,045H,052H,041H,053H,045H,000H,044H,049H
+        DB 052H,000H,044H,069H,072H,065H,063H,074H,06FH,072H,079H,020H,06CH,069H,073H,074H
+        DB 069H,06EH,067H,000H,04CH,069H,073H,074H,073H,020H,066H,069H,06CH,065H,073H,020H
+        DB 061H,06EH,064H,020H,066H,06FH,06CH,064H,065H,072H,073H,03BH,020H,073H,075H,070H
+        DB 070H,06FH,072H,074H,073H,020H,02FH,050H,02CH,020H,02FH,057H,02CH,020H,02FH,042H
+        DB 02CH,020H,046H,041H,054H,033H,032H,02CH,020H,04CH,046H,04EH,02EH,000H,044H,049H
+        DB 052H,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH
+        DB 05BH,066H,069H,06CH,065H,05DH,020H,05BH,02FH,050H,05DH,020H,05BH,02FH,057H,05DH
+        DB 020H,05BH,02FH,042H,05DH,000H,04CH,069H,073H,074H,073H,020H,066H,069H,06CH,065H
+        DB 073H,02CH,020H,066H,06FH,06CH,064H,065H,072H,073H,02CH,020H,073H,069H,07AH,065H
+        DB 073H,02CH,020H,064H,061H,074H,065H,073H,02CH,020H,074H,069H,06DH,065H,073H,02CH
+        DB 020H,061H,06EH,064H,020H,066H,072H,065H,065H,020H,064H,069H,073H,06BH,020H,073H
+        DB 070H,061H,063H,065H,020H,028H,069H,06EH,063H,06CH,075H,064H,069H,06EH,067H,020H
+        DB 076H,06FH,06CH,075H,06DH,065H,073H,020H,06CH,061H,072H,067H,065H,072H,020H,074H
+        DB 068H,061H,06EH,020H,032H,020H,047H,042H,020H,06FH,06EH,020H,046H,041H,054H,033H
+        DB 032H,029H,02EH,020H,02FH,050H,020H,070H,061H,075H,073H,065H,073H,020H,070H,065H
+        DB 072H,020H,073H,063H,072H,065H,065H,06EH,02CH,020H,02FH,057H,020H,075H,073H,065H
+        DB 073H,020H,077H,069H,064H,065H,020H,063H,06FH,06CH,075H,06DH,06EH,073H,02CH,020H
+        DB 061H,06EH,064H,020H,02FH,042H,020H,070H,072H,069H,06EH,074H,073H,020H,062H,061H
+        DB 072H,065H,020H,06EH,061H,06DH,065H,073H,02EH,000H,057H,068H,065H,06EH,020H,043H
+        DB 04BH,04CH,046H,04EH,020H,069H,073H,020H,06CH,06FH,061H,064H,065H,064H,02CH,020H
+        DB 044H,049H,052H,020H,073H,068H,06FH,077H,073H,020H,062H,06FH,074H,068H,020H,074H
+        DB 068H,065H,020H,038H,02EH,033H,020H,073H,068H,06FH,072H,074H,020H,061H,06CH,069H
+        DB 061H,073H,020H,061H,06EH,064H,020H,074H,068H,065H,020H,066H,075H,06CH,06CH,020H
+        DB 04CH,06FH,06EH,067H,020H,046H,069H,06CH,065H,06EH,061H,06DH,065H,02CH,020H,061H
+        DB 06EH,064H,020H,061H,063H,063H,065H,070H,074H,073H,020H,071H,075H,06FH,074H,065H
+        DB 064H,020H,06EH,061H,06DH,065H,073H,020H,077H,069H,074H,068H,020H,073H,070H,061H
+        DB 063H,065H,073H,020H,073H,075H,063H,068H,020H,061H,073H,020H,044H,049H,052H,020H
+        DB 022H,04DH,079H,020H,04EH,06FH,074H,065H,073H,022H,02EH,000H,041H,054H,054H,052H
+        DB 049H,042H,000H,043H,044H,000H,043H,04BH,04CH,046H,04EH,000H,054H,052H,045H,045H
+        DB 000H,044H,049H,053H,04BH,043H,04FH,04DH,050H,000H,043H,06FH,06DH,070H,061H,072H
+        DB 065H,020H,064H,069H,073H,06BH,065H,074H,074H,065H,073H,000H,043H,06FH,06DH,070H
+        DB 061H,072H,065H,073H,020H,074H,068H,065H,020H,063H,06FH,06EH,074H,065H,06EH,074H
+        DB 073H,020H,06FH,066H,020H,074H,077H,06FH,020H,064H,069H,073H,06BH,065H,074H,074H
+        DB 065H,073H,02EH,000H,044H,049H,053H,04BH,043H,04FH,04DH,050H,020H,05BH,064H,072H
+        DB 069H,076H,065H,031H,03AH,020H,05BH,064H,072H,069H,076H,065H,032H,03AH,05DH,05DH
+        DB 020H,05BH,02FH,031H,05DH,020H,05BH,02FH,038H,05DH,000H,044H,049H,053H,04BH,043H
+        DB 04FH,04DH,050H,020H,063H,06FH,06DH,070H,061H,072H,065H,073H,020H,074H,077H,06FH
+        DB 020H,064H,069H,073H,06BH,065H,074H,074H,065H,073H,020H,074H,072H,061H,063H,06BH
+        DB 020H,062H,079H,020H,074H,072H,061H,063H,06BH,020H,061H,06EH,064H,020H,06EH,061H
+        DB 06DH,065H,073H,020H,065H,061H,063H,068H,020H,074H,072H,061H,063H,06BH,020H,061H
+        DB 06EH,064H,020H,073H,069H,064H,065H,020H,074H,068H,061H,074H,020H,064H,069H,066H
+        DB 066H,065H,072H,073H,02EH,020H,047H,069H,076H,065H,06EH,020H,066H,065H,077H,065H
+        DB 072H,020H,074H,068H,061H,06EH,020H,074H,077H,06FH,020H,064H,072H,069H,076H,065H
+        DB 073H,020H,069H,074H,020H,070H,072H,06FH,06DH,070H,074H,073H,020H,066H,06FH,072H
+        DB 020H,065H,061H,063H,068H,020H,064H,069H,073H,06BH,065H,074H,074H,065H,020H,069H
+        DB 06EH,020H,074H,075H,072H,06EH,02EH,000H,02FH,031H,020H,063H,06FH,06DH,070H,061H
+        DB 072H,065H,073H,020H,074H,068H,065H,020H,066H,069H,072H,073H,074H,020H,073H,069H
+        DB 064H,065H,020H,06FH,06EH,06CH,079H,02EH,020H,02FH,038H,020H,063H,06FH,06DH,070H
+        DB 061H,072H,065H,073H,020H,06FH,06EH,06CH,079H,020H,074H,068H,065H,020H,066H,069H
+        DB 072H,073H,074H,020H,065H,069H,067H,068H,074H,020H,073H,065H,063H,074H,06FH,072H
+        DB 073H,020H,06FH,066H,020H,065H,061H,063H,068H,020H,074H,072H,061H,063H,06BH,02EH
+        DB 000H,043H,04FH,04DH,050H,000H,044H,049H,053H,04BH,043H,04FH,050H,059H,000H,046H
+        DB 04FH,052H,04DH,041H,054H,000H,044H,049H,053H,04BH,043H,04FH,050H,059H,000H,043H
+        DB 06FH,070H,079H,020H,064H,069H,073H,06BH,065H,074H,074H,065H,073H,000H,043H,06FH
+        DB 070H,069H,065H,073H,020H,074H,068H,065H,020H,077H,068H,06FH,06CH,065H,020H,063H
+        DB 06FH,06EH,074H,065H,06EH,074H,073H,020H,06FH,066H,020H,06FH,06EH,065H,020H,064H
+        DB 069H,073H,06BH,065H,074H,074H,065H,020H,074H,06FH,020H,061H,06EH,06FH,074H,068H
+        DB 065H,072H,02EH,000H,044H,049H,053H,04BH,043H,04FH,050H,059H,020H,05BH,064H,072H
+        DB 069H,076H,065H,031H,03AH,020H,05BH,064H,072H,069H,076H,065H,032H,03AH,05DH,05DH
+        DB 020H,05BH,02FH,031H,05DH,000H,044H,049H,053H,04BH,043H,04FH,050H,059H,020H,064H
+        DB 075H,070H,06CH,069H,063H,061H,074H,065H,073H,020H,061H,06EH,020H,065H,06EH,074H
+        DB 069H,072H,065H,020H,064H,069H,073H,06BH,065H,074H,074H,065H,020H,061H,06EH,064H
+        DB 020H,066H,06FH,072H,06DH,061H,074H,073H,020H,074H,068H,065H,020H,074H,061H,072H
+        DB 067H,065H,074H,020H,077H,068H,065H,06EH,020H,069H,074H,073H,020H,06CH,061H,079H
+        DB 06FH,075H,074H,020H,064H,06FH,065H,073H,020H,06EH,06FH,074H,020H,061H,06CH,072H
+        DB 065H,061H,064H,079H,020H,06DH,061H,074H,063H,068H,020H,074H,068H,065H,020H,073H
+        DB 06FH,075H,072H,063H,065H,02EH,020H,047H,069H,076H,065H,06EH,020H,066H,065H,077H
+        DB 065H,072H,020H,074H,068H,061H,06EH,020H,074H,077H,06FH,020H,064H,072H,069H,076H
+        DB 065H,073H,020H,069H,074H,020H,070H,072H,06FH,06DH,070H,074H,073H,020H,066H,06FH
+        DB 072H,020H,074H,068H,065H,020H,064H,069H,073H,06BH,065H,074H,074H,065H,073H,020H
+        DB 074H,06FH,020H,073H,077H,061H,070H,02EH,000H,02FH,031H,020H,063H,06FH,070H,069H
+        DB 065H,073H,020H,074H,068H,065H,020H,066H,069H,072H,073H,074H,020H,073H,069H,064H
+        DB 065H,020H,06FH,06EH,06CH,079H,02EH,020H,057H,068H,061H,074H,065H,076H,065H,072H
+        DB 020H,074H,068H,065H,020H,074H,061H,072H,067H,065H,074H,020H,064H,069H,073H,06BH
+        DB 065H,074H,074H,065H,020H,068H,065H,06CH,064H,020H,062H,065H,066H,06FH,072H,065H
+        DB 020H,069H,073H,020H,072H,065H,070H,06CH,061H,063H,065H,064H,02EH,000H,044H,049H
+        DB 053H,04BH,043H,04FH,04DH,050H,000H,046H,04FH,052H,04DH,041H,054H,000H,058H,043H
+        DB 04FH,050H,059H,000H,044H,04FH,053H,04BH,045H,059H,000H,043H,06FH,06DH,06DH,061H
+        DB 06EH,064H,020H,068H,069H,073H,074H,06FH,072H,079H,020H,061H,06EH,064H,020H,06DH
+        DB 061H,063H,072H,06FH,073H,000H,045H,064H,069H,074H,073H,020H,063H,06FH,06DH,06DH
+        DB 061H,06EH,064H,020H,06CH,069H,06EH,065H,073H,02CH,020H,072H,065H,063H,061H,06CH
+        DB 06CH,073H,020H,063H,06FH,06DH,06DH,061H,06EH,064H,073H,02CH,020H,061H,06EH,064H
+        DB 020H,063H,072H,065H,061H,074H,065H,073H,020H,06DH,061H,063H,072H,06FH,073H,02EH
+        DB 000H,044H,04FH,053H,04BH,045H,059H,020H,05BH,02FH,052H,045H,049H,04EH,053H,054H
+        DB 041H,04CH,04CH,05DH,020H,05BH,02FH,04CH,049H,053H,054H,053H,049H,05AH,045H,03DH
+        DB 06EH,05DH,020H,05BH,02FH,048H,049H,053H,054H,04FH,052H,059H,05DH,000H,020H,020H
+        DB 020H,020H,020H,020H,020H,05BH,02FH,049H,04EH,053H,045H,052H,054H,07CH,02FH,04FH
+        DB 056H,045H,052H,053H,054H,052H,049H,04BH,045H,05DH,020H,05BH,02FH,04DH,041H,043H
+        DB 052H,04FH,053H,05BH,03AH,041H,04CH,04CH,07CH,065H,078H,065H,05DH,05DH,000H,020H
+        DB 020H,020H,020H,020H,020H,020H,05BH,02FH,04DH,041H,043H,052H,04FH,046H,049H,04CH
+        DB 045H,03DH,066H,069H,06CH,065H,05DH,020H,05BH,06EH,061H,06DH,065H,03DH,05BH,074H
+        DB 065H,078H,074H,05DH,05DH,000H,045H,06EH,061H,062H,06CH,065H,073H,020H,055H,070H
+        DB 02FH,044H,06FH,077H,06EH,020H,061H,072H,072H,06FH,077H,020H,063H,06FH,06DH,06DH
+        DB 061H,06EH,064H,020H,068H,069H,073H,074H,06FH,072H,079H,020H,061H,06EH,064H,020H
+        DB 06CH,069H,06EH,065H,020H,065H,064H,069H,074H,069H,06EH,067H,02EH,020H,04CH,06FH
+        DB 061H,064H,020H,077H,069H,074H,068H,020H,04CH,048H,020H,044H,04FH,053H,04BH,045H
+        DB 059H,020H,069H,06EH,020H,041H,055H,054H,04FH,045H,058H,045H,043H,02EH,042H,041H
+        DB 054H,020H,074H,06FH,020H,06BH,065H,065H,070H,020H,069H,074H,020H,069H,06EH,020H
+        DB 055H,070H,070H,065H,072H,020H,04DH,065H,06DH,06FH,072H,079H,020H,028H,030H,020H
+        DB 042H,020H,06CH,06FH,077H,020H,052H,041H,04DH,029H,02EH,020H,02FH,052H,045H,049H
+        DB 04EH,053H,054H,041H,04CH,04CH,020H,063H,06CH,065H,061H,072H,073H,020H,068H,069H
+        DB 073H,074H,06FH,072H,079H,02EH,000H,02FH,048H,049H,053H,054H,04FH,052H,059H,020H
+        DB 06CH,069H,073H,074H,073H,020H,070H,061H,073H,074H,020H,063H,06FH,06DH,06DH,061H
+        DB 06EH,064H,073H,03BH,020H,02FH,04DH,041H,043H,052H,04FH,053H,020H,06CH,069H,073H
+        DB 074H,073H,020H,06DH,061H,063H,072H,06FH,073H,03BH,020H,02FH,04DH,041H,043H,052H
+        DB 04FH,046H,049H,04CH,045H,020H,06CH,06FH,061H,064H,073H,020H,064H,065H,066H,069H
+        DB 06EH,069H,074H,069H,06FH,06EH,073H,02EH,020H,04DH,061H,063H,072H,06FH,020H,074H
+        DB 065H,078H,074H,020H,073H,075H,070H,070H,06FH,072H,074H,073H,020H,024H,031H,02DH
+        DB 024H,039H,020H,061H,072H,067H,075H,06DH,065H,06EH,074H,073H,020H,061H,06EH,064H
+        DB 020H,024H,054H,020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H,073H,065H,070H,061H
+        DB 072H,061H,074H,06FH,072H,073H,02EH,000H,041H,055H,054H,04FH,045H,058H,045H,043H
+        DB 000H,048H,045H,04CH,050H,000H,04CH,048H,000H,050H,052H,04FH,04DH,050H,054H,000H
+        DB 044H,04FH,053H,053H,048H,045H,04CH,04CH,000H,043H,04BH,02DH,044H,04FH,053H,020H
+        DB 053H,068H,065H,06CH,06CH,020H,076H,069H,073H,075H,061H,06CH,020H,066H,069H,06CH
+        DB 065H,020H,06DH,061H,06EH,061H,067H,065H,072H,000H,053H,074H,061H,072H,074H,073H
+        DB 020H,074H,068H,065H,020H,066H,075H,06CH,06CH,02DH,073H,063H,072H,065H,065H,06EH
+        DB 020H,06DH,065H,06EH,075H,02DH,064H,072H,069H,076H,065H,06EH,020H,066H,069H,06CH
+        DB 065H,020H,06DH,061H,06EH,061H,067H,065H,072H,020H,061H,06EH,064H,020H,06CH,061H
+        DB 075H,06EH,063H,068H,065H,072H,02EH,000H,044H,04FH,053H,053H,048H,045H,04CH,04CH
+        DB 020H,05BH,02FH,054H,05BH,03AH,072H,065H,073H,05DH,05DH,020H,05BH,02FH,047H,05BH
+        DB 03AH,072H,065H,073H,05DH,05DH,020H,05BH,02FH,042H,05DH,000H,044H,04FH,053H,053H
+        DB 048H,045H,04CH,04CH,020H,06FH,070H,065H,06EH,073H,020H,061H,020H,076H,069H,073H
+        DB 075H,061H,06CH,02CH,020H,06BH,065H,079H,062H,06FH,061H,072H,064H,02DH,020H,061H
+        DB 06EH,064H,020H,06DH,06FH,075H,073H,065H,02DH,064H,072H,069H,076H,065H,06EH,020H
+        DB 069H,06EH,074H,065H,072H,066H,061H,063H,065H,020H,066H,06FH,072H,020H,062H,072H
+        DB 06FH,077H,073H,069H,06EH,067H,020H,064H,072H,069H,076H,065H,073H,020H,061H,06EH
+        DB 064H,020H,066H,06FH,06CH,064H,065H,072H,073H,02CH,020H,063H,06FH,070H,079H,069H
+        DB 06EH,067H,02FH,06DH,06FH,076H,069H,06EH,067H,02FH,072H,065H,06EH,061H,06DH,069H
+        DB 06EH,067H,020H,066H,069H,06CH,065H,073H,02CH,020H,061H,06EH,064H,020H,06CH,061H
+        DB 075H,06EH,063H,068H,069H,06EH,067H,020H,070H,072H,06FH,067H,072H,061H,06DH,073H
+        DB 020H,077H,069H,074H,068H,06FH,075H,074H,020H,074H,079H,070H,069H,06EH,067H,020H
+        DB 063H,06FH,06DH,06DH,061H,06EH,064H,073H,02EH,000H,02FH,054H,020H,073H,074H,061H
+        DB 072H,074H,073H,020H,069H,06EH,020H,074H,065H,078H,074H,020H,06DH,06FH,064H,065H
+        DB 02CH,020H,02FH,047H,020H,072H,065H,071H,075H,065H,073H,074H,073H,020H,067H,072H
+        DB 061H,070H,068H,069H,063H,073H,020H,06DH,06FH,064H,065H,020H,077H,068H,065H,072H
+        DB 065H,020H,073H,075H,070H,070H,06FH,072H,074H,065H,064H,02CH,020H,061H,06EH,064H
+        DB 020H,02FH,042H,020H,073H,065H,06CH,065H,063H,074H,073H,020H,06DH,06FH,06EH,06FH
+        DB 063H,068H,072H,06FH,06DH,065H,020H,063H,06FH,06CH,06FH,072H,073H,02EH,020H,050H
+        DB 072H,065H,073H,073H,020H,046H,033H,020H,06FH,072H,020H,041H,06CH,074H,02BH,046H
+        DB 034H,020H,074H,06FH,020H,072H,065H,074H,075H,072H,06EH,020H,074H,06FH,020H,074H
+        DB 068H,065H,020H,044H,04FH,053H,020H,070H,072H,06FH,06DH,070H,074H,02EH,000H,044H
+        DB 049H,052H,000H,045H,044H,049H,054H,000H,048H,045H,04CH,050H,000H,051H,042H,041H
+        DB 053H,049H,043H,000H,045H,043H,048H,04FH,000H,044H,069H,073H,070H,06CH,061H,079H
+        DB 020H,074H,065H,078H,074H,020H,061H,06EH,064H,020H,063H,06FH,06DH,06DH,061H,06EH
+        DB 064H,020H,065H,063H,068H,06FH,000H,044H,069H,073H,070H,06CH,061H,079H,073H,020H
+        DB 074H,065H,078H,074H,020H,06FH,072H,020H,063H,06FH,06EH,074H,072H,06FH,06CH,073H
+        DB 020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H,065H,063H,068H,06FH,069H,06EH,067H
+        DB 02EH,000H,045H,043H,048H,04FH,020H,05BH,04FH,04EH,07CH,04FH,046H,046H,07CH,074H
+        DB 065H,078H,074H,05DH,000H,045H,043H,048H,04FH,020H,04FH,04EH,020H,061H,06EH,064H
+        DB 020H,045H,043H,048H,04FH,020H,04FH,046H,046H,020H,063H,06FH,06EH,074H,072H,06FH
+        DB 06CH,020H,062H,061H,074H,063H,068H,020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H
+        DB 064H,069H,073H,070H,06CH,061H,079H,02EH,020H,057H,069H,074H,068H,020H,06EH,06FH
+        DB 020H,06FH,070H,065H,072H,061H,06EH,064H,02CH,020H,045H,043H,048H,04FH,020H,072H
+        DB 065H,070H,06FH,072H,074H,073H,020H,074H,068H,061H,074H,020H,073H,074H,061H,074H
+        DB 065H,03BH,020H,061H,06EH,079H,020H,06FH,074H,068H,065H,072H,020H,06FH,070H,065H
+        DB 072H,061H,06EH,064H,020H,069H,073H,020H,070H,072H,069H,06EH,074H,065H,064H,020H
+        DB 061H,073H,020H,074H,065H,078H,074H,02EH,000H,050H,052H,04FH,04DH,050H,054H,000H
+        DB 054H,059H,050H,045H,000H,045H,044H,049H,054H,000H,043H,04BH,020H,045H,064H,069H
+        DB 074H,020H,066H,075H,06CH,06CH,02DH,073H,063H,072H,065H,065H,06EH,020H,074H,065H
+        DB 078H,074H,020H,065H,064H,069H,074H,06FH,072H,020H,028H,045H,044H,049H,054H,02EH
+        DB 043H,04FH,04DH,029H,000H,053H,074H,061H,072H,074H,073H,020H,043H,04BH,020H,045H
+        DB 064H,069H,074H,020H,028H,045H,044H,049H,054H,02EH,043H,04FH,04DH,029H,020H,074H
+        DB 06FH,020H,063H,072H,065H,061H,074H,065H,020H,061H,06EH,064H,020H,065H,064H,069H
+        DB 074H,020H,074H,065H,078H,074H,020H,066H,069H,06CH,065H,073H,02EH,000H,045H,044H
+        DB 049H,054H,020H,05BH,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H
+        DB 068H,05DH,066H,069H,06CH,065H,05DH,020H,05BH,02FH,042H,05DH,020H,05BH,02FH,047H
+        DB 05DH,020H,05BH,02FH,048H,05DH,020H,05BH,02FH,04EH,04FH,048H,049H,05DH,000H,046H
+        DB 075H,06CH,06CH,02DH,073H,063H,072H,065H,065H,06EH,020H,041H,053H,043H,049H,049H
+        DB 020H,074H,065H,078H,074H,020H,065H,064H,069H,074H,06FH,072H,020H,077H,069H,074H
+        DB 068H,020H,06DH,065H,06EH,075H,073H,02CH,020H,06DH,06FH,075H,073H,065H,020H,073H
+        DB 075H,070H,070H,06FH,072H,074H,02CH,020H,063H,06CH,069H,070H,062H,06FH,061H,072H
+        DB 064H,02CH,020H,073H,065H,061H,072H,063H,068H,02CH,020H,061H,06EH,064H,020H,072H
+        DB 065H,070H,06CH,061H,063H,065H,02EH,020H,047H,072H,065H,061H,074H,020H,066H,06FH
+        DB 072H,020H,065H,064H,069H,074H,069H,06EH,067H,020H,043H,03AH,05CH,043H,04FH,04EH
+        DB 046H,049H,047H,02EH,053H,059H,053H,020H,061H,06EH,064H,020H,043H,03AH,05CH,041H
+        DB 055H,054H,04FH,045H,058H,045H,043H,02EH,042H,041H,054H,02EH,020H,050H,072H,065H
+        DB 073H,073H,020H,046H,031H,020H,069H,06EH,073H,069H,064H,065H,020H,045H,044H,049H
+        DB 054H,020H,066H,06FH,072H,020H,068H,065H,06CH,070H,02EH,000H,02FH,042H,020H,06DH
+        DB 06FH,06EH,06FH,063H,068H,072H,06FH,06DH,065H,02CH,020H,02FH,047H,020H,066H,061H
+        DB 073H,074H,020H,043H,047H,041H,02CH,020H,02FH,048H,020H,034H,033H,02FH,035H,030H
+        DB 020H,072H,06FH,077H,073H,02CH,020H,02FH,04EH,04FH,048H,049H,020H,06EH,06FH,020H
+        DB 062H,072H,069H,067H,068H,074H,020H,062H,061H,063H,06BH,067H,072H,06FH,075H,06EH
+        DB 064H,073H,02EH,020H,043H,06CH,065H,061H,06EH,02DH,072H,06FH,06FH,06DH,020H,04DH
+        DB 049H,054H,020H,063H,06FH,064H,065H,020H,062H,079H,020H,043H,02EH,020H,04BH,06CH
+        DB 075H,06BH,061H,073H,03BH,020H,07AH,065H,072H,06FH,020H,04DH,069H,063H,072H,06FH
+        DB 073H,06FH,066H,074H,020H,04DH,053H,02DH,044H,04FH,053H,020H,045H,044H,049H,054H
+        DB 020H,06FH,072H,020H,051H,042H,061H,073H,069H,063H,020H,073H,06FH,075H,072H,063H
+        DB 065H,02FH,068H,065H,06CH,070H,020H,075H,073H,065H,064H,02EH,000H,041H,055H,054H
+        DB 04FH,045H,058H,045H,043H,000H,043H,04FH,04EH,046H,049H,047H,000H,045H,044H,04CH
+        DB 049H,04EH,000H,048H,045H,04CH,050H,000H,051H,042H,041H,053H,049H,043H,000H,045H
+        DB 044H,04CH,049H,04EH,000H,04CH,069H,06EH,065H,020H,065H,064H,069H,074H,06FH,072H
+        DB 000H,045H,064H,069H,074H,073H,020H,061H,020H,074H,065H,078H,074H,020H,066H,069H
+        DB 06CH,065H,020H,06FH,06EH,065H,020H,06EH,075H,06DH,062H,065H,072H,065H,064H,020H
+        DB 06CH,069H,06EH,065H,020H,061H,074H,020H,061H,020H,074H,069H,06DH,065H,02EH,000H
+        DB 045H,044H,04CH,049H,04EH,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH,070H
+        DB 061H,074H,068H,05DH,066H,069H,06CH,065H,020H,05BH,02FH,042H,05DH,000H,045H,044H
+        DB 04CH,049H,04EH,020H,072H,065H,071H,075H,069H,072H,065H,073H,020H,061H,020H,066H
+        DB 069H,06CH,065H,020H,06EH,061H,06DH,065H,02EH,020H,041H,06EH,020H,065H,078H,069H
+        DB 073H,074H,069H,06EH,067H,020H,066H,069H,06CH,065H,020H,069H,073H,020H,06CH,06FH
+        DB 061H,064H,065H,064H,020H,066H,06FH,072H,020H,065H,064H,069H,074H,069H,06EH,067H
+        DB 020H,061H,06EH,064H,020H,061H,020H,06EH,065H,077H,020H,06EH,061H,06DH,065H,020H
+        DB 073H,074H,061H,072H,074H,073H,020H,061H,06EH,020H,065H,06DH,070H,074H,079H,020H
+        DB 06FH,06EH,065H,02EH,020H,049H,074H,073H,020H,06FH,077H,06EH,020H,070H,072H,06FH
+        DB 06DH,070H,074H,020H,061H,063H,063H,065H,070H,074H,073H,020H,063H,06FH,06DH,06DH
+        DB 061H,06EH,064H,073H,020H,074H,068H,061H,074H,020H,061H,063H,074H,020H,06FH,06EH
+        DB 020H,06CH,069H,06EH,065H,020H,06EH,075H,06DH,062H,065H,072H,073H,02EH,000H,02FH
+        DB 042H,020H,072H,065H,061H,064H,073H,020H,074H,068H,065H,020H,077H,068H,06FH,06CH
+        DB 065H,020H,066H,069H,06CH,065H,020H,069H,06EH,073H,074H,065H,061H,064H,020H,06FH
+        DB 066H,020H,073H,074H,06FH,070H,070H,069H,06EH,067H,020H,061H,074H,020H,074H,068H
+        DB 065H,020H,066H,069H,072H,073H,074H,020H,065H,06EH,064H,02DH,06FH,066H,02DH,066H
+        DB 069H,06CH,065H,020H,063H,068H,061H,072H,061H,063H,074H,065H,072H,02CH,020H,077H
+        DB 068H,069H,063H,068H,020H,06DH,061H,074H,074H,065H,072H,073H,020H,066H,06FH,072H
+        DB 020H,066H,069H,06CH,065H,073H,020H,074H,068H,061H,074H,020H,063H,061H,072H,072H
+        DB 079H,020H,06FH,06EH,065H,020H,069H,06EH,020H,074H,068H,065H,020H,06DH,069H,064H
+        DB 064H,06CH,065H,02EH,000H,045H,044H,049H,054H,000H,054H,059H,050H,045H,000H,045H
+        DB 04DH,04DH,033H,038H,036H,000H,045H,078H,070H,061H,06EH,064H,065H,064H,020H,06DH
+        DB 065H,06DH,06FH,072H,079H,020H,026H,020H,055H,04DH,042H,020H,06DH,061H,06EH,061H
+        DB 067H,065H,072H,020H,028H,033H,038H,036H,02BH,029H,000H,050H,072H,06FH,076H,069H
+        DB 064H,065H,073H,020H,045H,04DH,053H,020H,034H,02EH,030H,02CH,020H,055H,04DH,042H
+        DB 073H,02CH,020H,056H,043H,050H,049H,020H,031H,02EH,030H,02CH,020H,056H,044H,053H
+        DB 02CH,020H,061H,06EH,064H,020H,047H,045H,04DH,04DH,049H,053H,02EH,000H,044H,045H
+        DB 056H,049H,043H,045H,03DH,043H,03AH,05CH,044H,04FH,053H,05CH,045H,04DH,04DH,033H
+        DB 038H,036H,02EH,045H,058H,045H,020H,05BH,052H,041H,04DH,07CH,04EH,04FH,045H,04DH
+        DB 053H,05DH,020H,05BH,046H,052H,041H,04DH,045H,03DH,078H,078H,078H,078H,05DH,000H
+        DB 020H,020H,020H,020H,020H,020H,020H,05BH,049H,03DH,078H,078H,078H,078H,02DH,079H
+        DB 079H,079H,079H,05DH,020H,05BH,058H,03DH,078H,078H,078H,078H,02DH,079H,079H,079H
+        DB 079H,05DH,020H,05BH,073H,069H,07AH,065H,05FH,06BH,062H,05DH,000H,045H,04DH,04DH
+        DB 033H,038H,036H,000H,043H,06CH,065H,061H,06EH,02DH,072H,06FH,06FH,06DH,020H,033H
+        DB 038H,036H,020H,06DH,065H,06DH,06FH,072H,079H,020H,06DH,061H,06EH,061H,067H,065H
+        DB 072H,020H,06CH,06FH,061H,064H,065H,064H,020H,069H,06EH,020H,043H,04FH,04EH,046H
+        DB 049H,047H,02EH,053H,059H,053H,020H,072H,069H,067H,068H,074H,020H,061H,066H,074H
+        DB 065H,072H,020H,048H,049H,04DH,045H,04DH,02EH,053H,059H,053H,02EH,020H,052H,041H
+        DB 04DH,020H,070H,072H,06FH,076H,069H,064H,065H,073H,020H,045H,04DH,053H,020H,034H
+        DB 02EH,030H,020H,065H,078H,070H,061H,06EH,064H,065H,064H,020H,06DH,065H,06DH,06FH
+        DB 072H,079H,020H,028H,066H,06FH,072H,020H,063H,06CH,061H,073H,073H,069H,063H,020H
+        DB 067H,061H,06DH,065H,073H,02FH,061H,070H,070H,073H,029H,020H,070H,06CH,075H,073H
+        DB 020H,055H,04DH,042H,073H,03BH,020H,04EH,04FH,045H,04DH,053H,020H,073H,06BH,069H
+        DB 070H,073H,020H,045H,04DH,053H,020H,066H,06FH,072H,020H,02BH,036H,034H,020H,04BH
+        DB 042H,020H,06DH,06FH,072H,065H,020H,055H,04DH,042H,073H,02EH,000H,049H,06EH,063H
+        DB 06CH,075H,064H,065H,073H,020H,056H,043H,050H,049H,020H,031H,02EH,030H,020H,028H
+        DB 033H,038H,036H,020H,044H,04FH,053H,020H,065H,078H,074H,065H,06EH,064H,065H,072H
+        DB 073H,029H,02CH,020H,056H,044H,053H,020H,044H,04DH,041H,02CH,020H,057H,069H,06EH
+        DB 064H,06FH,077H,073H,020H,033H,02EH,078H,020H,047H,045H,04DH,04DH,049H,053H,020H
+        DB 068H,061H,06EH,064H,06FH,066H,066H,02CH,020H,061H,06EH,064H,020H,052H,069H,06EH
+        DB 067H,02DH,030H,020H,069H,064H,06CH,065H,020H,048H,04CH,054H,02EH,020H,054H,079H
+        DB 070H,069H,06EH,067H,020H,045H,04DH,04DH,033H,038H,036H,020H,061H,074H,020H,074H
+        DB 068H,065H,020H,070H,072H,06FH,06DH,070H,074H,020H,073H,068H,06FH,077H,073H,020H
+        DB 061H,063H,074H,069H,076H,065H,020H,073H,074H,061H,074H,075H,073H,02EH,020H,04DH
+        DB 049H,054H,020H,06CH,069H,063H,065H,06EH,073H,065H,02CH,020H,043H,02EH,020H,04BH
+        DB 06CH,075H,06BH,061H,073H,02EH,000H,043H,04FH,04EH,046H,049H,047H,000H,048H,049H
+        DB 04DH,045H,04DH,000H,04CH,048H,000H,04DH,045H,04DH,000H,045H,04DH,04DH,033H,038H
+        DB 036H,02EH,045H,058H,045H,000H,045H,058H,045H,032H,042H,049H,04EH,000H,043H,06FH
+        DB 06EH,076H,065H,072H,074H,020H,045H,058H,045H,020H,074H,06FH,020H,062H,069H,06EH
+        DB 061H,072H,079H,000H,043H,06FH,06EH,076H,065H,072H,074H,073H,020H,061H,06EH,020H
+        DB 065H,078H,065H,063H,075H,074H,061H,062H,06CH,065H,020H,066H,069H,06CH,065H,020H
+        DB 074H,06FH,020H,062H,069H,06EH,061H,072H,079H,020H,066H,06FH,072H,06DH,061H,074H
+        DB 02EH,000H,045H,058H,045H,032H,042H,049H,04EH,020H,05BH,064H,072H,069H,076H,065H
+        DB 03AH,05DH,05BH,070H,061H,074H,068H,05DH,069H,06EH,070H,075H,074H,020H,05BH,05BH
+        DB 064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,06FH,075H,074H
+        DB 070H,075H,074H,05DH,000H,045H,058H,045H,032H,042H,049H,04EH,020H,074H,075H,072H
+        DB 06EH,073H,020H,061H,020H,072H,065H,06CH,06FH,063H,061H,074H,061H,062H,06CH,065H
+        DB 020H,065H,078H,065H,063H,075H,074H,061H,062H,06CH,065H,020H,069H,06EH,074H,06FH
+        DB 020H,061H,020H,070H,06CH,061H,069H,06EH,020H,06DH,065H,06DH,06FH,072H,079H,020H
+        DB 069H,06DH,061H,067H,065H,02EH,020H,054H,068H,065H,020H,069H,06EH,070H,075H,074H
+        DB 020H,06EH,061H,06DH,065H,020H,069H,073H,020H,072H,065H,071H,075H,069H,072H,065H
+        DB 064H,03BH,020H,077H,069H,074H,068H,06FH,075H,074H,020H,061H,06EH,020H,06FH,075H
+        DB 074H,070H,075H,074H,020H,06EH,061H,06DH,065H,020H,074H,068H,065H,020H,069H,06EH
+        DB 070H,075H,074H,020H,06EH,061H,06DH,065H,020H,069H,073H,020H,072H,065H,075H,073H
+        DB 065H,064H,020H,077H,069H,074H,068H,020H,061H,020H,042H,049H,04EH,020H,065H,078H
+        DB 074H,065H,06EH,073H,069H,06FH,06EH,02EH,000H,041H,020H,066H,069H,06CH,065H,020H
+        DB 074H,068H,061H,074H,020H,073H,074H,069H,06CH,06CH,020H,06EH,065H,065H,064H,073H
+        DB 020H,073H,065H,067H,06DH,065H,06EH,074H,020H,066H,069H,078H,02DH,075H,070H,073H
+        DB 020H,063H,061H,06EH,06EH,06FH,074H,020H,062H,065H,020H,063H,06FH,06EH,076H,065H
+        DB 072H,074H,065H,064H,020H,075H,06EH,074H,069H,06CH,020H,061H,020H,062H,061H,073H
+        DB 065H,020H,073H,065H,067H,06DH,065H,06EH,074H,020H,069H,073H,020H,073H,075H,070H
+        DB 070H,06CH,069H,065H,064H,02CH,020H,061H,06EH,064H,020H,045H,058H,045H,032H,042H
+        DB 049H,04EH,020H,070H,072H,06FH,06DH,070H,074H,073H,020H,066H,06FH,072H,020H,074H
+        DB 068H,061H,074H,020H,076H,061H,06CH,075H,065H,020H,069H,06EH,020H,068H,065H,078H
+        DB 061H,064H,065H,063H,069H,06DH,061H,06CH,02EH,020H,046H,069H,06CH,065H,073H,020H
+        DB 069H,074H,020H,063H,061H,06EH,06EH,06FH,074H,020H,063H,06FH,06EH,076H,065H,072H
+        DB 074H,020H,061H,072H,065H,020H,072H,065H,070H,06FH,072H,074H,065H,064H,020H,061H
+        DB 06EH,064H,020H,06CH,065H,066H,074H,020H,061H,06CH,06FH,06EH,065H,02EH,000H,044H
+        DB 045H,042H,055H,047H,000H,04DH,045H,04DH,000H,045H,058H,049H,054H,000H,045H,078H
+        DB 069H,074H,020H,074H,068H,065H,020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H,070H
+        DB 072H,06FH,06DH,070H,074H,000H,045H,078H,069H,074H,073H,020H,061H,020H,073H,065H
+        DB 063H,06FH,06EH,064H,061H,072H,079H,020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H
+        DB 070H,072H,06FH,063H,065H,073H,073H,06FH,072H,02EH,000H,045H,058H,049H,054H,000H
+        DB 045H,058H,049H,054H,020H,065H,06EH,064H,073H,020H,061H,020H,073H,065H,063H,06FH
+        DB 06EH,064H,061H,072H,079H,020H,043H,04FH,04DH,04DH,041H,04EH,044H,02EH,043H,04FH
+        DB 04DH,020H,073H,068H,065H,06CH,06CH,020H,061H,06EH,064H,020H,072H,065H,074H,075H
+        DB 072H,06EH,073H,020H,074H,06FH,020H,074H,068H,065H,020H,070H,061H,072H,065H,06EH
+        DB 074H,020H,070H,072H,06FH,067H,072H,061H,06DH,020H,06FH,072H,020H,063H,06FH,06DH
+        DB 06DH,061H,06EH,064H,020H,070H,072H,06FH,063H,065H,073H,073H,06FH,072H,02EH,020H
+        DB 049H,074H,020H,068H,061H,073H,020H,06EH,06FH,020H,065H,066H,066H,065H,063H,074H
+        DB 020H,069H,06EH,020H,061H,020H,070H,065H,072H,06DH,061H,06EH,065H,06EH,074H,020H
+        DB 074H,06FH,070H,02DH,06CH,065H,076H,065H,06CH,020H,073H,068H,065H,06CH,06CH,020H
+        DB 073H,074H,061H,072H,074H,065H,064H,020H,077H,069H,074H,068H,020H,02FH,050H,02EH
+        DB 000H,043H,041H,04CH,04CH,000H,048H,045H,04CH,050H,000H,045H,058H,050H,041H,04EH
+        DB 044H,000H,045H,078H,070H,061H,06EH,064H,020H,063H,06FH,06DH,070H,072H,065H,073H
+        DB 073H,065H,064H,020H,066H,069H,06CH,065H,073H,000H,044H,065H,063H,06FH,06DH,070H
+        DB 072H,065H,073H,073H,065H,073H,020H,06FH,06EH,065H,020H,06FH,072H,020H,06DH,06FH
+        DB 072H,065H,020H,063H,06FH,06DH,070H,072H,065H,073H,073H,065H,064H,020H,064H,069H
+        DB 073H,074H,072H,069H,062H,075H,074H,069H,06FH,06EH,020H,066H,069H,06CH,065H,073H
+        DB 02EH,000H,045H,058H,050H,041H,04EH,044H,020H,05BH,064H,072H,069H,076H,065H,03AH
+        DB 05DH,05BH,070H,061H,074H,068H,05DH,073H,06FH,075H,072H,063H,065H,020H,05BH,05BH
+        DB 064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,064H,065H,073H
+        DB 074H,069H,06EH,061H,074H,069H,06FH,06EH,05DH,000H,045H,058H,050H,041H,04EH,044H
+        DB 020H,075H,06EH,070H,061H,063H,06BH,073H,020H,064H,069H,073H,074H,072H,069H,062H
+        DB 075H,074H,069H,06FH,06EH,020H,066H,069H,06CH,065H,073H,020H,073H,074H,06FH,072H
+        DB 065H,064H,020H,069H,06EH,020H,063H,06FH,06DH,070H,072H,065H,073H,073H,065H,064H
+        DB 020H,066H,06FH,072H,06DH,061H,074H,020H,061H,06EH,064H,020H,077H,072H,069H,074H
+        DB 065H,073H,020H,074H,068H,065H,020H,065H,078H,070H,061H,06EH,064H,065H,064H,020H
+        DB 06FH,075H,074H,070H,075H,074H,020H,074H,06FH,020H,074H,068H,065H,020H,06EH,061H
+        DB 06DH,065H,064H,020H,064H,065H,073H,074H,069H,06EH,061H,074H,069H,06FH,06EH,020H
+        DB 066H,069H,06CH,065H,020H,06FH,072H,020H,064H,069H,072H,065H,063H,074H,06FH,072H
+        DB 079H,02EH,000H,041H,06CH,072H,065H,061H,064H,079H,02DH,075H,06EH,063H,06FH,06DH
+        DB 070H,072H,065H,073H,073H,065H,064H,020H,069H,06EH,070H,075H,074H,020H,066H,069H
+        DB 06CH,065H,073H,020H,061H,072H,065H,020H,063H,06FH,070H,069H,065H,064H,020H,075H
+        DB 06EH,063H,068H,061H,06EH,067H,065H,064H,020H,073H,06FH,020H,073H,065H,074H,075H
+        DB 070H,020H,073H,063H,072H,069H,070H,074H,073H,020H,063H,061H,06EH,020H,070H,072H
+        DB 06FH,063H,065H,073H,073H,020H,06DH,069H,078H,065H,064H,020H,06DH,065H,064H,069H
+        DB 061H,020H,075H,06EH,069H,066H,06FH,072H,06DH,06CH,079H,02EH,000H,043H,04FH,050H
+        DB 059H,000H,052H,045H,050H,04CH,041H,043H,045H,000H,058H,043H,04FH,050H,059H,000H
+        DB 046H,043H,000H,043H,06FH,06DH,070H,061H,072H,065H,020H,074H,077H,06FH,020H,066H
+        DB 069H,06CH,065H,073H,000H,043H,06FH,06DH,070H,061H,072H,065H,073H,020H,074H,077H
+        DB 06FH,020H,066H,069H,06CH,065H,073H,020H,061H,06EH,064H,020H,06CH,069H,073H,074H
+        DB 073H,020H,074H,068H,065H,020H,064H,069H,066H,066H,065H,072H,065H,06EH,063H,065H
+        DB 073H,02EH,000H,046H,043H,020H,05BH,02FH,041H,05DH,020H,05BH,02FH,043H,05DH,020H
+        DB 05BH,02FH,04CH,05DH,020H,05BH,02FH,04CH,042H,03AH,06EH,05DH,020H,05BH,02FH,04EH
+        DB 05DH,020H,05BH,02FH,054H,05DH,020H,05BH,02FH,057H,05DH,020H,05BH,02FH,06EH,06EH
+        DB 06EH,06EH,05DH,020H,066H,031H,020H,066H,032H,000H,046H,043H,020H,02FH,042H,020H
+        DB 066H,069H,06CH,065H,031H,020H,066H,069H,06CH,065H,032H,000H,02FH,042H,020H,063H
+        DB 06FH,06DH,070H,061H,072H,065H,073H,020H,062H,079H,074H,065H,02DH,062H,079H,02DH
+        DB 062H,079H,074H,065H,020H,028H,064H,065H,066H,061H,075H,06CH,074H,020H,066H,06FH
+        DB 072H,020H,045H,058H,045H,02CH,020H,04FH,042H,04AH,02CH,020H,04CH,049H,042H,02CH
+        DB 020H,043H,04FH,04DH,02CH,020H,042H,049H,04EH,02CH,020H,053H,059H,053H,029H,03BH
+        DB 020H,06FH,074H,068H,065H,072H,020H,066H,069H,06CH,065H,073H,020H,063H,06FH,06DH
+        DB 070H,061H,072H,065H,020H,061H,073H,020H,074H,065H,078H,074H,020H,06CH,069H,06EH
+        DB 065H,073H,02EH,020H,02FH,041H,020H,061H,062H,062H,072H,065H,076H,069H,061H,074H
+        DB 065H,073H,020H,062H,06CH,06FH,063H,06BH,073H,02CH,020H,02FH,043H,020H,069H,067H
+        DB 06EH,06FH,072H,065H,073H,020H,063H,061H,073H,065H,02CH,020H,02FH,057H,020H,063H
+        DB 06FH,06DH,070H,072H,065H,073H,073H,065H,073H,020H,073H,070H,061H,063H,065H,073H
+        DB 02CH,020H,02FH,04EH,020H,06EH,075H,06DH,062H,065H,072H,073H,020H,06CH,069H,06EH
+        DB 065H,073H,02EH,000H,02FH,054H,020H,06BH,065H,065H,070H,073H,020H,06CH,069H,074H
+        DB 065H,072H,061H,06CH,020H,074H,061H,062H,073H,02CH,020H,02FH,06EH,06EH,06EH,06EH
+        DB 020H,073H,065H,074H,073H,020H,072H,065H,073H,079H,06EH,063H,020H,06DH,061H,074H
+        DB 063H,068H,069H,06EH,067H,020H,06CH,069H,06EH,065H,073H,02CH,020H,061H,06EH,064H
+        DB 020H,02FH,04CH,042H,03AH,06EH,020H,073H,065H,074H,073H,020H,074H,068H,065H,020H
+        DB 069H,06EH,074H,065H,072H,06EH,061H,06CH,020H,06CH,069H,06EH,065H,020H,062H,075H
+        DB 066H,066H,065H,072H,02EH,020H,042H,079H,074H,065H,020H,06DH,06FH,064H,065H,020H
+        DB 072H,065H,06AH,065H,063H,074H,073H,020H,02FH,04CH,020H,061H,06EH,064H,020H,02FH
+        DB 04EH,02EH,000H,043H,04FH,04DH,050H,000H,046H,049H,04EH,044H,000H,046H,044H,049H
+        DB 053H,04BH,000H,048H,061H,072H,064H,02DH,064H,069H,073H,06BH,020H,070H,061H,072H
+        DB 074H,069H,074H,069H,06FH,06EH,020H,06DH,061H,06EH,061H,067H,065H,072H,020H,028H
+        DB 04CH,042H,041H,02FH,046H,041H,054H,033H,032H,029H,000H,043H,072H,065H,061H,074H
+        DB 065H,073H,02CH,020H,076H,069H,065H,077H,073H,02CH,020H,061H,06EH,064H,020H,072H
+        DB 065H,070H,061H,069H,072H,073H,020H,04DH,042H,052H,020H,070H,061H,072H,074H,069H
+        DB 074H,069H,06FH,06EH,073H,020H,028H,075H,070H,020H,074H,06FH,020H,032H,020H,054H
+        DB 069H,042H,029H,02EH,000H,046H,044H,049H,053H,04BH,000H,046H,044H,049H,053H,04BH
+        DB 020H,02FH,053H,054H,041H,054H,055H,053H,000H,046H,044H,049H,053H,04BH,020H,02FH
+        DB 04DH,042H,052H,020H,05BH,064H,069H,073H,06BH,05DH,000H,04DH,061H,06EH,061H,067H
+        DB 065H,073H,020H,04DH,042H,052H,020H,070H,061H,072H,074H,069H,074H,069H,06FH,06EH
+        DB 073H,020H,06FH,06EH,020H,042H,049H,04FH,053H,020H,043H,048H,053H,020H,061H,06EH
+        DB 064H,020H,04CH,042H,041H,020H,064H,069H,073H,06BH,073H,020H,028H,069H,06EH,063H
+        DB 06CH,075H,064H,069H,06EH,067H,020H,03EH,038H,02EH,034H,020H,047H,042H,020H,064H
+        DB 072H,069H,076H,065H,073H,029H,020H,077H,069H,074H,068H,020H,046H,041H,054H,031H
+        DB 032H,02CH,020H,046H,041H,054H,031H,036H,02CH,020H,046H,041H,054H,033H,032H,020H
+        DB 028H,030H,042H,068H,02FH,030H,043H,068H,029H,02CH,020H,061H,06EH,064H,020H,04CH
+        DB 042H,041H,020H,045H,078H,074H,065H,06EH,064H,065H,064H,020H,028H,030H,046H,068H
+        DB 029H,02EH,020H,052H,075H,06EH,020H,046H,044H,049H,053H,04BH,020H,066H,06FH,072H
+        DB 020H,074H,068H,065H,020H,06DH,065H,06EH,075H,02CH,020H,072H,065H,062H,06FH,06FH
+        DB 074H,02CH,020H,074H,068H,065H,06EH,020H,046H,04FH,052H,04DH,041H,054H,02EH,000H
+        DB 046H,044H,049H,053H,04BH,020H,02FH,053H,054H,041H,054H,055H,053H,020H,070H,072H
+        DB 069H,06EH,074H,073H,020H,061H,020H,071H,075H,069H,063H,06BH,020H,073H,075H,06DH
+        DB 06DH,061H,072H,079H,020H,06FH,066H,020H,061H,06CH,06CH,020H,064H,072H,069H,076H
+        DB 065H,073H,020H,061H,06EH,064H,020H,070H,061H,072H,074H,069H,074H,069H,06FH,06EH
+        DB 073H,02EH,020H,046H,044H,049H,053H,04BH,020H,02FH,04DH,042H,052H,020H,05BH,064H
+        DB 069H,073H,06BH,05DH,020H,077H,072H,069H,074H,065H,073H,020H,063H,06CH,065H,061H
+        DB 06EH,02DH,072H,06FH,06FH,06DH,020H,04CH,042H,041H,02BH,043H,048H,053H,020H,062H
+        DB 06FH,06FH,074H,020H,063H,06FH,064H,065H,020H,077H,069H,074H,068H,06FH,075H,074H
+        DB 020H,065H,072H,061H,073H,069H,06EH,067H,020H,079H,06FH,075H,072H,020H,070H,061H
+        DB 072H,074H,069H,074H,069H,06FH,06EH,020H,074H,061H,062H,06CH,065H,02EH,000H,043H
+        DB 048H,04BH,044H,053H,04BH,000H,046H,04FH,052H,04DH,041H,054H,000H,053H,059H,053H
+        DB 000H,046H,049H,04EH,044H,000H,053H,065H,061H,072H,063H,068H,020H,066H,069H,06CH
+        DB 065H,073H,020H,066H,06FH,072H,020H,074H,065H,078H,074H,000H,053H,065H,061H,072H
+        DB 063H,068H,065H,073H,020H,066H,069H,06CH,065H,073H,020H,066H,06FH,072H,020H,061H
+        DB 020H,074H,065H,078H,074H,020H,073H,074H,072H,069H,06EH,067H,02EH,000H,046H,049H
+        DB 04EH,044H,020H,05BH,02FH,056H,05DH,020H,05BH,02FH,043H,05DH,020H,05BH,02FH,04EH
+        DB 05DH,020H,022H,073H,074H,072H,069H,06EH,067H,022H,020H,05BH,05BH,064H,072H,069H
+        DB 076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,066H,069H,06CH,065H,020H,02EH
+        DB 02EH,02EH,05DH,000H,046H,049H,04EH,044H,020H,070H,072H,069H,06EH,074H,073H,020H
+        DB 065H,076H,065H,072H,079H,020H,06CH,069H,06EH,065H,020H,06FH,066H,020H,074H,068H
+        DB 065H,020H,06EH,061H,06DH,065H,064H,020H,066H,069H,06CH,065H,073H,020H,074H,068H
+        DB 061H,074H,020H,063H,06FH,06EH,074H,061H,069H,06EH,073H,020H,074H,068H,065H,020H
+        DB 071H,075H,06FH,074H,065H,064H,020H,073H,074H,072H,069H,06EH,067H,02CH,020H,061H
+        DB 06EH,064H,020H,072H,065H,070H,065H,061H,074H,073H,020H,074H,068H,065H,020H,066H
+        DB 069H,06CH,065H,020H,06EH,061H,06DH,065H,020H,061H,073H,020H,061H,020H,068H,065H
+        DB 061H,064H,069H,06EH,067H,02EH,020H,057H,069H,074H,068H,020H,06EH,06FH,020H,066H
+        DB 069H,06CH,065H,020H,06FH,070H,065H,072H,061H,06EH,064H,020H,069H,074H,020H,072H
+        DB 065H,061H,064H,073H,020H,074H,068H,065H,020H,073H,074H,061H,06EH,064H,061H,072H
+        DB 064H,020H,069H,06EH,070H,075H,074H,02CH,020H,073H,06FH,020H,069H,074H,020H,063H
+        DB 061H,06EH,020H,065H,06EH,064H,020H,061H,020H,070H,069H,070H,065H,02EH,000H,054H
+        DB 068H,065H,020H,063H,06FH,06DH,070H,061H,072H,069H,073H,06FH,06EH,020H,06BH,065H
+        DB 065H,070H,073H,020H,06CH,065H,074H,074H,065H,072H,020H,063H,061H,073H,065H,02EH
+        DB 020H,02FH,056H,020H,070H,072H,069H,06EH,074H,073H,020H,074H,068H,065H,020H,06CH
+        DB 069H,06EH,065H,073H,020H,074H,068H,061H,074H,020H,064H,06FH,020H,06EH,06FH,074H
+        DB 020H,063H,06FH,06EH,074H,061H,069H,06EH,020H,074H,068H,065H,020H,073H,074H,072H
+        DB 069H,06EH,067H,02CH,020H,02FH,043H,020H,070H,072H,069H,06EH,074H,073H,020H,06FH
+        DB 06EH,06CH,079H,020H,074H,068H,065H,020H,063H,06FH,075H,06EH,074H,020H,06FH,066H
+        DB 020H,06DH,061H,074H,063H,068H,069H,06EH,067H,020H,06CH,069H,06EH,065H,073H,02CH
+        DB 020H,061H,06EH,064H,020H,02FH,04EH,020H,070H,075H,074H,073H,020H,074H,068H,065H
+        DB 020H,06CH,069H,06EH,065H,020H,06EH,075H,06DH,062H,065H,072H,020H,069H,06EH,020H
+        DB 066H,072H,06FH,06EH,074H,020H,06FH,066H,020H,065H,061H,063H,068H,020H,06CH,069H
+        DB 06EH,065H,02EH,000H,04DH,04FH,052H,045H,000H,053H,04FH,052H,054H,000H,054H,059H
+        DB 050H,045H,000H,046H,04FH,052H,000H,052H,065H,070H,065H,061H,074H,020H,061H,020H
+        DB 063H,06FH,06DH,06DH,061H,06EH,064H,000H,052H,075H,06EH,073H,020H,061H,020H,063H
+        DB 06FH,06DH,06DH,061H,06EH,064H,020H,066H,06FH,072H,020H,065H,061H,063H,068H,020H
+        DB 069H,074H,065H,06DH,020H,069H,06EH,020H,061H,020H,073H,065H,074H,02EH,000H,046H
+        DB 04FH,052H,020H,025H,076H,061H,072H,069H,061H,062H,06CH,065H,020H,049H,04EH,020H
+        DB 028H,073H,065H,074H,029H,020H,044H,04FH,020H,063H,06FH,06DH,06DH,061H,06EH,064H
+        DB 000H,046H,04FH,052H,020H,073H,075H,062H,073H,074H,069H,074H,075H,074H,065H,073H
+        DB 020H,06FH,06EH,065H,020H,070H,065H,072H,063H,065H,06EH,074H,020H,076H,061H,072H
+        DB 069H,061H,062H,06CH,065H,020H,069H,06EH,074H,06FH,020H,074H,068H,065H,020H,063H
+        DB 06FH,06DH,06DH,061H,06EH,064H,020H,066H,06FH,072H,020H,065H,061H,063H,068H,020H
+        DB 069H,074H,065H,06DH,020H,069H,06EH,020H,074H,068H,065H,020H,070H,061H,072H,065H
+        DB 06EH,074H,068H,065H,073H,069H,07AH,065H,064H,020H,073H,065H,074H,02EH,000H,049H
+        DB 074H,065H,06DH,073H,020H,063H,06FH,06EH,074H,061H,069H,06EH,069H,06EH,067H,020H
+        DB 044H,04FH,053H,020H,077H,069H,06CH,064H,063H,061H,072H,064H,073H,020H,065H,078H
+        DB 070H,061H,06EH,064H,020H,074H,06FH,020H,06DH,061H,074H,063H,068H,069H,06EH,067H
+        DB 020H,064H,069H,072H,065H,063H,074H,06FH,072H,079H,020H,065H,06EH,074H,072H,069H
+        DB 065H,073H,020H,062H,065H,066H,06FH,072H,065H,020H,065H,078H,065H,063H,075H,074H
+        DB 069H,06FH,06EH,02EH,000H,049H,046H,000H,053H,045H,054H,000H,046H,04FH,052H,04DH
+        DB 041H,054H,000H,046H,06FH,072H,06DH,061H,074H,020H,061H,020H,064H,069H,073H,06BH
+        DB 020H,028H,046H,041H,054H,031H,032H,02CH,020H,046H,041H,054H,031H,036H,02CH,020H
+        DB 046H,041H,054H,033H,032H,029H,000H,050H,072H,065H,070H,061H,072H,065H,073H,020H
+        DB 061H,020H,066H,06CH,06FH,070H,070H,079H,020H,06FH,072H,020H,068H,061H,072H,064H
+        DB 02DH,064H,069H,073H,06BH,020H,070H,061H,072H,074H,069H,074H,069H,06FH,06EH,020H
+        DB 066H,06FH,072H,020H,044H,04FH,053H,02EH,000H,046H,04FH,052H,04DH,041H,054H,020H
+        DB 064H,072H,069H,076H,065H,03AH,020H,05BH,02FH,056H,05BH,03AH,06CH,061H,062H,065H
+        DB 06CH,05DH,05DH,020H,05BH,02FH,053H,05DH,020H,05BH,02FH,051H,05DH,020H,05BH,02FH
+        DB 046H,053H,03AH,046H,041H,054H,033H,032H,05DH,000H,020H,020H,020H,020H,020H,020H
+        DB 020H,05BH,02FH,046H,03AH,073H,069H,07AH,065H,05DH,020H,05BH,02FH,054H,03AH,074H
+        DB 072H,061H,063H,06BH,073H,05DH,020H,05BH,02FH,04EH,03AH,073H,065H,063H,074H,06FH
+        DB 072H,073H,05DH,020H,05BH,02FH,041H,055H,054H,04FH,054H,045H,053H,054H,05DH,000H
+        DB 045H,072H,061H,073H,065H,073H,020H,061H,06EH,064H,020H,069H,06EH,069H,074H,069H
+        DB 061H,06CH,069H,07AH,065H,073H,020H,061H,020H,064H,069H,073H,06BH,02EH,020H,02FH
+        DB 056H,020H,073H,065H,074H,073H,020H,074H,068H,065H,020H,076H,06FH,06CH,075H,06DH
+        DB 065H,020H,06EH,061H,06DH,065H,02CH,020H,02FH,053H,020H,069H,06EH,073H,074H,061H
+        DB 06CH,06CH,073H,020H,062H,06FH,06FH,074H,061H,062H,06CH,065H,020H,073H,079H,073H
+        DB 074H,065H,06DH,020H,066H,069H,06CH,065H,073H,020H,028H,04DH,053H,042H,04FH,04FH
+        DB 054H,033H,032H,020H,06FH,06EH,020H,046H,041H,054H,033H,032H,029H,02CH,020H,061H
+        DB 06EH,064H,020H,02FH,051H,020H,071H,075H,069H,063H,06BH,02DH,066H,06FH,072H,06DH
+        DB 061H,074H,073H,020H,046H,041H,054H,033H,032H,02EH,020H,050H,061H,072H,074H,069H
+        DB 074H,069H,06FH,06EH,073H,020H,03EH,032H,020H,047H,042H,020H,061H,075H,074H,06FH
+        DB 02DH,073H,065H,06CH,065H,063H,074H,020H,046H,041H,054H,033H,032H,02EH,000H,050H
+        DB 061H,073H,073H,020H,02FH,046H,053H,03AH,046H,041H,054H,033H,032H,020H,074H,06FH
+        DB 020H,066H,06FH,072H,063H,065H,020H,046H,041H,054H,033H,032H,020H,06FH,06EH,020H
+        DB 070H,061H,072H,074H,069H,074H,069H,06FH,06EH,073H,020H,03EH,03DH,033H,033H,020H
+        DB 04DH,042H,02EH,020H,046H,06FH,072H,020H,066H,06CH,06FH,070H,070H,069H,065H,073H
+        DB 02CH,020H,02FH,046H,020H,070H,069H,063H,06BH,073H,020H,033H,036H,030H,02FH,037H
+        DB 032H,030H,02FH,031H,032H,030H,030H,02FH,031H,034H,034H,030H,020H,04BH,042H,020H
+        DB 028H,06FH,072H,020H,075H,073H,065H,020H,02FH,054H,020H,061H,06EH,064H,020H,02FH
+        DB 04EH,029H,02EH,020H,02FH,053H,045H,04CH,045H,043H,054H,02CH,020H,02FH,042H,041H
+        DB 043H,04BH,055H,050H,02CH,020H,061H,06EH,064H,020H,02FH,041H,055H,054H,04FH,054H
+        DB 045H,053H,054H,020H,072H,075H,06EH,020H,075H,06EH,061H,074H,074H,065H,06EH,064H
+        DB 065H,064H,02EH,000H,043H,048H,04BH,044H,053H,04BH,000H,044H,049H,053H,04BH,043H
+        DB 04FH,050H,059H,000H,046H,044H,049H,053H,04BH,000H,04CH,041H,042H,045H,04CH,000H
+        DB 053H,059H,053H,000H,047H,04FH,054H,04FH,000H,042H,072H,061H,06EH,063H,068H,020H
+        DB 077H,069H,074H,068H,069H,06EH,020H,061H,020H,062H,061H,074H,063H,068H,020H,066H
+        DB 069H,06CH,065H,000H,042H,072H,061H,06EH,063H,068H,065H,073H,020H,074H,06FH,020H
+        DB 061H,020H,06CH,061H,062H,065H,06CH,020H,069H,06EH,020H,074H,068H,065H,020H,063H
+        DB 075H,072H,072H,065H,06EH,074H,020H,062H,061H,074H,063H,068H,020H,066H,069H,06CH
+        DB 065H,02EH,000H,047H,04FH,054H,04FH,020H,06CH,061H,062H,065H,06CH,000H,047H,04FH
+        DB 054H,04FH,020H,073H,065H,061H,072H,063H,068H,065H,073H,020H,06CH,061H,062H,065H
+        DB 06CH,073H,020H,069H,06EH,020H,074H,068H,065H,020H,063H,075H,072H,072H,065H,06EH
+        DB 074H,020H,062H,061H,074H,063H,068H,020H,066H,069H,06CH,065H,020H,061H,06EH,064H
+        DB 020H,063H,06FH,06EH,074H,069H,06EH,075H,065H,073H,020H,061H,066H,074H,065H,072H
+        DB 020H,074H,068H,065H,020H,06DH,061H,074H,063H,068H,069H,06EH,067H,020H,06CH,061H
+        DB 062H,065H,06CH,02EH,020H,049H,074H,020H,069H,073H,020H,072H,065H,06AH,065H,063H
+        DB 074H,065H,064H,020H,06FH,075H,074H,073H,069H,064H,065H,020H,062H,061H,074H,063H
+        DB 068H,020H,065H,078H,065H,063H,075H,074H,069H,06FH,06EH,02EH,000H,043H,041H,04CH
+        DB 04CH,000H,049H,046H,000H,048H,045H,04CH,050H,000H,043H,04BH,020H,048H,065H,06CH
+        DB 070H,020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H,072H,065H,066H,065H,072H,065H
+        DB 06EH,063H,065H,020H,028H,048H,045H,04CH,050H,02EH,043H,04FH,04DH,029H,000H,04FH
+        DB 070H,065H,06EH,073H,020H,043H,04BH,020H,048H,065H,06CH,070H,020H,074H,06FH,020H
+        DB 062H,072H,06FH,077H,073H,065H,020H,061H,06CH,06CH,020H,037H,031H,020H,043H,04BH
+        DB 02DH,044H,04FH,053H,020H,035H,020H,074H,06FH,070H,069H,063H,073H,02EH,000H,048H
+        DB 045H,04CH,050H,020H,05BH,074H,06FH,070H,069H,063H,05DH,000H,04FH,070H,065H,06EH
+        DB 073H,020H,074H,068H,065H,020H,066H,075H,06CH,06CH,02DH,073H,063H,072H,065H,065H
+        DB 06EH,020H,043H,04BH,02DH,044H,04FH,053H,020H,035H,020H,067H,075H,069H,064H,065H
+        DB 02EH,020H,050H,061H,073H,073H,020H,061H,020H,074H,06FH,070H,069H,063H,020H,073H
+        DB 075H,063H,068H,020H,061H,073H,020H,048H,045H,04CH,050H,020H,043H,04FH,04EH,046H
+        DB 049H,047H,02CH,020H,048H,045H,04CH,050H,020H,041H,055H,054H,04FH,045H,058H,045H
+        DB 043H,02CH,020H,048H,045H,04CH,050H,020H,045H,04DH,04DH,033H,038H,036H,02CH,020H
+        DB 06FH,072H,020H,048H,045H,04CH,050H,020H,043H,04BH,04CH,046H,04EH,020H,074H,06FH
+        DB 020H,06AH,075H,06DH,070H,020H,072H,069H,067H,068H,074H,020H,074H,06FH,020H,069H
+        DB 074H,02EH,020H,054H,079H,070H,065H,020H,074H,06FH,020H,073H,065H,061H,072H,063H
+        DB 068H,02CH,020H,054H,061H,062H,020H,074H,06FH,020H,06DH,06FH,076H,065H,02CH,020H
+        DB 045H,073H,063H,020H,074H,06FH,020H,065H,078H,069H,074H,02EH,000H,043H,06CH,065H
+        DB 061H,06EH,02DH,072H,06FH,06FH,06DH,020H,04DH,049H,054H,020H,073H,06FH,066H,074H
+        DB 077H,061H,072H,065H,020H,061H,06EH,064H,020H,068H,065H,06CH,070H,020H,074H,065H
+        DB 078H,074H,020H,062H,079H,020H,043H,02EH,020H,04BH,06CH,075H,06BH,061H,073H,03BH
+        DB 020H,07AH,065H,072H,06FH,020H,04DH,069H,063H,072H,06FH,073H,06FH,066H,074H,020H
+        DB 044H,04FH,053H,048H,045H,04CH,050H,02EH,048H,04CH,050H,020H,063H,06FH,064H,065H
+        DB 020H,06FH,072H,020H,074H,065H,078H,074H,020H,069H,073H,020H,075H,073H,065H,064H
+        DB 02EH,000H,041H,055H,054H,04FH,045H,058H,045H,043H,000H,043H,04FH,04EH,046H,049H
+        DB 047H,000H,045H,044H,049H,054H,000H,051H,042H,041H,053H,049H,043H,000H,056H,045H
+        DB 052H,000H,048H,049H,04DH,045H,04DH,000H,045H,078H,074H,065H,06EH,064H,065H,064H
+        DB 020H,06DH,065H,06DH,06FH,072H,079H,020H,028H,058H,04DH,053H,020H,033H,02EH,030H
+        DB 029H,020H,026H,020H,048H,04DH,041H,020H,064H,072H,069H,076H,065H,072H,000H,045H
+        DB 06EH,061H,062H,06CH,065H,073H,020H,052H,041H,04DH,020H,061H,062H,06FH,076H,065H
+        DB 020H,031H,020H,04DH,042H,020H,028H,058H,04DH,053H,029H,020H,061H,06EH,064H,020H
+        DB 048H,04DH,041H,020H,066H,06FH,072H,020H,044H,04FH,053H,03DH,048H,049H,047H,048H
+        DB 02EH,000H,044H,045H,056H,049H,043H,045H,03DH,043H,03AH,05CH,044H,04FH,053H,05CH
+        DB 048H,049H,04DH,045H,04DH,02EH,053H,059H,053H,000H,045H,073H,073H,065H,06EH,074H
+        DB 069H,061H,06CH,020H,066H,069H,072H,073H,074H,020H,064H,072H,069H,076H,065H,072H
+        DB 020H,069H,06EH,020H,043H,04FH,04EH,046H,049H,047H,02EH,053H,059H,053H,020H,06FH
+        DB 06EH,020H,061H,06EH,079H,020H,032H,038H,036H,02FH,033H,038H,036H,02BH,020H,050H
+        DB 043H,02EH,020H,04DH,061H,06EH,061H,067H,065H,073H,020H,045H,078H,074H,065H,06EH
+        DB 064H,065H,064H,020H,04DH,065H,06DH,06FH,072H,079H,020H,028H,058H,04DH,053H,020H
+        DB 033H,02EH,030H,029H,02CH,020H,063H,06FH,06EH,074H,072H,06FH,06CH,073H,020H,041H
+        DB 032H,030H,02CH,020H,061H,06EH,064H,020H,075H,06EH,06CH,06FH,063H,06BH,073H,020H
+        DB 074H,068H,065H,020H,036H,034H,020H,04BH,042H,020H,048H,069H,067H,068H,020H,04DH
+        DB 065H,06DH,06FH,072H,079H,020H,041H,072H,065H,061H,020H,028H,048H,04DH,041H,029H
+        DB 020H,073H,06FH,020H,044H,04FH,053H,03DH,048H,049H,047H,048H,020H,066H,072H,065H
+        DB 065H,073H,020H,03EH,036H,033H,035H,020H,04BH,042H,020H,06CH,06FH,077H,020H,052H
+        DB 041H,04DH,02EH,000H,057H,069H,074H,068H,06FH,075H,074H,020H,045H,04DH,04DH,033H
+        DB 038H,036H,02CH,020H,048H,049H,04DH,045H,04DH,02EH,053H,059H,053H,020H,061H,06CH
+        DB 073H,06FH,020H,070H,072H,06FH,076H,069H,064H,065H,073H,020H,055H,070H,070H,065H
+        DB 072H,020H,04DH,065H,06DH,06FH,072H,079H,020H,042H,06CH,06FH,063H,06BH,073H,020H
+        DB 028H,044H,030H,030H,030H,068H,02DH,044H,046H,046H,046H,068H,029H,020H,066H,06FH
+        DB 072H,020H,044H,04FH,053H,03DH,055H,04DH,042H,02CH,020H,044H,045H,056H,049H,043H
+        DB 045H,048H,049H,047H,048H,03DH,02CH,020H,061H,06EH,064H,020H,04CH,048H,02EH,020H
+        DB 043H,06CH,065H,061H,06EH,02DH,072H,06FH,06FH,06DH,020H,04DH,049H,054H,020H,063H
+        DB 06FH,064H,065H,020H,062H,079H,020H,043H,02EH,020H,04BH,06CH,075H,06BH,061H,073H
+        DB 02EH,000H,043H,04FH,04EH,046H,049H,047H,000H,045H,04DH,04DH,033H,038H,036H,000H
+        DB 04CH,048H,000H,04DH,045H,04DH,000H,048H,049H,04DH,045H,04DH,02EH,053H,059H,053H
+        DB 000H,049H,046H,000H,043H,06FH,06EH,064H,069H,074H,069H,06FH,06EH,061H,06CH,020H
+        DB 063H,06FH,06DH,06DH,061H,06EH,064H,020H,065H,078H,065H,063H,075H,074H,069H,06FH
+        DB 06EH,000H,043H,06FH,06EH,064H,069H,074H,069H,06FH,06EH,061H,06CH,06CH,079H,020H
+        DB 072H,075H,06EH,073H,020H,061H,020H,062H,061H,074H,063H,068H,020H,063H,06FH,06DH
+        DB 06DH,061H,06EH,064H,02EH,000H,049H,046H,020H,05BH,04EH,04FH,054H,05DH,020H,063H
+        DB 06FH,06EH,064H,069H,074H,069H,06FH,06EH,020H,063H,06FH,06DH,06DH,061H,06EH,064H
+        DB 000H,049H,046H,020H,073H,075H,070H,070H,06FH,072H,074H,073H,020H,045H,052H,052H
+        DB 04FH,052H,04CH,045H,056H,045H,04CH,020H,06EH,02CH,020H,045H,058H,049H,053H,054H
+        DB 020H,070H,061H,074H,068H,02CH,020H,061H,06EH,064H,020H,073H,074H,072H,069H,06EH
+        DB 067H,031H,03DH,03DH,073H,074H,072H,069H,06EH,067H,032H,020H,063H,06FH,06EH,064H
+        DB 069H,074H,069H,06FH,06EH,073H,02EH,020H,04EH,04FH,054H,020H,06DH,061H,079H,020H
+        DB 069H,06EH,076H,065H,072H,074H,020H,061H,020H,063H,06FH,06EH,064H,069H,074H,069H
+        DB 06FH,06EH,02EH,000H,054H,068H,065H,020H,074H,072H,061H,069H,06CH,069H,06EH,067H
+        DB 020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H,072H,075H,06EH,073H,020H,06FH,06EH
+        DB 06CH,079H,020H,077H,068H,065H,06EH,020H,074H,068H,065H,020H,072H,065H,073H,075H
+        DB 06CH,074H,069H,06EH,067H,020H,063H,06FH,06EH,064H,069H,074H,069H,06FH,06EH,020H
+        DB 069H,073H,020H,074H,072H,075H,065H,02EH,000H,046H,04FH,052H,000H,047H,04FH,054H
+        DB 04FH,000H,04AH,04FH,049H,04EH,000H,04AH,06FH,069H,06EH,020H,061H,020H,064H,072H
+        DB 069H,076H,065H,020H,074H,06FH,020H,061H,020H,070H,061H,074H,068H,000H,04AH,06FH
+        DB 069H,06EH,073H,020H,061H,020H,064H,069H,073H,06BH,020H,064H,072H,069H,076H,065H
+        DB 020H,074H,06FH,020H,061H,020H,064H,069H,072H,065H,063H,074H,06FH,072H,079H,020H
+        DB 06FH,06EH,020H,061H,06EH,06FH,074H,068H,065H,072H,020H,064H,072H,069H,076H,065H
+        DB 02EH,000H,04AH,04FH,049H,04EH,020H,05BH,064H,072H,069H,076H,065H,031H,03AH,020H
+        DB 05BH,064H,072H,069H,076H,065H,032H,03AH,05DH,070H,061H,074H,068H,05DH,020H,05BH
+        DB 02FH,044H,05DH,000H,057H,069H,074H,068H,020H,06EH,06FH,020H,06FH,070H,065H,072H
+        DB 061H,06EH,064H,073H,020H,04AH,04FH,049H,04EH,020H,06CH,069H,073H,074H,073H,020H
+        DB 074H,068H,065H,020H,06AH,06FH,069H,06EH,073H,020H,069H,06EH,020H,065H,066H,066H
+        DB 065H,063H,074H,02EH,020H,047H,069H,076H,065H,06EH,020H,061H,020H,064H,072H,069H
+        DB 076H,065H,020H,061H,06EH,064H,020H,061H,020H,070H,061H,074H,068H,02CH,020H,074H
+        DB 068H,065H,020H,077H,068H,06FH,06CH,065H,020H,06FH,066H,020H,074H,068H,061H,074H
+        DB 020H,064H,072H,069H,076H,065H,020H,061H,070H,070H,065H,061H,072H,073H,020H,062H
+        DB 065H,06CH,06FH,077H,020H,074H,068H,065H,020H,06EH,061H,06DH,065H,064H,020H,064H
+        DB 069H,072H,065H,063H,074H,06FH,072H,079H,02CH,020H,077H,068H,069H,063H,068H,020H
+        DB 068H,061H,073H,020H,074H,06FH,020H,065H,078H,069H,073H,074H,020H,061H,06EH,064H
+        DB 020H,062H,065H,020H,065H,06DH,070H,074H,079H,02EH,000H,02FH,044H,020H,063H,061H
+        DB 06EH,063H,065H,06CH,073H,020H,074H,068H,065H,020H,06AH,06FH,069H,06EH,020H,066H
+        DB 06FH,072H,020H,074H,068H,065H,020H,06EH,061H,06DH,065H,064H,020H,064H,072H,069H
+        DB 076H,065H,02EH,020H,041H,020H,064H,072H,069H,076H,065H,020H,063H,061H,06EH,06EH
+        DB 06FH,074H,020H,062H,065H,020H,06AH,06FH,069H,06EH,065H,064H,020H,074H,06FH,020H
+        DB 069H,074H,073H,065H,06CH,066H,02CH,020H,061H,06EH,064H,020H,061H,020H,06AH,06FH
+        DB 069H,06EH,065H,064H,020H,064H,072H,069H,076H,065H,020H,069H,073H,020H,06EH,06FH
+        DB 020H,06CH,06FH,06EH,067H,065H,072H,020H,072H,065H,061H,063H,068H,065H,064H,020H
+        DB 074H,068H,072H,06FH,075H,067H,068H,020H,069H,074H,073H,020H,06FH,077H,06EH,020H
+        DB 06CH,065H,074H,074H,065H,072H,02EH,000H,053H,055H,042H,053H,054H,000H,054H,052H
+        DB 045H,045H,000H,04CH,041H,042H,045H,04CH,000H,056H,06FH,06CH,075H,06DH,065H,020H
+        DB 06CH,061H,062H,065H,06CH,000H,043H,072H,065H,061H,074H,065H,073H,02CH,020H,063H
+        DB 068H,061H,06EH,067H,065H,073H,02CH,020H,06FH,072H,020H,064H,065H,06CH,065H,074H
+        DB 065H,073H,020H,061H,020H,064H,069H,073H,06BH,020H,076H,06FH,06CH,075H,06DH,065H
+        DB 020H,06CH,061H,062H,065H,06CH,02EH,000H,04CH,041H,042H,045H,04CH,020H,05BH,064H
+        DB 072H,069H,076H,065H,03AH,05DH,05BH,06CH,061H,062H,065H,06CH,05DH,000H,04CH,041H
+        DB 042H,045H,04CH,020H,073H,068H,06FH,077H,073H,020H,074H,068H,065H,020H,063H,075H
+        DB 072H,072H,065H,06EH,074H,020H,06CH,061H,062H,065H,06CH,020H,061H,06EH,064H,020H
+        DB 073H,065H,072H,069H,061H,06CH,020H,06EH,075H,06DH,062H,065H,072H,020H,06FH,066H
+        DB 020H,074H,068H,065H,020H,073H,065H,06CH,065H,063H,074H,065H,064H,020H,064H,072H
+        DB 069H,076H,065H,020H,061H,06EH,064H,020H,074H,068H,065H,06EH,020H,077H,072H,069H
+        DB 074H,065H,073H,020H,074H,068H,065H,020H,06EH,065H,077H,020H,06FH,06EH,065H,02EH
+        DB 020H,041H,020H,06CH,061H,062H,065H,06CH,020H,068H,06FH,06CH,064H,073H,020H,075H
+        DB 070H,020H,074H,06FH,020H,065H,06CH,065H,076H,065H,06EH,020H,063H,068H,061H,072H
+        DB 061H,063H,074H,065H,072H,073H,020H,061H,06EH,064H,020H,066H,06FH,06CH,06CH,06FH
+        DB 077H,073H,020H,074H,068H,065H,020H,066H,069H,06CH,065H,02DH,06EH,061H,06DH,065H
+        DB 020H,063H,068H,061H,072H,061H,063H,074H,065H,072H,020H,072H,075H,06CH,065H,073H
+        DB 02EH,000H,057H,069H,074H,068H,020H,06EH,06FH,020H,06CH,061H,062H,065H,06CH,020H
+        DB 06FH,06EH,020H,074H,068H,065H,020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H,06CH
+        DB 069H,06EH,065H,020H,04CH,041H,042H,045H,04CH,020H,070H,072H,06FH,06DH,070H,074H
+        DB 073H,020H,066H,06FH,072H,020H,06FH,06EH,065H,03BH,020H,061H,06EH,020H,065H,06DH
+        DB 070H,074H,079H,020H,061H,06EH,073H,077H,065H,072H,020H,06FH,066H,066H,065H,072H
+        DB 073H,020H,074H,06FH,020H,064H,065H,06CH,065H,074H,065H,020H,074H,068H,065H,020H
+        DB 065H,078H,069H,073H,074H,069H,06EH,067H,020H,06CH,061H,062H,065H,06CH,02EH,020H
+        DB 053H,075H,062H,073H,074H,069H,074H,075H,074H,065H,064H,02CH,020H,061H,073H,073H
+        DB 069H,067H,06EH,065H,064H,02CH,020H,061H,06EH,064H,020H,06EH,065H,074H,077H,06FH
+        DB 072H,06BH,020H,064H,072H,069H,076H,065H,073H,020H,061H,072H,065H,020H,072H,065H
+        DB 066H,075H,073H,065H,064H,02EH,000H,046H,04FH,052H,04DH,041H,054H,000H,056H,04FH
+        DB 04CH,000H,04CH,048H,000H,04CH,06FH,061H,064H,020H,061H,020H,070H,072H,06FH,067H
+        DB 072H,061H,06DH,020H,069H,06EH,074H,06FH,020H,075H,070H,070H,065H,072H,020H,06DH
+        DB 065H,06DH,06FH,072H,079H,000H,04CH,06FH,061H,064H,073H,020H,061H,020H,054H,053H
+        DB 052H,020H,069H,06EH,074H,06FH,020H,055H,070H,070H,065H,072H,020H,04DH,065H,06DH
+        DB 06FH,072H,079H,020H,028H,055H,04DH,042H,073H,029H,020H,074H,06FH,020H,073H,061H
+        DB 076H,065H,020H,06CH,06FH,077H,020H,052H,041H,04DH,02EH,000H,04CH,04FH,041H,044H
+        DB 048H,049H,047H,048H,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H
+        DB 074H,068H,05DH,066H,069H,06CH,065H,06EH,061H,06DH,065H,020H,05BH,070H,061H,072H
+        DB 061H,06DH,065H,074H,065H,072H,073H,05DH,000H,04CH,048H,020H,05BH,064H,072H,069H
+        DB 076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,066H,069H,06CH,065H,06EH,061H
+        DB 06DH,065H,020H,05BH,070H,061H,072H,061H,06DH,065H,074H,065H,072H,073H,05DH,000H
+        DB 04CH,06FH,061H,064H,073H,020H,062H,061H,063H,06BH,067H,072H,06FH,075H,06EH,064H
+        DB 020H,074H,06FH,06FH,06CH,073H,020H,028H,054H,053H,052H,073H,029H,020H,073H,075H
+        DB 063H,068H,020H,061H,073H,020H,044H,04FH,053H,04BH,045H,059H,02EH,043H,04FH,04DH
+        DB 020H,06FH,072H,020H,043H,04BH,04CH,046H,04EH,02EH,043H,04FH,04DH,020H,069H,06EH
+        DB 074H,06FH,020H,055H,070H,070H,065H,072H,020H,04DH,065H,06DH,06FH,072H,079H,020H
+        DB 042H,06CH,06FH,063H,06BH,073H,020H,061H,062H,06FH,076H,065H,020H,036H,034H,030H
+        DB 020H,04BH,042H,020H,073H,06FH,020H,074H,068H,065H,079H,020H,063H,06FH,06EH,073H
+        DB 075H,06DH,065H,020H,030H,020H,062H,079H,074H,065H,073H,020H,06FH,066H,020H,063H
+        DB 06FH,06EH,076H,065H,06EH,074H,069H,06FH,06EH,061H,06CH,020H,052H,041H,04DH,02EH
+        DB 000H,052H,065H,071H,075H,069H,072H,065H,073H,020H,044H,04FH,053H,03DH,055H,04DH
+        DB 042H,020H,028H,06FH,072H,020H,044H,04FH,053H,03DH,048H,049H,047H,048H,02CH,055H
+        DB 04DH,042H,029H,020H,070H,06CH,075H,073H,020H,048H,049H,04DH,045H,04DH,02EH,053H
+        DB 059H,053H,020H,06FH,072H,020H,045H,04DH,04DH,033H,038H,036H,02EH,045H,058H,045H
+        DB 02EH,020H,046H,061H,06CH,06CH,073H,020H,062H,061H,063H,06BH,020H,074H,06FH,020H
+        DB 06CH,06FH,077H,020H,052H,041H,04DH,020H,069H,066H,020H,06EH,06FH,020H,055H,04DH
+        DB 042H,020H,066H,069H,074H,073H,02EH,020H,043H,068H,065H,063H,06BH,020H,072H,065H
+        DB 073H,075H,06CH,074H,073H,020H,077H,069H,074H,068H,020H,04DH,045H,04DH,020H,02FH
+        DB 043H,02EH,000H,041H,055H,054H,04FH,045H,058H,045H,043H,000H,043H,04BH,04CH,046H
+        DB 04EH,000H,043H,04FH,04EH,046H,049H,047H,000H,045H,04DH,04DH,033H,038H,036H,000H
+        DB 04DH,045H,04DH,000H,04CH,04FH,041H,044H,048H,049H,047H,048H,000H,04CH,04FH,041H
+        DB 044H,046H,049H,058H,000H,04CH,06FH,061H,064H,020H,061H,062H,06FH,076H,065H,020H
+        DB 074H,068H,065H,020H,066H,069H,072H,073H,074H,020H,036H,034H,020H,04BH,042H,000H
+        DB 045H,06EH,073H,075H,072H,065H,073H,020H,061H,020H,070H,072H,06FH,067H,072H,061H
+        DB 06DH,020H,069H,073H,020H,06CH,06FH,061H,064H,065H,064H,020H,061H,062H,06FH,076H
+        DB 065H,020H,074H,068H,065H,020H,066H,069H,072H,073H,074H,020H,036H,034H,020H,04BH
+        DB 042H,020H,06FH,066H,020H,063H,06FH,06EH,076H,065H,06EH,074H,069H,06FH,06EH,061H
+        DB 06CH,020H,06DH,065H,06DH,06FH,072H,079H,02EH,000H,04CH,04FH,041H,044H,046H,049H
+        DB 058H,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH
+        DB 066H,069H,06CH,065H,06EH,061H,06DH,065H,020H,05BH,070H,061H,072H,061H,06DH,065H
+        DB 074H,065H,072H,073H,05DH,000H,053H,06FH,06DH,065H,020H,06FH,06CH,064H,065H,072H
+        DB 020H,070H,061H,063H,06BH,065H,064H,020H,065H,078H,065H,063H,075H,074H,061H,062H
+        DB 06CH,065H,073H,020H,066H,061H,069H,06CH,020H,077H,069H,074H,068H,020H,061H,020H
+        DB 070H,061H,063H,06BH,065H,064H,02DH,066H,069H,06CH,065H,020H,065H,072H,072H,06FH
+        DB 072H,020H,077H,068H,065H,06EH,020H,044H,04FH,053H,020H,066H,072H,065H,065H,073H
+        DB 020H,06CH,06FH,077H,020H,063H,06FH,06EH,076H,065H,06EH,074H,069H,06FH,06EH,061H
+        DB 06CH,020H,06DH,065H,06DH,06FH,072H,079H,020H,061H,06EH,064H,020H,06CH,06FH,061H
+        DB 064H,073H,020H,074H,068H,065H,06DH,020H,062H,065H,06CH,06FH,077H,020H,073H,065H
+        DB 067H,06DH,065H,06EH,074H,020H,031H,030H,030H,030H,068H,020H,028H,036H,034H,020H
+        DB 04BH,042H,029H,02EH,000H,04CH,04FH,041H,044H,046H,049H,058H,020H,072H,065H,073H
+        DB 065H,072H,076H,065H,073H,020H,061H,06EH,079H,020H,066H,072H,065H,065H,020H,06DH
+        DB 065H,06DH,06FH,072H,079H,020H,062H,065H,06CH,06FH,077H,020H,036H,034H,020H,04BH
+        DB 042H,020H,062H,065H,066H,06FH,072H,065H,020H,06CH,061H,075H,06EH,063H,068H,069H
+        DB 06EH,067H,020H,074H,068H,065H,020H,074H,061H,072H,067H,065H,074H,020H,070H,072H
+        DB 06FH,067H,072H,061H,06DH,020H,061H,06EH,064H,020H,072H,065H,06CH,065H,061H,073H
+        DB 065H,073H,020H,074H,068H,061H,074H,020H,072H,065H,073H,065H,072H,076H,061H,074H
+        DB 069H,06FH,06EH,020H,077H,068H,065H,06EH,020H,074H,068H,065H,020H,070H,072H,06FH
+        DB 067H,072H,061H,06DH,020H,074H,065H,072H,06DH,069H,06EH,061H,074H,065H,073H,02EH
+        DB 000H,04CH,048H,000H,04DH,045H,04DH,000H,053H,045H,054H,056H,045H,052H,000H,04DH
+        DB 044H,000H,043H,072H,065H,061H,074H,065H,020H,061H,020H,064H,069H,072H,065H,063H
+        DB 074H,06FH,072H,079H,000H,043H,072H,065H,061H,074H,065H,073H,020H,061H,020H,06EH
+        DB 065H,077H,020H,064H,069H,072H,065H,063H,074H,06FH,072H,079H,020H,028H,066H,06FH
+        DB 06CH,064H,065H,072H,029H,02EH,000H,04DH,044H,020H,05BH,064H,072H,069H,076H,065H
+        DB 03AH,05DH,070H,061H,074H,068H,000H,04DH,044H,020H,063H,072H,065H,061H,074H,065H
+        DB 073H,020H,06FH,06EH,065H,020H,06EH,065H,077H,020H,066H,06FH,06CH,064H,065H,072H
+        DB 03BH,020H,069H,074H,073H,020H,070H,061H,072H,065H,06EH,074H,020H,066H,06FH,06CH
+        DB 064H,065H,072H,020H,06DH,075H,073H,074H,020H,061H,06CH,072H,065H,061H,064H,079H
+        DB 020H,065H,078H,069H,073H,074H,02EH,000H,057H,068H,065H,06EH,020H,043H,04BH,04CH
+        DB 046H,04EH,020H,069H,073H,020H,06CH,06FH,061H,064H,065H,064H,02CH,020H,079H,06FH
+        DB 075H,020H,063H,061H,06EH,020H,063H,072H,065H,061H,074H,065H,020H,066H,06FH,06CH
+        DB 064H,065H,072H,073H,020H,077H,069H,074H,068H,020H,06CH,06FH,06EH,067H,020H,06EH
+        DB 061H,06DH,065H,073H,020H,061H,06EH,064H,020H,073H,070H,061H,063H,065H,073H,020H
+        DB 075H,073H,069H,06EH,067H,020H,071H,075H,06FH,074H,065H,073H,02CH,020H,073H,075H
+        DB 063H,068H,020H,061H,073H,020H,04DH,044H,020H,022H,050H,072H,06FH,06AH,065H,063H
+        DB 074H,020H,04EH,06FH,074H,065H,073H,022H,02EH,000H,043H,044H,000H,043H,04BH,04CH
+        DB 046H,04EH,000H,044H,049H,052H,000H,052H,044H,000H,04DH,04BH,044H,049H,052H,000H
+        DB 04DH,045H,04DH,000H,04DH,065H,06DH,06FH,072H,079H,020H,072H,065H,070H,06FH,072H
+        DB 074H,000H,053H,068H,06FH,077H,073H,020H,063H,06FH,06EH,076H,065H,06EH,074H,069H
+        DB 06FH,06EH,061H,06CH,02CH,020H,075H,070H,070H,065H,072H,020H,028H,055H,04DH,042H
+        DB 029H,02CH,020H,048H,04DH,041H,02CH,020H,058H,04DH,053H,02CH,020H,061H,06EH,064H
+        DB 020H,045H,04DH,053H,020H,052H,041H,04DH,02EH,000H,04DH,045H,04DH,020H,05BH,02FH
+        DB 043H,07CH,02FH,043H,04CH,041H,053H,053H,049H,046H,059H,05DH,020H,05BH,02FH,044H
+        DB 07CH,02FH,044H,045H,042H,055H,047H,05DH,020H,05BH,02FH,050H,07CH,02FH,050H,052H
+        DB 04FH,047H,052H,041H,04DH,05DH,000H,053H,068H,06FH,077H,073H,020H,074H,06FH,074H
+        DB 061H,06CH,02FH,066H,072H,065H,065H,020H,06DH,065H,06DH,06FH,072H,079H,020H,061H
+        DB 06EH,064H,020H,074H,068H,065H,020H,06CH,061H,072H,067H,065H,073H,074H,020H,070H
+        DB 072H,06FH,067H,072H,061H,06DH,020H,079H,06FH,075H,020H,063H,061H,06EH,020H,072H
+        DB 075H,06EH,02EH,020H,043H,06FH,06EH,076H,065H,06EH,074H,069H,06FH,06EH,061H,06CH
+        DB 020H,052H,041H,04DH,020H,028H,030H,02DH,036H,034H,030H,020H,04BH,042H,029H,020H
+        DB 072H,075H,06EH,073H,020H,044H,04FH,053H,020H,061H,070H,070H,073H,020H,061H,06EH
+        DB 064H,020H,067H,061H,06DH,065H,073H,03BH,020H,055H,070H,070H,065H,072H,020H,04DH
+        DB 065H,06DH,06FH,072H,079H,020H,028H,036H,034H,030H,020H,04BH,042H,02DH,031H,020H
+        DB 04DH,042H,029H,020H,068H,06FH,06CH,064H,073H,020H,064H,072H,069H,076H,065H,072H
+        DB 073H,020H,061H,06EH,064H,020H,054H,053H,052H,073H,02EH,000H,02FH,043H,020H,028H
+        DB 02FH,043H,04CH,041H,053H,053H,049H,046H,059H,029H,020H,06CH,069H,073H,074H,073H
+        DB 020H,065H,061H,063H,068H,020H,070H,072H,06FH,067H,072H,061H,06DH,020H,069H,06EH
+        DB 020H,043H,06FH,06EH,076H,065H,06EH,074H,069H,06FH,06EH,061H,06CH,020H,076H,073H
+        DB 02EH,020H,055H,070H,070H,065H,072H,020H,04DH,065H,06DH,06FH,072H,079H,020H,028H
+        DB 062H,065H,073H,074H,020H,061H,066H,074H,065H,072H,020H,074H,075H,06EH,069H,06EH
+        DB 067H,020H,043H,04FH,04EH,046H,049H,047H,02EH,053H,059H,053H,029H,02EH,020H,02FH
+        DB 050H,020H,028H,02FH,050H,052H,04FH,047H,052H,041H,04DH,029H,020H,070H,072H,069H
+        DB 06EH,074H,073H,020H,061H,064H,064H,072H,065H,073H,073H,065H,073H,03BH,020H,02FH
+        DB 044H,020H,028H,02FH,044H,045H,042H,055H,047H,029H,020H,070H,072H,069H,06EH,074H
+        DB 073H,020H,066H,075H,06CH,06CH,020H,04DH,043H,042H,020H,061H,06EH,064H,020H,064H
+        DB 072H,069H,076H,065H,072H,020H,06DH,061H,070H,073H,02EH,000H,043H,04FH,04EH,046H
+        DB 049H,047H,000H,045H,04DH,04DH,033H,038H,036H,000H,048H,049H,04DH,045H,04DH,000H
+        DB 04CH,048H,000H,04CH,04FH,041H,044H,046H,049H,058H,000H,04DH,04FH,052H,045H,000H
+        DB 050H,061H,067H,065H,020H,06FH,075H,074H,070H,075H,074H,000H,044H,069H,073H,070H
+        DB 06CH,061H,079H,073H,020H,06FH,075H,074H,070H,075H,074H,020H,06FH,06EH,065H,020H
+        DB 073H,063H,072H,065H,065H,06EH,020H,061H,074H,020H,061H,020H,074H,069H,06DH,065H
+        DB 02EH,000H,04DH,04FH,052H,045H,020H,03CH,020H,05BH,064H,072H,069H,076H,065H,03AH
+        DB 05DH,05BH,070H,061H,074H,068H,05DH,066H,069H,06CH,065H,000H,063H,06FH,06DH,06DH
+        DB 061H,06EH,064H,020H,07CH,020H,04DH,04FH,052H,045H,000H,04DH,04FH,052H,045H,020H
+        DB 072H,065H,061H,064H,073H,020H,074H,068H,065H,020H,073H,074H,061H,06EH,064H,061H
+        DB 072H,064H,020H,069H,06EH,070H,075H,074H,020H,061H,06EH,064H,020H,077H,072H,069H
+        DB 074H,065H,073H,020H,069H,074H,020H,06FH,06EH,065H,020H,073H,063H,072H,065H,065H
+        DB 06EH,020H,061H,074H,020H,061H,020H,074H,069H,06DH,065H,02CH,020H,077H,061H,069H
+        DB 074H,069H,06EH,067H,020H,066H,06FH,072H,020H,061H,020H,06BH,065H,079H,020H,061H
+        DB 074H,020H,074H,068H,065H,020H,066H,06FH,06FH,074H,020H,06FH,066H,020H,065H,061H
+        DB 063H,068H,020H,073H,063H,072H,065H,065H,06EH,02EH,020H,049H,074H,020H,061H,063H
+        DB 063H,065H,070H,074H,073H,020H,06EH,06FH,020H,063H,06FH,06DH,06DH,061H,06EH,064H
+        DB 02DH,06CH,069H,06EH,065H,020H,06FH,070H,065H,072H,061H,06EH,064H,073H,02CH,020H
+        DB 073H,06FH,020H,069H,074H,073H,020H,069H,06EH,070H,075H,074H,020H,068H,061H,073H
+        DB 020H,074H,06FH,020H,062H,065H,020H,072H,065H,064H,069H,072H,065H,063H,074H,065H
+        DB 064H,020H,06FH,072H,020H,070H,069H,070H,065H,064H,02EH,000H,054H,068H,065H,020H
+        DB 070H,061H,067H,065H,020H,068H,065H,069H,067H,068H,074H,020H,066H,06FH,06CH,06CH
+        DB 06FH,077H,073H,020H,074H,068H,065H,020H,063H,075H,072H,072H,065H,06EH,074H,020H
+        DB 074H,065H,078H,074H,020H,06DH,06FH,064H,065H,020H,061H,06EH,064H,020H,066H,061H
+        DB 06CH,06CH,073H,020H,062H,061H,063H,06BH,020H,074H,06FH,020H,074H,077H,065H,06EH
+        DB 074H,079H,02DH,066H,069H,076H,065H,020H,06CH,069H,06EH,065H,073H,020H,077H,068H
+        DB 065H,06EH,020H,074H,068H,061H,074H,020H,06DH,06FH,064H,065H,020H,063H,061H,06EH
+        DB 06EH,06FH,074H,020H,062H,065H,020H,072H,065H,061H,064H,02EH,000H,046H,049H,04EH
+        DB 044H,000H,053H,04FH,052H,054H,000H,054H,059H,050H,045H,000H,050H,041H,054H,048H
+        DB 000H,045H,078H,065H,063H,075H,074H,061H,062H,06CH,065H,020H,073H,065H,061H,072H
+        DB 063H,068H,020H,070H,061H,074H,068H,000H,044H,069H,073H,070H,06CH,061H,079H,073H
+        DB 020H,06FH,072H,020H,073H,065H,074H,073H,020H,074H,068H,065H,020H,065H,078H,065H
+        DB 063H,075H,074H,061H,062H,06CH,065H,020H,073H,065H,061H,072H,063H,068H,020H,070H
+        DB 061H,074H,068H,02EH,000H,050H,041H,054H,048H,020H,05BH,05BH,064H,072H,069H,076H
+        DB 065H,03AH,05DH,070H,061H,074H,068H,05BH,03BH,02EH,02EH,02EH,05DH,05DH,000H,057H
+        DB 069H,074H,068H,06FH,075H,074H,020H,061H,06EH,020H,06FH,070H,065H,072H,061H,06EH
+        DB 064H,02CH,020H,050H,041H,054H,048H,020H,064H,069H,073H,070H,06CH,061H,079H,073H
+        DB 020H,074H,068H,065H,020H,065H,078H,065H,063H,075H,074H,061H,062H,06CH,065H,020H
+        DB 073H,065H,061H,072H,063H,068H,020H,070H,061H,074H,068H,02EH,020H,050H,041H,054H
+        DB 048H,020H,03BH,020H,063H,06CH,065H,061H,072H,073H,020H,069H,074H,03BH,020H,061H
+        DB 06EH,079H,020H,06FH,074H,068H,065H,072H,020H,076H,061H,06CH,075H,065H,020H,072H
+        DB 065H,070H,06CH,061H,063H,065H,073H,020H,069H,074H,02EH,000H,055H,06EH,071H,075H
+        DB 061H,06CH,069H,066H,069H,065H,064H,020H,062H,061H,074H,063H,068H,020H,061H,06EH
+        DB 064H,020H,065H,078H,065H,063H,075H,074H,061H,062H,06CH,065H,020H,06EH,061H,06DH
+        DB 065H,073H,020H,061H,072H,065H,020H,073H,065H,061H,072H,063H,068H,065H,064H,020H
+        DB 074H,068H,072H,06FH,075H,067H,068H,020H,074H,068H,065H,020H,073H,065H,06DH,069H
+        DB 063H,06FH,06CH,06FH,06EH,02DH,073H,065H,070H,061H,072H,061H,074H,065H,064H,020H
+        DB 064H,069H,072H,065H,063H,074H,06FH,072H,069H,065H,073H,02EH,000H,043H,044H,000H
+        DB 053H,045H,054H,000H,054H,052H,055H,045H,04EH,041H,04DH,045H,000H,050H,041H,055H
+        DB 053H,045H,000H,050H,061H,075H,073H,065H,020H,061H,020H,062H,061H,074H,063H,068H
+        DB 020H,066H,069H,06CH,065H,000H,053H,075H,073H,070H,065H,06EH,064H,073H,020H,062H
+        DB 061H,074H,063H,068H,020H,070H,072H,06FH,063H,065H,073H,073H,069H,06EH,067H,020H
+        DB 075H,06EH,074H,069H,06CH,020H,061H,020H,06BH,065H,079H,020H,069H,073H,020H,070H
+        DB 072H,065H,073H,073H,065H,064H,02EH,000H,050H,041H,055H,053H,045H,000H,050H,041H
+        DB 055H,053H,045H,020H,070H,072H,069H,06EH,074H,073H,020H,061H,020H,063H,06FH,06EH
+        DB 074H,069H,06EH,075H,061H,074H,069H,06FH,06EH,020H,06DH,065H,073H,073H,061H,067H
+        DB 065H,020H,061H,06EH,064H,020H,073H,075H,073H,070H,065H,06EH,064H,073H,020H,074H
+        DB 068H,065H,020H,061H,063H,074H,069H,076H,065H,020H,062H,061H,074H,063H,068H,020H
+        DB 066H,06CH,06FH,077H,020H,075H,06EH,074H,069H,06CH,020H,074H,068H,065H,020H,073H
+        DB 065H,073H,073H,069H,06FH,06EH,020H,072H,065H,063H,065H,069H,076H,065H,073H,020H
+        DB 061H,020H,06BH,065H,079H,02EH,000H,045H,043H,048H,04FH,000H,052H,045H,04DH,000H
+        DB 050H,052H,04FH,04DH,050H,054H,000H,043H,06FH,06DH,06DH,061H,06EH,064H,020H,070H
+        DB 072H,06FH,06DH,070H,074H,020H,066H,06FH,072H,06DH,061H,074H,000H,043H,068H,061H
+        DB 06EH,067H,065H,073H,020H,074H,068H,065H,020H,063H,06FH,06DH,06DH,061H,06EH,064H
+        DB 020H,070H,072H,06FH,06DH,070H,074H,02EH,000H,050H,052H,04FH,04DH,050H,054H,020H
+        DB 05BH,074H,065H,078H,074H,05DH,000H,050H,052H,04FH,04DH,050H,054H,020H,073H,074H
+        DB 06FH,072H,065H,073H,020H,074H,068H,065H,020H,073H,075H,070H,070H,06CH,069H,065H
+        DB 064H,020H,070H,061H,074H,074H,065H,072H,06EH,020H,069H,06EH,020H,074H,068H,065H
+        DB 020H,050H,052H,04FH,04DH,050H,054H,020H,065H,06EH,076H,069H,072H,06FH,06EH,06DH
+        DB 065H,06EH,074H,020H,076H,061H,072H,069H,061H,062H,06CH,065H,02EH,020H,057H,069H
+        DB 074H,068H,020H,06EH,06FH,020H,06FH,070H,065H,072H,061H,06EH,064H,02CH,020H,069H
+        DB 074H,020H,072H,065H,073H,074H,06FH,072H,065H,073H,020H,074H,068H,065H,020H,06EH
+        DB 061H,074H,069H,076H,065H,020H,064H,065H,066H,061H,075H,06CH,074H,02EH,000H,044H
+        DB 06FH,06CH,06CH,061H,072H,020H,063H,06FH,064H,065H,073H,020H,069H,06EH,073H,065H
+        DB 072H,074H,020H,076H,061H,06CH,075H,065H,073H,020H,073H,075H,063H,068H,020H,061H
+        DB 073H,020H,064H,072H,069H,076H,065H,02CH,020H,070H,061H,074H,068H,02CH,020H,074H
+        DB 069H,06DH,065H,02CH,020H,064H,061H,074H,065H,02CH,020H,076H,065H,072H,073H,069H
+        DB 06FH,06EH,02CH,020H,070H,075H,06EH,063H,074H,075H,061H,074H,069H,06FH,06EH,02CH
+        DB 020H,065H,073H,063H,061H,070H,065H,02CH,020H,062H,061H,063H,06BH,073H,070H,061H
+        DB 063H,065H,02CH,020H,061H,06EH,064H,020H,061H,020H,06CH,069H,074H,065H,072H,061H
+        DB 06CH,020H,064H,06FH,06CH,06CH,061H,072H,020H,073H,069H,067H,06EH,02EH,000H,045H
+        DB 043H,048H,04FH,000H,053H,045H,054H,000H,051H,042H,041H,053H,049H,043H,000H,043H
+        DB 04BH,020H,042H,061H,073H,069H,063H,020H,065H,06EH,076H,069H,072H,06FH,06EH,06DH
+        DB 065H,06EH,074H,020H,026H,020H,069H,06EH,074H,065H,072H,070H,072H,065H,074H,065H
+        DB 072H,000H,053H,074H,061H,072H,074H,073H,020H,043H,04BH,020H,042H,061H,073H,069H
+        DB 063H,020H,028H,051H,042H,041H,053H,049H,043H,02EH,045H,058H,045H,029H,020H,074H
+        DB 06FH,020H,065H,064H,069H,074H,020H,061H,06EH,064H,020H,072H,075H,06EH,020H,042H
+        DB 041H,053H,049H,043H,02EH,000H,051H,042H,041H,053H,049H,043H,020H,05BH,02FH,042H
+        DB 05DH,020H,05BH,02FH,045H,044H,049H,054H,04FH,052H,05DH,020H,05BH,02FH,047H,05DH
+        DB 020H,05BH,02FH,048H,05DH,020H,05BH,02FH,04DH,042H,046H,05DH,020H,05BH,02FH,04EH
+        DB 04FH,048H,049H,05DH,000H,020H,020H,020H,020H,020H,020H,020H,05BH,05BH,02FH,052H
+        DB 055H,04EH,05DH,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H
+        DB 068H,05DH,066H,069H,06CH,065H,05DH,000H,045H,064H,069H,074H,073H,020H,061H,06EH
+        DB 064H,020H,072H,075H,06EH,073H,020H,073H,074H,072H,075H,063H,074H,075H,072H,065H
+        DB 064H,020H,042H,041H,053H,049H,043H,020H,028H,02EH,042H,041H,053H,029H,020H,077H
+        DB 069H,074H,068H,020H,053H,055H,042H,02FH,046H,055H,04EH,043H,054H,049H,04FH,04EH
+        DB 020H,070H,072H,06FH,063H,065H,064H,075H,072H,065H,073H,02CH,020H,06DH,065H,06EH
+        DB 075H,073H,02CH,020H,073H,074H,065H,070H,070H,069H,06EH,067H,02CH,020H,061H,06EH
+        DB 064H,020H,061H,06EH,020H,049H,06DH,06DH,065H,064H,069H,061H,074H,065H,020H,077H
+        DB 069H,06EH,064H,06FH,077H,02EH,020H,02FH,052H,055H,04EH,020H,065H,078H,065H,063H
+        DB 075H,074H,065H,073H,020H,064H,069H,072H,065H,063H,074H,06CH,079H,03BH,020H,02FH
+        DB 045H,044H,049H,054H,04FH,052H,020H,06FH,070H,065H,06EH,073H,020H,045H,044H,049H
+        DB 054H,02EH,043H,04FH,04DH,03BH,020H,02FH,04DH,042H,046H,020H,075H,073H,065H,073H
+        DB 020H,04DH,042H,046H,020H,066H,06CH,06FH,061H,074H,073H,02EH,000H,043H,06CH,065H
+        DB 061H,06EH,02DH,072H,06FH,06FH,06DH,020H,04DH,049H,054H,020H,069H,06DH,070H,06CH
+        DB 065H,06DH,065H,06EH,074H,061H,074H,069H,06FH,06EH,020H,062H,079H,020H,043H,02EH
+        DB 020H,04BH,06CH,075H,06BH,061H,073H,020H,066H,072H,06FH,06DH,020H,070H,075H,062H
+        DB 06CH,069H,063H,020H,073H,070H,065H,063H,073H,020H,061H,06EH,064H,020H,062H,065H
+        DB 068H,061H,076H,069H,06FH,072H,061H,06CH,020H,074H,065H,073H,074H,073H,03BH,020H
+        DB 07AH,065H,072H,06FH,020H,04DH,069H,063H,072H,06FH,073H,06FH,066H,074H,020H,051H
+        DB 042H,061H,073H,069H,063H,020H,073H,06FH,075H,072H,063H,065H,020H,063H,06FH,064H
+        DB 065H,020H,06FH,072H,020H,068H,065H,06CH,070H,020H,064H,061H,074H,061H,02EH,000H
+        DB 045H,044H,049H,054H,000H,048H,045H,04CH,050H,000H,052H,044H,000H,052H,065H,06DH
+        DB 06FH,076H,065H,020H,061H,020H,064H,069H,072H,065H,063H,074H,06FH,072H,079H,000H
+        DB 052H,065H,06DH,06FH,076H,065H,073H,020H,061H,06EH,020H,065H,06DH,070H,074H,079H
+        DB 020H,064H,069H,072H,065H,063H,074H,06FH,072H,079H,020H,028H,066H,06FH,06CH,064H
+        DB 065H,072H,029H,02EH,000H,052H,044H,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH
+        DB 070H,061H,074H,068H,000H,052H,044H,020H,064H,065H,06CH,065H,074H,065H,073H,020H
+        DB 06FH,06EH,065H,020H,065H,06DH,070H,074H,079H,020H,066H,06FH,06CH,064H,065H,072H
+        DB 02EH,020H,059H,06FH,075H,020H,063H,061H,06EH,06EH,06FH,074H,020H,064H,065H,06CH
+        DB 065H,074H,065H,020H,074H,068H,065H,020H,066H,06FH,06CH,064H,065H,072H,020H,079H
+        DB 06FH,075H,020H,061H,072H,065H,020H,063H,075H,072H,072H,065H,06EH,074H,06CH,079H
+        DB 020H,069H,06EH,073H,069H,064H,065H,020H,06FH,072H,020H,061H,020H,066H,06FH,06CH
+        DB 064H,065H,072H,020H,074H,068H,061H,074H,020H,073H,074H,069H,06CH,06CH,020H,063H
+        DB 06FH,06EH,074H,061H,069H,06EH,073H,020H,066H,069H,06CH,065H,073H,02EH,000H,057H
+        DB 068H,065H,06EH,020H,043H,04BH,04CH,046H,04EH,020H,069H,073H,020H,06CH,06FH,061H
+        DB 064H,065H,064H,02CH,020H,071H,075H,06FH,074H,065H,064H,020H,04CH,06FH,06EH,067H
+        DB 020H,046H,069H,06CH,065H,06EH,061H,06DH,065H,020H,066H,06FH,06CH,064H,065H,072H
+        DB 073H,020H,063H,061H,06EH,020H,062H,065H,020H,072H,065H,06DH,06FH,076H,065H,064H
+        DB 020H,064H,069H,072H,065H,063H,074H,06CH,079H,02EH,020H,057H,069H,074H,068H,06FH
+        DB 075H,074H,020H,043H,04BH,04CH,046H,04EH,02CH,020H,072H,065H,06DH,06FH,076H,069H
+        DB 06EH,067H,020H,061H,06EH,020H,038H,02EH,033H,020H,066H,06FH,06CH,064H,065H,072H
+        DB 020H,061H,06CH,073H,06FH,020H,063H,06CH,065H,061H,06EH,073H,020H,075H,070H,020H
+        DB 061H,06EH,079H,020H,056H,046H,041H,054H,020H,06CH,06FH,06EH,067H,02DH,066H,069H
+        DB 06CH,065H,06EH,061H,06DH,065H,020H,065H,06EH,074H,072H,069H,065H,073H,02EH,000H
+        DB 043H,044H,000H,043H,04BH,04CH,046H,04EH,000H,044H,045H,04CH,000H,044H,049H,052H
+        DB 000H,04DH,044H,000H,052H,04DH,044H,049H,052H,000H,052H,045H,043H,04FH,056H,045H
+        DB 052H,000H,052H,065H,063H,06FH,076H,065H,072H,020H,061H,020H,064H,061H,06DH,061H
+        DB 067H,065H,064H,020H,066H,069H,06CH,065H,000H,052H,065H,063H,06FH,076H,065H,072H
+        DB 073H,020H,061H,020H,066H,069H,06CH,065H,020H,06FH,072H,020H,061H,020H,064H,069H
+        DB 073H,06BH,020H,077H,069H,074H,068H,020H,064H,061H,06DH,061H,067H,065H,064H,020H
+        DB 073H,065H,063H,074H,06FH,072H,073H,02EH,000H,052H,045H,043H,04FH,056H,045H,052H
+        DB 020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,066H
+        DB 069H,06CH,065H,000H,052H,045H,043H,04FH,056H,045H,052H,020H,064H,072H,069H,076H
+        DB 065H,03AH,000H,047H,069H,076H,065H,06EH,020H,061H,020H,066H,069H,06CH,065H,02CH
+        DB 020H,052H,045H,043H,04FH,056H,045H,052H,020H,072H,065H,061H,064H,073H,020H,069H
+        DB 074H,020H,073H,065H,063H,074H,06FH,072H,020H,062H,079H,020H,073H,065H,063H,074H
+        DB 06FH,072H,020H,061H,06EH,064H,020H,072H,065H,062H,075H,069H,06CH,064H,073H,020H
+        DB 069H,074H,020H,066H,072H,06FH,06DH,020H,074H,068H,065H,020H,073H,065H,063H,074H
+        DB 06FH,072H,073H,020H,074H,068H,061H,074H,020H,073H,074H,069H,06CH,06CH,020H,072H
+        DB 065H,061H,064H,02EH,020H,054H,068H,065H,020H,066H,069H,06CH,065H,020H,06BH,065H
+        DB 065H,070H,073H,020H,069H,074H,073H,020H,06EH,061H,06DH,065H,020H,061H,06EH,064H
+        DB 020H,06CH,06FH,073H,065H,073H,020H,077H,068H,061H,074H,065H,076H,065H,072H,020H
+        DB 074H,068H,065H,020H,064H,061H,06DH,061H,067H,065H,064H,020H,073H,065H,063H,074H
+        DB 06FH,072H,073H,020H,068H,065H,06CH,064H,02EH,000H,047H,069H,076H,065H,06EH,020H
+        DB 06FH,06EH,06CH,079H,020H,061H,020H,064H,072H,069H,076H,065H,02CH,020H,052H,045H
+        DB 043H,04FH,056H,045H,052H,020H,072H,065H,062H,075H,069H,06CH,064H,073H,020H,074H
+        DB 068H,065H,020H,077H,068H,06FH,06CH,065H,020H,072H,06FH,06FH,074H,020H,064H,069H
+        DB 072H,065H,063H,074H,06FH,072H,079H,020H,061H,06EH,064H,020H,06EH,061H,06DH,065H
+        DB 073H,020H,077H,068H,061H,074H,020H,069H,074H,020H,066H,069H,06EH,064H,073H,020H
+        DB 046H,049H,04CH,045H,030H,030H,030H,031H,02EH,052H,045H,043H,020H,075H,070H,077H
+        DB 061H,072H,064H,073H,02CH,020H,073H,06FH,020H,065H,076H,065H,072H,079H,020H,066H
+        DB 069H,06CH,065H,020H,068H,061H,073H,020H,074H,06FH,020H,062H,065H,020H,069H,064H
+        DB 065H,06EH,074H,069H,066H,069H,065H,064H,020H,062H,079H,020H,068H,061H,06EH,064H
+        DB 02EH,020H,053H,075H,062H,073H,074H,069H,074H,075H,074H,065H,064H,02CH,020H,061H
+        DB 073H,073H,069H,067H,06EH,065H,064H,02CH,020H,061H,06EH,064H,020H,06EH,065H,074H
+        DB 077H,06FH,072H,06BH,020H,064H,072H,069H,076H,065H,073H,020H,061H,072H,065H,020H
+        DB 072H,065H,066H,075H,073H,065H,064H,02EH,000H,043H,048H,04BH,044H,053H,04BH,000H
+        DB 044H,049H,053H,04BH,043H,04FH,050H,059H,000H,052H,045H,04DH,000H,042H,061H,074H
+        DB 063H,068H,02DH,066H,069H,06CH,065H,020H,063H,06FH,06DH,06DH,065H,06EH,074H,000H
+        DB 041H,064H,064H,073H,020H,061H,020H,063H,06FH,06DH,06DH,065H,06EH,074H,020H,074H
+        DB 06FH,020H,061H,020H,062H,061H,074H,063H,068H,020H,066H,069H,06CH,065H,02EH,000H
+        DB 052H,045H,04DH,020H,05BH,063H,06FH,06DH,06DH,065H,06EH,074H,05DH,000H,052H,045H
+        DB 04DH,020H,069H,067H,06EH,06FH,072H,065H,073H,020H,074H,068H,065H,020H,072H,065H
+        DB 06DH,061H,069H,06EH,064H,065H,072H,020H,06FH,066H,020H,069H,074H,073H,020H,06CH
+        DB 069H,06EH,065H,02EH,020H,049H,074H,020H,069H,073H,020H,063H,06FH,06DH,06DH,06FH
+        DB 06EH,06CH,079H,020H,075H,073H,065H,064H,020H,074H,06FH,020H,061H,06EH,06EH,06FH
+        DB 074H,061H,074H,065H,020H,062H,061H,074H,063H,068H,020H,066H,069H,06CH,065H,073H
+        DB 020H,077H,069H,074H,068H,06FH,075H,074H,020H,063H,068H,061H,06EH,067H,069H,06EH
+        DB 067H,020H,065H,078H,065H,063H,075H,074H,069H,06FH,06EH,02EH,000H,043H,041H,04CH
+        DB 04CH,000H,047H,04FH,054H,04FH,000H,052H,045H,04EH,000H,052H,065H,06EH,061H,06DH
+        DB 065H,020H,066H,069H,06CH,065H,073H,020H,06FH,072H,020H,064H,069H,072H,065H,063H
+        DB 074H,06FH,072H,069H,065H,073H,000H,052H,065H,06EH,061H,06DH,065H,073H,020H,061H
+        DB 020H,066H,069H,06CH,065H,020H,06FH,072H,020H,066H,06FH,06CH,064H,065H,072H,02EH
+        DB 000H,052H,045H,04EH,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H
+        DB 074H,068H,05DH,073H,06FH,075H,072H,063H,065H,020H,064H,065H,073H,074H,069H,06EH
+        DB 061H,074H,069H,06FH,06EH,000H,052H,045H,04EH,020H,067H,069H,076H,065H,073H,020H
+        DB 061H,020H,066H,069H,06CH,065H,020H,06FH,072H,020H,066H,06FH,06CH,064H,065H,072H
+        DB 020H,061H,020H,06EH,065H,077H,020H,06EH,061H,06DH,065H,020H,069H,06EH,020H,074H
+        DB 068H,065H,020H,073H,061H,06DH,065H,020H,064H,069H,072H,065H,063H,074H,06FH,072H
+        DB 079H,02EH,020H,057H,069H,06CH,064H,063H,061H,072H,064H,073H,020H,06DH,061H,079H
+        DB 020H,062H,065H,020H,075H,073H,065H,064H,020H,066H,06FH,072H,020H,062H,061H,074H
+        DB 063H,068H,020H,072H,065H,06EH,061H,06DH,065H,073H,020H,06FH,06EH,020H,038H,02EH
+        DB 033H,020H,06EH,061H,06DH,065H,073H,02EH,000H,057H,068H,065H,06EH,020H,043H,04BH
+        DB 04CH,046H,04EH,020H,069H,073H,020H,06CH,06FH,061H,064H,065H,064H,02CH,020H,071H
+        DB 075H,06FH,074H,065H,064H,020H,04CH,06FH,06EH,067H,020H,046H,069H,06CH,065H,06EH
+        DB 061H,06DH,065H,073H,020H,028H,069H,06EH,063H,06CH,075H,064H,069H,06EH,067H,020H
+        DB 063H,061H,073H,065H,02DH,06FH,06EH,06CH,079H,020H,072H,065H,06EH,061H,06DH,065H
+        DB 073H,020H,073H,075H,063H,068H,020H,061H,073H,020H,052H,045H,04EH,020H,022H,06EH
+        DB 06FH,074H,065H,073H,02EH,074H,078H,074H,022H,020H,022H,04EH,06FH,074H,065H,073H
+        DB 02EH,074H,078H,074H,022H,029H,020H,061H,072H,065H,020H,073H,075H,070H,070H,06FH
+        DB 072H,074H,065H,064H,02EH,020H,057H,069H,074H,068H,06FH,075H,074H,020H,043H,04BH
+        DB 04CH,046H,04EH,02CH,020H,072H,065H,06EH,061H,06DH,069H,06EH,067H,020H,061H,06EH
+        DB 020H,038H,02EH,033H,020H,06EH,061H,06DH,065H,020H,063H,06CH,065H,061H,06EH,073H
+        DB 020H,075H,070H,020H,073H,074H,061H,06CH,065H,020H,056H,046H,041H,054H,020H,04CH
+        DB 046H,04EH,020H,065H,06EH,074H,072H,069H,065H,073H,020H,061H,075H,074H,06FH,06DH
+        DB 061H,074H,069H,063H,061H,06CH,06CH,079H,02EH,000H,043H,04BH,04CH,046H,04EH,000H
+        DB 043H,04FH,050H,059H,000H,044H,045H,04CH,000H,044H,049H,052H,000H,052H,045H,04EH
+        DB 041H,04DH,045H,000H,052H,045H,050H,04CH,041H,043H,045H,000H,052H,065H,070H,06CH
+        DB 061H,063H,065H,020H,066H,069H,06CH,065H,073H,000H,052H,065H,070H,06CH,061H,063H
+        DB 065H,073H,020H,06FH,072H,020H,061H,064H,064H,073H,020H,066H,069H,06CH,065H,073H
+        DB 020H,066H,072H,06FH,06DH,020H,06FH,06EH,065H,020H,064H,069H,072H,065H,063H,074H
+        DB 06FH,072H,079H,020H,074H,06FH,020H,061H,06EH,06FH,074H,068H,065H,072H,02EH,000H
+        DB 052H,045H,050H,04CH,041H,043H,045H,020H,073H,06FH,075H,072H,063H,065H,020H,05BH
+        DB 064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,020H,05BH,02FH
+        DB 041H,05DH,020H,05BH,02FH,050H,05DH,020H,05BH,02FH,052H,05DH,020H,05BH,02FH,053H
+        DB 05DH,000H,020H,020H,020H,020H,020H,020H,020H,020H,05BH,02FH,055H,05DH,020H,05BH
+        DB 02FH,057H,05DH,000H,043H,06FH,070H,069H,065H,073H,020H,06DH,061H,074H,063H,068H
+        DB 069H,06EH,067H,020H,066H,069H,06CH,065H,073H,020H,06FH,076H,065H,072H,020H,073H
+        DB 061H,06DH,065H,02DH,06EH,061H,06DH,065H,064H,020H,066H,069H,06CH,065H,073H,020H
+        DB 069H,06EH,020H,074H,068H,065H,020H,074H,061H,072H,067H,065H,074H,020H,064H,069H
+        DB 072H,065H,063H,074H,06FH,072H,079H,020H,028H,064H,065H,066H,061H,075H,06CH,074H
+        DB 03AH,020H,063H,075H,072H,072H,065H,06EH,074H,020H,064H,069H,072H,065H,063H,074H
+        DB 06FH,072H,079H,029H,02EH,020H,02FH,041H,020H,061H,064H,064H,073H,020H,06FH,06EH
+        DB 06CH,079H,020H,06DH,069H,073H,073H,069H,06EH,067H,020H,066H,069H,06CH,065H,073H
+        DB 020H,028H,063H,061H,06EH,06EH,06FH,074H,020H,063H,06FH,06DH,062H,069H,06EH,065H
+        DB 020H,077H,069H,074H,068H,020H,02FH,053H,020H,06FH,072H,020H,02FH,055H,029H,02EH
+        DB 000H,02FH,053H,020H,073H,063H,061H,06EH,073H,020H,074H,061H,072H,067H,065H,074H
+        DB 020H,073H,075H,062H,064H,069H,072H,065H,063H,074H,06FH,072H,069H,065H,073H,02CH
+        DB 020H,02FH,055H,020H,072H,065H,070H,06CH,061H,063H,065H,073H,020H,06FH,06EH,06CH
+        DB 079H,020H,06FH,06CH,064H,065H,072H,020H,074H,061H,072H,067H,065H,074H,020H,066H
+        DB 069H,06CH,065H,073H,02CH,020H,02FH,050H,020H,070H,072H,06FH,06DH,070H,074H,073H
+        DB 020H,070H,065H,072H,020H,066H,069H,06CH,065H,02CH,020H,02FH,052H,020H,061H,06CH
+        DB 06CH,06FH,077H,073H,020H,06FH,076H,065H,072H,077H,072H,069H,074H,069H,06EH,067H
+        DB 020H,072H,065H,061H,064H,02DH,06FH,06EH,06CH,079H,020H,066H,069H,06CH,065H,073H
+        DB 02CH,020H,061H,06EH,064H,020H,02FH,057H,020H,077H,061H,069H,074H,073H,020H,066H
+        DB 06FH,072H,020H,061H,020H,06BH,065H,079H,020H,062H,065H,066H,06FH,072H,065H,020H
+        DB 073H,074H,061H,072H,074H,069H,06EH,067H,02EH,000H,043H,04FH,050H,059H,000H,058H
+        DB 043H,04FH,050H,059H,000H,052H,045H,053H,054H,04FH,052H,045H,000H,052H,065H,073H
+        DB 074H,06FH,072H,065H,020H,062H,061H,063H,06BH,065H,064H,02DH,075H,070H,020H,066H
+        DB 069H,06CH,065H,073H,000H,052H,065H,073H,074H,06FH,072H,065H,073H,020H,066H,069H
+        DB 06CH,065H,073H,020H,074H,068H,061H,074H,020H,077H,065H,072H,065H,020H,073H,061H
+        DB 076H,065H,064H,020H,062H,079H,020H,042H,041H,043H,04BH,055H,050H,02EH,000H,052H
+        DB 045H,053H,054H,04FH,052H,045H,020H,064H,072H,069H,076H,065H,03AH,020H,05BH,064H
+        DB 072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,066H,069H,06CH,065H
+        DB 020H,05BH,02FH,053H,05DH,020H,05BH,02FH,050H,05DH,020H,05BH,02FH,04DH,05DH,020H
+        DB 05BH,02FH,04EH,05DH,000H,020H,020H,020H,020H,020H,020H,020H,020H,05BH,02FH,042H
+        DB 03AH,064H,061H,074H,065H,05DH,020H,05BH,02FH,041H,03AH,064H,061H,074H,065H,05DH
+        DB 020H,05BH,02FH,045H,03AH,074H,069H,06DH,065H,05DH,020H,05BH,02FH,04CH,03AH,074H
+        DB 069H,06DH,065H,05DH,000H,052H,065H,061H,064H,073H,020H,061H,020H,042H,041H,043H
+        DB 04BH,055H,050H,020H,073H,065H,074H,020H,066H,072H,06FH,06DH,020H,074H,068H,065H
+        DB 020H,073H,06FH,075H,072H,063H,065H,020H,064H,072H,069H,076H,065H,020H,061H,06EH
+        DB 064H,020H,072H,065H,073H,074H,06FH,072H,065H,073H,020H,06DH,061H,074H,063H,068H
+        DB 069H,06EH,067H,020H,066H,069H,06CH,065H,073H,02EH,020H,02FH,053H,020H,069H,06EH
+        DB 063H,06CH,075H,064H,065H,073H,020H,073H,075H,062H,064H,069H,072H,065H,063H,074H
+        DB 06FH,072H,069H,065H,073H,02CH,020H,02FH,050H,020H,070H,072H,06FH,06DH,070H,074H
+        DB 073H,020H,062H,065H,066H,06FH,072H,065H,020H,072H,065H,070H,06CH,061H,063H,069H
+        DB 06EH,067H,020H,068H,069H,064H,064H,065H,06EH,02FH,072H,065H,061H,064H,02DH,06FH
+        DB 06EH,06CH,079H,020H,066H,069H,06CH,065H,073H,02CH,020H,02FH,04DH,020H,06DH,06FH
+        DB 064H,069H,066H,069H,065H,064H,02CH,020H,02FH,04EH,020H,06DH,069H,073H,073H,069H
+        DB 06EH,067H,02EH,000H,02FH,042H,020H,061H,06EH,064H,020H,02FH,041H,020H,066H,069H
+        DB 06CH,074H,065H,072H,020H,066H,069H,06CH,065H,073H,020H,064H,061H,074H,065H,064H
+        DB 020H,06FH,06EH,02FH,062H,065H,066H,06FH,072H,065H,020H,06FH,072H,020H,06FH,06EH
+        DB 02FH,061H,066H,074H,065H,072H,020H,061H,020H,064H,061H,074H,065H,03BH,020H,02FH
+        DB 045H,020H,061H,06EH,064H,020H,02FH,04CH,020H,066H,069H,06CH,074H,065H,072H,020H
+        DB 066H,069H,06CH,065H,073H,020H,074H,069H,06DH,065H,064H,020H,061H,074H,02FH,065H
+        DB 061H,072H,06CH,069H,065H,072H,020H,06FH,072H,020H,061H,074H,02FH,06CH,061H,074H
+        DB 065H,072H,020H,074H,068H,061H,06EH,020H,061H,020H,074H,069H,06DH,065H,02EH,000H
+        DB 042H,041H,043H,04BH,055H,050H,000H,043H,04FH,050H,059H,000H,058H,043H,04FH,050H
+        DB 059H,000H,053H,045H,054H,000H,045H,06EH,076H,069H,072H,06FH,06EH,06DH,065H,06EH
+        DB 074H,020H,076H,061H,072H,069H,061H,062H,06CH,065H,073H,000H,044H,069H,073H,070H
+        DB 06CH,061H,079H,073H,02CH,020H,073H,065H,074H,073H,02CH,020H,06FH,072H,020H,072H
+        DB 065H,06DH,06FH,076H,065H,073H,020H,065H,06EH,076H,069H,072H,06FH,06EH,06DH,065H
+        DB 06EH,074H,020H,076H,061H,072H,069H,061H,062H,06CH,065H,073H,02EH,000H,053H,045H
+        DB 054H,020H,05BH,06EH,061H,06DH,065H,03DH,05BH,076H,061H,06CH,075H,065H,05DH,05DH
+        DB 000H,057H,069H,074H,068H,06FH,075H,074H,020H,061H,06EH,020H,061H,073H,073H,069H
+        DB 067H,06EH,06DH,065H,06EH,074H,02CH,020H,053H,045H,054H,020H,06CH,069H,073H,074H
+        DB 073H,020H,065H,06EH,076H,069H,072H,06FH,06EH,06DH,065H,06EH,074H,020H,076H,061H
+        DB 072H,069H,061H,062H,06CH,065H,073H,02EH,020H,04EH,041H,04DH,045H,03DH,076H,061H
+        DB 06CH,075H,065H,020H,063H,072H,065H,061H,074H,065H,073H,020H,06FH,072H,020H,072H
+        DB 065H,070H,06CH,061H,063H,065H,073H,020H,061H,020H,076H,061H,06CH,075H,065H,03BH
+        DB 020H,04EH,041H,04DH,045H,03DH,020H,072H,065H,06DH,06FH,076H,065H,073H,020H,069H
+        DB 074H,02EH,000H,056H,061H,072H,069H,061H,062H,06CH,065H,020H,06EH,061H,06DH,065H
+        DB 073H,020H,061H,072H,065H,020H,06DH,061H,074H,063H,068H,065H,064H,020H,077H,069H
+        DB 074H,068H,06FH,075H,074H,020H,072H,065H,067H,061H,072H,064H,020H,074H,06FH,020H
+        DB 063H,061H,073H,065H,020H,061H,06EH,064H,020H,061H,072H,065H,020H,073H,074H,06FH
+        DB 072H,065H,064H,020H,069H,06EH,020H,063H,061H,06EH,06FH,06EH,069H,063H,061H,06CH
+        DB 020H,075H,070H,070H,065H,072H,063H,061H,073H,065H,02EH,000H,050H,041H,054H,048H
+        DB 000H,050H,052H,04FH,04DH,050H,054H,000H,053H,045H,054H,056H,045H,052H,000H,050H
+        DB 065H,072H,02DH,070H,072H,06FH,067H,072H,061H,06DH,020H,044H,04FH,053H,020H,076H
+        DB 065H,072H,073H,069H,06FH,06EH,020H,074H,061H,062H,06CH,065H,000H,053H,065H,074H
+        DB 073H,020H,074H,068H,065H,020H,044H,04FH,053H,020H,076H,065H,072H,073H,069H,06FH
+        DB 06EH,020H,072H,065H,070H,06FH,072H,074H,065H,064H,020H,074H,06FH,020H,073H,070H
+        DB 065H,063H,069H,066H,069H,063H,020H,06FH,06CH,064H,065H,072H,020H,070H,072H,06FH
+        DB 067H,072H,061H,06DH,073H,02EH,000H,053H,045H,054H,056H,045H,052H,020H,05BH,064H
+        DB 072H,069H,076H,065H,03AH,070H,061H,074H,068H,05DH,020H,05BH,066H,069H,06CH,065H
+        DB 06EH,061H,06DH,065H,020H,06EH,02EH,06EH,06EH,05DH,000H,053H,045H,054H,056H,045H
+        DB 052H,020H,05BH,064H,072H,069H,076H,065H,03AH,070H,061H,074H,068H,05DH,020H,066H
+        DB 069H,06CH,065H,06EH,061H,06DH,065H,020H,02FH,044H,045H,04CH,045H,054H,045H,020H
+        DB 05BH,02FH,051H,055H,049H,045H,054H,05DH,000H,04FH,076H,065H,072H,072H,069H,064H
+        DB 065H,073H,020H,074H,068H,065H,020H,044H,04FH,053H,020H,076H,065H,072H,073H,069H
+        DB 06FH,06EH,020H,072H,065H,070H,06FH,072H,074H,065H,064H,020H,028H,049H,04EH,054H
+        DB 020H,032H,031H,068H,020H,041H,048H,03DH,033H,030H,068H,029H,020H,066H,06FH,072H
+        DB 020H,069H,06EH,064H,069H,076H,069H,064H,075H,061H,06CH,020H,076H,069H,06EH,074H
+        DB 061H,067H,065H,020H,075H,074H,069H,06CH,069H,074H,069H,065H,073H,020H,028H,065H
+        DB 02EH,067H,02EH,020H,053H,045H,054H,056H,045H,052H,020H,04FH,04CH,044H,041H,050H
+        DB 050H,02EH,045H,058H,045H,020H,034H,02EH,030H,030H,029H,02EH,020H,04CH,06FH,061H
+        DB 064H,020H,044H,045H,056H,049H,043H,045H,03DH,043H,03AH,05CH,044H,04FH,053H,05CH
+        DB 053H,045H,054H,056H,045H,052H,02EH,045H,058H,045H,020H,069H,06EH,020H,043H,04FH
+        DB 04EH,046H,049H,047H,02EH,053H,059H,053H,020H,073H,06FH,020H,065H,06EH,074H,072H
+        DB 069H,065H,073H,020H,061H,070H,070H,06CH,079H,02EH,000H,02FH,044H,045H,04CH,045H
+        DB 054H,045H,020H,072H,065H,06DH,06FH,076H,065H,073H,020H,061H,06EH,020H,065H,06EH
+        DB 074H,072H,079H,03BH,020H,02FH,051H,055H,049H,045H,054H,020H,068H,069H,064H,065H
+        DB 073H,020H,070H,072H,06FH,06DH,070H,074H,073H,02EH,020H,054H,06FH,020H,063H,068H
+        DB 061H,06EH,067H,065H,020H,074H,068H,065H,020H,067H,06CH,06FH,062H,061H,06CH,020H
+        DB 044H,04FH,053H,020H,076H,065H,072H,073H,069H,06FH,06EH,020H,028H,065H,02EH,067H
+        DB 02EH,020H,037H,02EH,031H,030H,020H,066H,06FH,072H,020H,046H,041H,054H,033H,032H
+        DB 02FH,04CH,046H,04EH,020H,074H,06FH,06FH,06CH,073H,029H,02CH,020H,075H,073H,065H
+        DB 020H,043H,04FH,04EH,046H,049H,047H,02EH,053H,059H,053H,020H,056H,045H,052H,053H
+        DB 049H,04FH,04EH,03DH,037H,02EH,031H,030H,020H,069H,06EH,073H,074H,065H,061H,064H
+        DB 02EH,000H,043H,04FH,04EH,046H,049H,047H,000H,04CH,04FH,041H,044H,046H,049H,058H
+        DB 000H,056H,045H,052H,000H,056H,045H,052H,053H,049H,04FH,04EH,000H,053H,048H,049H
+        DB 046H,054H,000H,053H,068H,069H,066H,074H,020H,062H,061H,074H,063H,068H,020H,070H
+        DB 061H,072H,061H,06DH,065H,074H,065H,072H,073H,000H,053H,068H,069H,066H,074H,073H
+        DB 020H,062H,061H,074H,063H,068H,020H,070H,061H,072H,061H,06DH,065H,074H,065H,072H
+        DB 073H,020H,025H,031H,020H,074H,068H,072H,06FH,075H,067H,068H,020H,025H,039H,02EH
+        DB 000H,053H,048H,049H,046H,054H,000H,053H,048H,049H,046H,054H,020H,064H,069H,073H
+        DB 063H,061H,072H,064H,073H,020H,074H,068H,065H,020H,063H,075H,072H,072H,065H,06EH
+        DB 074H,020H,025H,031H,020H,062H,061H,074H,063H,068H,020H,061H,072H,067H,075H,06DH
+        DB 065H,06EH,074H,020H,061H,06EH,064H,020H,06DH,06FH,076H,065H,073H,020H,074H,068H
+        DB 065H,020H,072H,065H,06DH,061H,069H,06EH,069H,06EH,067H,020H,070H,06FH,073H,069H
+        DB 074H,069H,06FH,06EH,061H,06CH,020H,061H,072H,067H,075H,06DH,065H,06EH,074H,073H
+        DB 020H,064H,06FH,077H,06EH,020H,06FH,06EH,065H,020H,06EH,075H,06DH,062H,065H,072H
+        DB 02EH,000H,043H,041H,04CH,04CH,000H,047H,04FH,054H,04FH,000H,053H,04FH,052H,054H
+        DB 000H,053H,06FH,072H,074H,020H,074H,065H,078H,074H,000H,053H,06FH,072H,074H,073H
+        DB 020H,074H,065H,078H,074H,020H,061H,06EH,064H,020H,077H,072H,069H,074H,065H,073H
+        DB 020H,074H,068H,065H,020H,072H,065H,073H,075H,06CH,074H,02EH,000H,053H,04FH,052H
+        DB 054H,020H,05BH,02FH,052H,05DH,020H,05BH,02FH,02BH,06EH,05DH,000H,053H,04FH,052H
+        DB 054H,020H,05BH,02FH,052H,05DH,020H,05BH,02FH,02BH,06EH,05DH,020H,03CH,020H,069H
+        DB 06EH,070H,075H,074H,020H,03EH,020H,06FH,075H,074H,070H,075H,074H,000H,053H,04FH
+        DB 052H,054H,020H,072H,065H,061H,064H,073H,020H,074H,068H,065H,020H,073H,074H,061H
+        DB 06EH,064H,061H,072H,064H,020H,069H,06EH,070H,075H,074H,02CH,020H,06FH,072H,064H
+        DB 065H,072H,073H,020H,074H,068H,065H,020H,06CH,069H,06EH,065H,073H,020H,069H,074H
+        DB 020H,066H,069H,06EH,064H,073H,02CH,020H,061H,06EH,064H,020H,077H,072H,069H,074H
+        DB 065H,073H,020H,074H,068H,065H,06DH,020H,074H,06FH,020H,074H,068H,065H,020H,073H
+        DB 074H,061H,06EH,064H,061H,072H,064H,020H,06FH,075H,074H,070H,075H,074H,02EH,020H
+        DB 049H,074H,020H,061H,063H,063H,065H,070H,074H,073H,020H,06EH,06FH,020H,066H,069H
+        DB 06CH,065H,020H,06FH,070H,065H,072H,061H,06EH,064H,073H,02CH,020H,073H,06FH,020H
+        DB 069H,074H,073H,020H,069H,06EH,070H,075H,074H,020H,061H,06EH,064H,020H,06FH,075H
+        DB 074H,070H,075H,074H,020H,068H,061H,076H,065H,020H,074H,06FH,020H,062H,065H,020H
+        DB 072H,065H,064H,069H,072H,065H,063H,074H,065H,064H,020H,06FH,072H,020H,070H,069H
+        DB 070H,065H,064H,02EH,000H,02FH,052H,020H,072H,065H,076H,065H,072H,073H,065H,073H
+        DB 020H,074H,068H,065H,020H,06FH,072H,064H,065H,072H,02EH,020H,02FH,02BH,06EH,020H
+        DB 073H,074H,061H,072H,074H,073H,020H,065H,061H,063H,068H,020H,063H,06FH,06DH,070H
+        DB 061H,072H,069H,073H,06FH,06EH,020H,061H,074H,020H,063H,06FH,06CH,075H,06DH,06EH
+        DB 020H,06EH,020H,069H,06EH,073H,074H,065H,061H,064H,020H,06FH,066H,020H,074H,068H
+        DB 065H,020H,066H,069H,072H,073H,074H,020H,063H,06FH,06CH,075H,06DH,06EH,02EH,000H
+        DB 046H,049H,04EH,044H,000H,04DH,04FH,052H,045H,000H,053H,055H,042H,053H,054H,000H
+        DB 053H,075H,062H,073H,074H,069H,074H,075H,074H,065H,020H,061H,020H,064H,072H,069H
+        DB 076H,065H,020H,066H,06FH,072H,020H,061H,020H,070H,061H,074H,068H,000H,053H,075H
+        DB 062H,073H,074H,069H,074H,075H,074H,065H,073H,020H,061H,020H,064H,072H,069H,076H
+        DB 065H,020H,06CH,065H,074H,074H,065H,072H,020H,066H,06FH,072H,020H,061H,020H,070H
+        DB 061H,074H,068H,02EH,000H,053H,055H,042H,053H,054H,020H,05BH,064H,072H,069H,076H
+        DB 065H,031H,03AH,020H,05BH,064H,072H,069H,076H,065H,032H,03AH,05DH,070H,061H,074H
+        DB 068H,05DH,020H,05BH,02FH,044H,05DH,000H,057H,069H,074H,068H,020H,06EH,06FH,020H
+        DB 06FH,070H,065H,072H,061H,06EH,064H,073H,020H,053H,055H,042H,053H,054H,020H,06CH
+        DB 069H,073H,074H,073H,020H,074H,068H,065H,020H,073H,075H,062H,073H,074H,069H,074H
+        DB 075H,074H,069H,06FH,06EH,073H,020H,069H,06EH,020H,065H,066H,066H,065H,063H,074H
+        DB 02EH,020H,047H,069H,076H,065H,06EH,020H,061H,020H,066H,072H,065H,065H,020H,064H
+        DB 072H,069H,076H,065H,020H,06CH,065H,074H,074H,065H,072H,020H,061H,06EH,064H,020H
+        DB 061H,020H,070H,061H,074H,068H,02CH,020H,074H,068H,061H,074H,020H,06CH,065H,074H
+        DB 074H,065H,072H,020H,074H,068H,065H,06EH,020H,073H,074H,061H,06EH,064H,073H,020H
+        DB 066H,06FH,072H,020H,074H,068H,065H,020H,070H,061H,074H,068H,020H,069H,06EH,020H
+        DB 065H,076H,065H,072H,079H,020H,063H,06FH,06DH,06DH,061H,06EH,064H,020H,074H,068H
+        DB 061H,074H,020H,066H,06FH,06CH,06CH,06FH,077H,073H,02EH,000H,02FH,044H,020H,063H
+        DB 061H,06EH,063H,065H,06CH,073H,020H,074H,068H,065H,020H,073H,075H,062H,073H,074H
+        DB 069H,074H,075H,074H,069H,06FH,06EH,020H,066H,06FH,072H,020H,074H,068H,065H,020H
+        DB 06EH,061H,06DH,065H,064H,020H,064H,072H,069H,076H,065H,02EH,020H,041H,020H,064H
+        DB 072H,069H,076H,065H,020H,063H,061H,06EH,06EH,06FH,074H,020H,062H,065H,020H,073H
+        DB 075H,062H,073H,074H,069H,074H,075H,074H,065H,064H,020H,066H,06FH,072H,020H,061H
+        DB 020H,070H,061H,074H,068H,020H,074H,068H,061H,074H,020H,06CH,069H,065H,073H,020H
+        DB 06FH,06EH,020H,069H,074H,073H,065H,06CH,066H,02EH,000H,04AH,04FH,049H,04EH,000H
+        DB 050H,041H,054H,048H,000H,054H,052H,055H,045H,04EH,041H,04DH,045H,000H,053H,059H
+        DB 053H,000H,04DH,061H,06BH,065H,020H,061H,020H,064H,069H,073H,06BH,020H,062H,06FH
+        DB 06FH,074H,061H,062H,06CH,065H,020H,028H,046H,041H,054H,031H,032H,02FH,031H,036H
+        DB 02FH,033H,032H,029H,000H,057H,072H,069H,074H,065H,073H,020H,074H,068H,065H,020H
+        DB 062H,06FH,06FH,074H,020H,073H,065H,063H,074H,06FH,072H,020H,061H,06EH,064H,020H
+        DB 063H,06FH,070H,069H,065H,073H,020H,043H,04BH,02DH,044H,04FH,053H,020H,073H,079H
+        DB 073H,074H,065H,06DH,020H,066H,069H,06CH,065H,073H,02EH,000H,053H,059H,053H,020H
+        DB 05BH,073H,06FH,075H,072H,063H,065H,02DH,064H,072H,069H,076H,065H,03AH,05DH,020H
+        DB 074H,061H,072H,067H,065H,074H,02DH,064H,072H,069H,076H,065H,03AH,000H,053H,059H
+        DB 053H,020H,06DH,061H,06BH,065H,073H,020H,061H,020H,066H,06FH,072H,06DH,061H,074H
+        DB 074H,065H,064H,020H,066H,06CH,06FH,070H,070H,079H,020H,06FH,072H,020H,068H,061H
+        DB 072H,064H,02DH,064H,069H,073H,06BH,020H,070H,061H,072H,074H,069H,074H,069H,06FH
+        DB 06EH,020H,062H,06FH,06FH,074H,061H,062H,06CH,065H,020H,062H,079H,020H,077H,072H
+        DB 069H,074H,069H,06EH,067H,020H,074H,068H,065H,020H,070H,072H,06FH,070H,065H,072H
+        DB 020H,062H,06FH,06FH,074H,020H,073H,065H,063H,074H,06FH,072H,020H,061H,06EH,064H
+        DB 020H,063H,06FH,070H,079H,069H,06EH,067H,020H,049H,04FH,02EH,053H,059H,053H,02CH
+        DB 020H,04DH,053H,044H,04FH,053H,02EH,053H,059H,053H,02CH,020H,061H,06EH,064H,020H
+        DB 043H,04FH,04DH,04DH,041H,04EH,044H,02EH,043H,04FH,04DH,020H,06FH,06EH,074H,06FH
+        DB 020H,074H,061H,072H,067H,065H,074H,02DH,064H,072H,069H,076H,065H,03AH,02EH,000H
+        DB 053H,075H,070H,070H,06FH,072H,074H,073H,020H,046H,041H,054H,031H,032H,02CH,020H
+        DB 046H,041H,054H,031H,036H,02CH,020H,061H,06EH,064H,020H,06EH,061H,074H,069H,076H
+        DB 065H,020H,046H,041H,054H,033H,032H,020H,076H,06FH,06CH,075H,06DH,065H,073H,020H
+        DB 028H,069H,06EH,063H,06CH,075H,064H,069H,06EH,067H,020H,04CH,042H,041H,020H,070H
+        DB 061H,072H,074H,069H,074H,069H,06FH,06EH,073H,020H,061H,062H,06FH,076H,065H,020H
+        DB 038H,02EH,034H,020H,047H,042H,029H,02EH,020H,04FH,06EH,020H,046H,041H,054H,033H
+        DB 032H,02CH,020H,053H,059H,053H,020H,069H,06EH,073H,074H,061H,06CH,06CH,073H,020H
+        DB 074H,068H,065H,020H,032H,02DH,073H,074H,061H,067H,065H,020H,04DH,053H,042H,04FH
+        DB 04FH,054H,033H,032H,020H,062H,06FH,06FH,074H,020H,06CH,06FH,061H,064H,065H,072H
+        DB 020H,061H,06EH,064H,020H,070H,072H,065H,073H,065H,072H,076H,065H,073H,020H,074H
+        DB 068H,065H,020H,070H,061H,072H,074H,069H,074H,069H,06FH,06EH,020H,042H,050H,042H
+        DB 020H,061H,06EH,064H,020H,046H,053H,049H,06EH,066H,06FH,020H,073H,065H,063H,074H
+        DB 06FH,072H,02EH,000H,054H,061H,072H,067H,065H,074H,02DH,064H,072H,069H,076H,065H
+        DB 03AH,020H,063H,061H,06EH,06EH,06FH,074H,020H,062H,065H,020H,061H,020H,06EH,065H
+        DB 074H,077H,06FH,072H,06BH,02CH,020H,053H,055H,042H,053H,054H,02CH,020H,06FH,072H
+        DB 020H,041H,053H,053H,049H,047H,04EH,020H,064H,072H,069H,076H,065H,02EH,000H,046H
+        DB 044H,049H,053H,04BH,000H,046H,04FH,052H,04DH,041H,054H,000H,056H,045H,052H,000H
+        DB 054H,049H,04DH,045H,000H,053H,079H,073H,074H,065H,06DH,020H,074H,069H,06DH,065H
+        DB 000H,044H,069H,073H,070H,06CH,061H,079H,073H,020H,06FH,072H,020H,073H,065H,074H
+        DB 073H,020H,074H,068H,065H,020H,073H,079H,073H,074H,065H,06DH,020H,074H,069H,06DH
+        DB 065H,02EH,000H,054H,049H,04DH,045H,020H,05BH,068H,068H,03AH,06DH,06DH,05BH,03AH
+        DB 073H,073H,05DH,05DH,000H,057H,069H,074H,068H,020H,06EH,06FH,020H,06FH,070H,065H
+        DB 072H,061H,06EH,064H,02CH,020H,054H,049H,04DH,045H,020H,064H,069H,073H,070H,06CH
+        DB 061H,079H,073H,020H,074H,068H,065H,020H,063H,075H,072H,072H,065H,06EH,074H,020H
+        DB 074H,069H,06DH,065H,020H,061H,06EH,064H,020H,070H,072H,06FH,06DH,070H,074H,073H
+        DB 020H,066H,06FH,072H,020H,061H,020H,072H,065H,070H,06CH,061H,063H,065H,06DH,065H
+        DB 06EH,074H,02EH,020H,045H,06EH,074H,065H,072H,020H,061H,063H,063H,065H,070H,074H
+        DB 073H,020H,074H,068H,065H,020H,063H,075H,072H,072H,065H,06EH,074H,020H,076H,061H
+        DB 06CH,075H,065H,02EH,000H,048H,06FH,075H,072H,073H,020H,075H,073H,065H,020H,030H
+        DB 020H,074H,068H,072H,06FH,075H,067H,068H,020H,032H,033H,03BH,020H,06DH,069H,06EH
+        DB 075H,074H,065H,073H,020H,061H,06EH,064H,020H,073H,065H,063H,06FH,06EH,064H,073H
+        DB 020H,075H,073H,065H,020H,030H,020H,074H,068H,072H,06FH,075H,067H,068H,020H,035H
+        DB 039H,02EH,020H,041H,020H,066H,072H,061H,063H,074H,069H,06FH,06EH,061H,06CH,020H
+        DB 073H,075H,066H,066H,069H,078H,020H,069H,073H,020H,061H,063H,063H,065H,070H,074H
+        DB 065H,064H,020H,061H,06EH,064H,020H,069H,067H,06EH,06FH,072H,065H,064H,02EH,000H
+        DB 044H,041H,054H,045H,000H,056H,045H,052H,000H,054H,052H,045H,045H,000H,044H,069H
+        DB 072H,065H,063H,074H,06FH,072H,079H,020H,074H,072H,065H,065H,000H,044H,069H,073H
+        DB 070H,06CH,061H,079H,073H,020H,074H,068H,065H,020H,064H,069H,072H,065H,063H,074H
+        DB 06FH,072H,079H,020H,073H,074H,072H,075H,063H,074H,075H,072H,065H,020H,06FH,066H
+        DB 020H,061H,020H,064H,072H,069H,076H,065H,02EH,000H,054H,052H,045H,045H,020H,05BH
+        DB 064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,020H,05BH,02FH
+        DB 046H,05DH,020H,05BH,02FH,041H,05DH,000H,054H,052H,045H,045H,020H,077H,061H,06CH
+        DB 06BH,073H,020H,074H,068H,065H,020H,064H,069H,072H,065H,063H,074H,06FH,072H,069H
+        DB 065H,073H,020H,062H,065H,06CH,06FH,077H,020H,074H,068H,065H,020H,06EH,061H,06DH
+        DB 065H,064H,020H,070H,061H,074H,068H,02CH,020H,06FH,072H,020H,062H,065H,06CH,06FH
+        DB 077H,020H,074H,068H,065H,020H,063H,075H,072H,072H,065H,06EH,074H,020H,064H,069H
+        DB 072H,065H,063H,074H,06FH,072H,079H,020H,077H,068H,065H,06EH,020H,06EH,06FH,020H
+        DB 070H,061H,074H,068H,020H,069H,073H,020H,067H,069H,076H,065H,06EH,02CH,020H,061H
+        DB 06EH,064H,020H,064H,072H,061H,077H,073H,020H,065H,061H,063H,068H,020H,06CH,065H
+        DB 076H,065H,06CH,020H,077H,069H,074H,068H,020H,074H,068H,065H,020H,06CH,069H,06EH
+        DB 065H,02DH,064H,072H,061H,077H,069H,06EH,067H,020H,063H,068H,061H,072H,061H,063H
+        DB 074H,065H,072H,073H,020H,06FH,066H,020H,074H,068H,065H,020H,061H,063H,074H,069H
+        DB 076H,065H,020H,063H,06FH,064H,065H,020H,070H,061H,067H,065H,02EH,000H,02FH,046H
+        DB 020H,061H,06CH,073H,06FH,020H,06CH,069H,073H,074H,073H,020H,074H,068H,065H,020H
+        DB 066H,069H,06CH,065H,073H,020H,069H,06EH,020H,065H,076H,065H,072H,079H,020H,064H
+        DB 069H,072H,065H,063H,074H,06FH,072H,079H,020H,069H,074H,020H,072H,065H,061H,063H
+        DB 068H,065H,073H,02EH,020H,02FH,041H,020H,064H,072H,061H,077H,073H,020H,074H,068H
+        DB 065H,020H,074H,072H,065H,065H,020H,077H,069H,074H,068H,020H,070H,06CH,061H,069H
+        DB 06EH,020H,074H,065H,078H,074H,020H,063H,068H,061H,072H,061H,063H,074H,065H,072H
+        DB 073H,020H,069H,06EH,073H,074H,065H,061H,064H,02CH,020H,066H,06FH,072H,020H,070H
+        DB 072H,069H,06EH,074H,065H,072H,073H,020H,061H,06EH,064H,020H,063H,06FH,064H,065H
+        DB 020H,070H,061H,067H,065H,073H,020H,074H,068H,061H,074H,020H,063H,061H,06EH,06EH
+        DB 06FH,074H,020H,073H,068H,06FH,077H,020H,074H,068H,065H,020H,06CH,069H,06EH,065H
+        DB 02DH,064H,072H,061H,077H,069H,06EH,067H,020H,073H,065H,074H,02EH,000H,043H,044H
+        DB 000H,044H,049H,052H,000H,04AH,04FH,049H,04EH,000H,054H,052H,055H,045H,04EH,041H
+        DB 04DH,045H,000H,052H,065H,073H,06FH,06CH,076H,065H,020H,061H,020H,044H,04FH,053H
+        DB 020H,070H,061H,074H,068H,000H,044H,069H,073H,070H,06CH,061H,079H,073H,020H,074H
+        DB 068H,065H,020H,066H,075H,06CH,06CH,079H,020H,072H,065H,073H,06FH,06CH,076H,065H
+        DB 064H,020H,070H,061H,074H,068H,02EH,000H,054H,052H,055H,045H,04EH,041H,04DH,045H
+        DB 020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH,070H,061H,074H,068H,05DH,000H
+        DB 054H,052H,055H,045H,04EH,041H,04DH,045H,020H,072H,065H,073H,06FH,06CH,076H,065H
+        DB 073H,020H,074H,068H,065H,020H,073H,075H,070H,070H,06CH,069H,065H,064H,020H,044H
+        DB 04FH,053H,020H,070H,061H,074H,068H,020H,061H,067H,061H,069H,06EH,073H,074H,020H
+        DB 074H,068H,065H,020H,063H,075H,072H,072H,065H,06EH,074H,020H,064H,072H,069H,076H
+        DB 065H,020H,061H,06EH,064H,020H,064H,069H,072H,065H,063H,074H,06FH,072H,079H,020H
+        DB 061H,06EH,064H,020H,070H,072H,069H,06EH,074H,073H,020H,069H,074H,073H,020H,063H
+        DB 061H,06EH,06FH,06EH,069H,063H,061H,06CH,020H,064H,072H,069H,076H,065H,02DH,071H
+        DB 075H,061H,06CH,069H,066H,069H,065H,064H,020H,066H,06FH,072H,06DH,02EH,000H,043H
+        DB 044H,000H,050H,041H,054H,048H,000H,054H,059H,050H,045H,000H,044H,069H,073H,070H
+        DB 06CH,061H,079H,020H,061H,020H,074H,065H,078H,074H,020H,066H,069H,06CH,065H,000H
+        DB 050H,072H,069H,06EH,074H,073H,020H,074H,068H,065H,020H,063H,06FH,06EH,074H,065H
+        DB 06EH,074H,073H,020H,06FH,066H,020H,061H,020H,074H,065H,078H,074H,020H,066H,069H
+        DB 06CH,065H,020H,074H,06FH,020H,074H,068H,065H,020H,073H,063H,072H,065H,065H,06EH
+        DB 02EH,000H,054H,059H,050H,045H,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,05BH
+        DB 070H,061H,074H,068H,05DH,066H,069H,06CH,065H,000H,054H,059H,050H,045H,020H,070H
+        DB 072H,069H,06EH,074H,073H,020H,061H,020H,074H,065H,078H,074H,020H,066H,069H,06CH
+        DB 065H,020H,074H,06FH,020H,074H,068H,065H,020H,073H,063H,072H,065H,065H,06EH,020H
+        DB 077H,069H,074H,068H,06FH,075H,074H,020H,06DH,06FH,064H,069H,066H,079H,069H,06EH
+        DB 067H,020H,069H,074H,02EH,020H,050H,069H,070H,065H,020H,069H,06EH,074H,06FH,020H
+        DB 04DH,04FH,052H,045H,020H,028H,054H,059H,050H,045H,020H,052H,045H,041H,044H,04DH
+        DB 045H,02EH,054H,058H,054H,020H,07CH,020H,04DH,04FH,052H,045H,029H,020H,074H,06FH
+        DB 020H,072H,065H,061H,064H,020H,06CH,06FH,06EH,067H,020H,066H,069H,06CH,065H,073H
+        DB 020H,06FH,06EH,065H,020H,070H,061H,067H,065H,020H,061H,074H,020H,061H,020H,074H
+        DB 069H,06DH,065H,02EH,000H,057H,068H,065H,06EH,020H,043H,04BH,04CH,046H,04EH,020H
+        DB 069H,073H,020H,06CH,06FH,061H,064H,065H,064H,02CH,020H,071H,075H,06FH,074H,065H
+        DB 064H,020H,04CH,06FH,06EH,067H,020H,046H,069H,06CH,065H,06EH,061H,06DH,065H,073H
+        DB 020H,077H,069H,074H,068H,020H,073H,070H,061H,063H,065H,073H,020H,077H,06FH,072H
+        DB 06BH,020H,064H,069H,072H,065H,063H,074H,06CH,079H,03AH,020H,054H,059H,050H,045H
+        DB 020H,022H,052H,065H,06CH,065H,061H,073H,065H,020H,04EH,06FH,074H,065H,073H,02EH
+        DB 074H,078H,074H,022H,02EH,000H,043H,04BH,04CH,046H,04EH,000H,044H,049H,052H,000H
+        DB 045H,043H,048H,04FH,000H,04DH,04FH,052H,045H,000H,056H,045H,052H,000H,043H,04BH
+        DB 02DH,044H,04FH,053H,020H,035H,020H,076H,065H,072H,073H,069H,06FH,06EH,000H,044H
+        DB 069H,073H,070H,06CH,061H,079H,073H,020H,074H,068H,065H,020H,061H,063H,074H,069H
+        DB 076H,065H,020H,043H,04BH,02DH,044H,04FH,053H,020H,035H,020H,06FH,070H,065H,072H
+        DB 061H,074H,069H,06EH,067H,02DH,073H,079H,073H,074H,065H,06DH,020H,076H,065H,072H
+        DB 073H,069H,06FH,06EH,02EH,000H,056H,045H,052H,000H,056H,045H,052H,020H,070H,072H
+        DB 069H,06EH,074H,073H,020H,074H,068H,065H,020H,061H,063H,074H,069H,076H,065H,020H
+        DB 043H,04BH,02DH,044H,04FH,053H,020H,076H,065H,072H,073H,069H,06FH,06EH,020H,062H
+        DB 061H,06EH,06EH,065H,072H,020H,028H,043H,04BH,02DH,044H,04FH,053H,020H,056H,065H
+        DB 072H,073H,069H,06FH,06EH,020H,035H,02EH,030H,030H,020H,062H,079H,020H,064H,065H
+        DB 066H,061H,075H,06CH,074H,02CH,020H,06FH,072H,020H,074H,068H,065H,020H,076H,065H
+        DB 072H,073H,069H,06FH,06EH,020H,063H,06FH,06EH,066H,069H,067H,075H,072H,065H,064H
+        DB 020H,077H,069H,074H,068H,020H,056H,045H,052H,053H,049H,04FH,04EH,03DH,078H,02EH
+        DB 079H,079H,020H,069H,06EH,020H,043H,04FH,04EH,046H,049H,047H,02EH,053H,059H,053H
+        DB 020H,073H,075H,063H,068H,020H,061H,073H,020H,037H,02EH,031H,030H,029H,02EH,000H
+        DB 049H,06EH,064H,069H,076H,069H,064H,075H,061H,06CH,020H,065H,078H,065H,063H,075H
+        DB 074H,061H,062H,06CH,065H,073H,020H,063H,061H,06EH,020H,073H,074H,069H,06CH,06CH
+        DB 020H,072H,065H,063H,065H,069H,076H,065H,020H,063H,075H,073H,074H,06FH,06DH,020H
+        DB 076H,065H,072H,073H,069H,06FH,06EH,020H,06EH,075H,06DH,062H,065H,072H,073H,020H
+        DB 076H,069H,061H,020H,053H,045H,054H,056H,045H,052H,02EH,000H,043H,04FH,04EH,046H
+        DB 049H,047H,000H,048H,045H,04CH,050H,000H,053H,045H,054H,056H,045H,052H,000H,056H
+        DB 045H,052H,053H,049H,04FH,04EH,000H,056H,04FH,04CH,000H,056H,045H,052H,049H,046H
+        DB 059H,000H,057H,072H,069H,074H,065H,020H,076H,065H,072H,069H,066H,069H,063H,061H
+        DB 074H,069H,06FH,06EH,000H,043H,06FH,06EH,074H,072H,06FH,06CH,073H,020H,077H,072H
+        DB 069H,074H,065H,020H,076H,065H,072H,069H,066H,069H,063H,061H,074H,069H,06FH,06EH
+        DB 02EH,000H,056H,045H,052H,049H,046H,059H,020H,05BH,04FH,04EH,07CH,04FH,046H,046H
+        DB 05DH,000H,057H,069H,074H,068H,020H,06EH,06FH,020H,06FH,070H,065H,072H,061H,06EH
+        DB 064H,02CH,020H,056H,045H,052H,049H,046H,059H,020H,072H,065H,070H,06FH,072H,074H
+        DB 073H,020H,074H,068H,065H,020H,063H,075H,072H,072H,065H,06EH,074H,020H,073H,074H
+        DB 061H,074H,065H,02EH,020H,04FH,04EH,020H,061H,06EH,064H,020H,04FH,046H,046H,020H
+        DB 063H,068H,061H,06EH,067H,065H,020H,074H,068H,065H,020H,073H,068H,065H,06CH,06CH
+        DB 027H,073H,020H,077H,072H,069H,074H,065H,02DH,076H,065H,072H,069H,066H,069H,063H
+        DB 061H,074H,069H,06FH,06EH,020H,073H,065H,074H,074H,069H,06EH,067H,02EH,000H,042H
+        DB 052H,045H,041H,04BH,000H,043H,04FH,050H,059H,000H,056H,045H,052H,053H,049H,04FH
+        DB 04EH,000H,043H,04FH,04EH,046H,049H,047H,02EH,053H,059H,053H,020H,067H,06CH,06FH
+        DB 062H,061H,06CH,020H,044H,04FH,053H,020H,076H,065H,072H,073H,069H,06FH,06EH,020H
+        DB 064H,069H,072H,065H,063H,074H,069H,076H,065H,000H,053H,065H,074H,073H,020H,074H
+        DB 068H,065H,020H,067H,06CH,06FH,062H,061H,06CH,020H,044H,04FH,053H,020H,076H,065H
+        DB 072H,073H,069H,06FH,06EH,020H,072H,065H,070H,06FH,072H,074H,065H,064H,020H,028H
+        DB 064H,065H,066H,061H,075H,06CH,074H,020H,035H,02EH,030H,030H,029H,02EH,000H,056H
+        DB 045H,052H,053H,049H,04FH,04EH,03DH,06DH,061H,06AH,06FH,072H,02EH,06DH,069H,06EH
+        DB 06FH,072H,020H,020H,020H,028H,069H,06EH,020H,043H,04FH,04EH,046H,049H,047H,02EH
+        DB 053H,059H,053H,02CH,020H,065H,02EH,067H,02EH,020H,037H,02EH,031H,030H,029H,000H
+        DB 043H,04BH,02DH,044H,04FH,053H,020H,064H,065H,066H,061H,075H,06CH,074H,073H,020H
+        DB 074H,06FH,020H,035H,02EH,030H,030H,020H,066H,06FH,072H,020H,057H,069H,06EH,064H
+        DB 06FH,077H,073H,020H,033H,02EH,031H,020H,061H,06EH,064H,020H,044H,04FH,053H,020H
+        DB 035H,020H,063H,06FH,06DH,070H,061H,074H,069H,062H,069H,06CH,069H,074H,079H,02EH
+        DB 020H,041H,064H,064H,069H,06EH,067H,020H,056H,045H,052H,053H,049H,04FH,04EH,03DH
+        DB 037H,02EH,031H,030H,020H,069H,06EH,020H,043H,04FH,04EH,046H,049H,047H,02EH,053H
+        DB 059H,053H,020H,072H,065H,070H,06FH,072H,074H,073H,020H,04DH,053H,02DH,044H,04FH
+        DB 053H,020H,037H,02EH,031H,030H,020H,028H,062H,06FH,074H,068H,020H,049H,04EH,054H
+        DB 020H,032H,031H,068H,020H,041H,048H,03DH,033H,030H,068H,020H,061H,06EH,064H,020H
+        DB 041H,058H,03DH,033H,033H,030H,036H,068H,029H,020H,066H,06FH,072H,020H,046H,041H
+        DB 054H,033H,032H,02FH,04CH,046H,04EH,020H,074H,06FH,06FH,06CH,073H,02EH,000H,041H
+        DB 06CH,06CH,020H,062H,075H,069H,06CH,074H,02DH,069H,06EH,020H,043H,04BH,02DH,044H
+        DB 04FH,053H,020H,035H,020H,075H,074H,069H,06CH,069H,074H,069H,065H,073H,020H,061H
+        DB 063H,063H,065H,070H,074H,020H,035H,02EH,030H,030H,02DH,037H,02EH,031H,030H,02EH
+        DB 020H,04BH,065H,065H,070H,020H,064H,065H,066H,061H,075H,06CH,074H,020H,035H,02EH
+        DB 030H,030H,020H,066H,06FH,072H,020H,057H,069H,06EH,064H,06FH,077H,073H,020H,033H
+        DB 02EH,031H,020H,02FH,020H,057H,066H,057H,020H,033H,02EH,031H,031H,02EH,020H,046H
+        DB 06FH,072H,020H,073H,069H,06EH,067H,06CH,065H,020H,06FH,06CH,064H,065H,072H,020H
+        DB 070H,072H,06FH,067H,072H,061H,06DH,073H,020H,06EH,065H,065H,064H,069H,06EH,067H
+        DB 020H,033H,02EH,033H,030H,020H,06FH,072H,020H,034H,02EH,030H,030H,02CH,020H,075H
+        DB 073H,065H,020H,053H,045H,054H,056H,045H,052H,020H,069H,06EH,073H,074H,065H,061H
+        DB 064H,02EH,000H,043H,04BH,04CH,046H,04EH,000H,043H,04FH,04EH,046H,049H,047H,000H
+        DB 053H,045H,054H,056H,045H,052H,000H,056H,045H,052H,000H,056H,04FH,04CH,000H,044H
+        DB 069H,073H,06BH,020H,076H,06FH,06CH,075H,06DH,065H,020H,069H,064H,065H,06EH,074H
+        DB 069H,074H,079H,000H,044H,069H,073H,070H,06CH,061H,079H,073H,020H,061H,020H,064H
+        DB 069H,073H,06BH,020H,076H,06FH,06CH,075H,06DH,065H,020H,06CH,061H,062H,065H,06CH
+        DB 02EH,000H,056H,04FH,04CH,020H,05BH,064H,072H,069H,076H,065H,03AH,05DH,000H,056H
+        DB 04FH,04CH,020H,070H,072H,069H,06EH,074H,073H,020H,074H,068H,065H,020H,076H,06FH
+        DB 06CH,075H,06DH,065H,020H,06CH,061H,062H,065H,06CH,020H,061H,06EH,064H,020H,073H
+        DB 065H,072H,069H,061H,06CH,020H,06EH,075H,06DH,062H,065H,072H,020H,066H,06FH,072H
+        DB 020H,074H,068H,065H,020H,073H,065H,06CH,065H,063H,074H,065H,064H,020H,064H,072H
+        DB 069H,076H,065H,02CH,020H,06FH,072H,020H,066H,06FH,072H,020H,074H,068H,065H,020H
+        DB 063H,075H,072H,072H,065H,06EH,074H,020H,064H,072H,069H,076H,065H,020H,077H,068H
+        DB 065H,06EH,020H,06EH,06FH,06EH,065H,020H,069H,073H,020H,073H,075H,070H,070H,06CH
+        DB 069H,065H,064H,02EH,000H,044H,049H,052H,000H,056H,045H,052H,000H,058H,043H,04FH
+        DB 050H,059H,000H,043H,06FH,070H,079H,020H,064H,069H,072H,065H,063H,074H,06FH,072H
+        DB 079H,020H,074H,072H,065H,065H,073H,000H,043H,06FH,070H,069H,065H,073H,020H,066H
+        DB 069H,06CH,065H,073H,020H,061H,06EH,064H,020H,064H,069H,072H,065H,063H,074H,06FH
+        DB 072H,079H,020H,074H,072H,065H,065H,073H,02EH,000H,058H,043H,04FH,050H,059H,020H
+        DB 073H,06FH,075H,072H,063H,065H,020H,05BH,064H,065H,073H,074H,05DH,020H,05BH,02FH
+        DB 041H,07CH,02FH,04DH,05DH,020H,05BH,02FH,044H,03AH,064H,061H,074H,065H,05DH,020H
+        DB 05BH,02FH,045H,05DH,020H,05BH,02FH,050H,05DH,000H,020H,020H,020H,020H,020H,020H
+        DB 05BH,02FH,053H,05DH,020H,05BH,02FH,056H,05DH,020H,05BH,02FH,057H,05DH,000H,043H
+        DB 06FH,070H,069H,065H,073H,020H,06DH,061H,074H,063H,068H,069H,06EH,067H,020H,066H
+        DB 069H,06CH,065H,073H,020H,069H,06EH,074H,06FH,020H,064H,065H,073H,074H,020H,028H
+        DB 064H,065H,066H,061H,075H,06CH,074H,03AH,020H,063H,075H,072H,072H,065H,06EH,074H
+        DB 020H,064H,069H,072H,065H,063H,074H,06FH,072H,079H,029H,02CH,020H,062H,075H,066H
+        DB 066H,065H,072H,069H,06EH,067H,020H,06DH,075H,06CH,074H,069H,070H,06CH,065H,020H
+        DB 066H,069H,06CH,065H,073H,020H,069H,06EH,020H,052H,041H,04DH,020H,066H,06FH,072H
+        DB 020H,073H,070H,065H,065H,064H,02EH,020H,02FH,053H,020H,063H,06FH,070H,069H,065H
+        DB 073H,020H,06EH,06FH,06EH,02DH,065H,06DH,070H,074H,079H,020H,073H,075H,062H,064H
+        DB 069H,072H,065H,063H,074H,06FH,072H,069H,065H,073H,03BH,020H,02FH,045H,020H,061H
+        DB 06CH,073H,06FH,020H,063H,06FH,070H,069H,065H,073H,020H,065H,06DH,070H,074H,079H
+        DB 020H,06FH,06EH,065H,073H,02EH,000H,02FH,041H,020H,063H,06FH,070H,069H,065H,073H
+        DB 020H,066H,069H,06CH,065H,073H,020H,077H,069H,074H,068H,020H,074H,068H,065H,020H
+        DB 061H,072H,063H,068H,069H,076H,065H,020H,062H,069H,074H,020H,073H,065H,074H,03BH
+        DB 020H,02FH,04DH,020H,061H,06CH,073H,06FH,020H,063H,06CH,065H,061H,072H,073H,020H
+        DB 069H,074H,02EH,020H,02FH,044H,020H,063H,06FH,070H,069H,065H,073H,020H,066H,069H
+        DB 06CH,065H,073H,020H,06FH,06EH,02FH,061H,066H,074H,065H,072H,020H,064H,061H,074H
+        DB 065H,02CH,020H,02FH,050H,020H,070H,072H,06FH,06DH,070H,074H,073H,02CH,020H,02FH
+        DB 056H,020H,076H,065H,072H,069H,066H,069H,065H,073H,020H,077H,072H,069H,074H,065H
+        DB 073H,02CH,020H,061H,06EH,064H,020H,02FH,057H,020H,077H,061H,069H,074H,073H,020H
+        DB 066H,06FH,072H,020H,061H,020H,06BH,065H,079H,020H,066H,069H,072H,073H,074H,02EH
+        DB 000H,043H,04FH,050H,059H,000H,052H,045H,050H,04CH,041H,043H,045H,000H,054H,052H
+        DB 045H,045H,000H

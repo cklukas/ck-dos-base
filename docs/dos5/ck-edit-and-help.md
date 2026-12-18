@@ -1,13 +1,13 @@
 ---
 title: CK Edit & CK Help
-description: Full-screen mouse- and keyboard-driven text editor (EDIT.COM) and hyperlinked 63-topic command reference browser (HELP.COM) in CK-DOS 5.0.
+description: Full-screen mouse- and keyboard-driven text editor (EDIT.COM) and hyperlinked 71-topic command reference browser (HELP.COM) in CK-DOS 5.0.
 ---
 # CK Edit (`EDIT.COM`) & CK Help (`HELP.COM`)
 
 Alongside [CK Basic](ck-basic.md), `CK-DOS 5.0` ships two compact, fast `.COM` full-screen utilities built in pure 8086 assembly atop the shared **`DOSUI`** text interface library (`os/ck-dos-5/src/CMD/DOSUI/`):
 
-- **CK Edit** (`os/ck-dos-5/src/CMD/EDIT/` → **`EDIT.COM`**, `40,477` bytes)
-- **CK Help** (`os/ck-dos-5/src/CMD/HELP/` → **`HELP.COM`**, `31,736` bytes)
+- **CK Edit** (`os/ck-dos-5/src/CMD/EDIT/` → **`EDIT.COM`**, ~41 KB)
+- **CK Help** (`os/ck-dos-5/src/CMD/HELP/` → **`HELP.COM`**, ~39 KB)
 
 Both are `Copyright (c) 2026 C. Klukas`, independently engineered clean-room under the MIT License without any Microsoft MS-DOS 5.0 source code or `DOSHELP.HLP` text, and assemble directly with `ckmasm` + `cklink` + `ckexe2bin`.
 
@@ -32,9 +32,9 @@ HELP [topic]
 
 **CK Help** is `CK-DOS 5.0`'s standalone full-screen command documentation browser:
 
-- **Zero External Data File:** All **63** authored CK-DOS 5.0 command topics and **68** command aliases (`os/ck-dos-5/src/CMD/HELP/topics.json` → `HELPDATA.INC`) are compiled directly into `HELP.COM` (`31 KB`), guaranteeing that `HELP` works from any directory or boot diskette without hunting for `DOSHELP.HLP`.
+- **Zero External Data File:** All **71** authored CK-DOS 5.0 command and configuration topics and **82** aliases (`os/ck-dos-5/src/CMD/HELP/topics.json` → `HELPDATA.INC` — including plain-English guides for `CONFIG`, `AUTOEXEC`, `HIMEM`, `EMM386`, `CKLFN`, `FDISK`, `DOSSHELL`, and `VERSION`, each verified to fit cleanly in 80×25 with zero clipping) are compiled directly into `HELP.COM`, guaranteeing that `HELP` works from any directory or boot diskette without hunting for `DOSHELP.HLP`.
 - **Instant Incremental Filter & Hyperlinks:**
-  - Launch `HELP` to browse the alphabetical topic list on the left and live documentation pane on the right, or `HELP XCOPY` / `HELP QBASIC` to jump straight to a command.
+  - Launch `HELP` to browse the alphabetical topic list on the left and live documentation pane on the right, or `HELP CONFIG` / `HELP EMM386` / `HELP CKLFN` / `HELP QBASIC` to jump straight to a topic.
   - Press `Tab` to focus the `Search:` bar and narrow topics as you type.
   - Press `Tab` again (or click with an `INT 33h` mouse driver) to follow `See also:` cross-reference links between related commands.
 

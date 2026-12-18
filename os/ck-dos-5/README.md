@@ -22,10 +22,18 @@ first-party CK-DOS 5.0 kernel enhancements and full-screen utilities.
   - `src/CMD/QBASIC/` — **CK Basic** (shipped under the compatible executable
     name `QBASIC.EXE`), an independent clean-room QBasic-compatible IDE and
     interpreter compiled with `ckcl -AM -FPa` and `MLIBCE.LIB`.
-- **Zero Microsoft MS-DOS 5.0 source or binary code:** All DOS 5.0-compatible
-  features and full-screen utilities in `os/ck-dos-5` are original clean-room
-  implementations authored from public specifications, built atop the MIT
-  MS-DOS 4.00 open-source ancestor.
+- **Clean-room memory, storage & LFN subsystems (Copyright (c) 2026 C. Klukas, MIT):**
+  - `src/DEV/HIMEM/` & `src/DEV/EMM386/` — `HIMEM.SYS` (XMS 3.0 + HMA + UMB) and
+    `EMM386.EXE` (386 V86 monitor, EMS 4.0 `RAM`/`NOEMS`, UMB, VCPI 1.0, VDS,
+    Win 3.x GEMMIS, Ring-0 idle `HLT`).
+  - `src/BOOT/MSBOOT32.ASM`, `src/DOS/FAT32API.ASM`, and FAT32/LBA disk tools
+    (`SYS`, `FORMAT`, `CHKDSK`, `FDISK`) — BIOS EDD LBA (>8.4 GB) and native
+    pure-8086 FAT32 support plus `CONFIG.SYS VERSION=x.yy`.
+  - `src/CMD/CKLFN/` & `src/CMD/COMMAND/TLFN.ASM` — UMB-loadable VFAT Long
+    Filename driver (`CKLFN.COM`, 0 B low RAM) and LFN-aware `COMMAND.COM`.
+- **Zero proprietary MS-DOS 5/6/7 or third-party DOS code:** All extensions and
+  utilities in `os/ck-dos-5` are original clean-room implementations authored
+  from public specifications, built atop the MIT MS-DOS 4.00 open-source base.
 - **Frozen MS-DOS 4.00 reference preserved separately:** The unmodified,
   654-hash-verified MS-DOS 4.00 source tree remains untouched in
   `third_party/ms-dos-4`.

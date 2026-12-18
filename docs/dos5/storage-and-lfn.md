@@ -1,0 +1,170 @@
+---
+title: Disks, FAT32 & Long Filenames
+description: Plain-English guide to CK-DOS 5.0's BIOS LBA (>8.4 GB disks), native pure-8086 FAT32 file system, disk utilities (FDISK, FORMAT, SYS, CHKDSK, ckmkimg), and hybrid VFAT Long Filenames (CKLFN.COM).
+---
+# Disks, FAT32 & Long Filenames
+
+Traditional 1991 MS-DOS 5.0 was limited to **2 GB partitions**, **8.4 GB hard disks**, and **8.3 filenames** (`MYFILE.TXT`). `CK-DOS 5.0` lifts all three limits with 100% clean-room, pure-8086 code — while staying backward-compatible with classic DOS programs, Windows 3.1, and modern host operating systems (macOS, Linux, Windows).
+
+| Capability | Classic 1991 MS-DOS 5.0 | `CK-DOS 5.0` |
+|---|---|---|
+| **Maximum Hard Disk Size** | 8.4 GB (CHS 1024-cylinder limit) | **Up to 2 TiB** via BIOS EDD LBA (`INT 13h AH=41h–43h`) |
+| **Maximum Partition Size** | 2 GB (FAT16) | **Up to 2 TiB** via native pure-8086 **FAT32** (`0Bh`/`0Ch`) |
+| **Partition Types Supported** | `01h`, `04h`, `05h`, `06h` | Adds **`0Bh`/`0Ch` (FAT32)**, **`0Eh` (LBA FAT16)**, **`0Fh` (LBA Extended / Chained EBR)** |
+| **Filenames** | `8.3` uppercase only (`REPORT.TXT`) | **Up to 255 characters**, spaces & mixed case via **`CKLFN.COM`** (`0 B` low RAM in UMB!) |
+| **Existing VFAT Disk Safety** | Classic DOS tools can corrupt LFN entries | Kernel skips `0x0F` LFN entries safely & cleans up orphan LFNs on 8.3 `DEL`/`REN`/`RD` |
+| **Minimum CPU** | 8086 | **Pure 8086** (LBA, FAT32, and `CKLFN` all run on 8086/286/386+!) |
+
+---
+
+## 1. Plain-English Guide: FAT12, FAT16, FAT32 & LBA
+
+### What Is a File System (FAT12 / FAT16 / FAT32)?
+Every formatted disk keeps an index table (the **File Allocation Table**) tracking which clusters hold each file:
+- **FAT12** — Used on floppy disks (`360 KB`–`1.44 MB`).
+- **FAT16** — Classic hard-disk format for partitions from `16 MB` up to **`2 GB`**. Best choice if you want to install Windows 3.1 onto `C:`.
+- **FAT32** — Modern DOS/Windows 95 OSR2+ format for partitions from **`33 MB` up to `2 TiB`**, with much smaller clusters (less wasted disk space) and a growable root directory (no 512-file root limit!).
+
+### What Is LBA vs. CHS?
+- **CHS (Cylinder / Head / Sector)** is the 1981 IBM PC disk addressing scheme. It maxes out at 1024 cylinders (~504 MB on old BIOSes, ~7.84 GB with BIOS translation).
+- **LBA (Logical Block Addressing)** simply numbers every 512-byte sector sequentially (`0, 1, 2, ...` up to 4 billion sectors = 2 TiB) via BIOS Extended Disk Services (`INT 13h AH=41h–43h`).
+- `CK-DOS 5.0` automatically detects LBA support at boot in `MSBOOT`/`MSBOOT32`, `MSLOAD`, and `IO.SYS`, and seamlessly falls back to CHS on older machines without LBA BIOS extensions.
+
+---
+
+## 2. Partitioning, Formatting & Checking FAT32 Disks
+
+All four core disk tools in `CK-DOS 5.0` understand LBA hard disks (>8.4 GB) and native FAT32:
+
+### Quick Workflow on a Blank Hard Disk Inside DOS
+1. **Check disks & drive letters:**
+   ```dos
+   FDISK /STATUS
+   ```
+   Prints every hard disk, drive letter, size in MB, and file system (`FAT16` or `FAT32`) without opening interactive menus.
+2. **Partition (or repair an MBR):**
+   - Run `FDISK` interactively to create a Primary or Extended (`0Fh`) / Logical (`0Ch`) partition and mark the boot partition Active. Reboot after changing partitions.
+   - Run `FDISK /MBR` (or `FDISK /MBR 2` for the second disk) to install clean-room LBA+CHS boot code into the Master Boot Record without touching your partition table.
+3. **Format as bootable FAT32:**
+   ```dos
+   FORMAT C: /S /FS:FAT32 /V:CKDOS32
+   ```
+   - Partitions larger than **2 GB** format as FAT32 automatically; `/FS:FAT32` forces FAT32 on smaller partitions (33 MB+).
+   - `/S` installs the clean-room 2-stage FAT32 boot loader (`MSBOOT32`) and copies `IO.SYS`, `MSDOS.SYS`, and `COMMAND.COM` so `C:` boots directly.
+   - `/Q` performs an instant Quick Format on an existing FAT32 volume.
+4. **Make an already-formatted FAT32 drive bootable:**
+   ```dos
+   SYS C: D:
+   ```
+   Writes the FAT32 boot loader (`MSBOOT32`) while preserving the drive's BPB, FSInfo sector, and existing files, and copies `IO.SYS`, `MSDOS.SYS`, and `COMMAND.COM`.
+5. **Check & repair a FAT32 drive:**
+   ```dos
+   CHKDSK C:
+   CHKDSK C: /F
+   ```
+   Walks 28-bit FAT32 cluster chains, verifies VFAT long-filename entries, detects lost clusters or out-of-sync FSInfo free-space counters, and repairs them with `/F`.
+
+### Creating Ready-to-Boot FAT32 Disk Images on Your Host Computer (`ckmkimg`)
+You can build a bootable FAT32 hard-disk image directly on macOS, Linux, Windows (or inside DOS with `CKMKIMG.EXE`) — no loopback mounts or root privileges required:
+
+```sh
+# Create a 512 MB bootable FAT32 raw hard-disk image (use .vhd for Fixed VHD):
+./build/ckmkimg hdd \
+  --fs fat32 \
+  --size-mb 512 \
+  -l CKDOS32 \
+  -b vm-stage/boot/dos5/MSBOOT32.BIN \
+  -o fat32-disk.img \
+  vm-stage/boot/dos5/IO.SYS=IO.SYS \
+  vm-stage/boot/dos5/MSDOS.SYS=MSDOS.SYS \
+  vm-stage/boot/dos5/COMMAND.COM=COMMAND.COM
+```
+
+Every FAT32 image written by `ckmkimg` and modified by `CK-DOS 5.0` passes host `/sbin/fsck_msdos -n` with zero errors or warnings and mounts directly on macOS, Linux, and Windows.
+
+---
+
+## 3. Long Filenames (`CKLFN.COM`) Explained
+
+### How the Hybrid Architecture Works
+Instead of bloating the resident kernel for users who don't need Long Filenames, `CK-DOS 5.0` uses a **two-layer Hybrid Architecture**:
+
+```mermaid
+flowchart LR
+    APP["DOS 7 App or COMMAND.COM (MD My Notes, INT 21h 71xxh)"]
+    TSR["CKLFN.COM (UMB TSR, 0 B low RAM, INT 21h 7139h-71A8h)"]
+    KRN["MSDOS.SYS Kernel (INT 2Fh CEh Cache Hook + 8.3 Orphan Cleanup)"]
+    DISK["FAT12 / FAT16 / FAT32 Volume (Win95 / macOS / Linux Compatible)"]
+
+    APP --> TSR
+    TSR --> KRN
+    KRN --> DISK
+```
+
+1. **Always-On Kernel Safety (`MSDOS.SYS`):**
+   - Ignores VFAT `0x0F` directory entries safely during 8.3 directory scans (never misreads an LFN entry as a volume label or garbage filename).
+   - When `CKLFN` is **not** loaded, deleting, renaming, or removing a file/folder by its 8.3 short name automatically clears its associated `0x0F` LFN slots so no orphan LFN entries are ever left behind.
+   - Exposes a signature-gated cached directory/FAT/cluster hook (`INT 2Fh AH=CEh BX='CK'`) so `CKLFN.COM` works through DOS's own sector cache with zero cache incoherency.
+2. **Optional UMB-Loadable Driver (`CKLFN.COM`, 12.4 KB):**
+   - Loaded via `LH C:\DOS\CKLFN.COM` in `AUTOEXEC.BAT` -> uses **0 bytes of conventional RAM**!
+   - Implements the standard Windows 95 / DOS 7 Long Filename API (`INT 21h AH=71h`: `7139h` MKDIR, `713Ah` RMDIR, `713Bh` CHDIR, `7141h` UNLINK, `7143h` CHMOD/size/timestamps, `7147h` GETCWD, `714Eh`/`714Fh`/`71A1h` FindFirst/Next/Close with LFN wildcards, `7156h` RENAME including case-only renames, `7160h` Short/Long/Canonical TRUENAME, `716Ch` Extended Open/Create, `71A0h` Get Volume Info, `71A6h` Get File Info by Handle, `71A7h` FILETIME conversion, `71A8h` Generate Short Name).
+   - Automatically generates unique Windows-compatible 8.3 short aliases (`MYVERY~1.TXT`, `MYVERY~2.TXT`, ...) so older 8.3 programs can still open every file you create!
+   - Unloads cleanly anytime via `CKLFN /U` and suspends automatically while Windows 3.x Enhanced Mode runs (`INT 2Fh 1605h/1606h`).
+
+### Everyday Long-Filename Commands in `COMMAND.COM`
+Once `CKLFN.COM` is loaded, `COMMAND.COM` automatically activates LFN support (and falls back cleanly to classic 8.3 behavior when `CKLFN` is not loaded). Wrap any name containing spaces in double quotes `"..."`:
+
+```dos
+MD "My Project Notes"
+CD "My Project Notes"
+CD
+COPY C:\CONFIG.SYS "Backup Configuration File.txt"
+TYPE "Backup Configuration File.txt"
+REN "Backup Configuration File.txt" "Final Configuration Document.txt"
+DIR
+DIR /B
+DEL "Final Configuration Document.txt"
+```
+
+Sample `DIR` output showing both the automatic 8.3 short alias and the full Long Filename, plus exact >2 GB FAT32 free space:
+
+```text
+ Directory of C:\My Project Notes
+
+.               <DIR>         12-18-26  12:06a .
+..              <DIR>         12-18-26  12:06a ..
+FINALC~1 TXT             170  12-18-26  12:06a Final Configuration Document.txt
+         1 File(s)            170 bytes
+         2 Dir(s)        49146880 bytes free
+```
+
+---
+
+## 4. Compatibility Guide: `VERSION=5.00` vs. `VERSION=7.10`
+
+By default, `CK-DOS 5.0` reports **DOS `5.00`** so classic DOS 5 software and Windows 3.1 run without complaints — while FAT32 (`INT 21h 73xxh`) and `CKLFN` (`INT 21h 71xxh`) APIs are **always active** regardless of version number.
+
+Add `VERSION=7.10` to `C:\CONFIG.SYS` only when a third-party DOS 7 utility explicitly checks for version 7.1+ before calling FAT32 or LFN APIs:
+
+| Software / Environment | Recommended `VERSION=` | Notes |
+|---|---|---|
+| **Built-in CK-DOS 5 utilities** (`DIR`, `FORMAT`, `CHKDSK`, `SYS`, `FDISK`, `CKLFN`, `EDIT`, `QBASIC`) | Either `5.00` or `7.10` | All native utilities accept `5.00–7.10`. |
+| **Windows 3.1 / WfW 3.11** | Keep default (`5.00`) | Keep `C:\WINDOWS` on FAT16 and use `FILES=` (not `FILESHIGH=`). |
+| **DOS 7 / Win9x FAT32 & LFN tools** (e.g., DJGPP / GCC, 4DOS, Volkov/DOS Navigator, DOS zip tools) | `VERSION=7.10` + `LH CKLFN` | Updates both `INT 21h AH=30h` and `AX=3306h` to `7.10`. |
+| **Vintage DOS 3.3 / 4.0 tools** | Default (`5.00`) + `SETVER` | Use `SETVER TOOL.EXE 4.00` for per-program version spoofing. |
+| **Host macOS / Linux / Windows / Windows 95–98 dual-boot** | Any | Standard `FATGEN103` FAT32 + VFAT UCS-2 LFNs; passes `/sbin/fsck_msdos -n` with 0 errors. |
+
+---
+
+## 5. Developer Reference: Kernel FAT32 & LFN APIs
+
+| Interrupt / Function | Purpose |
+|---|---|
+| `INT 21h AX=7300h` | Get/Set Drive Lock Flags |
+| `INT 21h AX=7302h` | Get Extended Drive Parameter Block (61-byte FAT32 DPB) |
+| `INT 21h AX=7303h` | Get Extended Free Disk Space (32-bit cluster counts, >2 GB exact) |
+| `INT 21h AX=7304h` | Set DPB for Formatting / FSInfo Sync |
+| `INT 21h AX=7305h` | Extended Absolute Disk Read/Write (32-bit LBA sectors) |
+| `INT 21h AX=440Dh` Cat `48h` | FAT32 Generic Disk IOCTLs (`4Ah`/`6Ah` Lock, `4Bh`/`6Bh` Unlock, `60h` Ext BPB, `66h` Media ID, `6Ch` Lock State, `71h` First Cluster) |
+| `INT 21h AH=71h` (via `CKLFN.COM`) | Full VFAT Long Filename API (`7139h`, `713Ah`, `713Bh`, `7141h`, `7143h`, `7147h`, `714Eh`/`4Fh`/`A1h`, `7156h`, `7160h`, `716Ch`, `71A0h`, `71A6h`, `71A7h`, `71A8h`) |
+| `INT 2Fh AH=CEh BX=434Bh` | CK-DOS 5 internal kernel hook (`CE00h` probe, `CE01h–06h` cached dir/FAT/alloc for `CKLFN`, `CE10h` late UMB publish, `CE11h` `VERSION=`, `CE20h` `CKLFN` presence) |

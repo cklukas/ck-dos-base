@@ -10,13 +10,18 @@ compilers, assemblers, or Python build scripts:
   in `docs/build-manifest.json` (`ckdos-4.00-*` release media).
 - **CK-DOS 5.0 (`os/ck-dos-5`)** — Independent MIT-licensed evolution of the
   open-source MS-DOS 4.00 codebase combined with clean-room, first-party
-  CK-DOS 5.0 high-memory extensions (`HIMEM.SYS`, `DOS=HIGH,UMB` with **610.0 KB**
-  free conventional RAM, `DEVICEHIGH=`, `LOADHIGH`/`LH`), full-screen `DOSUI`
-  applications (**CK Basic** shipped as `QBASIC.EXE`, **CK Edit** shipped as
-  `EDIT.COM`, and **CK Help** shipped as `HELP.COM`), and CLI utilities
-  (`DOSKEY.COM`, `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`, universal `/?`
-  switches), containing zero historical binary tools and zero Microsoft
-  MS-DOS 5.0 or QBasic code (`ckdos-5.00-*` release media).
+  CK-DOS 5.0 high-memory extensions (`HIMEM.SYS`, `EMM386.EXE` with EMS 4.0 /
+  UMBs / VCPI 1.0 / VDS / Win 3.x GEMMIS, `DOS=HIGH,UMB` with **635–638 KB**
+  free conventional RAM, `DEVICEHIGH=`, `LOADHIGH`/`LH`, `*HIGH=` tables),
+  BIOS EDD LBA (>8.4 GB disks), native pure-8086 **FAT32** (`0Bh`/`0Ch`,
+  `MSBOOT32`, `FORMAT /FS:FAT32`, `SYS`, `CHKDSK /F`, `FDISK`, `VERSION=x.yy`),
+  hybrid VFAT **Long Filenames** (`LH CKLFN.COM` in UMB with 0 B low RAM +
+  LFN-aware `COMMAND.COM`), full-screen `DOSUI` applications (**CK Basic**
+  shipped as `QBASIC.EXE`, **CK Edit** shipped as `EDIT.COM`, and **CK Help**
+  shipped as `HELP.COM` with 71 topics), and CLI utilities (`DOSKEY.COM`,
+  `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`, universal `/?` switches),
+  containing zero historical binary tools and zero proprietary MS-DOS 5/6/7 or
+  QBasic code (`ckdos-5.00-*` release media).
 
 The project has no dependency on any private or downstream product. Downstream
 products may consume CK-DOS Base, while this repository remains completely
@@ -38,7 +43,7 @@ C89 cores (`src/devtools/core/*_core.c`) also compile with `ckcl` into native
 | `ckexe2bin`, `ckconvert`, `ckexefix` | MZ executable to `.BIN`/`.COM` converters and header fixer |
 | `ckcompress`, `ckmenubld`, `ckasc2hlp` | `SELECT` installer RLE compressor, menu builder, and help compiler |
 | `ckbuildidx`, `cknosrvbld`, `ckbuildmsg`, `ckdbof` | DOS message & boot-sector build utilities |
-| `ckmkimg` (`CKMKIMG.EXE` on DOS) | Portable C89 FAT12/FAT16 floppy, MBR/VHD hard-disk, El-Torito ISO, and ZIP image builder |
+| `ckmkimg` (`CKMKIMG.EXE` on DOS) | Portable C89 FAT12/FAT16/FAT32 floppy, LBA-MBR/VHD hard-disk, El-Torito ISO, and ZIP image builder |
 | `ckdist` | Zero-Python dual-OS (`CK-DOS 4.0` + `CK-DOS 5.0`) builder, SHA-256 manifest verifier, and release media packager |
 | `ckmzdump`, `ckomfdump`, `cklibdump` | MZ, OMF, and library binary inspectors |
 
@@ -78,6 +83,7 @@ floppy, VHD, ISO, or ZIP images directly on host or from inside DOS:
 
 ```sh
 ./build/ckmkimg floppy -s 1440k -l CKDOS500 -b MSBOOT.BIN -o boot.img IO.SYS MSDOS.SYS COMMAND.COM
+./build/ckmkimg hdd --fs fat32 --size-mb 512 -l CKDOS32 -b MSBOOT32.BIN -o fat32.img IO.SYS MSDOS.SYS COMMAND.COM
 ```
 
 ### Use as a CMake subproject
@@ -94,7 +100,7 @@ target_link_libraries(my_target PRIVATE dosbase::devtools)
 Documentation is built with [`ckdocs`](https://github.com/cklukas/ck-git-hosting) as a **two-site portal** (`ckdocs.yml`) — one site for **CK-DOS 5.0** (`docs/dos5/`) and one site for **CK-DOS 4.0 & SDK** (`docs/dos4/`) — and published automatically on both `ckgit` Pages and GitHub Pages:
 
 ```sh
-# Regenerate (or verify with --check) the 63-command CK-DOS 5.0 reference
+# Regenerate (or verify with --check) the 71-topic CK-DOS 5.0 reference
 # and 654-hash CK-DOS 4.0 manifest summary from topics.json & build-manifest.json:
 ./build/ckdist gen-docs --repo-root .
 

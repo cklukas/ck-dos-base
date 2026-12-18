@@ -2,10 +2,11 @@ Welcome to **CK-DOS Base** — an open-source, MIT-licensed 16-bit DOS platform 
 
 | Feature | **CK-DOS 5.0** (`os/ck-dos-5/`) | **CK-DOS 4.0 & SDK** (`third_party/ms-dos-4/`) |
 |---|---|---|
-| **Target Era & Role** | Evolved 1991-class high-memory DOS & full-screen TUI suite | Frozen 1988 MS-DOS 4.00 byte-exact reference & SDK manual |
-| **Free Conventional RAM** | **610.0 KB (`624,672` B)** with `HIMEM.SYS` + `DOS=HIGH,UMB` | ~540–572 KB conventional memory |
-| **Full-Screen TUI Apps** | **CK Basic** (`QBASIC.EXE`), **CK Edit** (`EDIT.COM`), **CK Help** (`HELP.COM`) | Classic line-oriented `EDLIN.COM` & `SELECT` installer |
-| **Memory & CLI Tools** | `HIMEM.SYS`, `DOS=HIGH,UMB`, `DEVICEHIGH=`, `LH`, `DOSKEY.COM`, `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`, universal `/?` | `XMA2EMS.SYS` / `XMAEM.SYS` EMS 4.0, `SHARE.EXE`, `FASTOPEN.EXE`, `APPEND.EXE`, **654/654** SHA-256 build gate |
-| **Bootable Media** | `2×1.44 MB` set (+CK Basic Disk 2), `3×720 KB` set (+CK Basic Disk 3), `32 MB` VHD, El-Torito ISO, ZIP | `1.44 MB` floppy, `2×720 KB` set, `32 MB` VHD, El-Torito ISO, ZIP |
+| **Target Era & Role** | Modernized clean-room DOS with FAT32, LBA, EMM386, Long Filenames & TUI suite | Frozen 1988 MS-DOS 4.00 byte-exact reference & SDK manual |
+| **Free Conventional RAM** | **635–638 KB** (`HIMEM` + `DOS=HIGH,UMB` + `*HIGH=`), **625 KB** with `EMM386 RAM` + `CKLFN` | ~540–572 KB conventional memory |
+| **Storage & Filenames** | BIOS EDD **LBA** (>8.4 GB), native pure-8086 **FAT32** (up to 2 TiB), **`CKLFN.COM`** 255-char Long Filenames (0 B low RAM in UMB) | Classic CHS FAT12 / FAT16 (8.3 filenames) |
+| **Full-Screen TUI Apps** | **CK Basic** (`QBASIC.EXE`), **CK Edit** (`EDIT.COM`), **CK Help** (`HELP.COM`, 71 topics), **CK-DOS Shell** (`DOSSHELL`) | Classic line-oriented `EDLIN.COM` & `SELECT` installer |
+| **Memory & CLI Tools** | `HIMEM.SYS`, `EMM386.EXE` (EMS 4.0/UMB/VCPI/VDS/GEMMIS), `DOS=HIGH,UMB`, `*HIGH=`, `VERSION=x.yy`, `DOSKEY`, `SETVER`, `LOADFIX`, `EXPAND`, universal `/?` | `XMA2EMS.SYS` / `XMAEM.SYS` EMS 4.0, `SHARE.EXE`, `FASTOPEN.EXE`, `APPEND.EXE`, **654/654** SHA-256 build gate |
+| **Bootable Media** | `2×1.44 MB` set, `3×720 KB` set, `32 MB` VHD, custom FAT32 HDD (`ckmkimg`), El-Torito ISO, ZIP | `1.44 MB` floppy, `2×720 KB` set, `32 MB` VHD, El-Torito ISO, ZIP |
 
 Choose a manual below — or switch between **CK-DOS 5.0** and **CK-DOS 4.0 & SDK** at any time using the site selector next to the **CK-DOS** emblem in the header.

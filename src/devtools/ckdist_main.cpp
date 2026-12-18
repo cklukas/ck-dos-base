@@ -1542,20 +1542,22 @@ OsMediaSpec make_dos5_media_spec(const std::string& version) {
     s.readme_txt =
         "CK-DOS Base Release " + version + " (CK-DOS 5.00 Clean-Room Build)\r\n"
         "==============================================================\r\n\r\n"
-        "Independent MIT-licensed CK-DOS 5.00 distribution built 100% from source\r\n"
-        "with clean-room native tools (ckcl, ckmasm, cklink, cklib, cknmake, ckmkimg).\r\n"
-        "Includes CK Edit (EDIT.COM), CK Help (HELP.COM), CK Basic (QBASIC.EXE),\r\n"
-        "CK-DOS Shell (DOSSHELL.COM / DOSSHELL.EXE), HIMEM.SYS, DOSKEY.COM,\r\n"
-        "SETVER.EXE, LOADFIX.COM, and EXPAND.EXE.\r\n\r\n"
+        "Independent MIT-licensed CK-DOS 5.00 built 100% from source with\r\n"
+        "clean-room tools (ckcl, ckmasm, cklink, cklib, cknmake, ckmkimg).\r\n"
+        "Features: HIMEM.SYS, EMM386.EXE (EMS 4.0/UMB/VCPI/VDS), DOS=HIGH,UMB,\r\n"
+        "BIOS LBA (>8.4GB), native pure-8086 FAT32, VERSION=x.yy, CKLFN.COM\r\n"
+        "(VFAT Long Filenames), CK Edit (EDIT.COM), CK Help (HELP.COM),\r\n"
+        "CK Basic (QBASIC.EXE), DOSSHELL, DOSKEY, SETVER, LOADFIX, EXPAND.\r\n"
+        "Run HELP CONFIG, HELP EMM386, or HELP CKLFN for quick setup guides.\r\n\r\n"
         "Included Release Media:\r\n"
         "  - ckdos-5.00-floppy-1440k.img : 3.5\" 1.44M Boot + Install Floppy (CKDOS500)\r\n"
         "  - ckdos-5.00-floppy-1440k-disk2.img : 1.44M Disk 2 (CK Basic, CK-DOS Shell)\r\n"
-        "  - ckdos-5.00-floppy-720k-disk1..3.img : 3x720K XT/PS2 Set (+CK Basic Disk 3)\r\n"
+        "  - ckdos-5.00-floppy-720k-disk1..3.img : 3x720K Set (Disk 2: EMM386/CKLFN)\r\n"
         "  - ckdos-5.00-hdd-32m.vhd      : Ready-to-Boot 32MB Hard Disk (+DEVTOOLS)\r\n"
         "  - ckdos-5.00-boot.iso         : El-Torito Bootable CD-ROM Image\r\n"
         "  - ckdos-5.00-files.zip        : File Archive for DOSBox-X / CF / SD\r\n";
     s.disk2_readme =
-        "CK-DOS 5.00 Disk 2 (Utilities & Extended Drivers)\r\n"
+        "CK-DOS 5.00 Disk 2 (Utilities, EMM386.EXE, CKLFN.COM & Drivers)\r\n"
         "Copy DOS\\*.* and DEV\\*.* to C:\\DOS and C:\\DEV.\r\n";
     s.is_dos5 = true;
     return s;
