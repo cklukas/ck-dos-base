@@ -761,10 +761,10 @@ unsigned long Bytes;
 char *Kilo(Bytes)
 unsigned long Bytes;
 {
-        static char Text[8];
+        static char Text[12];
         unsigned long Tenths = (Bytes * 10l + 512l) / 1024l;
 
-        sprintf(Text,"%3lu.%luK",Tenths / 10l,Tenths % 10l);
+        sprintf(Text," (%3lu.%luK)",Tenths / 10l,Tenths % 10l);
         return Text;
 }
 
@@ -772,7 +772,7 @@ char *Padded(Text,Width)
 char *Text;
 int Width;
 {
-        static char Field[57];
+        static char Field[9];
         int i;
 
         for (i = 0; i < Width; i++) Field[i] = *Text != NUL ? *Text++ : BLANK;
@@ -780,31 +780,77 @@ int Width;
         return Field;
 }
 
-void PrintTotal(Label,Bytes)
-char *Label;
+/* Message Msg_Num with %1 = Bytes and %2 = Bytes in KB, as MS-DOS 5's totals. */
+void PrintTotal(Msg_Num,Bytes)
+int Msg_Num;
 unsigned long Bytes;
 {
-        printf("%s%12lu   (%s)\n",Padded(Label,56),Bytes,Kilo(Bytes));
+        sublist[1].value     = (unsigned far *)&Bytes;
+        sublist[1].size      = Sublist_Length;
+        sublist[1].reserved  = Reserved;
+        sublist[1].id        = 1;
+        sublist[1].flags     = Unsgn_Bin_DWord+Right_Align;
+        sublist[1].max_width = 10;
+        sublist[1].min_width = 10;
+        sublist[1].pad_char  = Blank;
+        sublist[2].value     = (unsigned far *)Kilo(Bytes);
+        sublist[2].size      = Sublist_Length;
+        sublist[2].reserved  = Reserved;
+        sublist[2].id        = 2;
+        sublist[2].flags     = Char_Field_ASCIIZ+Left_Align;
+        sublist[2].max_width = 0;
+        sublist[2].min_width = 0;
+        sublist[2].pad_char  = Blank;
+        InRegs.x.ax = Msg_Num;
+        InRegs.x.bx = STDOUT;
+        InRegs.x.cx = SubCnt2;
+        InRegs.h.dl = No_Input;
+        InRegs.h.dh = Utility_Msg_Class;
+        InRegs.x.si = (unsigned int)&sublist[1];
+        sysdispmsg(&InRegs,&OutRegs);
+}
+
+/* The text of name message Msg_Num ("FREE", "SYSTEM"), for a class row. */
+char *MsgName(Msg_Num)
+int Msg_Num;
+{
+        static char Name[9];
+        char far *Text;
+        int i;
+
+        InRegs.x.ax = Msg_Num;
+        InRegs.h.dh = Utility_Msg_Class;
+        sysgetmsg(&InRegs,&SegRegs,&OutRegs);
+        FP_SEG(Text) = SegRegs.ds;
+        FP_OFF(Text) = OutRegs.x.si;
+        for (i = 0; i < 8 && Text[i] != NUL; i++) Name[i] = Text[i];
+        Name[i] = NUL;
+        return Name;
 }
 
 void PrintClassRow(Name,Bytes)
 char *Name;
 unsigned long Bytes;
 {
-        printf("  %s%16lu      (%s)%11lX\n",Padded(Name,8),Bytes,Kilo(Bytes),Bytes);
+        printf("  %s%16lu     %s%11lX\n",Padded(Name,8),Bytes,Kilo(Bytes),Bytes);
 }
 
 void PrintClassTable(Title,Table)
-char *Title;
+int Title;
 struct CLASSTABLE *Table;
 {
         int i;
 
-        printf("\n%s Memory :\n\n  Name                Size in Decimal       Size in Hex\n-------------      ---------------------   -------------\n",Title);
+        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
+        Sub0_Message(Title,STDOUT,Utility_Msg_Class);
+        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
+        Sub0_Message(ClassTitle1Msg,STDOUT,Utility_Msg_Class);
+        Sub0_Message(ClassTitle2Msg,STDOUT,Utility_Msg_Class);
         for (i = 0; i < Table -> Count; i++)
                 PrintClassRow(Table -> Entry[i].Name,Table -> Entry[i].Bytes);
-        PrintClassRow("FREE",Table -> Free);
-        printf("\nTotal  FREE :%13lu      (%s) \n",Table -> Free,Kilo(Table -> Free));
+        PrintClassRow(MsgName(FreeNameMsg),Table -> Free);
+        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
+        PrintTotal(TotalFreeMsg,Table -> Free);
 }
 
 void DisplayClassification()
@@ -839,7 +885,7 @@ void DisplayClassification()
                         Low = FP_SEG(Arena) >= ConvTop ? 0 : ConvTop - FP_SEG(Arena);
                         if (Low > Arena -> Paragraphs) Low = Arena -> Paragraphs;
                         AddClass(&Conv,"MSDOS",(unsigned long) Low * 16l);
-                        AddClass(&Upper,"SYSTEM",Bytes - (unsigned long) Low * 16l);
+                        AddClass(&Upper,MsgName(SystemMsg),Bytes - (unsigned long) Low * 16l);
                         }
                 else if (Arena -> Owner == 8)
                         {
@@ -854,7 +900,7 @@ void DisplayClassification()
                                         Bytes -= (unsigned long) Sub -> Paragraphs * 16l;
                                         }
                                 }
-                        AddClass(Table,Table == &Conv ? "MSDOS" : "SYSTEM",Bytes);
+                        AddClass(Table,Table == &Conv ? "MSDOS" : MsgName(SystemMsg),Bytes);
                         }
                 else AddClass(Table,OwnerOf(Arena),Bytes);
                 FreeBefore = IsFree;
@@ -862,13 +908,12 @@ void DisplayClassification()
                 FP_SEG(Arena) += Arena -> Paragraphs + 1;
                 }
 
-        PrintClassTable("Conventional",&Conv);
-        if (HaveUmbs) PrintClassTable("Upper",&Upper);
-        printf("\n");
-        PrintTotal(HaveUmbs ? "Total bytes available to programs (Conventional+Upper) :"
-                            : "Total bytes available to programs :",Conv.Free + Upper.Free);
-        PrintTotal("Largest executable program size :",LargestBlock(FALSE));
-        if (HaveUmbs) PrintTotal("Largest available upper memory block :",LargestBlock(TRUE));
+        PrintClassTable(ConvMemoryMsg,&Conv);
+        if (HaveUmbs) PrintClassTable(UpperMemoryMsg,&Upper);
+        Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
+        PrintTotal(HaveUmbs ? TotalUpperAvailMsg : TotalAvailMsg,Conv.Free + Upper.Free);
+        PrintTotal(LargestProgramMsg,LargestBlock(FALSE));
+        if (HaveUmbs) PrintTotal(LargestUmbMsg,LargestBlock(TRUE));
 }
 
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */

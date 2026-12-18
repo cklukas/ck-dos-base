@@ -37,6 +37,16 @@
 :def 39 "DEVICE=",0
 :def 40 "IFS=",0
 :def 45 "INSTALL=",0
+:def 59 "Conventional Memory :",CR,LF
+:def 60 "Upper Memory :",CR,LF
+:def 61 "Total  FREE :   %1     %2 ",CR,LF
+:def 63 "  Name                Size in Decimal       Size in Hex",CR,LF
+:def 64 "-------------      ---------------------   -------------",CR,LF
+:def 65 "Total bytes available to programs (Conventional+Upper) :  %1  %2",CR,LF
+:def 66 "Largest executable program size :                         %1  %2",CR,LF
+:def 67 "Largest available upper memory block :                    %1  %2",CR,LF
+:def 69 "SYSTEM",0
+:def 70 "Total bytes available to programs :                       %1  %2",CR,LF
 
 :class B
 :def 41 "LASTDRIVE=",0
@@ -49,6 +59,6 @@
 :def 49 "Program",0
 :def 50 "Environment",0
 :def 51 "Data",0
-:def 52 "SYSTEM",0
+:def 62 "FREE",0
 
 :end

@@ -917,7 +917,7 @@ KEYB     994d 0016
 0016 U 0001 "Keyboard ID specified is inconsistent with the selected keyboard layout",CR,LF
 0017 U 0000 "Unable to create KEYB table in resident memory",CR,LF
 REDIRSYS 9d28 0000
-MEM      9d3c 0043
+MEM      9d3c 0053
 0010 U 0000  CR,LF
 0011 U 0000  "  Address     Name          Size       Type ",CR,LF
 0012 U 0000  "  -------     --------     ------     ------",CR,LF
@@ -960,7 +960,17 @@ MEM      9d3c 0043
 0049 U 0000  "Program",0
 0050 U 0000  "Environment",0
 0051 U 0000  "Data",0
-0052 U 0000  "SYSTEM",0
+0059 U 0000  "Conventional Memory :",CR,LF
+0060 U 0000  "Upper Memory :",CR,LF
+0061 U 0000  "Total  FREE :   %1     %2 ",CR,LF
+0062 U 0000  "FREE",0
+0063 U 0000  "  Name                Size in Decimal       Size in Hex",CR,LF
+0064 U 0000  "-------------      ---------------------   -------------",CR,LF
+0065 U 0000  "Total bytes available to programs (Conventional+Upper) :  %1  %2",CR,LF
+0066 U 0000  "Largest executable program size :                         %1  %2",CR,LF
+0067 U 0000  "Largest available upper memory block :                    %1  %2",CR,LF
+0069 U 0000  "SYSTEM",0
+0070 U 0000  "Total bytes available to programs :                       %1  %2",CR,LF
 REDIR    a37a 0029
 0004 U 0000 "Network has not been started",CR,LF
 0050 U 0000 "NET809: Network request not supported",CR,LF,0
