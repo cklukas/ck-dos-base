@@ -91,15 +91,9 @@ tlfn_is_active  proc    near
         push    cx
         push    dx
         push    di
-        ; Fast check for CKLFN via INT 2Fh CE20h BX='CK' first
-        push    es
-        mov     ax, 0CE20h
-        mov     bx, 434Bh
-        int     2Fh
-        pop     es
-        cmp     ax, 4F4Bh
-        je      tia_yes
-        ; Also probe generic DOS 7 / Win95 INT 21h AX=71A0h on current drive
+        ; Ask the LFN API itself (CKLFN or Windows 95) for the current drive:
+        ; a loaded CKLFN passes 71xxh to DOS while Windows 3.x runs, and DOS
+        ; then answers AL=0 with the carry the caller set.
         mov     ah, 19h
         int     21h
         add     al, 'A'
@@ -116,7 +110,6 @@ tlfn_is_active  proc    near
         jc      tia_no
         cmp     ax, 7100h
         je      tia_no
-tia_yes:
         clc
         jmp     short tia_ret
 tia_no:
