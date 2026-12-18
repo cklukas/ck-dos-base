@@ -26,6 +26,6 @@ first-party CK-DOS 5.0 kernel enhancements and full-screen utilities.
   features and full-screen utilities in `os/ck-dos-5` are original clean-room
   implementations authored from public specifications, built atop the MIT
   MS-DOS 4.00 open-source ancestor.
-- **Frozen MS-DOS 4.00 reference preserved separately:** The unmodified,
-  654-hash-verified MS-DOS 4.00 source tree remains untouched in
-  `third_party/ms-dos-4`.
+- **Frozen MS-DOS 4.00 reference preserved separately:** The 654-hash-verified
+  MS-DOS 4.00 source tree in `third_party/ms-dos-4` carries only the fixes
+  listed under `local_changes` in `docs/MSDOS_SOURCE.lock.json`.
