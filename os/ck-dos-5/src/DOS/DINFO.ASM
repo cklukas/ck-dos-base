@@ -145,10 +145,7 @@ DISK_INFO_FAT32:
 	INC	CL			; CL = sectors/cluster (1..64)
 di32_scale:
 	OR	SI,SI
-	JNZ	di32_shift_try
-	CMP	BX,0FFF6h
-	JBE	di32_scaled
-di32_shift_try:
+	JZ	di32_scaled
 	CMP	CL,64
 	JAE	di32_clamp
 	SHL	CL,1
@@ -158,7 +155,7 @@ di32_shift_try:
 	RCR	AX,1
 	JMP	SHORT di32_scale
 di32_clamp:
-	MOV	BX,0FFF6h
+	MOV	BX,0FFFFh
 	XOR	SI,SI
 di32_scaled:
 	OR	DX,DX
