@@ -1431,18 +1431,16 @@ private:
         bool decl_pascal = ds.is_pascal;
         bool decl_cdecl = ds.is_cdecl;
         bool decl_interrupt = ds.is_interrupt;
+        // As in MS C, near/far modifies the item to its right: the next '*', or else
+        // the declarator itself ('char far *f()' is a near function returning a far pointer).
         while (true) {
-            bool mod_far = ds.has_far;
-            bool mod_near = ds.has_near;
             bool mod_interrupt = false;
             while (at(Tok::kw_const) || at(Tok::kw_volatile) ||
                    at(Tok::kw_near) || at(Tok::kw_far) || at(Tok::kw_huge) ||
                    at(Tok::kw_cdecl) || at(Tok::kw_pascal) || at(Tok::kw_interrupt)) {
                 if (at(Tok::kw_far) || at(Tok::kw_huge)) {
-                    mod_far = true; mod_near = false;
                     decl_far = true; decl_near = false;
                 } else if (at(Tok::kw_near)) {
-                    mod_near = true; mod_far = false;
                     decl_near = true; decl_far = false;
                 } else if (at(Tok::kw_cdecl)) {
                     decl_cdecl = true; decl_pascal = false;
@@ -1455,10 +1453,11 @@ private:
                 ++pos_;
             }
             if (!match(Tok::star)) break;
-            PtrDist dist = mod_far ? PtrDist::force_far
-                                   : (mod_near ? PtrDist::force_near : PtrDist::unspecified);
-            bool is_far = mod_far ? true : (mod_near ? false : default_far_data());
+            PtrDist dist = decl_far ? PtrDist::force_far
+                                    : (decl_near ? PtrDist::force_near : PtrDist::unspecified);
+            bool is_far = decl_far ? true : (decl_near ? false : default_far_data());
             ptrs.push_back({DeclWrap::Kind::ptr, dist, is_far, false, mod_interrupt, false, 0, {}});
+            decl_far = decl_near = false;
         }
 
         std::vector<DeclWrap> inner_after;
@@ -1469,7 +1468,10 @@ private:
              peek(1).kind == Tok::kw_cdecl || peek(1).kind == Tok::kw_pascal ||
              peek(1).kind == Tok::kw_const || peek(1).kind == Tok::kw_volatile)) {
             consume(Tok::lparen, "");
-            parse_decl_inner(inner_after, out_name, ds);
+            DeclSpecs inner = ds;  // only a still-unbound near/far reaches inside
+            inner.has_far = decl_far;
+            inner.has_near = decl_near;
+            parse_decl_inner(inner_after, out_name, inner);
             consume(Tok::rparen, "expected ')' in declarator");
         } else if (at(Tok::ident) && out_name != nullptr) {
             *out_name = consume(Tok::ident, "").text;
@@ -1528,7 +1530,8 @@ private:
 
         for (auto& w : inner_after) wraps.push_back(std::move(w));
         for (auto& w : suffixes) wraps.push_back(std::move(w));
-        for (auto& w : ptrs) wraps.push_back(std::move(w));
+        // The leftmost '*' is nearest the base type, so it is applied first (last here).
+        for (auto it = ptrs.rbegin(); it != ptrs.rend(); ++it) wraps.push_back(std::move(*it));
     }
 
     TypePtr parse_type_name() {
@@ -4495,7 +4498,11 @@ private:
     void emit_local_init(const LocalVar& lv, bool& ax_is_zero) {
         if (lv.has_brace_init) {
             const std::size_t sz = type_size(lv.type);
-            if (sz > 0) {
+            // A string that fills the whole array needs no zero fill under its copy.
+            const bool whole_string = lv.brace_inits.size() == 1 &&
+                                      lv.brace_inits.front().is_string_bytes &&
+                                      lv.brace_inits.front().str_bytes.size() == sz;
+            if (sz > 0 && !whole_string) {
                 if (sz <= 8) {
                     if (!ax_is_zero) {
                         emit_u8(0x33); emit_u8(0xC0);  // xor ax, ax
@@ -4527,6 +4534,19 @@ private:
                 }
             }
             for (const LocalBraceItem& bi : lv.brace_inits) {
+                if (bi.is_string_bytes) {
+                    // Copy the literal's bytes from CONST; intern_string supplies the NUL.
+                    std::string text = bi.str_bytes;
+                    if (!text.empty() && text.back() == '\0') text.pop_back();
+                    emit_u8(0xBB);  // mov bx, offset CONST:str
+                    omf_.code.fixups.push_back(
+                        {omf_.code.data.size(), FixupKind::near_offset_dgroup, 3, 0});
+                    emit_u16(intern_string(text));
+                    emit_u8(0x8D); emit_bp_rm(0, lv.bp_offset + static_cast<int>(bi.offset));
+                    emit_copy_agg(bi.str_bytes.size(), false, false);
+                    ax_is_zero = false;
+                    continue;
+                }
                 if (!bi.expr) continue;
                 if (!enable_fp_ || !is_fp_type(bi.type)) {
                     if (bi.expr->kind == ExprKind::int_lit && bi.expr->int_val == 0) continue;
