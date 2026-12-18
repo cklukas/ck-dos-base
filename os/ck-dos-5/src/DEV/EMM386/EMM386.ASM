@@ -110,7 +110,8 @@ VCPI_CLI_LDTR   DW      0
 VCPI_CLI_TR     DW      0
 VCPI_CLI_EIP    DD      0
 VCPI_CLI_CS     DW      0
-VCPI_V86_FRAME  DD      9 DUP (0)
+VCPI_V86_REGS   DD      6 DUP (0)       ; client EBX ECX ESI EDI + its far return
+VCPI_V86_FRAME  DD      9 DUP (0)       ; must follow VCPI_V86_REGS
 
 ; Windows 3.x Startup Info Structure (SIS v3.00) node for INT 2Fh AX=1605h
 WIN_SIS_NODE    DW      0003h           ; SIS_Version = 3.00

@@ -220,15 +220,29 @@ VCPI_V_0C_TOPM:
         MOV     AX,ES:[ESI+14h]
         MOV     [VCPI_CLI_CS],AX
 
-        ; Switch to client CR3, GDTR, IDTR, LDTR, TR and far-jump to client CS:EIP!
-        ; All CS: reads live in CODE_PHYS (< 640 KB), guaranteed mapped by client PT0.
+        ; VCPI preserves all but EAX, ESI and the segment registers: the
+        ; client resumes with its own EBX..EBP (DOSX rebuilds SP from BP).
+        ; Load them now: our stack is not mapped under the client's CR3.
         CLI
+        MOV     EBX,SS:[BP+FR_EBX]
+        MOV     ECX,SS:[BP+FR_ECX]
+        MOV     EDX,SS:[BP+FR_EDX]
+        MOV     EDI,SS:[BP+FR_EDI]
+        MOV     EBP,SS:[BP+FR_EBP]
+        ; Switch to client CR3, GDTR, IDTR, LDTR, TR and far-jump to client CS:EIP.
+        ; All CS: reads live in CODE_PHYS (< 640 KB), mapped by the client's PT0.
         MOV     EAX,CS:[VCPI_CLI_CR3]
         MOV     CR3,EAX
         DB      66h
         LGDT    FWORD PTR CS:[VCPI_CLI_GDTR]
         DB      66h
         LIDT    FWORD PTR CS:[VCPI_CLI_IDTR]
+        ; LTR marked the client's TSS busy at its last switch: clear the
+        ; bit (through the client's paging) or this LTR faults.
+        MOVZX   EAX,WORD PTR CS:[VCPI_CLI_TR]
+        AND     AL,0F8h
+        ADD     EAX,DWORD PTR CS:[VCPI_CLI_GDTR+2]
+        AND     BYTE PTR ES:[EAX+5],NOT 02h
         LLDT    WORD PTR CS:[VCPI_CLI_LDTR]
         LTR     WORD PTR CS:[VCPI_CLI_TR]
         ; 32-bit indirect far jump: JMP FWORD PTR CS:[VCPI_CLI_EIP] (zero stack access!)
@@ -429,17 +443,22 @@ VPM_RET:
 ;   SS:[ESP+8] (after the 8-byte 32-bit far return address pushed by CALL FAR)!
 VPM_0C_TOV86:
         CLI
+        ; DE0Ch destroys only EAX: park the registers this path uses
+        PUSH    EDI
+        PUSH    ESI
+        PUSH    ECX
+        PUSH    EBX
         MOV     BX,CS
         ADD     BX,8                    ; BX = sel_2 (Flat 4 GB data)
         MOV     ES,BX
         MOV     EDI,CS:[CODE_PHYS]
         XOR     EAX,EAX
-        MOV     AX,OFFSET VCPI_V86_FRAME
+        MOV     AX,OFFSET VCPI_V86_REGS
         ADD     EDI,EAX
-        ; Copy 9 dwords (36 bytes) from client SS:[ESP+8] to CODE_PHYS:VCPI_V86_FRAME
+        ; Copy the 4 parked registers, the 32-bit CALL FAR return and the
+        ; 9-dword V86 frame (15 dwords) from client SS:[ESP] to CODE_PHYS
         MOV     ESI,ESP
-        ADD     ESI,8                   ; skip 32-bit CALL FAR EIP+CS (8 bytes)
-        MOV     CX,9
+        MOV     CX,15
 VPM0C_CP:
         MOV     EAX,SS:[ESI]
         MOV     ES:[EDI],EAX
@@ -497,4 +516,8 @@ VPM0C_MON_CS:
         PUSH    EAX                             ; CS
         MOV     EAX,[VCPI_V86_FRAME + 0]
         PUSH    EAX                             ; EIP
+        MOV     EBX,[VCPI_V86_REGS + 0]
+        MOV     ECX,[VCPI_V86_REGS + 4]
+        MOV     ESI,[VCPI_V86_REGS + 8]
+        MOV     EDI,[VCPI_V86_REGS + 12]
         IRETD
