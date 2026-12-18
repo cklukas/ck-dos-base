@@ -69,6 +69,7 @@ tlfn_sw_page    db      ?
 tlfn_wcol       db      ?
 tlfn_lines      db      ?
 tlfn_find_h     dw      ?
+tlfn_old23      dd      ?               ; INT 23h while a find handle is open
 tlfn_any_del    db      ?
 tlfn_changed    db      ?
 tlfn_src        dw      ?               ; COPY: tail offset of the first name
@@ -560,15 +561,10 @@ tdel_wild:
         mov     di, offset TRANGROUP:tlfn_arg2
         call    tlfn_copy_dir_prefix
         mov     byte ptr [tlfn_any_del], 0
-        mov     ax, 714Eh
         xor     cx, cx                  ; normal files only
-        mov     si, 1
         mov     dx, offset TRANGROUP:tlfn_arg1
-        mov     di, offset TRANGROUP:tlfn_wfd
-        stc
-        int     21h
+        call    tlfn_find_first
         jc      tdel_err
-        mov     [tlfn_find_h], ax
 
 tdel_lp:
         ; Full path = directory prefix + cFileName
@@ -594,9 +590,7 @@ tdel_nxt:
         int     21h
         jnc     tdel_lp
 
-        mov     ax, 71A1h
-        mov     bx, [tlfn_find_h]
-        int     21h
+        call    tlfn_find_close
         cmp     byte ptr [tlfn_any_del], 0
         mov     ax, 5                   ; matches, none deletable
         je      tdel_err
@@ -798,6 +792,62 @@ tcp_created:
         jmp     tcp_legacy
 TLFN_COPY       endp
 
+;------------------------------------------------------------------------------
+; tlfn_find_first: AX=714Eh into tlfn_wfd (CX = attributes, DX -> pattern,
+; DOS date/time), the handle kept in tlfn_find_h.  A ^C in a built-in goes
+; back to the prompt without ending COMMAND, so DOS never tells CKLFN (INT
+; 2Fh AX=1122h) to free the handle: until tlfn_find_close, INT 23h closes it
+; first and then goes on to COMMAND's own handler.  CF=1: AX = DOS error
+;------------------------------------------------------------------------------
+tlfn_find_first proc    near
+        mov     ax, 714Eh
+        mov     si, 1
+        mov     di, offset TRANGROUP:tlfn_wfd
+        stc
+        int     21h
+        jc      tff_ret
+        mov     [tlfn_find_h], ax
+        push    es
+        mov     ax, 3523h
+        int     21h
+        mov     word ptr [tlfn_old23], bx
+        mov     word ptr [tlfn_old23 + 2], es
+        pop     es
+        mov     ax, 2523h
+        mov     dx, offset TRANGROUP:tlfn_break
+        int     21h
+        clc
+tff_ret:
+        ret
+tlfn_find_first endp
+
+tlfn_find_close proc    near
+        mov     ax, 71A1h
+        mov     bx, [tlfn_find_h]
+        int     21h
+        push    ds
+        lds     dx, [tlfn_old23]
+        mov     ax, 2523h
+        int     21h
+        pop     ds
+        ret
+tlfn_find_close endp
+
+tlfn_break      proc    far
+        push    ax
+        push    bx
+        push    dx
+        push    ds
+        push    cs
+        pop     ds
+        call    tlfn_find_close
+        pop     ds
+        pop     dx
+        pop     bx
+        pop     ax
+        jmp     dword ptr cs:[tlfn_old23]
+tlfn_break      endp
+
 ; DI -> the NUL that ends tlfn_pat
 tlfn_end_pat    proc    near
         mov     di, offset TRANGROUP:tlfn_pat
@@ -955,21 +1005,15 @@ tdir_hdr_skip:
         mov     [tlfn_fbyt_hi], ax
         mov     [tlfn_fbyt_w2], ax
 
-        ; LFN FindFirst (714Eh, SI=1 DOS date/time, CX=0010h allow dirs + normal)
-        mov     ax, 714Eh
+        ; LFN FindFirst (CX=0010h allow dirs + normal)
         mov     cx, 0010h
-        mov     si, 1
         mov     dx, offset TRANGROUP:tlfn_arg2
-        mov     di, offset TRANGROUP:tlfn_wfd
-        int     21h
-        jnc     tdir_have_h
+        call    tlfn_find_first
+        jnc     tdir_loop
         mov     dx, offset TRANGROUP:tlfn_msg_fnf
         call    tlfn_puts
         clc
         ret
-
-tdir_have_h:
-        mov     [tlfn_find_h], ax
 
 tdir_loop:
         call    tdir_print_entry
@@ -980,11 +1024,7 @@ tdir_loop:
         mov     di, offset TRANGROUP:tlfn_wfd
         int     21h
         jnc     tdir_loop
-
-        ; LFN FindClose (71A1h)
-        mov     ax, 71A1h
-        mov     bx, [tlfn_find_h]
-        int     21h
+        call    tlfn_find_close
 
         cmp     byte ptr [tlfn_sw_bare], 0
         jne     tdir_ret
