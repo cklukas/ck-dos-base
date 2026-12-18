@@ -272,8 +272,8 @@
         "LASTDRIVEHIGH=E  STACKSHIGH=9,128  VERSION=7.10"
       ],
       "details": [
-        "C:\\CONFIG.SYS runs first at boot. Put HIMEM.SYS first with DOS=HIGH,UMB to load DOS into HMA (~635-638 KB free!). Add EMM386.EXE RAM on 386+ for EMS/VCPI, or NOEMS for max UMBs.",
-        "FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM safely with Windows 3.1. Keep FILES= (not FILESHIGH=) and default VERSION=5.00 for Win 3.1; use VERSION=7.10 for DOS 7 tools."
+        "C:\\CONFIG.SYS runs first at boot. Put HIMEM.SYS first with DOS=HIGH,UMB to load DOS into HMA (~620-623 KB free). Add EMM386.EXE RAM on 386+ for EMS/VCPI, or NOEMS for max UMBs.",
+        "FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM and work with Windows 3.1. For Win 3.1 omit EMM386.EXE, keep FILES= and VERSION=5.00; use VERSION=7.10 for DOS 7 tools."
       ],
       "see_also": [
         "AUTOEXEC",
@@ -557,7 +557,7 @@
         "EMM386.EXE"
       ],
       "title": "Expanded memory & UMB manager (386+)",
-      "summary": "Provides EMS 4.0, UMBs, VCPI 1.0, VDS, and GEMMIS.",
+      "summary": "Provides EMS 4.0, UMBs, VCPI 1.0, and VDS.",
       "syntax": [
         "DEVICE=C:\\DOS\\EMM386.EXE [RAM|NOEMS] [FRAME=xxxx]",
         "       [I=xxxx-yyyy] [X=xxxx-yyyy] [size_kb]",
@@ -565,7 +565,7 @@
       ],
       "details": [
         "Clean-room 386 memory manager loaded in CONFIG.SYS right after HIMEM.SYS. RAM provides EMS 4.0 expanded memory (for classic games/apps) plus UMBs; NOEMS skips EMS for +64 KB more UMBs.",
-        "Includes VCPI 1.0 (386 DOS extenders), VDS DMA, Windows 3.x GEMMIS handoff, and Ring-0 idle HLT. Typing EMM386 at the prompt shows active status. MIT license, C. Klukas."
+        "Includes VCPI 1.0, VDS DMA, and idle HLT. Not yet for Windows 3.1 or DOS/4GW (DOOM): boot those with HIMEM.SYS alone. Typing EMM386 shows status. MIT license, C. Klukas."
       ],
       "see_also": [
         "CONFIG",
@@ -657,7 +657,7 @@
         "FDISK"
       ],
       "title": "Hard-disk partition manager (LBA/FAT32)",
-      "summary": "Creates, views, and repairs MBR partitions (up to 2 TiB).",
+      "summary": "Creates, views, and repairs MBR partitions (2 TiB limit).",
       "syntax": [
         "FDISK",
         "FDISK /STATUS",
@@ -765,7 +765,7 @@
         "HELP [topic]"
       ],
       "details": [
-        "Opens the full-screen CK-DOS 5 guide. Pass a topic such as HELP CONFIG, HELP AUTOEXEC, HELP EMM386, or HELP CKLFN to jump right to it. Type to search, Tab to move, Esc to exit.",
+        "Opens the full-screen CK-DOS 5 guide. Pass a topic such as HELP CONFIG, HELP AUTOEXEC, HELP EMM386, or HELP CKLFN to jump right to it. Tab to Search, then type to filter; Esc exits.",
         "Clean-room MIT software and help text by C. Klukas; zero Microsoft DOSHELP.HLP code or text is used."
       ],
       "see_also": [
@@ -788,7 +788,7 @@
         "DEVICE=C:\\DOS\\HIMEM.SYS"
       ],
       "details": [
-        "Essential first driver in CONFIG.SYS on any 286/386+ PC. Manages Extended Memory (XMS 3.0), controls A20, and unlocks the 64 KB High Memory Area (HMA) so DOS=HIGH frees >635 KB low RAM.",
+        "Essential first driver in CONFIG.SYS on any 286/386+ PC. Manages Extended Memory (XMS 3.0), controls A20, and unlocks the 64 KB High Memory Area (HMA) so DOS=HIGH leaves ~620 KB low RAM free.",
         "Without EMM386, HIMEM.SYS also provides Upper Memory Blocks (D000h-DFFFh) for DOS=UMB, DEVICEHIGH=, and LH. Clean-room MIT code by C. Klukas."
       ],
       "see_also": [
@@ -1275,7 +1275,7 @@
         "SYS [source-drive:] target-drive:"
       ],
       "details": [
-        "SYS makes a formatted floppy or hard-disk partition bootable by writing the proper boot sector and copying IO.SYS, MSDOS.SYS, and COMMAND.COM onto target-drive:.",
+        "SYS makes a formatted floppy or hard-disk partition bootable by writing the proper boot sector and copying IO.SYS and MSDOS.SYS (on FAT32 also COMMAND.COM) to target-drive:.",
         "Supports FAT12, FAT16, and native FAT32 volumes (including LBA partitions above 8.4 GB). On FAT32, SYS installs the 2-stage MSBOOT32 boot loader and preserves the partition BPB and FSInfo sector.",
         "Target-drive: cannot be a network, SUBST, or ASSIGN drive."
       ],
@@ -1414,7 +1414,7 @@
         "VERSION=major.minor   (in CONFIG.SYS, e.g. 7.10)"
       ],
       "details": [
-        "CK-DOS defaults to 5.00 for Windows 3.1 and DOS 5 compatibility. Adding VERSION=7.10 in CONFIG.SYS reports MS-DOS 7.10 (both INT 21h AH=30h and AX=3306h) for FAT32/LFN tools.",
+        "CK-DOS defaults to 5.00 for Windows 3.1 and DOS 5 compatibility. VERSION=7.10 in CONFIG.SYS makes INT 21h AH=30h report 7.10 for FAT32/LFN tools; AX=3306h stays 5.00.",
         "All built-in CK-DOS 5 utilities accept 5.00-7.10. Keep default 5.00 for Windows 3.1 / WfW 3.11. For single older programs needing 3.30 or 4.00, use SETVER instead."
       ],
       "see_also": [

@@ -11,7 +11,7 @@ compilers, assemblers, or Python build scripts:
 - **CK-DOS 5.0 (`os/ck-dos-5`)** — Independent MIT-licensed evolution of the
   open-source MS-DOS 4.00 codebase combined with clean-room, first-party
   CK-DOS 5.0 high-memory extensions (`HIMEM.SYS`, `EMM386.EXE` with EMS 4.0 /
-  UMBs / VCPI 1.0 / VDS / Win 3.x GEMMIS, `DOS=HIGH,UMB` with **635–638 KB**
+  UMBs / VCPI 1.0 / VDS, `DOS=HIGH,UMB` with **620–623 KB**
   free conventional RAM, `DEVICEHIGH=`, `LOADHIGH`/`LH`, `*HIGH=` tables),
   BIOS EDD LBA (>8.4 GB disks), native pure-8086 **FAT32** (`0Bh`/`0Ch`,
   `MSBOOT32`, `FORMAT /FS:FAT32`, `SYS`, `CHKDSK /F`, `FDISK`, `VERSION=x.yy`),

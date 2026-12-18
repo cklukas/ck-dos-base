@@ -31,25 +31,36 @@ Classic PC hardware divides RAM into five regions. Knowing these five names make
 
 ## Which Recipe Should I Copy?
 
-| What You Want to Do | Best Recipe | Free Conventional RAM (`CK-DOS/VM` / `QEMU`) |
+<!--
+RE-MEASURE (integrator): the "Largest executable program" figures below were
+measured on ck-dos-base joint-docs-quality-20261218 with the release ckdos
+3bccb38fd2a2: each recipe's CONFIG.SYS and AUTOEXEC.BAT on a fresh 32 MB
+FAT16 disk (files in C:\), --cpu i386dx, --extended-memory 4, MEM /C.
+Re-measure after the joint merge.  EMM386 sentences to revisit if the emm386
+track lands Windows 3.1 386 Enhanced mode or DOS/4GW for EMM386.EXE: the #3
+paragraph and the #5 warning and comment.
+-->
+Free conventional RAM is the largest executable program `MEM /C` reports (1 KB = 1,024 bytes), measured in `CK-DOS/VM` with 4 MB of extended memory.
+
+| What You Want to Do | Best Recipe | Free Conventional RAM |
 |---|---|---|
-| General DOS work, CK Basic, CK Edit, programming | **[#1 Everyday Workstation](#1-everyday-workstation-recommended-default)** | **638 KB** (`638,304 B`) / `637,440 B` |
-| Long filenames (`My Document.txt`) & >2 GB FAT32 tools | **[#2 Modern FAT32 and Long Filenames](#2-modern-fat32-and-long-filenames)** | **638 KB** (0 B used by `CKLFN`!) |
-| Classic DOS games needing EMS 4.0 or VCPI 1.0 | **[#3 DOS Gaming with EMS and VCPI (`EMM386 RAM`)](#3-dos-gaming-with-ems-and-vcpi-emm386exe-ram)** | **625 KB** + ~8 MB EMS (`625,792 B`) |
-| Many drivers (CD-ROM, mouse, network, LFN) without EMS | **[#4 Maximum Upper Memory (`EMM386 NOEMS`)](#4-maximum-upper-memory-emm386exe-noems)** | **625 KB** + extra 64 KB UMBs |
-| Running Windows 3.1 or Windows for Workgroups 3.11 | **[#5 Windows 3.1 and WfW 3.11 Safe Setup](#5-windows-31-and-wfw-311-safe-setup)** | **638 KB** (or **625 KB** with `EMM386`) |
-| Squeezing out the last 1.5 KB for pure DOS only | **[#6 Pure-DOS Maximum RAM (`FILESHIGH=`)](#6-pure-dos-maximum-conventional-ram-fileshigh)** | **~639.8 KB** (do not use with Win 3.1) |
-| Original 8086 / 8088 / PC-XT (no RAM above 640 KB) | **[#7 Vintage 8086, 8088, and PC-XT](#7-vintage-8086-8088-and-pc-xt)** | **~585 KB** (FAT32 & LBA still work!) |
+| General DOS work, CK Basic, CK Edit, programming | **[#1 Everyday Workstation](#1-everyday-workstation-recommended-default)** | **623.4 KB** (`638,336 B`) |
+| Long filenames (`My Document.txt`) & >2 GB FAT32 tools | **[#2 Modern FAT32 and Long Filenames](#2-modern-fat32-and-long-filenames)** | **622.8 KB** (`637,744 B`; 0 B used by `CKLFN`) |
+| Classic DOS games needing EMS 4.0 or VCPI 1.0 | **[#3 DOS Gaming with EMS and VCPI (`EMM386 RAM`)](#3-dos-gaming-with-ems-and-vcpi-emm386exe-ram)** | **610.8 KB** (`625,504 B`) + the default EMS pool |
+| Many drivers (CD-ROM, mouse, network, LFN) without EMS | **[#4 Maximum Upper Memory (`EMM386 NOEMS`)](#4-maximum-upper-memory-emm386exe-noems)** | **610.8 KB** (`625,504 B`) + extra 64 KB UMBs |
+| Running Windows 3.1 or Windows for Workgroups 3.11 | **[#5 Windows 3.1 and WfW 3.11 Safe Setup](#5-windows-31-and-wfw-311-safe-setup)** | **622.8 KB** (`637,744 B`) |
+| Squeezing out the last 1.5 KB for pure DOS only | **[#6 Pure-DOS Maximum RAM (`FILESHIGH=`)](#6-pure-dos-maximum-conventional-ram-fileshigh)** | **624.8 KB** (`639,840 B`) |
+| Original 8086 / 8088 / PC-XT (no RAM above 640 KB) | **[#7 Vintage 8086, 8088, and PC-XT](#7-vintage-8086-8088-and-pc-xt)** | **570.6 KB** (`584,320 B`; FAT32 & LBA still work!) |
 
 > [!TIP]
 > **Why does QEMU show ~1,024 bytes less free RAM than CK-DOS/VM?**
-> QEMU's SeaBIOS reserves 1 KB at the top of conventional memory (`9FC0:0`, `654,336` bytes total) for its Extended BIOS Data Area (EBDA), while CK-DOS/VM provides the full `655,360` bytes (`640.0 KB`). Both configurations are working identically.
+> QEMU's SeaBIOS reserves 1 KB at the top of conventional memory (`9FC0:0`, `654,336` bytes total) for its Extended BIOS Data Area (EBDA), while CK-DOS/VM provides the full `655,360` bytes (`640.0 KB`). Expect each figure above to be about 1 KB lower there.
 
 ---
 
 ## 1. Everyday Workstation (Recommended Default)
 
-Best all-around configuration for 286, 386, 486, and Pentium machines (and emulators). Leaves **638,304 bytes** free in `CK-DOS/VM` (`637,440` bytes in QEMU) while keeping `ANSI.SYS` and `DOSKEY` in Upper Memory — and stays 100% compatible with Windows 3.1.
+Best all-around configuration for 286, 386, 486, and Pentium machines (and emulators). Leaves **638,336 bytes** free in `CK-DOS/VM` while keeping `ANSI.SYS` and `DOSKEY` in Upper Memory, and Windows 3.1 runs with it in 386 Enhanced mode.
 
 ```ini
 ; C:\CONFIG.SYS — Everyday Workstation
@@ -116,7 +127,7 @@ VER
 
 ## 3. DOS Gaming with EMS and VCPI (`EMM386.EXE RAM`)
 
-Use this on 386+ machines when running classic games or applications that require **Expanded Memory (EMS 4.0)**, **VCPI 1.0**, or **VDS** (such as Wing Commander, Ultima, Lotus 1-2-3, Paradox, or early 386 DOS extenders). You can combine it with `CKLFN` and FAT32 too — measured at **625,792 bytes free conventional RAM + ~8 MB EMS** in `CK-DOS/VM`!
+Use this on 386+ machines when running classic games or applications that require **Expanded Memory (EMS 4.0)**, **VCPI 1.0**, or **VDS** (such as Wing Commander, Ultima, Lotus 1-2-3, or Paradox). It leaves **625,504 bytes** of conventional RAM and the default EMS pool (1,888 KB with 4 MB of extended memory, 8 MB with 16 MB or more); `CKLFN` and FAT32 work with it too. Not for Windows 3.1 or DOS/4GW games such as DOOM: neither runs under `EMM386.EXE` yet, so start them from recipe #1 or #5.
 
 ```ini
 ; C:\CONFIG.SYS — Classic DOS Gaming (EMS 4.0 + UMB + VCPI 1.0)
@@ -182,13 +193,13 @@ VER
 
 ## 5. Windows 3.1 and WfW 3.11 Safe Setup
 
-`CK-DOS 5.0` runs **Windows 3.1** and **Windows for Workgroups 3.11** in both Standard Mode and 386 Enhanced Mode with `DOS=HIGH,UMB` — even on disks containing FAT32 volumes or Long Filenames — as long as you follow three simple rules:
+`CK-DOS 5.0` runs **Windows 3.1** in 386 Enhanced mode with `HIMEM.SYS`, `DOS=HIGH,UMB`, `FCBSHIGH=`, `LASTDRIVEHIGH=`, `STACKSHIGH=` and `DEVICEHIGH=ANSI.SYS`, and in Standard mode (`WIN /S`), both without `EMM386.EXE`:
 
 > [!WARNING]
-> **Three Golden Rules for Windows 3.1:**
-> 1. **Use `FILES=40`, NOT `FILESHIGH=40`.** Windows 3.1 expects the System File Table (SFT) below 512 KB; putting it in UMB causes Windows 3.1 to refuse to start with `"Unsupported MS-DOS version"` or `"Incorrect MS-DOS version"`. (`FCBSHIGH=`, `LASTDRIVEHIGH=`, and `STACKSHIGH=` ARE completely safe!)
-> 2. **Keep the default `VERSION=5.00`** (do **not** set `VERSION=7.10` when starting Windows 3.1, as Windows 3.1 checks for DOS 3.1–6.x).
-> 3. **Keep Windows 3.1's own installation directory (`C:\WINDOWS`) on a FAT16 partition** (32-bit Disk/File Access in WfW 3.11 assumes FAT16; FAT32 data drives are still safely ignored or accessed cleanly in DOS).
+> **Rules for Windows 3.1:**
+> 1. **Do not load `EMM386.EXE`.** Windows 3.1 refuses 386 Enhanced mode while it is loaded, and `WIN /S` hangs.
+> 2. **Use `FILES=`, not `FILESHIGH=`**, and keep the default `VERSION=5.00`: those are the settings Windows 3.1 has been tested with.
+> 3. **Keep Windows 3.1's own installation directory (`C:\WINDOWS`) on a FAT16 partition** (32-bit Disk/File Access in WfW 3.11 assumes FAT16).
 
 ```ini
 ; C:\CONFIG.SYS — Windows 3.1 / WfW 3.11 Safe Setup
@@ -198,8 +209,7 @@ FCBSHIGH=4,0
 LASTDRIVEHIGH=E
 STACKSHIGH=9,128
 DEVICE=C:\DOS\HIMEM.SYS
-REM Optional: uncomment EMM386.EXE if you also want EMS/UMBs before launching WIN
-REM DEVICE=C:\DOS\EMM386.EXE RAM
+REM No EMM386.EXE: Windows 3.1 does not start with it yet
 DOS=HIGH,UMB
 DEVICEHIGH=C:\DEV\ANSI.SYS
 ```
@@ -219,10 +229,10 @@ VER
 
 ## 6. Pure-DOS Maximum Conventional RAM (`FILESHIGH=`)
 
-If you run **pure DOS only** (never Windows 3.1) and want every last byte of conventional RAM for a huge real-mode DOS game or compiler, change `FILES=30` to `FILESHIGH=30` and stick with `HIMEM.SYS` (no `EMM386.EXE` low footprint):
+If you run **pure DOS only** (`FILESHIGH=` is untested with Windows 3.1) and want every last byte of conventional RAM for a huge real-mode DOS game or compiler, change `FILES=30` to `FILESHIGH=30` and stick with `HIMEM.SYS` (no `EMM386.EXE` low footprint):
 
 ```ini
-; C:\CONFIG.SYS — Pure-DOS Maximum Conventional RAM (~639.8 KB Free)
+; C:\CONFIG.SYS — Pure-DOS Maximum Conventional RAM (624.8 KB Free)
 FILESHIGH=30
 BUFFERS=20
 FCBSHIGH=4,0

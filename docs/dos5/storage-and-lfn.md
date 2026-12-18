@@ -8,8 +8,8 @@ Traditional 1991 MS-DOS 5.0 was limited to **2 GB partitions**, **8.4 GB hard di
 
 | Capability | Classic 1991 MS-DOS 5.0 | `CK-DOS 5.0` |
 |---|---|---|
-| **Maximum Hard Disk Size** | 8.4 GB (CHS 1024-cylinder limit) | **Up to 2 TiB** via BIOS EDD LBA (`INT 13h AH=41h–43h`) |
-| **Maximum Partition Size** | 2 GB (FAT16) | **Up to 2 TiB** via native pure-8086 **FAT32** (`0Bh`/`0Ch`) |
+| **Maximum Hard Disk Size** | 8.4 GB (CHS 1024-cylinder limit) | Design limit **2 TiB** via BIOS EDD LBA (`INT 13h AH=41h–43h`); tested to 17 GiB |
+| **Maximum Partition Size** | 2 GB (FAT16) | Design limit **2 TiB** via native pure-8086 **FAT32** (`0Bh`/`0Ch`); tested to 17 GiB |
 | **Partition Types Supported** | `01h`, `04h`, `05h`, `06h` | Adds **`0Bh`/`0Ch` (FAT32)**, **`0Eh` (LBA FAT16)**, **`0Fh` (LBA Extended / Chained EBR)** |
 | **Filenames** | `8.3` uppercase only (`REPORT.TXT`) | **Up to 255 characters**, spaces & mixed case via **`CKLFN.COM`** (`0 B` low RAM in UMB!) |
 | **Existing VFAT Disk Safety** | Classic DOS tools can corrupt LFN entries | Kernel skips `0x0F` LFN entries safely & cleans up orphan LFNs on 8.3 `DEL`/`REN`/`RD` |
@@ -23,7 +23,7 @@ Traditional 1991 MS-DOS 5.0 was limited to **2 GB partitions**, **8.4 GB hard di
 Every formatted disk keeps an index table (the **File Allocation Table**) tracking which clusters hold each file:
 - **FAT12** — Used on floppy disks (`360 KB`–`1.44 MB`).
 - **FAT16** — Classic hard-disk format for partitions from `16 MB` up to **`2 GB`**. Best choice if you want to install Windows 3.1 onto `C:`.
-- **FAT32** — Modern DOS/Windows 95 OSR2+ format for partitions from **`33 MB` up to `2 TiB`**, with much smaller clusters (less wasted disk space) and a growable root directory (no 512-file root limit!).
+- **FAT32** — Modern DOS/Windows 95 OSR2+ format for partitions from **`33 MB`** up to a design limit of **`2 TiB`** (tested to 17 GiB), with much smaller clusters (less wasted disk space) and a growable root directory (no 512-file root limit!).
 
 ### What Is LBA vs. CHS?
 - **CHS (Cylinder / Head / Sector)** is the 1981 IBM PC disk addressing scheme. It maxes out at 1024 cylinders (~504 MB on old BIOSes, ~7.84 GB with BIOS translation).
@@ -149,8 +149,8 @@ Add `VERSION=7.10` to `C:\CONFIG.SYS` only when a third-party DOS 7 utility expl
 | Software / Environment | Recommended `VERSION=` | Notes |
 |---|---|---|
 | **Built-in CK-DOS 5 utilities** (`DIR`, `FORMAT`, `CHKDSK`, `SYS`, `FDISK`, `CKLFN`, `EDIT`, `QBASIC`) | Either `5.00` or `7.10` | All native utilities accept `5.00–7.10`. |
-| **Windows 3.1 / WfW 3.11** | Keep default (`5.00`) | Keep `C:\WINDOWS` on FAT16 and use `FILES=` (not `FILESHIGH=`). |
-| **DOS 7 / Win9x FAT32 & LFN tools** (e.g., DJGPP / GCC, 4DOS, Volkov/DOS Navigator, DOS zip tools) | `VERSION=7.10` + `LH CKLFN` | Updates both `INT 21h AH=30h` and `AX=3306h` to `7.10`. |
+| **Windows 3.1 / WfW 3.11** | Keep default (`5.00`) | Keep `C:\WINDOWS` on FAT16, use `FILES=` and no `EMM386.EXE`. |
+| **DOS 7 / Win9x FAT32 & LFN tools** (e.g., DJGPP / GCC, 4DOS, Volkov/DOS Navigator, DOS zip tools) | `VERSION=7.10` + `LH CKLFN` | `INT 21h AH=30h` reports `7.10`; `AX=3306h` keeps the true version `5.00`, as in MS-DOS 5. |
 | **Vintage DOS 3.3 / 4.0 tools** | Default (`5.00`) + `SETVER` | Use `SETVER TOOL.EXE 4.00` for per-program version spoofing. |
 | **Host macOS / Linux / Windows / Windows 95–98 dual-boot** | Any | Standard `FATGEN103` FAT32 + VFAT UCS-2 LFNs; passes `/sbin/fsck_msdos -n` with 0 errors. |
 

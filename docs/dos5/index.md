@@ -1,11 +1,11 @@
 ---
 layout: home
 title: CK-DOS 5.0
-description: Clean-room 16-bit DOS with 638 KB free conventional RAM, EMM386.EXE (EMS 4.0/UMB/VCPI/VDS), native pure-8086 FAT32 & LBA (>8.4 GB), hybrid Long Filenames (CKLFN), CK Basic, CK Edit, and CK Help.
+description: Clean-room 16-bit DOS with up to 623 KB free conventional RAM, EMM386.EXE (EMS 4.0/UMB/VCPI/VDS), native pure-8086 FAT32 & LBA (>8.4 GB), hybrid Long Filenames (CKLFN), CK Basic, CK Edit, and CK Help.
 hero:
   name: CK-DOS 5.0
   text: High-Memory 16-Bit DOS with FAT32, LBA, EMM386 & Long Filenames
-  tagline: Up to 638 KB free conventional RAM, clean-room EMM386.EXE, native pure-8086 FAT32 & LBA (>8.4 GB), optional 0-byte-low-RAM Long Filenames (CKLFN), CK Basic, CK Edit, and CK Help — built 100% from C and assembly source under the MIT License.
+  tagline: Up to 623 KB (638,336 bytes) free conventional RAM, clean-room EMM386.EXE, native pure-8086 FAT32 & LBA (>8.4 GB), optional 0-byte-low-RAM Long Filenames (CKLFN), CK Basic, CK Edit, and CK Help — built 100% from C and assembly source under the MIT License.
   image:
     src: ../images/hero-dos5.jpg
     alt: CK-DOS 5.0 workstation running CK Basic IDE with DOS=HIGH and high free conventional memory
@@ -23,14 +23,14 @@ hero:
       link: command-reference.md
       theme: alt
 features:
-  - title: Up to 638 KB Free Conventional RAM
+  - title: Up to 623 KB Free Conventional RAM
     details: Relocates IO.SYS code, MSDOS.SYS code, disk buffers, and COMMAND.COM into HMA (DOS=HIGH) and system tables/drivers/TSRs into Upper Memory (DOS=UMB, DEVICEHIGH=, LH, *HIGH=).
     link: memory-management.md
   - title: Clean-Room EMM386.EXE
-    details: Full 386 V86 memory manager providing EMS 4.0 (RAM/NOEMS), Upper Memory Blocks, VCPI 1.0, VDS DMA, Windows 3.x GEMMIS handoff, and Ring-0 idle HLT.
+    details: Full 386 V86 memory manager providing EMS 4.0 (RAM/NOEMS), Upper Memory Blocks, VCPI 1.0, VDS DMA, and Ring-0 idle HLT (Windows 3.1 386 Enhanced mode and DOS/4GW not yet).
     link: memory-management.md
   - title: Native Pure-8086 FAT32 & LBA (>8.4 GB)
-    details: Boots and manages FAT32 volumes up to 2 TiB on BIOS LBA disks with FDISK, FORMAT /FS:FAT32, SYS, CHKDSK /F, and ckmkimg — even on original 8086 CPUs.
+    details: Boots and manages FAT32 volumes on BIOS LBA disks (design limit 2 TiB; tested to 17 GiB) with FDISK, FORMAT /FS:FAT32, SYS, CHKDSK /F, and ckmkimg — even on original 8086 CPUs.
     link: storage-and-lfn.md
   - title: Hybrid VFAT Long Filenames (CKLFN)
     details: Load LH CKLFN.COM into Upper Memory (0 B conventional RAM) for 255-char filenames with spaces in COMMAND.COM and DOS 7 apps, backed by kernel cache hooks and 8.3 orphan cleanup.
@@ -51,7 +51,7 @@ features:
 flowchart LR
     subgraph LowRAM["Conventional RAM (0-640 KB)"]
         LOW["BIOS Data + DOS Data (~14.5 KB)"]
-        FREE["635-638 KB Free Application Arena"]
+        FREE["620-623 KB Free Application Arena"]
     end
     subgraph UMB["Upper Memory (C800h-EFFFh)"]
         TBL["FCBSHIGH / LASTDRIVEHIGH / STACKSHIGH"]
