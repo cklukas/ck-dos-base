@@ -5,6 +5,7 @@
 #include "dosbase/devtools/mz_image.hpp"
 #include "dosbase/devtools/omf_library.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -57,6 +58,38 @@ bool has_symbol(const OmfLibrary& lib, const std::string& name) {
         }
     }
     return false;
+}
+
+// Paragraph-relative address `SSSS:OOOO` of the map line naming `name`
+// (a public, or a group in the "Origin Group" table), as a linear offset.
+std::size_t map_address(const fs::path& map, const std::string& name) {
+    std::ifstream in(map);
+    std::string sym;
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream fields(line);
+        std::string at;
+        if (fields >> at >> sym && sym == name && at.size() > 5 && at[4] == ':') {
+            return std::stoul(at.substr(0, 4), nullptr, 16) * 16 +
+                   std::stoul(at.substr(5), nullptr, 16);
+        }
+    }
+    return 0;
+}
+
+// MS-DOS 4 MEM reads DOS_TopOfMemory, which Microsoft's C startup took from
+// PSP:2 at entry: crt0 must copy `mov bx,es:[2]` into it, not keep a
+// constant (the image is linked with /MAP to find the variable).
+bool stores_psp_top(const fs::path& exe, const fs::path& map) {
+    const std::size_t var = map_address(map, "_DOS_TopOfMemory");
+    const std::size_t dgroup = map_address(map, "DGROUP");
+    if (var <= dgroup) return false;
+    const MzImage mz = MzImage::parse(read_binary_file(exe));
+    const auto image = mz.image();
+    const std::uint8_t store[] = {0x26, 0x8B, 0x1E, 0x02, 0x00, 0x89, 0x1E,
+                                  static_cast<std::uint8_t>(var - dgroup),
+                                  static_cast<std::uint8_t>((var - dgroup) >> 8)};
+    return std::search(image.begin(), image.end(), std::begin(store), std::end(store)) !=
+           image.end();
 }
 
 }  // namespace
@@ -155,7 +188,7 @@ DOSBASE_TEST(runtime_clean_room_libs_build_package_and_link) {
 
     DOSBASE_TEST_EXPECT_EQ(
         dosbase::bootstrap_test::run_tool(
-            tool_dir, "cklink", {"APP.OBJ,APP.EXE,,SLIBCE.LIB+COMSUBS.LIB;"}, d),
+            tool_dir, "cklink", {"APP.OBJ,APP.EXE,APP.MAP/MAP,SLIBCE.LIB+COMSUBS.LIB;"}, d),
         0);
     DOSBASE_TEST_EXPECT(fs::is_regular_file(d / "APP.EXE"));
 
@@ -164,6 +197,7 @@ DOSBASE_TEST(runtime_clean_room_libs_build_package_and_link) {
     const MzImage mz = MzImage::parse(exe_bytes);
     DOSBASE_TEST_EXPECT_EQ(mz.header().signature, std::uint16_t{0x5A4D});
     DOSBASE_TEST_EXPECT(mz.header().minimum_extra_paragraphs >= 768u);
+    DOSBASE_TEST_EXPECT(stores_psp_top(d / "APP.EXE", d / "APP.MAP"));
 }
 
 DOSBASE_TEST(runtime_medium_model_mlibce_float_and_dos_link) {
@@ -252,10 +286,11 @@ DOSBASE_TEST(runtime_medium_model_mlibce_float_and_dos_link) {
 
     DOSBASE_TEST_EXPECT_EQ(
         dosbase::bootstrap_test::run_tool(
-            tool_dir, "cklink", {"MAPP.OBJ,MAPP.EXE,,MLIBCE.LIB;"}, d),
+            tool_dir, "cklink", {"MAPP.OBJ,MAPP.EXE,MAPP.MAP/MAP,MLIBCE.LIB;"}, d),
         0);
     DOSBASE_TEST_EXPECT(fs::is_regular_file(d / "MAPP.EXE"));
     const MzImage mz = MzImage::parse(read_binary_file(d / "MAPP.EXE"));
     DOSBASE_TEST_EXPECT_EQ(mz.header().signature, std::uint16_t{0x5A4D});
+    DOSBASE_TEST_EXPECT(stores_psp_top(d / "MAPP.EXE", d / "MAPP.MAP"));
 }
 #endif

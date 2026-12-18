@@ -28,7 +28,7 @@ __osmajor   DB  4
 __osminor   DB  0
 _errno      DW  0
 __psp       DW  0
-_DOS_TopOfMemory DW 0A000h
+_DOS_TopOfMemory DW 0
 __heap_ptr  DW  0
 __heap_limit DW 0
 __prog_name DB  'DOS', 0
@@ -83,6 +83,7 @@ __start PROC    NEAR
 
         ; Expand DGROUP stack up to 64 KB (psp_memsz) and claim gap for heap
         mov     bx, es:[2]
+        mov     _DOS_TopOfMemory, bx    ; PSP:2 as EXEC left it
         sub     bx, ax
         jbe     no_heap_expand
         test    bx, 0F000h
