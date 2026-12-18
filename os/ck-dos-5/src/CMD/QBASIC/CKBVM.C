@@ -488,6 +488,7 @@ int ckb_vm_execute(void)
                 break;
             }
             --call_depth;
+            ckbr_on_return_pop();
             if (tgt != 0xffffU) pc = tgt;
             else if (calls[call_depth].line == 0xffffU) pc = calls[call_depth].offset;
             else pc = resolve_pos_pc(calls[call_depth]);
@@ -2086,6 +2087,7 @@ int ckb_vm_execute(void)
                 ForFrame *ff = &for_stack[for_depth++];
                 ff->variable = vid;
                 ff->block = bidx;
+                ff->level = call_depth;
                 ff->ilast = ilst;
                 ff->istep = istp;
                 ff->fast_var = fv;
@@ -2134,6 +2136,7 @@ int ckb_vm_execute(void)
                 Variable *fv = variable_storage(vid);
                 ff->variable = vid;
                 ff->block = bidx;
+                ff->level = call_depth;
                 ff->last = lst;
                 ff->step = stp;
                 ff->fast_var = fv;

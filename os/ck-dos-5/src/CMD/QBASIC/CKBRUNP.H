@@ -153,7 +153,7 @@ typedef struct {
     long ilast, istep;
     Variable *fast_var;
     unsigned body_pc;
-    unsigned char fast_i16;
+    unsigned char fast_i16, level; /* level: call_depth of the GOSUB level running the loop */
 } ForFrame;
 
 typedef struct {
@@ -618,5 +618,6 @@ void ckbr_timer_statement(Parser *p, int run);
 int ckbr_play_ctrl(Parser *p, int run);
 void ckbr_check_events(Position *at_io);
 void ckbr_on_return_pop(void);
+void ckbr_drop_for_frames(unsigned block);
 
 #endif

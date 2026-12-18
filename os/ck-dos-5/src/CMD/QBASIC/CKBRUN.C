@@ -3311,10 +3311,23 @@ static void for_statement(Parser *p, Position at, int run, unsigned inline_depth
             frame = &for_stack[for_depth++];
             frame->variable = id;
             frame->block = index;
+            frame->level = call_depth;
             frame->last = end;
             frame->step = step;
         }
     }
+}
+
+/* A FOR frame belongs to the GOSUB level that runs its loop, as in QBasic 1.0:
+   drop the frames of levels already returned from and, since blocks are
+   numbered in source order, the current level's frames from block on (the
+   loop left by EXIT and the loops inside it). */
+void ckbr_drop_for_frames(unsigned block)
+{
+    ForFrame *f;
+    while (for_depth > (activation ? activation->for_base : 0) &&
+           ((f = &for_stack[for_depth - 1])->level > call_depth ||
+            (f->level == call_depth && f->block >= block))) --for_depth;
 }
 
 static void next_statement(Parser *p, Position at, int run, unsigned inline_depth)
@@ -3759,10 +3772,7 @@ static void statement(Parser *p, int run, unsigned inline_depth)
                 index = block(p, at, kind, inline_depth);
                 if (run && !error_message) {
                     index = blocks[index].owner;
-                    /* Blocks are numbered in source order, so the FOR frames
-                       at or after the loop left belong to it or loops inside it. */
-                    while (for_depth > (activation ? activation->for_base : 0) &&
-                           for_stack[for_depth - 1].block >= index) --for_depth;
+                    ckbr_drop_for_frames(index);
                     go(blocks[blocks[index].peer].after);
                 }
             } else if (!(take_word(p, "SUB") || take_word(p, "FUNCTION")) || current_scope < 0)
