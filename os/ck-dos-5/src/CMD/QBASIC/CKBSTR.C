@@ -803,9 +803,9 @@ int ckbr_play_ctrl(Parser *p, int run)
 void ckbr_key_statement(Parser *p, int run)
 {
     if (take(p, '(')) {
-        long n = integer_operand(p, numeric(p, run), run);
+        long n = integer_expression(p, run);
         int st = -1;
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
         if (take_word(p, "ON")) st = 1;
         else if (take_word(p, "OFF")) st = 0;
         else if (take_word(p, "STOP")) st = 2;
@@ -819,12 +819,10 @@ void ckbr_key_statement(Parser *p, int run)
     if (take_word(p, "OFF") || take_word(p, "ON") || take_word(p, "LIST"))
         return;
     {
-        long n = integer_operand(p, numeric(p, run), run);
+        long n = integer_expression(p, run);
         Value def;
-        expect(p, ',', "Expected: ,");
-        expression(p, &def, 1, 0, run);
-        if (!def.string) fail(p, "Type mismatch");
-        else if (run && !error_message && (n < 1 || n > 25))
+        expect_token(p, ',');
+        if (string_expression(p, &def, run) && run && !error_message && (n < 1 || n > 25))
             fail(p, "Illegal function call");
     }
 }
@@ -844,9 +842,9 @@ void ckbr_on_statement(Parser *p, int run)
     if (take_word(p, "TIMER")) {
         double secs;
         ckbr_has_events = 1;
-        expect(p, '(', "Expected: (");
+        expect_token(p, '(');
         secs = numeric(p, run);
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
         expect_word(p, "GOSUB", "Expected: GOSUB");
         if (p->token == T_NUMBER && p->number == 0) {
             scan(p);
@@ -866,9 +864,9 @@ void ckbr_on_statement(Parser *p, int run)
     if (take_word(p, "PLAY")) {
         long qlim;
         ckbr_has_events = 1;
-        expect(p, '(', "Expected: (");
-        qlim = integer_operand(p, numeric(p, run), run);
-        expect(p, ')', "Expected: )");
+        expect_token(p, '(');
+        qlim = integer_expression(p, run);
+        expect_token(p, ')');
         expect_word(p, "GOSUB", "Expected: GOSUB");
         if (p->token == T_NUMBER && p->number == 0) {
             scan(p);
@@ -886,9 +884,9 @@ void ckbr_on_statement(Parser *p, int run)
     if (take_word(p, "KEY")) {
         long kn;
         ckbr_has_events = 1;
-        expect(p, '(', "Expected: (");
-        kn = integer_operand(p, numeric(p, run), run);
-        expect(p, ')', "Expected: )");
+        expect_token(p, '(');
+        kn = integer_expression(p, run);
+        expect_token(p, ')');
         expect_word(p, "GOSUB", "Expected: GOSUB");
         if (p->token == T_NUMBER && p->number == 0) {
             scan(p);
@@ -901,7 +899,7 @@ void ckbr_on_statement(Parser *p, int run)
         return;
     }
     {
-        long choice = integer_operand(p, numeric(p, run), run);
+        long choice = integer_expression(p, run);
         int is_gosub = 0;
         unsigned idx = 1, chosen = LINE_MAX;
         if (take_word(p, "GOSUB")) is_gosub = 1;
