@@ -212,34 +212,12 @@ i2f_chk_win:
         cmp     ax, 1605h               ; Windows 3.x startup broadcast
         jne     i2f_chk_wexit
         mov     byte ptr cs:[win_active], 1
-        push    ax
-        push    bx
-        push    dx
-        mov     ax, 0CE04h
-        mov     bx, 434Bh
-        xor     dl, dl                  ; re-enable kernel 8.3 cleanup while Win runs
-        pushf
-        call    dword ptr cs:[old_int2f]
-        pop     dx
-        pop     bx
-        pop     ax
         jmp     short i2f_chain
 
 i2f_chk_wexit:
         cmp     ax, 1606h               ; Windows 3.x exit broadcast
         jne     i2f_chain
         mov     byte ptr cs:[win_active], 0
-        push    ax
-        push    bx
-        push    dx
-        mov     ax, 0CE04h
-        mov     bx, 434Bh
-        mov     dl, 1
-        pushf
-        call    dword ptr cs:[old_int2f]
-        pop     dx
-        pop     bx
-        pop     ax
 
 i2f_chain:
         jmp     dword ptr cs:[old_int2f]
@@ -3671,12 +3649,6 @@ ci_unld_found:
         cmp     bx, offset int2f_handler
         jne     ci_unld_busy
 
-        ; Safe to unload! Disable kernel CKLFN_ACTIVE flag first (re-enables 8.3 cleanup!)
-        mov     ax, 0CE04h
-        mov     bx, 434Bh
-        xor     dl, dl
-        int     2Fh
-
         ; Restore INT 21h and INT 2Fh from resident segment BP
         push    ds
         mov     ds, bp
@@ -3770,12 +3742,6 @@ ci_no_env:
         mov     dx, offset int21_handler
         mov     ax, 2521h
         int     21h
-
-        ; Notify kernel CKLFN_ACTIVE = 1
-        mov     ax, 0CE04h
-        mov     bx, 434Bh
-        mov     dl, 1
-        int     2Fh
 
         ; Print installed banner
         mov     dx, offset msg_installed

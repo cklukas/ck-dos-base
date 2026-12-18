@@ -785,7 +785,6 @@ WIN386_INSTANCE LABEL WORD
 ; CK-DOS 5 persistent FAT32 volume lock & LFN state
         I_am    FAT32_LOCK_FLAGS,26
         I_am    FAT32_LOCK_LVL,26
-        I_am    CKLFN_ACTIVE,BYTE,<0>
         I_am    CKLFN_SAVE_SS,WORD,<0>
         I_am    CKLFN_SAVE_SP,WORD,<0>
         I_am    CKLFN_PKT_OFF,WORD,<0>

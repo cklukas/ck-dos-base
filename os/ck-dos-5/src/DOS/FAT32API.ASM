@@ -42,7 +42,6 @@ INCLUDE DEVSYM.INC
         i_need  FAT32_LOCK_LVL,BYTE
         i_need  FAT32_CLUS_HI,WORD
         i_need  FAT32_VAL_HI,WORD
-        i_need  CKLFN_ACTIVE,BYTE
         i_need  CKLFN_PKT_OFF,WORD
         i_need  CKLFN_PKT_SEG,WORD
 
@@ -1035,7 +1034,8 @@ EndProc IOCTL_FAT32_KERNEL
 ;==============================================================================
 ; VFAT_CLEANUP_ORPHAN_LFN
 ; Clean-room 8.3 orphan-LFN cleanup invoked right before DELETE, RENAME, or
-; RMDIR overwrites/deletes an 8.3 directory entry when CKLFN_ACTIVE == 0.
+; RMDIR overwrites/deletes an 8.3 directory entry, as the Windows 95 kernel
+; does.  The checksum match keeps it from touching entries of another name.
 ;
 ; Input:  DS:BX -> 8.3 directory entry (not yet overwritten with 0E5h)
 ;         DS:DI -> [CURBUF] header (sector data at DI + BUFINSIZ)
@@ -1047,10 +1047,6 @@ EndProc IOCTL_FAT32_KERNEL
         procedure VFAT_CLEANUP_ORPHAN_LFN,NEAR
         ASSUME  DS:NOTHING, ES:NOTHING, SS:DOSGROUP
 
-        CMP     SS:[CKLFN_ACTIVE],0
-        JZ      vcol_go
-        return
-vcol_go:
         CMP     BYTE PTR DS:[BX.dir_attr],0Fh
         JNE     vcol_not_lfn
         return
@@ -1098,6 +1094,7 @@ vcol_need_prev:
 
         ; Hit start of current 512-byte sector before seeing 40h (last LFN)!
         ; Step backward 1 sector if inside same fixed root or cluster (not clus sec 0)
+        PUSH    AX                      ; AH = checksum
         MOV     AX,WORD PTR DS:[DI.buf_sector]
         MOV     CX,WORD PTR DS:[DI.buf_sector+2]
         CMP     ES:[BP.dpb_FAT_size],0
@@ -1112,6 +1109,7 @@ vcol_need_prev:
         DEC     AX
         JMP     SHORT vcol_load_prev
 vcol_done_j:
+        POP     AX
         JMP     vcol_done
 vcol_step_clus:
         ; Subdir sector: check (sec - dpb_first_sector) & cluster_mask != 0
@@ -1135,28 +1133,17 @@ vcol_step_fat32:
 
 vcol_load_prev:
         ; Switch to previous sector CX:AX via GETBUFFR
-        PUSH    AX                      ; save prev_sec_lo
-        PUSH    CX                      ; save prev_sec_hi
-        PUSH    DX                      ; save DL (expected_ord)
-        PUSH    AX                      ; dummy? no, pass DX=prev_lo, HIGH_SECTOR=prev_hi
-        POP     AX                      ; clean
-        MOV     SI,AX                   ; SI = prev_sec_lo
-        MOV     BX,AX                   ; BX = prev_sec_lo
-        PUSH    BP
-        MOV     BP,SP
-        MOV     WORD PTR [BP+8],1       ; mark stepped_back = 1 (BP+2=DX, +4=CX, +6=AX, +8=stepped_back)
-        POP     BP
-        PUSH    AX                      ; keep AH = checksum!
-        MOV     DX,BX                   ; DX = prev_sec_lo
+        PUSH    DX                      ; DL = expected ordinal
+        MOV     SI,SP
+        MOV     WORD PTR SS:[SI+4],1    ; stepped_back (SP+0 DX, +2 checksum)
+        MOV     DX,AX
         Context DS
         MOV     [HIGH_SECTOR],CX
         MOV     [ALLOWED],allowed_FAIL + allowed_RETRY
         XOR     AL,AL
         invoke  GETBUFFR
-        POP     AX                      ; restore AH = checksum
-        POP     DX                      ; restore DL = expected_ord
-        POP     CX
-        POP     SI                      ; discard saved prev_sec_lo
+        POP     DX
+        POP     AX                      ; AH = checksum
         JC      vcol_done
         LDS     DI,SS:[CURBUF]
         ASSUME  DS:NOTHING
