@@ -2716,9 +2716,9 @@ static int expression_call(Parser *p, Value *v, unsigned depth, int run)
         if (take_word(p, "FREEFILE")) {
             v->kind = '%';
             if (run) {
+                /* With all 255 open QBasic answers 256. */
                 for (i = 1; i < 256 && channel(i); ++i) {}
-                if (i == 256) fail(p, "Too many files");
-                else v->number = i;
+                v->number = i;
             }
             return 1;
         }
