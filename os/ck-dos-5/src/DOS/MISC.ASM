@@ -642,7 +642,8 @@ HAVDIF:
 ;
 	MOV	word ptr DS:[PDB_Next_PDB],-1
 	MOV	word ptr DS:[PDB_Next_PDB+2],-1
-	MOV	AX,SS:[MSVERS]		; CK-DOS 5 (Variant 2C): inherit MSVERS
+	DosData <MOV	AX,DS:[MSVERS]>	; CONFIG.SYS VERSION= (SS is not DOSGROUP
+					;   when SYSINIT builds its PSP)
 	MOV	WORD PTR DS:[PDB_Version],AX
 	return
 
