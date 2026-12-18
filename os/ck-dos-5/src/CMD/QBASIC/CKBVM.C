@@ -2076,9 +2076,7 @@ int ckb_vm_execute(void)
             Reference ref = reference_at(vid, 0);
             Variable *fv = variable_storage(vid);
             if (!vm_write_ref_int(ref, ibeg)) break;
-            while (for_depth > (activation ? activation->for_base : 0) &&
-                   for_stack[for_depth - 1].block == bidx)
-                --for_depth;
+            ckbr_restart_for(bidx);
             if (istp >= 0L ? ibeg > ilst : ibeg < ilst) {
                 pc = skip_pc;
             } else if (for_depth >= STACK_MAX) {
@@ -2124,9 +2122,7 @@ int ckb_vm_execute(void)
                 if (!vm_write_ref_flt(ref, beg)) break;
                 cur_val = vk == '!' ? ckb_single_precision(beg) : beg;
             }
-            while (for_depth > (activation ? activation->for_base : 0) &&
-                   for_stack[for_depth - 1].block == bidx)
-                --for_depth;
+            ckbr_restart_for(bidx);
             if (stp >= 0.0 ? cur_val > lst : cur_val < lst) {
                 pc = skip_pc;
             } else if (for_depth >= STACK_MAX) {

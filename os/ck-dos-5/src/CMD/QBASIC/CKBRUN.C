@@ -3303,8 +3303,7 @@ static void for_statement(Parser *p, Position at, int run, unsigned inline_depth
         INIT_VALUE(&v);
         v.number = begin;
         assign(p, id, &v, 1);
-        while (for_depth > (activation ? activation->for_base : 0) &&
-               for_stack[for_depth - 1].block == index) --for_depth;
+        ckbr_restart_for(index);
         if (step >= 0 ? v.number > end : v.number < end) go(blocks[blocks[index].peer].after);
         else if (for_depth == STACK_MAX) fail(p, "Too many active FOR loops");
         else {
@@ -3316,6 +3315,15 @@ static void for_statement(Parser *p, Position at, int run, unsigned inline_depth
             frame->step = step;
         }
     }
+}
+
+/* Running a FOR again restarts its loop: drop the frame this GOSUB level
+   holds for it. A recursive GOSUB starts its own loop above the caller's. */
+void ckbr_restart_for(unsigned block)
+{
+    while (for_depth > (activation ? activation->for_base : 0) &&
+           for_stack[for_depth - 1].block == block &&
+           for_stack[for_depth - 1].level == call_depth) --for_depth;
 }
 
 /* A FOR frame belongs to the GOSUB level that runs its loop, as in QBasic 1.0:

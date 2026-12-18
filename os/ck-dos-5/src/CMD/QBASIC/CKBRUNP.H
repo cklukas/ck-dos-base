@@ -619,5 +619,6 @@ int ckbr_play_ctrl(Parser *p, int run);
 void ckbr_check_events(Position *at_io);
 void ckbr_on_return_pop(void);
 void ckbr_drop_for_frames(unsigned block);
+void ckbr_restart_for(unsigned block);
 
 #endif
