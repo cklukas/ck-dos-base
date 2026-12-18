@@ -302,7 +302,6 @@ struct Channel {
 
 #define file_number ckbr_file_number
 #define channel ckbr_channel
-#define file_open ckbr_file_open
 #define file_eof ckbr_file_eof
 #define file_position ckbr_file_position
 #define seek_file ckbr_seek_file

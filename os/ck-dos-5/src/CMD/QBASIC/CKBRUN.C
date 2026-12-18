@@ -3759,8 +3759,10 @@ static void statement(Parser *p, int run, unsigned inline_depth)
                 index = block(p, at, kind, inline_depth);
                 if (run && !error_message) {
                     index = blocks[index].owner;
-                    if (for_depth > (activation ? activation->for_base : 0) &&
-                        for_stack[for_depth - 1].block == index) --for_depth;
+                    /* Blocks are numbered in source order, so the FOR frames
+                       at or after the loop left belong to it or loops inside it. */
+                    while (for_depth > (activation ? activation->for_base : 0) &&
+                           for_stack[for_depth - 1].block >= index) --for_depth;
                     go(blocks[blocks[index].peer].after);
                 }
             } else if (!(take_word(p, "SUB") || take_word(p, "FUNCTION")) || current_scope < 0)

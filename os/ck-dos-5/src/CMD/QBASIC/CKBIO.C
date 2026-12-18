@@ -899,7 +899,7 @@ void open_statement(Parser *p, int run)
         }
     }
     /* A disk or COM RANDOM channel has a record of LEN bytes. */
-    if (!error_message && mode == FILE_RANDOM && device != DEVICE_LPT) {
+    if (!error_message && mode == FILE_RANDOM && (device == DEVICE_FILE || device == DEVICE_COM)) {
         file->record = calloc(1, (unsigned)width);
         file->record_length = (unsigned)width;
         if (!file->record) fail(p, "Out of memory");
@@ -1099,7 +1099,8 @@ void field_statement(Parser *p, int run)
 {
     Channel *file = file_number(p, run, NUMBER_ANY);
     unsigned offset = 0;
-    if (run && !error_message && file->mode != FILE_RANDOM) fail(p, "Bad file mode");
+    if (run && !error_message && (file->mode != FILE_RANDOM || file->device == DEVICE_SCRN))
+        fail(p, "Bad file mode");
     do {
         long width;
         Reference ref;
