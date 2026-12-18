@@ -255,17 +255,40 @@ BREAK <$SetDPB - Create a valid DPB from a user-specified BPB>
 ;----+----+----+----+----+----+----+----+----+----+----+----+----+----+----;
 ;	     C	A  V  E  A  T	  P  R	O  G  R  A  M  M  E  R		   ;
 ;									   ;
+	procedure   $SETDPB_API,NEAR	; INT 21h AH=53h
+ASSUME	DS:NOTHING,ES:NOTHING
+
+; The public call fills the 21h-byte DPB of MS-DOS 5.  As in Windows 95,
+; CX='EX' DX='AR' asks for the 3Dh-byte extended DPB (and FAT32 BPBs).
+
+	XOR	AX,AX
+	CMP	CX,4558h		; 'EX'
+	JNZ	setdpb_call
+	CMP	DX,4152h		; 'AR'
+	JNZ	setdpb_call
+	DEC	AX
+	JMP	SHORT setdpb_call
+EndProc $SETDPB_API
+
 	procedure   $SETDPB,NEAR
 ASSUME	DS:NOTHING,ES:NOTHING
 
 ; Inputs:
-;	ES:BP Points to DPB
+;	ES:BP Points to DPB (extended, DPBSIZ bytes)
 ;	DS:SI Points to BPB
 ; Function:
 ;	Build a correct DPB from the BPB
 ; Outputs:
 ; ES:BP and DS preserved all others destroyed
 
+	MOV	AX,-1			; internal callers own a full DPB
+setdpb_call:
+	PUSH	AX			; [SP+2] in SETDPB_BODY: 0 = 21h bytes only
+	CALL	SETDPB_BODY
+	POP	AX
+	return
+
+SETDPB_BODY:
 	MOV	DI,BP
 	ADD	DI,2			; Skip over dpb_drive and dpb_UNIT
 	LODSW
@@ -276,6 +299,9 @@ ASSUME	DS:NOTHING,ES:NOTHING
 	JMP	setend			      ; NO				;AN000;
 yesfat:
 	; CK-DOS 5: Detect 53-byte FAT32 Extended BPB (FATSz16==0 && RootEntCnt==0)
+	MOV	BX,SP
+	CMP	BYTE PTR SS:[BX+2],0	; extended DPB requested?
+	JZ	yesfat1216
 	CMP	WORD PTR [SI+9],0	; BPB_FATSz16 == 0?
 	JNZ	yesfat1216
 	CMP	WORD PTR [SI+4],0	; BPB_RootEntCnt == 0?
@@ -358,6 +384,11 @@ setend:
 	MOV	ES:[BP.dpb_next_free],0 ; Init so first ALLOC starts at
 					; begining of FAT
 	MOV	ES:[BP.dpb_free_cnt],-1 ; current count is invalid.
+	MOV	BX,SP
+	CMP	BYTE PTR SS:[BX+2],0	; extended DPB requested?
+	JNZ	setend_ext
+	retn
+setend_ext:
 	; CK-DOS 5: Mirror FAT12/16 fields into extended DPB fields for 7302h/7303h
 	XOR	DX,DX
 	MOV	ES:[BP.dpb_x_flags],DX

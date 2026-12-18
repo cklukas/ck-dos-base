@@ -378,7 +378,7 @@ VAL1    =       ($-DISPATCH)/2 - 1
         short_addr  $SET_CURRENT_PDB                ; 80     50
         short_addr  $GET_CURRENT_PDB                ; 81     51
         short_addr  $GET_IN_VARS                    ; 82     52
-        short_addr  $SETDPB                         ; 83     53
+        short_addr  $SETDPB_API                     ; 83     53
 ;                                                                          ;
 ;            C  A  V  E  A  T     P  R  O  G  R  A  M  M  E  R             ;
 ;----+----+----+----+----+----+----+----+----+----+----+----+----+----+----;
