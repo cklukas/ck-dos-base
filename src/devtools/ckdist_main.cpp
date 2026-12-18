@@ -2406,6 +2406,75 @@ std::string slug_lower(std::string s) {
     return s;
 }
 
+// HELPDATA.INC: the topics assembled into HELP.COM.  Records of six string
+// pool offsets and three counts, a lookup table of every spelling sorted
+// case-folded, and the zero-terminated string pool.  Id, title, summary and
+// alias strings are stored once; syntax, detail and see-also runs are
+// consecutive so the guest walks them past the terminators.
+std::string render_dos5_help_data(const std::vector<HelpTopicDoc>& topics) {
+    std::string pool;
+    std::map<std::string, std::size_t> once;
+    auto add = [&](const std::string& s) {
+        for (const unsigned char c : s) {
+            if (c < 0x20 || c > 0x7E) throw std::runtime_error("topics.json text is not printable ASCII: " + s);
+        }
+        const auto [it, fresh] = once.emplace(s, pool.size());
+        if (fresh) pool.append(s).push_back('\0');
+        return it->second;
+    };
+    auto add_run = [&](const std::vector<std::string>& lines) {
+        const std::size_t start = pool.size();
+        for (const auto& line : lines) {
+            for (const unsigned char c : line) {
+                if (c < 0x20 || c > 0x7E) throw std::runtime_error("topics.json text is not printable ASCII: " + line);
+            }
+            pool.append(line).push_back('\0');
+        }
+        return start;
+    };
+    struct Alias { std::string name; std::size_t offset; std::size_t topic; };
+    std::vector<Alias> aliases;
+    std::ostringstream records;
+    for (std::size_t i = 0; i < topics.size(); ++i) {
+        const auto& t = topics[i];
+        const std::size_t id = add(t.topic_id), title = add(t.title), summary = add(t.summary);
+        const std::size_t syntax = add_run(t.syntax), details = add_run(t.details), see = add_run(t.see_also);
+        records << "        DW " << id << ',' << title << ',' << summary << ',' << syntax << ',' << details
+                << ',' << see << " ; " << t.topic_id << "\r\n"
+                << "        DB " << t.syntax.size() << ',' << t.details.size() << ',' << t.see_also.size() << "\r\n";
+        for (const auto& alias : t.aliases) aliases.push_back({alias, add(alias), i});
+    }
+    if (pool.size() > 0xFFFF) throw std::runtime_error("HELP string pool exceeds 64 KB");
+    auto folded = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return s;
+    };
+    std::stable_sort(aliases.begin(), aliases.end(),
+                     [&](const Alias& a, const Alias& b) { return folded(a.name) < folded(b.name); });
+    std::ostringstream out;
+    out << "; Generated from CMD/HELP/topics.json.  Do not edit by hand.\r\n\r\n"
+        << "HELP_TOPIC_COUNT EQU " << topics.size() << "\r\n"
+        << "HELP_TOPIC_SIZE  EQU 15\r\n"
+        << "HELP_ALIAS_COUNT EQU " << aliases.size() << "\r\n\r\n"
+        << "; Per-topic record, fifteen bytes each: six pool offsets (id, title,\r\n"
+        << "; summary, syntax list, detail list, see-also list) and three counts\r\n"
+        << "; (syntax lines, detail paragraphs, see-also links).  List elements sit\r\n"
+        << "; back-to-back in HELP_POOL, each terminated with a zero byte.\r\n"
+        << "HELP_TOPICS LABEL BYTE\r\n" << records.str()
+        << "\r\n; Sorted case-folded lookup table: pool offset of name, topic index.\r\n"
+        << "HELP_ALIASES LABEL BYTE\r\n";
+    for (const auto& a : aliases) {
+        out << "        DW " << a.offset << "\r\n        DB " << a.topic << " ; " << a.name << "\r\n";
+    }
+    out << "\r\nHELP_POOL LABEL BYTE\r\n";
+    char hex[8];
+    for (std::size_t i = 0; i < pool.size(); ++i) {
+        std::snprintf(hex, sizeof hex, "0%02XH", static_cast<unsigned char>(pool[i]));
+        out << (i % 16 == 0 ? "        DB " : ",") << hex << (i % 16 == 15 || i + 1 == pool.size() ? "\r\n" : "");
+    }
+    return out.str();
+}
+
 std::string render_dos5_command_reference(const std::vector<HelpTopicDoc>& topics,
                                           const std::string& topics_sha) {
     std::ostringstream md;
@@ -2555,6 +2624,7 @@ void generate_or_check_docs(const fs::path& repo_root, bool check_only) {
     const std::vector<std::pair<fs::path, std::string>> targets = {
         {repo_root / "docs" / "dos5" / "command-reference.md", dos5_cmd_md},
         {repo_root / "docs" / "dos4" / "manifest-summary.md", dos4_man_md},
+        {topics_path.parent_path() / "HELPDATA.INC", render_dos5_help_data(topics)},
     };
 
     for (const auto& [out_path, expected] : targets) {
@@ -2565,7 +2635,7 @@ void generate_or_check_docs(const fs::path& repo_root, bool check_only) {
                                          " (run 'ckdist gen-docs --repo-root .')");
             }
             const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            if (normalize_lf(raw) != expected) {
+            if (normalize_lf(raw) != normalize_lf(expected)) {
                 throw std::runtime_error("generated documentation is out of date: " + out_path.string() +
                                          " (run 'ckdist gen-docs --repo-root .')");
             }

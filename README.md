@@ -100,8 +100,9 @@ target_link_libraries(my_target PRIVATE dosbase::devtools)
 Documentation is built with [`ckdocs`](https://github.com/cklukas/ck-git-hosting) as a **two-site portal** (`ckdocs.yml`) — one site for **CK-DOS 5.0** (`docs/dos5/`) and one site for **CK-DOS 4.0 & SDK** (`docs/dos4/`) — and published automatically on both `ckgit` Pages and GitHub Pages:
 
 ```sh
-# Regenerate (or verify with --check) the 71-topic CK-DOS 5.0 reference
-# and 654-hash CK-DOS 4.0 manifest summary from topics.json & build-manifest.json:
+# Regenerate (or verify with --check) the 71-topic CK-DOS 5.0 reference,
+# HELP.COM's HELPDATA.INC and the 654-hash CK-DOS 4.0 manifest summary
+# from topics.json & build-manifest.json:
 ./build/ckdist gen-docs --repo-root .
 
 # Validate and preview the two-site documentation portal locally:

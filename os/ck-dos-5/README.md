@@ -18,7 +18,8 @@ first-party CK-DOS 5.0 kernel enhancements and full-screen utilities.
     context help (`EDITHLP.ASM`).
   - `src/CMD/HELP/` — **CK Help** (shipped as `HELP.COM`), an independent
     clean-room full-screen command reference browser built from the authored
-    topic corpus in `src/CMD/HELP/topics.json` (`HELPDATA.INC`).
+    topic corpus in `src/CMD/HELP/topics.json` (`HELPDATA.INC`, written by
+    `ckdist gen-docs`).
   - `src/CMD/QBASIC/` — **CK Basic** (shipped under the compatible executable
     name `QBASIC.EXE`), an independent clean-room QBasic-compatible IDE and
     interpreter compiled with `ckcl -AM -FPa` and `MLIBCE.LIB`.
