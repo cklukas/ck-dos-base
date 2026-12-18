@@ -91,12 +91,17 @@ static int tty_console(void)
     return cached_tty;
 }
 
+static void video_bios(union REGS *regs)
+{
+    int86(0x10, regs, regs);
+}
+
 static void sync_bios_cursor_from_bda(void)
 {
     union REGS regs = {0};
     regs.h.ah = 0x03;
     regs.h.bh = 0;
-    int86(0x10, &regs, &regs);
+    video_bios(&regs);
     cur_row = (int)regs.h.dh + 1;
     cur_col = (int)regs.h.dl + 1;
     if (cur_row < 1) cur_row = 1;
@@ -118,7 +123,7 @@ static void set_bios_cursor_hw(int row, int col)
     regs.h.bh = 0;
     regs.h.dh = (unsigned char)(row - 1);
     regs.h.dl = (unsigned char)(col - 1);
-    int86(0x10, &regs, &regs);
+    video_bios(&regs);
 }
 
 static void set_bios_cursor(int row, int col)
@@ -146,7 +151,7 @@ void ckb_con_restore_cursor(void)
         union REGS regs = {0};
         regs.h.ah = 0x01;
         regs.x.cx = cursor_visible ? 0x0607 : 0x2607;
-        int86(0x10, &regs, &regs);
+        video_bios(&regs);
     }
 }
 
@@ -244,11 +249,11 @@ void ckb_con_reset_text(void)
         *(const unsigned char __far *)MK_FP(0x40, 0x62) != 0 ||
         *(const unsigned char __far *)MK_FP(0x40, 0x84) > 24) {
         regs.x.ax = 0x0003;
-        int86(0x10, &regs, &regs);
+        video_bios(&regs);
     } else if (!cursor_visible && tty_console()) {
         regs.h.ah = 0x01;
         regs.x.cx = 0x0607;
-        int86(0x10, &regs, &regs);
+        video_bios(&regs);
     }
     ckb_con_reset_run();
 }
@@ -273,7 +278,7 @@ static int adapter_supports_mode(int target_mode)
     int has_vga, has_ega, is_mda_equip;
     if (target_mode == 0) return 1;
     regs.x.ax = 0x1a00;
-    int86(0x10, &regs, &regs);
+    video_bios(&regs);
     has_vga = (regs.h.al == 0x1a);
     if (has_vga) {
         if (target_mode >= 7) {
@@ -297,7 +302,7 @@ static int adapter_supports_mode(int target_mode)
     memset(&regs, 0, sizeof(regs));
     regs.h.ah = 0x12;
     regs.h.bl = 0x10;
-    int86(0x10, &regs, &regs);
+    video_bios(&regs);
     has_ega = (regs.h.bl <= 3);
     if (target_mode >= 11) return 0;
     if (target_mode >= 7) return has_ega;
@@ -457,11 +462,11 @@ const char *ckb_screen_ex(int mode, int colorswitch, int apage, int vpage)
         if (target_mode != 0 || tty_console()) {
             direct_console = 1;
             regs.x.ax = (unsigned)bios_mode;
-            int86(0x10, &regs, &regs);
+            video_bios(&regs);
             if (target_mode == 0) {
                 regs.h.ah = 0x01;
                 regs.x.cx = 0x2607;
-                int86(0x10, &regs, &regs);
+                video_bios(&regs);
             }
         }
     }
@@ -471,7 +476,7 @@ const char *ckb_screen_ex(int mode, int colorswitch, int apage, int vpage)
         if (tty_console()) {
             regs.h.ah = 0x05;
             regs.h.al = (unsigned char)visual_page;
-            int86(0x10, &regs, &regs);
+            video_bios(&regs);
         }
     }
     vram_page_seg_off = target_mode == 0
@@ -531,17 +536,17 @@ const char *ckb_width_screen(int cols, int rows)
         union REGS regs = {0};
         direct_console = 1;
         regs.x.ax = screen_cols == 40 ? 0x0001 : 0x0003;
-        int86(0x10, &regs, &regs);
+        video_bios(&regs);
         if (screen_rows >= 43) {
             regs.x.ax = 0x1112;
             regs.h.bl = 0;
-            int86(0x10, &regs, &regs);
+            video_bios(&regs);
             screen_rows = (int)(*(const unsigned char __far *)MK_FP(0x40, 0x84)) + 1;
         }
         if (!cursor_visible) {
             regs.h.ah = 0x01;
             regs.x.cx = 0x2607;
-            int86(0x10, &regs, &regs);
+            video_bios(&regs);
         }
         cur_row = 1;
         cur_col = 1;
@@ -572,7 +577,7 @@ const char *ckb_palette(int attr, long color)
     regs.x.ax = 0x1000;
     regs.h.bl = (unsigned char)attr;
     regs.h.bh = (unsigned char)(color & 0x3f);
-    int86(0x10, &regs, &regs);
+    video_bios(&regs);
     return NULL;
 }
 
@@ -587,7 +592,7 @@ void ckb_color(int foreground, int background)
                 regs.h.ah = 0x0b;
                 regs.h.bh = 0x00;
                 regs.h.bl = (unsigned char)bg_color;
-                int86(0x10, &regs, &regs);
+                video_bios(&regs);
             }
         }
         if (background >= 0 && tty_console()) {
@@ -595,7 +600,7 @@ void ckb_color(int foreground, int background)
             regs.h.ah = 0x0b;
             regs.h.bh = 0x01;
             regs.h.bl = (unsigned char)(background & 1);
-            int86(0x10, &regs, &regs);
+            video_bios(&regs);
         }
         return;
     }
@@ -608,7 +613,7 @@ void ckb_color(int foreground, int background)
                 regs.x.ax = 0x1000;
                 regs.h.bl = 0;
                 regs.h.bh = (unsigned char)(background & 0x3f);
-                int86(0x10, &regs, &regs);
+                video_bios(&regs);
             }
         }
         return;
@@ -666,7 +671,7 @@ void ckb_cls_mode(int mode)
         regs.h.cl = 0;
         regs.h.dh = (unsigned char)(view_bottom - 1);
         regs.h.dl = (unsigned char)(screen_cols - 1);
-        int86(0x10, &regs, &regs);
+        video_bios(&regs);
         cur_row = view_top;
         cur_col = 1;
         pending_wrap = 0;
@@ -710,7 +715,7 @@ const char *ckb_locate(int row, int col, int cursor)
             if (cursor_visible) set_bios_cursor_hw(cur_row, cur_col);
             regs.h.ah = 0x01;
             regs.x.cx = cursor_visible ? 0x0607 : 0x2607;
-            int86(0x10, &regs, &regs);
+            video_bios(&regs);
         }
         set_bios_cursor(cur_row, cur_col);
     }
@@ -775,7 +780,7 @@ int ckb_screen_cell(int row, int col, int color_flag, const char **err_out)
         set_bios_cursor_hw(row, col);
         regs.h.ah = 0x08;
         regs.h.bh = (unsigned char)active_page;
-        int86(0x10, &regs, &regs);
+        video_bios(&regs);
         set_bios_cursor(save_r, save_c);
         return regs.h.al ? (int)regs.h.al : 32;
     }
@@ -827,7 +832,7 @@ static void scroll_viewport_up(void)
         regs.h.cl = 0;
         regs.h.dh = (unsigned char)(view_bottom - 1);
         regs.h.dl = (unsigned char)(screen_cols - 1);
-        int86(0x10, &regs, &regs);
+        video_bios(&regs);
     }
 }
 
@@ -875,7 +880,7 @@ static void put_console_char(unsigned char ch)
         regs.h.bh = (unsigned char)active_page;
         regs.h.bl = (unsigned char)(fg_color & max_color);
         regs.x.cx = 1;
-        int86(0x10, &regs, &regs);
+        video_bios(&regs);
     }
     if (cur_col >= screen_cols) pending_wrap = 1;
     else ++cur_col;
@@ -2250,7 +2255,7 @@ void ckb_beep(void)
      * the active VGA BIOS owns BEL tone generation. */
     regs.x.ax = 0x0e07;
     regs.x.bx = 0x0000;
-    int86(0x10, &regs, &regs);
+    video_bios(&regs);
 }
 
 static void enqueue_note(unsigned div, unsigned ticks, int fg_wait,

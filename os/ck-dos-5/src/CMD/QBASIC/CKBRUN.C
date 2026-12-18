@@ -395,6 +395,16 @@ int expect(Parser *p, int token, const char *message)
     return 0;
 }
 
+/* expect with the message "Expected: " and the token, for ( ) , = - ; / */
+int expect_token(Parser *p, int token)
+{
+    static const char tokens[] = "(),=-;/";
+    static const char *const messages[] = {
+        "Expected: (", "Expected: )", "Expected: ,", "Expected: =", "Expected: -",
+        "Expected: ;", "Expected: /"};
+    return expect(p, token, messages[strchr(tokens, token) - tokens]);
+}
+
 int expect_word(Parser *p, const char *text, const char *message)
 {
     if (take_word(p, text)) return 1;
@@ -1320,7 +1330,7 @@ static void random_value(Parser *p, Value *v, unsigned depth, int run)
     if (take(p, '(')) {
         Value parameter;
         expression(p, &parameter, 1, depth + 1, run);
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
         if (parameter.string || record_size(parameter.kind)) fail(p, "Type mismatch");
         else if (run && !error_message) {
             long arg_l;
@@ -1416,7 +1426,7 @@ static void expression_reference(Parser *p, Value *v, int minimum, unsigned dept
         else if (op == T_NAME && run) v->number = (double)~integer_operand(p, v->number, run);
     } else if (take(p, '(')) {
         expression(p, v, 1, depth + 1, run);
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
     } else if (p->token == T_NUMBER) {
         v->number = p->number;
         convert_number(p, v, p->number_kind, run);
@@ -1432,9 +1442,9 @@ static void expression_reference(Parser *p, Value *v, int minimum, unsigned dept
         }
     } else if (p->token == T_NAME && p->first_upper == 'E' && take_word(p, "EOF")) {
         Channel *file;
-        expect(p, '(', "Expected: (");
+        expect_token(p, '(');
         file = file_number(p, run);
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
         if (run && !error_message) v->number = file_eof(p, file) ? -1 : 0;
     } else if (p->token == T_NAME &&
                ((p->first_upper == 'S' && word(p, "SEEK")) ||
@@ -1442,9 +1452,9 @@ static void expression_reference(Parser *p, Value *v, int minimum, unsigned dept
         int which = p->first_upper == 'S' ? FILE_SEEK : word(p, "LOC") ? FILE_LOC : FILE_LOF;
         Channel *file;
         scan(p);
-        expect(p, '(', "Expected: (");
+        expect_token(p, '(');
         file = file_number(p, run);
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
         v->kind = '&';
         if (run && !error_message) v->number = (double)file_position(p, file, which);
     } else if (p->token == T_NAME &&
@@ -1485,6 +1495,21 @@ double numeric(Parser *p, int run)
     return v.number;
 }
 
+/* A numeric expression as a whole number, by integer_operand's rules. */
+long integer_expression(Parser *p, int run)
+{
+    return integer_operand(p, numeric(p, run), run);
+}
+
+/* A string expression into v; any other kind is a type mismatch. Returns
+ * whether v holds a string. */
+int string_expression(Parser *p, Value *v, int run)
+{
+    expression(p, v, 1, 0, run);
+    if (!v->string) fail(p, "Type mismatch");
+    return v->string;
+}
+
 void implicit_array(Parser *p, Variable *v, unsigned dimensions)
 {
     Bounds bounds[DIMENSION_MAX];
@@ -1516,9 +1541,9 @@ unsigned array_cell(Parser *p, int id, int run)
             fail(p, "Subscript out of range");
             return 0;
         }
-        indexes[dimensions++] = integer_operand(p, numeric(p, run), run);
+        indexes[dimensions++] = integer_expression(p, run);
     } while (!error_message && take(p, ','));
-    expect(p, ')', "Expected: )");
+    expect_token(p, ')');
     if (!run || id < 0 || error_message) return 0;
     v = array_storage(id);
     if (!v->elements && v->dynamic != ARRAY_DYNAMIC) implicit_array(p, v, dimensions);
@@ -1778,7 +1803,7 @@ static void dim_statement(Parser *p, int run, int resize, int persistent)
             do {
                 long lower = option_base;
                 Parser start = *p;
-                long upper = integer_operand(p, numeric(p, run), run);
+                long upper = integer_expression(p, run);
                 double extent;
                 if (dimensions == DIMENSION_MAX) {
                     fail(p, "Subscript out of range");
@@ -1786,7 +1811,7 @@ static void dim_statement(Parser *p, int run, int resize, int persistent)
                 }
                 if (take_word(p, "TO")) {
                     lower = upper;
-                    upper = integer_operand(p, numeric(p, run), run);
+                    upper = integer_expression(p, run);
                 }
                 if (checking) {
                     while (!dynamic && start.start < p->start && start.token) {
@@ -1806,7 +1831,7 @@ static void dim_statement(Parser *p, int run, int resize, int persistent)
                     else cells *= (unsigned)extent;
                 }
             } while (!error_message && take(p, ','));
-            expect(p, ')', "Expected: )");
+            expect_token(p, ')');
         } else if (resize) fail(p, "Expected: (");
         typed = take_word(p, "AS");
         if (typed) kind = declared_kind(p, &fixed_width);
@@ -1853,7 +1878,7 @@ static void storage_statement(Parser *p, int common)
     }
     if (common && take(p, '/')) {
         char name[BASIC_NAME_MAX + 1], kind;
-        if (!identifier(p, name, &kind) || !expect(p, '/', "Expected: /")) return;
+        if (!identifier(p, name, &kind) || !expect_token(p, '/')) return;
     }
     do {
         char name[BASIC_NAME_MAX + 1], kind;
@@ -1861,7 +1886,7 @@ static void storage_statement(Parser *p, int common)
         unsigned width = 0, i;
         if (!identifier(p, name, &kind)) return;
         array = take(p, '(');
-        if (array && !expect(p, ')', "Expected: )")) return;
+        if (array && !expect_token(p, ')')) return;
         typed = take_word(p, "AS");
         if (typed) kind = declared_kind(p, &width);
         if (error_message || !checking) continue;
@@ -1919,7 +1944,7 @@ static void const_statement(Parser *p, int run)
     do {
         id = variable_mode(p, 1);
         if (id >= 0 && variables[id].array) fail(p, "Expected: scalar variable");
-        expect(p, '=', "Expected: =");
+        expect_token(p, '=');
         expression(p, &v, 1, 0, run);
         if (id >= 0 && !error_message) {
             Variable *storage = variable_storage(id);
@@ -2285,7 +2310,7 @@ static int whole_array_argument(Parser *p, int run)
     int id, unsuffixed = unsuffixed_name(p);
     if (!identifier(p, name, &kind)) return -1;
     if (!expect(p, '(', "Expected: array argument") ||
-        !expect(p, ')', "Expected: )")) return -1;
+        !expect_token(p, ')')) return -1;
     id = named_variable(p, name, kind, 1, 0, unsuffixed, 0);
     if (run && id >= 0 && !error_message) {
         Variable *v = array_storage(id);
@@ -2338,7 +2363,7 @@ static void procedure_arguments(Parser *p, const Procedure __far *proc, unsigned
         }
         ++i;
     } while (!error_message && take(p, ','));
-    if (arglist) expect(p, ')', "Expected: )");
+    if (arglist) expect_token(p, ')');
     if (i != proc->count) fail(p, "Wrong number of arguments");
 }
 
@@ -2531,16 +2556,16 @@ static void call_def_fn(Parser *p, int fn_id, Value *v, unsigned depth, int run)
     int saved_scope = current_scope;
     scan(p);
     if (pcount) {
-        if (!expect(p, '(', "Expected: (")) return;
+        if (!expect_token(p, '(')) return;
         for (i = 0; i < pcount && !error_message; ++i) {
-            if (i > 0 && !expect(p, ',', "Expected: ,")) return;
+            if (i > 0 && !expect_token(p, ',')) return;
             expression(p, &args[i], 1, depth + 1, run);
             if (!error_message && args[i].string != (fn->param_kinds[i] == '$'))
                 fail(p, "Type mismatch");
         }
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
     } else if (take(p, '(')) {
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
     }
     INIT_VALUE(v);
     v->kind = rkind;
@@ -2682,18 +2707,18 @@ static int expression_call(Parser *p, Value *v, unsigned depth, int run)
         if (take_word(p, "FREEFILE")) {
             v->kind = '%';
             if (run) {
-                for (i = 0; i < FILE_MAX && file_open(&channels[i]); ++i) {}
-                if (i == FILE_MAX) fail(p, "Too many files");
-                else v->number = i + 1;
+                for (i = 1; i < 256 && file_open(channel(i)); ++i) {}
+                if (i == 256) fail(p, "Too many files");
+                else v->number = i;
             }
             return 1;
         }
         if (take_word(p, "FRE")) {
             Value arg;
             v->kind = '&';
-            if (expect(p, '(', "Expected: (")) {
+            if (expect_token(p, '(')) {
                 expression(p, &arg, 1, depth + 1, run);
-                expect(p, ')', "Expected: )");
+                expect_token(p, ')');
                 if (run && !error_message) {
                     long code = arg.string ? 0L : integer_operand(p, arg.number, 1);
                     if (!error_message)
@@ -2749,17 +2774,17 @@ static int expression_call(Parser *p, Value *v, unsigned depth, int run)
             return 1;
         }
         if (take_word(p, "POS")) {
-            expect(p, '(', "Expected: (");
+            expect_token(p, '(');
             (void)numeric(p, run);
-            expect(p, ')', "Expected: )");
+            expect_token(p, ')');
             v->kind = '%';
             if (run && !error_message) v->number = ckb_pos_col();
             return 1;
         }
         if (take_word(p, "PLAY")) {
-            expect(p, '(', "Expected: (");
+            expect_token(p, '(');
             (void)numeric(p, run);
-            expect(p, ')', "Expected: )");
+            expect_token(p, ')');
             v->kind = '%';
             if (run && !error_message) v->number = ckb_play_queued();
             return 1;
@@ -2872,7 +2897,7 @@ static void procedure_header(Parser *p, Procedure __far *proc, const char *name,
             }
             if (!identifier(p, param, &kind)) return;
             array = take(p, '(');
-            if (array) expect(p, ')', "Expected: )");
+            if (array) expect_token(p, ')');
             typed = take_word(p, "AS");
             if (typed) kind = declared_kind_ex(p, &width, declaration);
             if (error_message) return;
@@ -2893,7 +2918,7 @@ static void procedure_header(Parser *p, Procedure __far *proc, const char *name,
             }
             ++count;
         } while (!error_message && take(p, ','));
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
     }
     if (proc->declared) {
         check_signature(p, proc->declared_params, proc->declared_count, signature, count);
@@ -2945,7 +2970,7 @@ static void index_constants(Parser *p)
         Parser value_start, look;
         int id = variable_mode(p, 1);
         Value value;
-        if (id < 0 || !expect(p, '=', "Expected: =")) return;
+        if (id < 0 || !expect_token(p, '=')) return;
         value_start = look = *p;
         while (look.token && look.token != ',' && look.token != ':') {
             if (look.token == T_NAME && !word(&look, "NOT") && !precedence(&look)) {
@@ -3007,9 +3032,9 @@ static void index_def_fn(Parser *p, unsigned line)
             fn->param_kinds[fn->param_count] = pkind;
             ++fn->param_count;
         } while (!error_message && take(p, ','));
-        expect(p, ')', "Expected: )");
+        expect_token(p, ')');
     }
-    if (!expect(p, '=', "Expected: =")) return;
+    if (!expect_token(p, '=')) return;
     if (!def_fns) {
         def_fns = (DefFn __far *)_fmalloc(DEF_FN_MAX * sizeof(*def_fns));
         if (!def_fns) { fail(p, "Out of memory"); return; }
@@ -3256,7 +3281,7 @@ static void for_statement(Parser *p, Position at, int run, unsigned inline_depth
     if (id >= 0 && (variables[id].kind == '$' || record_size(variables[id].kind) ||
                     variables[id].array))
         fail(p, "Type mismatch");
-    expect(p, '=', "Expected: =");
+    expect_token(p, '=');
     begin = numeric(p, run);
     expect_word(p, "TO", "Expected: TO");
     end = numeric(p, run);
@@ -3336,7 +3361,7 @@ static void assignment_statement(Parser *p, int run)
     int explicit_let = take_word(p, "LET");
     Reference ref = lvalue(p, run);
     if (p->token != '=' && !explicit_let) fail(p, "Expected: statement");
-    else if (expect(p, '=', "Expected: =")) {
+    else if (expect_token(p, '=')) {
         expression(p, &v, 1, 0, run);
         if (!error_message) assign_reference(p, ref, &v, run);
     }
@@ -3506,7 +3531,7 @@ static void clear_statement(Parser *p, int run)
     unsigned extra, i;
     for (extra = 0; extra < 3 && take(p, ','); ++extra) {
         if (p->token != ',' && !end_statement(p))
-            (void)integer_operand(p, numeric(p, run), run);
+            (void)integer_expression(p, run);
     }
     if (!run || error_message) return;
     close_channels();
@@ -3535,9 +3560,7 @@ static void run_or_chain_statement(Parser *p, int run, int chain)
 {
     Value path;
     scan(p);
-    expression(p, &path, 1, 0, run);
-    if (!path.string) fail(p, "Type mismatch");
-    else if (run && !error_message) {
+    if (string_expression(p, &path, run) && run && !error_message) {
         const char *bytes = ckb_string_bytes(&path);
         if (!path.length || path.length > TEXT_INPUT_MAX || memchr(bytes, 0, path.length))
             fail(p, "Bad file name");
@@ -3662,7 +3685,7 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         } else if (take_word(p, "DEF")) {
             if (take_word(p, "SEG")) {
                 if (take(p, '=')) {
-                    long seg = integer_operand(p, numeric(p, run), run);
+                    long seg = integer_expression(p, run);
                     if (run && !error_message) {
                         def_seg_value = (unsigned)((unsigned long)seg & 0xffffUL);
                         has_def_seg = 1;
@@ -3728,7 +3751,7 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             erase_statement(p, run);
             handled = 1;
         } else if (take_word(p, "ERROR")) {
-            long code = integer_operand(p, numeric(p, run), run);
+            long code = integer_expression(p, run);
             if (run && !error_message) {
                 if (code <= 0 || code > 255) fail(p, "Illegal function call");
                 else {

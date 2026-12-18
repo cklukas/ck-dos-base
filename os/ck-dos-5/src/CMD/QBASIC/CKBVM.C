@@ -2725,7 +2725,7 @@ int ckb_vm_execute(void)
             unsigned kind = code[pc++];
             Parser dp;
             memset(&dp, 0, sizeof(dp));
-            if (kind == 2U) print_screen(&dp, NULL, 0);
+            if (kind == 2U) print_screen_separator(&dp, ',');
             else if (kind == 0U) {
                 VmVal *pv = &vstack[--sp];
                 if (pv->kind == '$') print_screen(&dp, pv->u.fs, pv->length);
@@ -2746,7 +2746,7 @@ int ckb_vm_execute(void)
         case OP_PRINT_END: {
             Parser dp;
             memset(&dp, 0, sizeof(dp));
-            if (code[pc++]) print_screen(&dp, NULL, 1);
+            if (code[pc++]) print_screen_separator(&dp, '\n');
             break;
         }
 
