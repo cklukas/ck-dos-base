@@ -2171,8 +2171,9 @@ void write_bytes(Parser *p, FILE *stream, unsigned *column, const char *s, size_
         return;
     }
     if (fwrite(s, 1, n, stream) != n) fail(p, "Write error");
+    /* QBasic 1.0 counts a file's column in a byte: it wraps at 256. */
     if (n && s[n - 1] == '\n') *column = 0;
-    else *column += n;
+    else *column = (*column + n) & 255;
 }
 
 /* DATA is literal, including unquoted text. Keep its source positions so
