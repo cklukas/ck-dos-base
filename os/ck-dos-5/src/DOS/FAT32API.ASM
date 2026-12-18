@@ -683,8 +683,8 @@ f7303_disk_err:
 ; AX=7304h: Set DPB For Formatting
 ; Input: DL = 1-based drive (0=default), ES:DI = SetDPB struct, CX >= 18h
 ;   +00h Size (DW >= 18h), +02h Level (DW == 0), +04h Func (DD: 0..4)
-;   0: +08h free cluster count, +0Ch next free cluster (0 = no change),
-;      both written through to FSInfo
+;   0: +08h free cluster count, +0Ch next free cluster, stored as given
+;      (FFFFFFFFh = unknown) and written through to FSInfo
 ;   1: rebuild the DPB from the BPB at +0Ch (DWORD far pointer)
 ;   2: force media change
 ;   3: +08h new BPB_ExtFlags (active FAT/mirroring, FFFFFFFFh = get only),
@@ -753,28 +753,18 @@ f7304_fn1:
         JMP     f7304_ok
 
 f7304_fn0:
-        LEA     DI,[BP.dpb_free_cnt]    ; dpb_x_free_cnt_hi follows it
-        LEA     SI,[BX+08h]
-        CALL    f7304_set_nz
-        LEA     DI,[BP.dpb_x_next_free]
-        LEA     SI,[BX+0Ch]
-        CALL    f7304_set_nz
+        MOV     AX,[BX+08h]             ; free count, stored as given:
+        MOV     ES:[BP.dpb_free_cnt],AX ; 0 = disk full, FFFFFFFFh = unknown
+        MOV     AX,[BX+0Ah]
+        MOV     ES:[BP.dpb_x_free_cnt_hi],AX
+        MOV     AX,[BX+0Ch]             ; next free (FFFFFFFFh = unknown)
+        MOV     WORD PTR ES:[BP.dpb_x_next_free],AX
+        MOV     AX,[BX+0Eh]
+        MOV     WORD PTR ES:[BP.dpb_x_next_free+2],AX
         POP     DS
         DOSAssume CS,<DS>,"FAT32_7304_0"
         CALL    FAT32_FLUSH_FSINFO
         JMP     SHORT f7304_ok
-
-; ES:DI = DPB dword, DS:SI = user dword; store it unless it is 0
-f7304_set_nz:
-        MOV     AX,[SI]
-        MOV     DX,[SI+2]
-        MOV     CX,AX
-        OR      CX,DX
-        JZ      f7304_set_ret
-        MOV     ES:[DI],AX
-        MOV     ES:[DI+2],DX
-f7304_set_ret:
-        retn
 
 f7304_fn3:
         LEA     DI,[BP.dpb_x_flags]     ; active FAT and mirroring (WORD)
@@ -824,14 +814,18 @@ f7304_io_err:
 
 ;------------------------------------------------------------------------------
 ; AX=7305h: Extended Absolute Disk Read/Write (FAT12 / FAT16 / FAT32)
-; Input: DL = 1-based drive (0=default), DS:BX -> 10-byte DISKIO packet,
-;        CX = FFFFh, SI = flags (bit 0: 0=read, 1=write)
+; Input: DL = 1-based drive (no default drive), DS:BX -> 10-byte DISKIO
+;        packet, CX = FFFFh, SI = flags (bit 0: 0=read, 1=write)
 ;------------------------------------------------------------------------------
 f73_ext_abs_rw:
         CMP     CX,0FFFFh
         JE      f7305_cx_ok
         JMP     f7305_inv_func
 f7305_cx_ok:
+        OR      DL,DL
+        JNZ     f7305_have_drv
+        JMP     f73_inv_drv
+f7305_have_drv:
         ; Extract 10-byte DISKIO packet from caller DS:BX before switching DS
         PUSH    WORD PTR [BX+08h]       ; Buffer segment
         PUSH    WORD PTR [BX+06h]       ; Buffer offset
