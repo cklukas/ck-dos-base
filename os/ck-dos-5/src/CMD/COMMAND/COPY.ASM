@@ -44,7 +44,6 @@ TITLE	COMMAND COPY routines.
 
 DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	VERVAL:WORD
-	EXTRN	RSRC_XA_SEG:WORD	;AN030;
 DATARES ENDS
 
 TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
@@ -67,7 +66,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	CFLAG:BYTE
 	EXTRN	comma:byte
 	EXTRN	CONCAT:BYTE
-	EXTRN	concat_xa:byte		;AN000;
 	EXTRN	copy_num:word		;AC000;
 	EXTRN	CPDATE:WORD
 	EXTRN	CPTIME:WORD
@@ -104,8 +102,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	RESSEG:WORD
 	EXTRN	SCANBUF:BYTE
 	EXTRN	SDIRBUF:BYTE
-	EXTRN	src_xa_size:word	;AN000;
-	EXTRN	src_xa_seg:word 	;AN000;
 	EXTRN	SRCBUF:BYTE
 	EXTRN	SRCHAND:WORD
 	EXTRN	SRCINFO:BYTE
@@ -121,8 +117,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	TPA:WORD
 	EXTRN	USERDIR1:BYTE
 	EXTRN	WRITTEN:WORD
-	EXTRN	xa_cp_out:byte		;AN030;
-	EXTRN	xa_list_attr:word	;AC030;
 TRANSPACE	ENDS
 
 
@@ -175,7 +169,6 @@ copy_legacy:
 	mov	SrcHand,AX
 	mov	CpDate,AX
 	mov	CpTime,AX
-	mov	xa_list_attr,ax 		;AN030; initialize code page to none
 	mov	SrcIsDev,AL
 	mov	TermRead,AL
 	mov	comma,al			;g
@@ -190,7 +183,6 @@ copy_legacy:
 	mov	[WRITTEN],ax			; Nothing written yet
 	mov	[CONCAT],al			; No concatenation
 	mov	[MELCOPY],al			; Not a Mel Hallerman copy
-	mov	[concat_xa],al			;AN000; initialize flag for concatenation XA
 	mov	MelStart,ax			; Not a Mel Hallerman copy
 	mov	word ptr [SCANBUF],ax		; Init buffer
 	mov	word ptr [DESTBUF],ax		; Init buffer
@@ -204,7 +196,6 @@ copy_legacy:
 	mov	[FRSTSRCH],al			; First search call
 	mov	[FIRSTDEST],al			; First time
 	mov	[DESTISDIR],al			; Don't know about dest
-	mov	src_xa_seg,ax			;AN000; initialize attribute segment to -1
 	mov	si,81H
 	mov	bl,plus_chr			; include '+' as a delimiter
 	inc	byte ptr [expand_star]		; want to include * expansion in cparse
@@ -379,7 +370,6 @@ SCANFSRC:
 	cmp	[CONCAT],0
 	JZ	NOSETCASC			; Not Concat
 	mov	[ASCII],SwitchA 		; Concat -> ASCII copy if no B switch
-	mov	[concat_xa],do_xa		;AN000; set up to do XA only on first file
 NOSETCASC:
 	call	source_set
 	call	FRSTSRC
@@ -389,7 +379,6 @@ PUBLIC	EndCopy
 ENDCOPY:
 	CALL	CLOSEDEST
 ENDCOPY2:
-	call	deallocate_src_xa		;AN030; deallocate xa segment
 	invoke	free_tpa			;AN000; Make sure work area
 	invoke	alloc_tpa			;AN000;   is reset properly
 	MOV	DX,OFFSET TRANGROUP:COPIED_ptr
@@ -616,87 +605,11 @@ OpenOK:
 	mov	[SRCHAND],bx			; Save handle
 	mov	ax,(FILE_TIMES SHL 8)
 	INT	int_command
-	jc	src_cp_error			;AN022; If error, exit
+	jc	error_on_source
 	mov	[CPDATE],dx			; Save DATE
 	mov	[CPTIME],cx			; Save TIME
 
-	mov	cx,xa_list_attr 		;AN000; get old code page in cx
-	push	cx				;AN000; save old attribute
-	mov	xa_list_attr,0			;AN000; initialize code page
-
-	mov	ax,(file_times SHL 8)+get_XA	;AC030; get extended attribute size
-	mov	si,-1				;AN030; no querylist
-	xor	cx,cx				;AN030; indicate we want size
-	int	int_command			;AC000;
-	jnc	got_xa_size
-	cmp	ax,error_invalid_function	;CK-DOS 5: no DOS 4 EXTATTR -> 0 XA
-	jne	src_cp_error
-	xor	cx,cx
-got_xa_size:
-	mov	src_xa_size,cx			;AN000; save size
-	cmp	cx,0				;AN000; are there any?
-	pop	cx				;AN000; get old attribute
-	jz	no_cp_get			;AN030; no - don't get attributes
-
-	push	cx				;AN030; save old code page
-	invoke	get_file_code_page_tag		;AN000; get file's code page
-	pop	cx				;AN030	retrieve old code page
-	jnc	no_cp_get			;AN000; no error - continue
-src_cp_error:					;AN022;
-	jmp	error_on_source 		;AC022; and exit
-
-no_cp_get:
-	cmp	[concat],0			;AN000; are we doing concatenation
-	jz	get_src_xa			;AN000; no get source extended attrib
-	cmp	[concat_xa],do_xa		;AN000; is this the first file?
-	jz	get_src_xa			;AN000; yes - get extended attributes
-	cmp	cx,xa_list_attr 		;AN000; no - see if code pages match
-	jz	no_copy_xa_jmp			;AN000; code pages match - continue
-	mov	xa_list_attr,inv_cp_tag 	;AN000; set invalid code page tag
-no_copy_xa_jmp: 				;AC022;
-	jmp	no_copy_xa			;AN000; don't get extended attributes
-
-get_src_xa:
-	call	deallocate_src_xa		;AN030; deallocate any existing XA segment
-	cmp	src_xa_size,0			;AN000; are there any extended attributes?
-	jz	no_copy_xa_jmp			;AC022; nothing there - don't allocate memory
-	push	bx				;AN000; save handle
-	invoke	free_tpa			;AN000; need to make free memory, first
-	mov	bx,src_xa_size			;AN000; get bytes (size of XA) into bx
-	mov	cl,4				;AN000; divide bytes by 16 to convert
-	shr	bx,cl				;AN000;    to paragraphs
-	inc	bx				;AN000; round up
-	mov	ax,(alloc SHL 8)		;AN000; allocate memory for XA
-	int	int_command			;AN000;
-	pushf					;AN000; save flags
-	mov	[src_xa_seg], AX		;AN000; save new segment
-	push	ds				;AN030; get resident segment
-	mov	ds,[resseg]			;AN030;   and save copy of xa
-	assume	ds:resgroup			;AN030;   segment in resident
-	mov	[rsrc_xa_seg],ax		;AN030;   in case user breaks
-	pop	ds				;AN030;   out or has critical
-	assume	ds:trangroup			;AN030;   error
-	invoke	alloc_tpa			;AN000; reallocate the work area
-	popf					;AN000; restore flags
-	pop	bx				;AN000; restore handle
-	jnc	Alloc_for_xa_okay		;AN000; no carry - everything okay
-	call	closesrc			;AN000; close the source file
-	mov	msg_disp_class,ext_msg_class	       ;AN000; set up extended error msg class
-	mov	dx,offset TranGroup:Extend_Buf_ptr     ;AC000; get extended message pointer
-	mov	Extend_Buf_ptr,error_not_enough_memory ;AN000; get message number in control block
-	jmp	cerror				;AN000; exit
-
-Alloc_for_xa_okay:
-
-	mov	ax,(file_times SHL 8)+get_XA	;AN000; get extended attributes
-	push	es				;AN000; save es
-	mov	es,[src_xa_seg] 		;AN000; get segment for XA list
-	xor	di,di				;AN000; offset of return list
-	mov	si,-1				;AN030; get all attributes
-	mov	cx,[src_xa_size]		;AN000; get size of list
-	int	int_command			;AN000; get all the attributes
-	pop	es				;AN000; restore es
-	jnc	no_copy_xa			;AC022; no error - continue
+	jmp	short SrcOpened
 
 error_on_source:				;AN022; we have a BAD error
 	invoke	set_ext_error_msg		;AN022; set up the error message
@@ -712,7 +625,7 @@ no_close_src:					;AN022;
 	jmp	endcopy 			;AN022; clean up concatenation and exit
 endcopyj3:					;AN022;
 	jmp	endcopy2			;AN022;
-no_copy_xa:
+SrcOpened:
 	mov	bx,[srchand]			;AN022; get handle back
 	mov	ax,(IOCTL SHL 8)
 	INT	int_command			; Get device stuff
@@ -858,20 +771,12 @@ DODCLOSE:
 	JLE	CloseDone
 	MOV	AX,(FILE_TIMES SHL 8) OR 1
 	INT	int_command			; Set date and time
-	jc	xa_cleanup_err			;AN022; handle error
-
-	mov	ax,(file_times SHL 8)+set_XA	;AN000; set code page
-	mov	di,offset trangroup:xa_cp_out	;AC030; offset of attr list
-	int	int_command			;AN000;
-	jnc	no_xa_cleanup_err
-	cmp	ax,error_invalid_function	;CK-DOS 5: no DOS 4 EXTATTR -> ignore
-	jne	xa_cleanup_err			;AN030; exit if error
+	jc	dest_cleanup_err			;AN022; handle error
 
 ;
 ; See if the destination has *anything* in it.	If not, just close and delete
 ; it.
 ;
-no_xa_cleanup_err:
 	mov	ax,(lseek shl 8) + 2		; seek to EOF
 	xor	dx,dx
 	mov	cx,dx
@@ -889,7 +794,7 @@ no_xa_cleanup_err:
 	pop	dx
 	jnc	close_cont			;AN022; handle error on close
 	popf					;AN022; get the flags back
-xa_cleanup_err: 				;AN022;
+dest_cleanup_err: 				;AN022;
 	call	cleanuperr			;AN022; attempt to delete the target
 	call	DestDelete			;AN022; attempt to delete the target
 	jmp	short fileclosed		;AN022; close the file
@@ -971,40 +876,6 @@ cleanuperr_cont:				;AN022;
 	ret					;AN022; return to caller
 cleanuperr	endp				;AN022;
 
-;****************************************************************
-;*
-;* ROUTINE:	Deallocate_Src_XA
-;*
-;* FUNCTION:	Deallocates source extended attribute segment
-;*		and resets both resident and transient variables.
-;*
-;*
-;* INPUT:	none
-;*
-;* OUTPUT:	none
-;*
-;****************************************************************
-
-Deallocate_Src_XA  proc    near 		;AN030;
-
-	cmp	[src_xa_seg],no_xa_seg		;AN030; has any XA segment been allocated
-	jz	no_src_xa			;AN030; no - continue
-	push	es				;AN030;
-	mov	es,src_xa_seg			;AN030; yes - free it
-	mov	ax,(Dealloc SHL 8)		;AN030; Deallocate memory call
-	int	int_command			;AN030;
-	pop	es				;AN030;
-	mov	[src_xa_seg],no_xa_seg		;AN030; reset to no segment
-	push	ds				;AN030; reinitialize resident
-	mov	ds,[resseg]			;AN030;   copy of xa segment
-	assume	ds:resgroup			;AN030;
-	mov	[rsrc_xa_seg],no_xa_seg 	;AN030; reset to no segment
-	pop	ds				;AN030;
-	assume	ds:trangroup			;AN030;
-no_src_xa:					;AN030;
-
-	ret					;AN030; return to caller
-Deallocate_Src_XA  endp 			;AN030;
 
 
 TRANCODE	ENDS

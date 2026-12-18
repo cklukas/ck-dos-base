@@ -132,7 +132,6 @@ RSTACK	LABEL	WORD
 	PUBLIC	ResTest
 	PUBLIC	RETCODE
 	PUBLIC	retry_char
-	PUBLIC	rsrc_xa_seg		;AN030;
 	PUBLIC	RSWITCHAR
 	PUBLIC	SAVE_PDB
 	PUBLIC	SINGLECOM
@@ -259,7 +258,6 @@ SUM		DW	?
 EXTCOM		DB	1			; For init, pretend just did an external
 RETCODE 	DW	?
 CRIT_ERR_INFO	DB	?			;G hold critical error flags for R,I,F
-rsrc_xa_seg	DW	-1			;AN030; holds segment of xa copy buffer
 
 ;
 ; The echo flag needs to be pushed and popped around pipes and batch files.
