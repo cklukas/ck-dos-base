@@ -88,7 +88,12 @@ sf_serial_ID	EQU	WORD PTR sf_firclus	     ;DOS 4.00
 sf_netid	EQU	BYTE PTR sf_cluspos
 sf_OpenAge	EQU	WORD PTR sf_position+2
 sf_LRU		EQU	WORD PTR sf_position
-; CK-DOS 5: FAT32 high 16 bits of first/last cluster inside unused sf_IFS_HDR
+; CK-DOS 5 FAT32 keeps the high bits of local files inside sf_IFS_HDR, which
+; MS-DOS 5 leaves 0 for them (no IFS), so FAT12/16 SFTs are unchanged and
+; sf_firclus, sf_cluspos and sf_lstclus keep their MS-DOS 5 meaning (low
+; words).  Bits 0-11 of these words are bits 16-27 of the first and last
+; cluster; bits 12-15 are bits 20-23 (sf_firclus_hi) and 16-19 (sf_lstclus_hi)
+; of the position of sf_lstclus, which is below 2^23 in a file below 4 GB.
 sf_firclus_hi	EQU	WORD PTR sf_IFS_HDR
 sf_lstclus_hi	EQU	WORD PTR sf_IFS_HDR+2
 

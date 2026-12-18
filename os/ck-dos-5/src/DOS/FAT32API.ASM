@@ -40,6 +40,7 @@ INCLUDE DEVSYM.INC
         i_need  SATTRIB,BYTE
         i_need  FAT32_LOCK_FLAGS,BYTE
         i_need  FAT32_CLUS_HI,WORD
+        i_need  CLUSPOS_REQ_HI,WORD
         i_need  FAT32_VAL_HI,WORD
         i_need  CKLFN_PKT_OFF,WORD
         i_need  CKLFN_PKT_SEG,WORD
@@ -1363,6 +1364,7 @@ ckl_alloc_clus:
         POP     ES                      ; ES:BP -> DPB
         MOV     [FAT32_CLUS_HI],AX
         MOV     CX,1                    ; allocate 1 cluster
+        MOV     [CLUSPOS_REQ_HI],0
         invoke  ALLOCATE                ; BX = new_clus_lo, [FAT32_CLUS_HI] = new_hi
         JNC     ckl_alloc_ok
         JMP     ckl_disk_full

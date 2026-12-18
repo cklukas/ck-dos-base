@@ -66,6 +66,8 @@ Installed = TRUE
 	I_need	FIRST_BUFF_ADDR,WORD		   ; DOS 4.00   ;AN000;
 	I_need	CLUSNUM_HI,WORD			   ; CK-DOS 5 FAT32
 	I_need	CLUSPOS_REQ_HI,WORD		   ; CK-DOS 5 FAT32
+	I_need	CLUSPOS_HI,WORD
+	I_need	LASTPOS_HI,WORD
 	I_need	FAT32_CLUS_HI,WORD		   ; CK-DOS 5 FAT32
 	I_need	FAT32_VAL_HI,WORD		   ; CK-DOS 5 FAT32
 
@@ -256,13 +258,23 @@ NOGROW:
 	PUSH	[FAT32_CLUS_HI]
 	POP	[CLUSNUM_HI]
 	MOV	[LASTPOS],DX
+	PUSH	[CLUSPOS_HI]
+	POP	[LASTPOS_HI]
 ;;; 11/5/86 FastSeek
 	MOV	[FSeek_logclus],AX    ; set up last position
-	SUB	AX,DX		; Last cluster minus current cluster
-	JZ	DOWRT		; If we have last clus, we must have first
-	JCXZ	HAVSTART	; See if no more data
+	SUB	AX,DX		; Last cluster minus current cluster (low word)
+	MOV	DI,CX
+	OR	DI,[CLUSPOS_REQ_HI]
+	JNZ	SHORT_OF_FIRST
+	OR	AX,AX
+	JNZ	HAVSTART	; See if no more data
+	JMP	DOWRT		; If we have last clus, we must have first
+SHORT_OF_FIRST:
+	PUSH	[CLUSPOS_REQ_HI]
 	PUSH	CX		; No. of clusters short of first
-	MOV	CX,AX
+	CMP	AX,CX		; last-current = short + (last-first < 128):
+	MOV	CX,AX		; the high word carries if the low word is
+	ADC	[CLUSPOS_REQ_HI],0 ; below short
 
 ;;; 11/5/86 FastSeek
 	CMP	[CLUSNUM],0	      ;FS. null file				;AN000;
@@ -278,15 +290,22 @@ NULL_FILE:
 	PUSH	[CLUSNUM_HI]
 	POP	[FAT32_CLUS_HI]
 	invoke	ALLOCATE
-	POP	AX
-	JC	WRTERR
-	MOV	CX,AX
+	POP	CX
+	POP	[CLUSPOS_REQ_HI]
+	JNC	ALLOC_OK
+	JMP	WRTERR
+ALLOC_OK:
 	MOV	DX,[LASTPOS]
-	INC	DX
-	DEC	CX
+	PUSH	[LASTPOS_HI]
+	POP	[CLUSPOS_HI]
+	ADD	DX,1
+	ADC	[CLUSPOS_HI],0
+	SUB	CX,1
+	SBB	[CLUSPOS_REQ_HI],0
+	MOV	AX,CX
+	OR	AX,[CLUSPOS_REQ_HI]
 	JZ	NOSKIP
 ;;; 11/5/86 FastSeek
-	MOV	[CLUSPOS_REQ_HI],0
 	MOV	[FSeek_logclus],DX    ;
 	ADD	[FSeek_logclus],CX    ; set up last position
 	invoke	SKPCLP
@@ -298,6 +317,8 @@ NOSKIP:
 	PUSH	[FAT32_CLUS_HI]
 	POP	[CLUSNUM_HI]
 	MOV	[LASTPOS],DX
+	PUSH	[CLUSPOS_HI]
+	POP	[LASTPOS_HI]
 DOWRT:
 	CMP	[BYTCNT1],0
 	JZ	WRTMID
@@ -406,7 +427,8 @@ ENDIF
 	JCXZ	WRTLAST
 	MOV	[CLUSNUM_HI],DX		; advancing to next cluster in WRTLP
 	MOV	DL,0
-	INC	[LASTPOS]	; We'll be using next cluster
+	ADD	[LASTPOS],1	; We'll be using next cluster
+	ADC	[LASTPOS_HI],0
 	JMP	WRTLP
 
 WRTLAST:
@@ -467,7 +489,9 @@ SET_ACC_ERRWJ2:
 	MOV	[FSeek_logclus],DX    ; truncate clusters starting from DX
 	invoke	FastSeek_Truncate
 ;;; 11/5/86 FastSeek
-	JCXZ	RELFILE
+	MOV	AX,CX
+	OR	AX,[CLUSPOS_REQ_HI]
+	JZ	RELFILE
 	invoke	ALLOCATE
 	JC	WRTERRJ 	     ;;;;;;;;; disk full
 UPDATE:

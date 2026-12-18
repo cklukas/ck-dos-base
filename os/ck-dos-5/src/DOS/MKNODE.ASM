@@ -68,6 +68,7 @@ include devsym.inc
         I_need  CLUSNUM_HI,WORD               ;CK-DOS 5 FAT32
         I_need  FAT32_CLUS_HI,WORD            ;CK-DOS 5 FAT32
         I_need  FAT32_VAL_HI,WORD             ;CK-DOS 5 FAT32
+        I_need  CLUSPOS_REQ_HI,WORD           ;CK-DOS 5 FAT32
 
 Break   <BUILDDIR,NEWDIR -- ALLOCATE DIRECTORIES>
 
@@ -117,6 +118,7 @@ CHECK_IF_ROOT:
         retc                    ; Screw up
 NULLDIR:
         MOV     CX,1
+        MOV     [CLUSPOS_REQ_HI],0
         invoke  ALLOCATE
         retc
         MOV     DX,[DIRSTART]
