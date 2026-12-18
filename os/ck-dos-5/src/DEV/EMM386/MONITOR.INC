@@ -137,8 +137,8 @@ PM_INIT_V86:
         MOVZX   EAX,WORD PTR [SAVE_RM_SP]
         PUSH    EAX
         MOVZX   EAX,WORD PTR [SAVE_RM_FLAGS]
-        AND     AX,0FFFh                ; IOPL=0, NT=0
-        OR      EAX,00020002h           ; VM=1 (bit 17), reserved bit 1
+        AND     AX,0FFFh                ; NT=0
+        OR      EAX,00023002h           ; VM=1 (bit 17), IOPL=3, reserved bit 1
         PUSH    EAX
         MOVZX   EAX,WORD PTR [CODE_SEG]
         PUSH    EAX
@@ -320,30 +320,35 @@ IDT_VEC_0E:
         PUSH    0Eh                     ; Hardware IRQ6 (floppy!) -> reflect to V86
         JMP     COMMON_IRQ_REFLECT
 
-EXC_FATAL_ERR:
-        ; Drop 4-byte error code -> leave 2-byte tag slot and reflect INT 0Dh
-        ADD     SP,2
-        PUSHAD
-        MOV     BP,SP
+EXC_FATAL_ERR:                          ; exception with error code
+EXC_PF_ENTRY:                           ; unexpected #PF
         MOV     AX,SEL_R0_DATA16
         MOV     DS,AX
         MOV     AX,SEL_FLAT_DATA
         MOV     ES,AX
-        MOV     AL,0Dh
-        JMP     V86_REFLECT_AL
 
-EXC_PF_ENTRY:
-        ; Unexpected #PF from V86: discard error code and reflect INT 0Eh?
-        ; No, reflecting INT 0Eh would fire floppy IRQ6 handler! Reflect INT 0Dh.
-        ADD     SP,2
-        PUSHAD
-        MOV     BP,SP
-        MOV     AX,SEL_R0_DATA16
-        MOV     DS,AX
-        MOV     AX,SEL_FLAT_DATA
-        MOV     ES,AX
-        MOV     AL,0Dh
-        JMP     V86_REFLECT_AL
+; ---------------------------------------------------------------------------
+; PRIV_OP_STOP: a V86 program executed an instruction EMM386 cannot emulate
+; (or caused a fault it cannot resolve).  Like MS EMM386, stop the machine
+; with a message instead of handing the program a fake interrupt it would
+; loop on.  DS = SEL_R0_DATA16, ES = SEL_FLAT_DATA.
+; ---------------------------------------------------------------------------
+PRIV_OP_STOP:
+        MOV     SI,OFFSET PRIV_OP_MSG
+        MOV     EDI,0B8000h
+        MOV     AH,4Fh                  ; white on red
+PRIV_OP_LP:
+        LODSB
+        OR      AL,AL
+        JZ      PRIV_OP_HALT
+        MOV     ES:[EDI],AX
+        ADD     EDI,2
+        JMP     SHORT PRIV_OP_LP
+PRIV_OP_HALT:
+        CLI
+        HLT
+        JMP     SHORT PRIV_OP_HALT
+PRIV_OP_MSG     DB      'EMM386 Privileged operation error - system halted',0
 
 ; ---------------------------------------------------------------------------
 ; COMMON_IRQ_REFLECT: Reflect vector byte at [BP+FR_VEC] to V86 IVT
@@ -382,8 +387,6 @@ V86_REFLECT_AL:
         MOV     AX,WORD PTR SS:[BP+FR_CS]
         MOV     ES:[EDI+2],AX
         MOV     AX,WORD PTR SS:[BP+FR_EFLAGS]
-        AND     AX,0FFFh
-        OR      AX,[V86_VIOPL_NT]
         MOV     ES:[EDI+4],AX
         ; Clear IF & TF for target ISR (per real-mode INT semantics)
         AND     WORD PTR SS:[BP+FR_EFLAGS], NOT 0300h
@@ -457,16 +460,8 @@ GP_SKIP_PFX:
 
 GP_DECODE:
         INC     ESI                     ; ESI now points past primary opcode byte
-        CMP     AL,0FAh                 ; CLI
-        JE      GP_CLI
-        CMP     AL,0FBh                 ; STI
-        JE      GP_STI
-        CMP     AL,9Ch                  ; PUSHF / PUSHFD
-        JE      GP_PUSHF
-        CMP     AL,9Dh                  ; POPF / POPFD
-        JE      GP_POPF
-        CMP     AL,0CFh                 ; IRET / IRETD
-        JE      GP_IRET
+        ; V86 runs at IOPL=3 (as MS EMM386): CLI, STI, PUSHF, POPF and IRET
+        ; do not trap.
         CMP     AL,0CDh                 ; INT imm8
         JE      GP_INT_NN
         CMP     AL,0F4h                 ; HLT
@@ -481,19 +476,7 @@ GP_DECODE:
         JE      GP_OUT_DX
         CMP     AL,0Fh                  ; 2-byte 0Fh opcode
         JE      GP_OP_0F
-        ; Unknown #GP -> reflect INT 0Dh to V86
-        MOV     AL,0Dh
-        JMP     V86_REFLECT_AL
-
-; --- CLI ---
-GP_CLI:
-        AND     WORD PTR SS:[BP+FR_EFLAGS], NOT 0200h
-        JMP     GP_ADV_RET
-
-; --- STI ---
-GP_STI:
-        OR      WORD PTR SS:[BP+FR_EFLAGS], 0200h
-        JMP     GP_ADV_RET
+        JMP     PRIV_OP_STOP            ; unknown privileged instruction
 
 ; --- HLT ---
 GP_HLT:
@@ -516,90 +499,6 @@ GP_HLT_DONE:
         JMP     V86_RETURN
 GP_HLT_RET:
         JMP     GP_ADV_RET
-
-; --- PUSHF / PUSHFD ---
-GP_PUSHF:
-        TEST    CL,01h
-        JNZ     GP_PUSHFD
-        MOV     AX,WORD PTR SS:[BP+FR_V86_ESP]
-        SUB     AX,2
-        MOV     WORD PTR SS:[BP+FR_V86_ESP],AX
-        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_SS]
-        SHL     EDI,4
-        MOVZX   EAX,AX
-        ADD     EDI,EAX
-        MOV     AX,WORD PTR SS:[BP+FR_EFLAGS]
-        AND     AX,0FFFh
-        OR      AX,[V86_VIOPL_NT]
-        MOV     ES:[EDI],AX
-        JMP     GP_ADV_RET
-GP_PUSHFD:
-        MOV     AX,WORD PTR SS:[BP+FR_V86_ESP]
-        SUB     AX,4
-        MOV     WORD PTR SS:[BP+FR_V86_ESP],AX
-        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_SS]
-        SHL     EDI,4
-        MOVZX   EAX,AX
-        ADD     EDI,EAX
-        MOV     EAX,SS:[BP+FR_EFLAGS]
-        AND     EAX,00000FFFh           ; clear VM (17), RF (16), IOPL/NT
-        OR      AX,[V86_VIOPL_NT]
-        MOV     ES:[EDI],EAX
-        JMP     GP_ADV_RET
-
-; --- POPF / POPFD ---
-GP_POPF:
-        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_SS]
-        SHL     EDI,4
-        MOVZX   EAX,WORD PTR SS:[BP+FR_V86_ESP]
-        ADD     EDI,EAX
-        TEST    CL,01h
-        JNZ     GP_POPFD
-        MOV     AX,ES:[EDI]
-        ADD     WORD PTR SS:[BP+FR_V86_ESP],2
-        JMP     SHORT GP_APPLY_F
-GP_POPFD:
-        MOV     EAX,ES:[EDI]
-        ADD     WORD PTR SS:[BP+FR_V86_ESP],4
-GP_APPLY_F:
-        MOV     BX,AX
-        AND     BX,7000h
-        MOV     [V86_VIOPL_NT],BX
-        AND     AX,0FFFh                ; keep CF..OF including TF, IF, DF
-        OR      AX,0002h
-        MOV     WORD PTR SS:[BP+FR_EFLAGS],AX
-        JMP     GP_ADV_RET
-
-; --- IRET / IRETD ---
-GP_IRET:
-        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_SS]
-        SHL     EDI,4
-        MOVZX   EAX,WORD PTR SS:[BP+FR_V86_ESP]
-        ADD     EDI,EAX
-        TEST    CL,01h
-        JNZ     GP_IRETD
-        MOVZX   EAX,WORD PTR ES:[EDI]
-        MOV     SS:[BP+FR_EIP],EAX
-        MOVZX   EAX,WORD PTR ES:[EDI+2]
-        MOV     SS:[BP+FR_CS],EAX
-        MOV     AX,ES:[EDI+4]
-        ADD     WORD PTR SS:[BP+FR_V86_ESP],6
-        JMP     SHORT GP_IRET_F
-GP_IRETD:
-        MOV     EAX,ES:[EDI]
-        MOV     SS:[BP+FR_EIP],EAX
-        MOVZX   EAX,WORD PTR ES:[EDI+4]
-        MOV     SS:[BP+FR_CS],EAX
-        MOV     AX,ES:[EDI+8]
-        ADD     WORD PTR SS:[BP+FR_V86_ESP],12
-GP_IRET_F:
-        MOV     BX,AX
-        AND     BX,7000h
-        MOV     [V86_VIOPL_NT],BX
-        AND     AX,0FFFh
-        OR      AX,0002h
-        MOV     WORD PTR SS:[BP+FR_EFLAGS],AX
-        JMP     V86_RETURN
 
 ; --- INT imm8 ---
 GP_INT_NN:

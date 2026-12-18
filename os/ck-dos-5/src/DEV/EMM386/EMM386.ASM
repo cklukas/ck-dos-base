@@ -70,7 +70,6 @@ WIN_SUSPENDED   DB      0
 VIRT_A20        DB      1
 A20_GLOB_FLAG   DB      1
 A20_LOCAL_CNT   DW      0
-V86_VIOPL_NT    DW      0
 VDS_BUF_BUSY    DB      0
 
 OPT_UMB_EN      DB      0

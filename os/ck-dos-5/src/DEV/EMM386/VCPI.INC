@@ -491,7 +491,7 @@ VPM0C_MON_CS:
         PUSH    EAX                             ; SS
         MOV     EAX,[VCPI_V86_FRAME + 12]
         PUSH    EAX                             ; ESP
-        MOV     EAX,00020002h                   ; VM=1, IF=0 (per VCPI 1.0 spec), IOPL=0
+        MOV     EAX,00023002h                   ; VM=1, IF=0 (per VCPI 1.0 spec), IOPL=3
         PUSH    EAX                             ; EFLAGS
         MOV     EAX,[VCPI_V86_FRAME + 4]
         PUSH    EAX                             ; CS

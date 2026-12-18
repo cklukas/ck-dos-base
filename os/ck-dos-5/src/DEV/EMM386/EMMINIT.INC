@@ -1161,6 +1161,10 @@ SPEV_IDT_LP:
         MOV     WORD PTR ES:[EDI + 0Ch*8], OFFSET IDT_VEC_0C
         MOV     WORD PTR ES:[EDI + 0Dh*8], OFFSET IDT_VEC_0D
         MOV     WORD PTR ES:[EDI + 0Eh*8], OFFSET IDT_VEC_0E
+        ; INT3 (CCh) and INTO (CEh) from V86 go straight to their stubs and
+        ; are reflected; with DPL 0 they would raise #GP like any INT n.
+        MOV     BYTE PTR ES:[EDI + 03h*8 + 5], 0EEh
+        MOV     BYTE PTR ES:[EDI + 04h*8 + 5], 0EEh
 
         MOV     WORD PTR [PM_IDTR],2047         ; 256 * 8 - 1
         MOV     EAX,[IDT_PHYS]
@@ -1198,7 +1202,7 @@ SPEV_IDT_LP:
         PUSH    EAX
         MOVZX   EAX,WORD PTR [SAVE_RM_FLAGS]
         AND     AX,0FFFh
-        OR      EAX,00020202h           ; VM=1, IF=1, IOPL=0
+        OR      EAX,00023202h           ; VM=1, IOPL=3, IF=1 (as MS EMM386)
         PUSH    EAX
         MOVZX   EAX,WORD PTR [CODE_SEG]
         PUSH    EAX
