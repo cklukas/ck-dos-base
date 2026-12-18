@@ -1676,8 +1676,7 @@ void build_os_media_set(const fs::path& stage,
         d1_cmds.insert("LOADFIX.COM");
         d1_cmds.insert("EXPAND.EXE");
         d1_cmds.insert("HIMEM.SYS");
-        d1_cmds.insert("EMM386.EXE");
-        d1_cmds.insert("CKLFN.COM");
+        // EMM386.EXE and CKLFN.COM go on 720K Disk 2 (Utilities+EMS) so 720K Disk 1 keeps headroom.
     }
     std::set<std::string> d1_devs = {
         "ANSI.SYS", "COUNTRY.SYS", "DISPLAY.SYS", "DRIVER.SYS",

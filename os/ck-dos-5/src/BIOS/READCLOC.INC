@@ -5,7 +5,7 @@
 ;   of days elapsed since 1-1-80 in si
 ;
 read_real_date: 		;mjb002
-	assume	ds:code,es:nothing
+	assume	ds:Bios_Data,es:nothing
 	PUSH	AX
 	PUSH	CX
 	PUSH	DX
@@ -118,7 +118,7 @@ oktime:
 	mnum	ftestinit,dx
 	message ftestinit,<cr,lf>
 ; get time in ticks in CX:DX
-	CALL	word ptr cs:TimeToTicks 	;3.30
+	CALL	TTT_LOW 		;TIME_TO_TICKS IN Bios_Code
 	message ftestinit,<"Conv Time   ">
 	mnum	ftestinit,cx
 	message ftestinit,<"  ">
@@ -131,7 +131,7 @@ r_t_ret:
 ;   in_bin converts bin_date_time values from bcd to bin
 ;
 in_bin: 				     ;mjb002
-	assume	ds:code,es:nothing
+	assume	ds:Bios_Data,es:nothing
 	mov	al,byte ptr bin_date_time+0  ; century or hours
 	call	bcd_to_bin		     ; ...
 	mov	byte ptr bin_date_time+0,al  ;

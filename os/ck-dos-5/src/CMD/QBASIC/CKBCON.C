@@ -787,6 +787,11 @@ int ckb_con_direct_active(void)
     return (screen_mode != 0 || direct_console) && tty_console();
 }
 
+int ckb_con_redirected(void)
+{
+    return !tty_console();
+}
+
 unsigned ckb_con_column(void)
 {
     if (tty_console() && !cursor_synced) sync_bios_cursor_from_bda();
@@ -2495,6 +2500,7 @@ int ckb_screen_cell(int r, int c, int f, const char **e) {
     (void)r; (void)c; (void)f; *e = NULL; return 32;
 }
 int ckb_con_direct_active(void) { return 0; }
+int ckb_con_redirected(void) { return 0; }
 unsigned ckb_con_column(void) { return 0; }
 unsigned ckb_con_width(void) { return 80; }
 void ckb_con_write(const char *text, unsigned length) { fwrite(text, 1, length, stdout); }

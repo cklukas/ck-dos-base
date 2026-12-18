@@ -26,7 +26,6 @@
 
 ;for testing, set itest to 1.  So as MSBIO1.ASM.
 	itest=0
-	EXTRN NUMERR:ABS		;MSDATA
 
 	INCLUDE MSGROUP.INC	;DEFINE CODE SEGMENT
 	INCLUDE MSEQU.INC
@@ -36,66 +35,23 @@
 	INCLUDE MSDSKPR.INC
 	include biostruc.inc
 
-	EXTRN INT2F_DISK:FAR		;MSBIO2
-	EXTRN MEDIACHECK:NEAR		;96TPI
-	EXTRN HASCHANGE:NEAR		;96TPI
-	EXTRN MEDIA_SET_VID:NEAR	;96TPI
-	EXTRN HIDENSITY:NEAR		;96TPI
-	EXTRN CHECKLATCHIO:NEAR 	;96TPI
-	EXTRN CHECKIO:NEAR		;96TPI
-	EXTRN SET_CHANGED_DL:NEAR	;96TPI
-	EXTRN SET_VOLUME_ID:NEAR	;MSVOLID
-	EXTRN SWPDSK:NEAR		;MSBIO2
-	EXTRN CMDERR:NEAR		;MSBIO1
-	EXTRN STRATEGY:NEAR		;MSBIO1
-	EXTRN ERR$CNT:NEAR		;MSBIO1
-	EXTRN DSK$IN:NEAR		;MSBIO1
-	EXTRN EXIT:NEAR 		;MSBIO1
-	EXTRN BUS$EXIT:NEAR		;MSBIO1
-	EXTRN ERR$EXIT:NEAR		;MSBIO1
-	extrn ResetChanged:near 	;AN000; MS96TPI
 
 ;DATA
 	EXTRN OLD13:DWORD		;MSBIO2
 	EXTRN PTRSAV:DWORD		;MSBIO1
 	EXTRN COM1DEV:WORD		;MSAUX
 	EXTRN DAYCNT:WORD		;MSCLOCK
-	EXTRN TIM_DRV:BYTE		;MSDATA
-	EXTRN ACCESSCOUNT:BYTE		;MSDATA
-	EXTRN SM92:BYTE 		;MSDATA
 	EXTRN DISKSECTOR:BYTE		;MSDATA
 	EXTRN MEDIABYTE:BYTE		;MSDATA
 	EXTRN SECPERCLUSINSECTOR:BYTE	;MSDATA
 	EXTRN BPB_IN_SECTOR:WORD	;MSDATA
 	EXTRN DISKSECTOR:BYTE		;MSDATA
-	EXTRN STEP_DRV:BYTE		;MSDATA
 	EXTRN START_BDS:WORD		;MSDATA
-	EXTRN PHYS_DRV:BYTE		;MSDATA
-	EXTRN WRTVERIFY:WORD		;MSDATA
-	EXTRN FSETOWNER:BYTE		;MSDATA
 	EXTRN SINGLE:BYTE		;MSDATA
-	EXTRN RFLAG:BYTE		;MSDATA
-	EXTRN MEDBYT:BYTE		;MSDATA
-	EXTRN SPSAV:WORD		;MSDATA
-	EXTRN SECCNT:WORD		;MSDATA
-	EXTRN DPT:DWORD 		;MSDATA
-	EXTRN CURSEC:BYTE,CURHD:BYTE	;MSDATA
-	EXTRN CURTRK:WORD		;MSDATA
 	EXTRN EOT:BYTE			;MSDATA
-	EXTRN MOTORSTARTUP:BYTE,SETTLECURRENT:BYTE,SETTLESLOW:BYTE ;MSDATA
-	EXTRN CURHD:BYTE		;MSDATA
-	EXTRN LSTERR:BYTE		;MSDATA
-	EXTRN ERRIN:BYTE,ERROUT:BYTE	;MSDATA
-	EXTRN PREVOPER:WORD		;MSDATA
 	EXTRN ORIG13:DWORD		;MSDATA
-	EXTRN FLAGBITS:WORD		;MSDATA
-	EXTRN NUMBER_OF_SEC:BYTE	;MSDATA
+	EXTRN ORIG13_CALL:FAR		;MSBIO1
 	EXTRN FHAVE96:BYTE		;MSDATA
-	EXTRN NEW_ROM:BYTE		;MSDATA
-	EXTRN FORMT_EOT:BYTE,HDNUM:BYTE,TRKNUM:WORD,GAP_PATCH:BYTE ;MSDATA
-	EXTRN NEXT2F_13:WORD		;MSDATA
-	extrn Save_head_sttl:byte	;msbdata
-	extrn Secrete_Code:word 	;msbdata J.K. 11/7/86 Secrete code for DOS 3.3 MSBIO
 	extrn Ext_Boot_Sig:byte 	;AN000; msbdata
 	extrn Boot_Serial_L:word	;AN000; msbdata
 	extrn Boot_Serial_H:word	;AN000; msbdata
@@ -156,6 +112,118 @@ ACCESSMAX	=	5
 ;   RESTORE CURRENT HEAD SETTLE VALUE
 ;
 
+; SET BY SYSINIT (MULTRACK=, DRIVPARM= /C)
+	public	MulTrk_Flag
+MulTrk_Flag	dw	0		;AN001;
+	public EC35_Flag
+EC35_Flag	db	0		; flags for electrically compatible 3.5 inch disk drives (mrw 4/88)
+	EVENB
+; CK-DOS 5 clean-room EDD LBA Disk Address Packet in low Bios_Data (0070h:xxxx)
+; so ROM BIOS INT 13h AH=42h/43h always receives a conventional-memory DS:SI DAP.
+LBA_DAP_Size	db	10h		; DAP packet size (16 bytes)
+LBA_DAP_Res	db	0		; Reserved (0)
+LBA_DAP_Cnt	dw	0		; Sector count
+LBA_DAP_Off	dw	0		; Transfer buffer offset
+LBA_DAP_Seg	dw	0		; Transfer buffer segment
+LBA_DAP_LBA_L	dw	0		; LBA bits 0..15
+LBA_DAP_LBA_H	dw	0		; LBA bits 16..31
+LBA_DAP_LBA_2	dw	0		; LBA bits 32..47 (0)
+LBA_DAP_LBA_3	dw	0		; LBA bits 48..63 (0)
+
+Bios_Data	ENDS
+
+Bios_Code	SEGMENT
+	ASSUME	CS:Bios_Code
+	EXTRN MEDIACHECK:NEAR		;96TPI
+	EXTRN HASCHANGE:NEAR		;96TPI
+	EXTRN MEDIA_SET_VID:NEAR	;96TPI
+	EXTRN HIDENSITY:NEAR		;96TPI
+	EXTRN CHECKLATCHIO:NEAR 	;96TPI
+	EXTRN CHECKIO:NEAR		;96TPI
+	EXTRN SET_CHANGED_DL:NEAR	;96TPI
+	EXTRN SET_VOLUME_ID:NEAR	;MSVOLID
+	EXTRN SWPDSK:NEAR		;MSBIO2
+	EXTRN CMDERR:NEAR		;MSBIO1
+	EXTRN ERR$CNT:NEAR		;MSBIO1
+	EXTRN EXIT:NEAR 		;MSBIO1
+	EXTRN BUS$EXIT:NEAR		;MSBIO1
+	EXTRN ERR$EXIT:NEAR		;MSBIO1
+	extrn ResetChanged:near 	;AN000; MS96TPI
+	EXTRN BiosDataSeg:WORD		;MSBIO1
+
+;
+; Disk driver scratch, used only by the code below and always through CS:.
+; It lives in Bios_Code (in the HMA with DOS=HIGH), so it is reached only
+; while A20 is on.
+;
+	PUBLIC	PREVOPER,NUMBER_OF_SEC,STEP_DRV,PHYS_DRV,NEW_ROM,FSETOWNER
+	PUBLIC	ACCESSCOUNT,TIM_DRV,FLAGBITS,WRTVERIFY,RFLAG,SECCNT
+	PUBLIC	Save_head_sttl,DPT,CURSEC,CURHD,CURTRK,SPSAV
+	PUBLIC	FORMT_EOT,HDNUM,TRKNUM,GAP_PATCH
+	EVENB
+PREVOPER	DW	?	; HOLDS INT 13 REQUEST (I.E. REGISTER AX).
+NUMBER_OF_SEC	DB	?	; HOLDS NUMBER OF SECTORS TO READ ON AN ECC ERROR
+STEP_DRV	DB	-2	; ARR 2.20 LAST DRIVE ACCESSED
+PHYS_DRV	DB	0	; USED BY SETDRIVE FOR GETTING BDS FOR
+				; LOGICAL DRIVE, OR PHYSICAL DRIVE.
+NEW_ROM 	DB	0	;SET TO 1 IF WE HAVE A ROM THAT CAN
+				; HANDLE STRANGE MEDIA LAYOUTS.
+FSETOWNER	DB	?	;=1 IF WE ARE SETTING THE OWNER OF A
+				;DRIVE. (EXAMINED BY CHECKSINGLE).
+ACCESSCOUNT	DB	0	; NUMBER OF TIMES MEDIA CHECK CALLED
+TIM_DRV 	DB	-1	; TIME WHEN LAST DISK I/O PERFORMED
+FLAGBITS	DW	0	; BITS TO SET IN FLAG FIELD WHEN DOING
+				; A SET_CHANGED_DL
+WRTVERIFY LABEL WORD
+RFLAG		DB	ROMREAD ;2 FOR READ, 3 FOR WRITE
+VERIFY		DB	0	;1 IF VERIFY AFTER WRITE
+SECCNT		DW	0
+Save_head_sttl	DB	?	;used by READ_SECTOR routine
+DPT		DD	?
+;KEEP THE NEXT TWO ITEMS CONTIGUOUS - SEE IOCTL_BLOCK FOR REASON
+CURSEC		DB	0	;CURRENT SECTOR
+CURHD		DB	0	;CURRENT HEAD
+CURTRK		DW	0	;CURRENT TRACK
+SPSAV		DW	0	;SAVE THE STACK POINTER
+; THE FOLLOWING ARE USED FOR IOCTL FUNCTION CALLS
+FORMT_EOT	DB	8	; EOT USED FOR FORMAT
+HDNUM		DB	0	; HEAD NUMBER
+TRKNUM		DW	0	; TRACK BEING MANIPULATED
+GAP_PATCH	DB	50H	; FORMAT GAP PATCHED INTO DPT
+	PUBLIC	MEDBYT,MOTORSTARTUP
+MEDBYT		DB	?
+MOTORSTARTUP	DB	?	; VALUE FROM TABLE
+SETTLECURRENT	DB	?	; VALUE FROM TABLE
+SETTLESLOW	DB	?	; SLOW SETTLE VALUE
+NEXTSPEED	DB	?	; VALUE OF SPEED TO BE USED
+Secrete_Code	DW	'jk'	;J.K. 11/7/86 Secrete code for DOS 3.30 IBMBIO.
+
+;DISK ERRORS RETURNED FROM THE IBM ROM
+ERRIN	LABEL	BYTE
+	db	0cch			;AN002; Write Fault error
+	DB	80H			;NO RESPONSE
+	DB	40H			;SEEK FAILURE
+	DB	10H			;BAD CRC
+	DB	8			;DMA OVERRUN
+	DB	6			; MEDIA CHANGE
+	DB	4			;SECTOR NOT FOUND
+	DB	3			;WRITE ATTEMPT TO WRITE-PROTECT DISK
+LSTERR	DB	0			;ALL OTHER ERRORS
+
+;RETURNED ERROR CODES CORRESPONDING TO ABOVE
+ERROUT	LABEL	BYTE
+	db	10			;AN002; Write Fault error
+	DB	2			;NO RESPONSE
+	DB	6			;SEEK FAILURE
+	DB	4			;BAD CRC
+	DB	4			;DMA OVERRUN
+	DB	15			; INVALID MEDIA CHANGE
+	DB	8			;SECTOR NOT FOUND
+	DB	0			;WRITE ATTEMPT ON WRITE-PROTECT DISK
+	DB	12			;GENERAL ERROR
+NUMERR	=	ERROUT-ERRIN
+
+
 Set_ID_Flag	db	0	;AN000; If 1, GETBP routine will set the
 				;Vol_Serial and FileSys_ID in BDS table
 				;from the media Boot record, if it is > DOS 4.00
@@ -182,19 +250,13 @@ Temp_H		dw	0		;AN000; Temporary for 32 bit calculation.
 Start_Sec_H	dw	0		;AN000; Starting sector number high word.
 					;Used as an input to DISKIO subroutine.
 Saved_Word	dw	0		;AN000;  Tempory saving place for a word.
-; CK-DOS 5 clean-room EDD LBA Disk Address Packet & state (pure 8086)
-LBA_Cur_H	dw	0		; Physical LBA high word saved in DISKIO
+; CK-DOS 5 clean-room EDD LBA scratch in Bios_Code (pure 8086; DAP lives in Bios_Data)
+LBA_Cur_L	dw	0		; Current physical LBA low word
+LBA_Cur_H	dw	0		; Current physical LBA high word
 LBA_User_Off	dw	0		; Current caller buffer offset
 LBA_User_Seg	dw	0		; Current caller buffer segment
-LBA_DAP_Size	db	10h		; DAP packet size (16 bytes)
-LBA_DAP_Res	db	0		; Reserved (0)
-LBA_DAP_Cnt	dw	0		; Sector count
-LBA_DAP_Off	dw	0		; Transfer buffer offset
-LBA_DAP_Seg	dw	0		; Transfer buffer segment
-LBA_DAP_LBA_L	dw	0		; LBA bits 0..15
-LBA_DAP_LBA_H	dw	0		; LBA bits 16..31
-LBA_DAP_LBA_2	dw	0		; LBA bits 32..47 (0)
-LBA_DAP_LBA_3	dw	0		; LBA bits 48..63 (0)
+LBA_Xfer_Off	dw	0		; Current INT 13h transfer offset
+LBA_Xfer_Seg	dw	0		; Current INT 13h transfer segment
 
 ;---------------------------------------
 ;J.K. 6/29/87 For Multi-track
@@ -203,12 +265,8 @@ MULTRK_ON	EQU	10000000B	;User spcified Mutitrack=on, or System turns
 					; default value, if MulTrk_flag = MULTRK_OFF1.
 MULTRK_OFF1	EQU	00000000B	;initial value. No "Multitrack=" command entered.
 MULTRK_OFF2	EQU	00000001B	;User specified Multitrack=off.
-	public	MulTrk_Flag
-MulTrk_Flag	dw	0		;AN001;
 ;J.K. 6/29/87 End of Multi-track definition.
 ;---------------------------------------------------------------------
-	public EC35_Flag
-EC35_Flag	db	0		; flags for electrically compatible 3.5 inch disk drives (mrw 4/88)
 ;---------------------------------------------------------------------
 VRetry_Cnt	dw	0		;AN003;
 Soft_ECC_Cnt	dw	0		;AN003;
@@ -282,7 +340,8 @@ MEDIA$UNK:
 ; SI NOW CONTAINS THE CORRECT VALUE FOR MEDIA CHANGE.  CLEAN UP THE LEFT OVERS
 ;
 MEDIA$DONE:
-	LES	BX,CS:[PTRSAV]		; GET ORIGINAL PACKET
+	MOV	ES,CS:[BiosDataSeg]
+	LES	BX,ES:[PTRSAV]		; GET ORIGINAL PACKET
 	MOV	WORD PTR ES:[BX].TRANS,SI
 	OR	SI,SI
 	JS	INIT_PATCH
@@ -335,7 +394,7 @@ CHECK_TIME_OF_ACCESS PROC NEAR
 ; FACT.
 ;
 	SHR	AL,1
-	ADC	CS:[DAYCNT],0		; ADD IT IN TO OUR REMEMBERED DAY COUNT
+	BDATA	<ADC DS:[DAYCNT],0>	; ADD IT IN TO OUR REMEMBERED DAY COUNT
 ;
 ; COMPUTE ELAPSED TIME
 ;
@@ -421,7 +480,8 @@ agb_std:
 
 	PUBLIC	SETPTRSAV
 SETPTRSAV:				; RETURN POINT FOR DSK$INIT
-	LES	BX,CS:[PTRSAV]
+	MOV	ES,CS:[BiosDataSeg]
+	LES	BX,ES:[PTRSAV]
 	MOV	ES:[BX].MEDIA,AH
 	MOV	ES:[BX].COUNT,DI
 	MOV	ES:[BX].COUNT+2,DS
@@ -548,7 +608,7 @@ GETBP1_PATCH:				;|
 	PUSH	CS
 	POP	ES
 
-	ASSUME ES:CODE
+	ASSUME ES:Bios_Code
 ;J.K. DS points to segment of BDS. The following should be modified
 ;J.K. to get spf,csec,spa,spt correctly. It had been wrong if DRIVER.SYS
 ;J.K. is loaded since the BDS is inside the driver.sys.
@@ -635,6 +695,7 @@ CSEC	DW	?
 SPA	DB	?
 CHEAD	DB	?
 BPBTYPE ENDS
+SM92	BPBTYPE <3,9,70H,2*9*80,2,2>	; 3.5" 720K
 
 ;
 ; READ IN THE BOOT SECTOR. SET CARRY IF ERROR IN READING SECTOR.
@@ -646,6 +707,8 @@ READBOOTSEC PROC NEAR
 	 CALL	 READ_SECTOR
 	 JC	 ERR_RET
 	 XOR	 BX,BX			    ; ASSUME VALID BOOT SECTOR.
+	 PUSH	 ES			    ; ES -> THE SECTOR (Bios_Data)
+	 MOV	 ES,CS:[BiosDataSeg]
 
 ;*******************************************************************************
 ; PUT A SANITY CHECK FOR THE BOOT SECTOR IN HERE TO DETECT BOOT SECTORS THAT
@@ -663,20 +726,20 @@ READBOOTSEC PROC NEAR
 ; good jump instruction and signature but with the false BPB informations
 ; that will crash the diskette drive operation. (For example, Symphony diskette).
 ;******************************************************************************
-	 CMP	BYTE PTR CS:[DISKSECTOR],069H	; IS IT A DIRECT JUMP?
+	 CMP	BYTE PTR ES:[DISKSECTOR],069H	; IS IT A DIRECT JUMP?
 	 JE	Check_bpb_MediaByte		; DON'T NEED TO FIND A NOP
-	 CMP	BYTE PTR CS:[DISKSECTOR],0E9H	; DOS 2.0 JUMP?
+	 CMP	BYTE PTR ES:[DISKSECTOR],0E9H	; DOS 2.0 JUMP?
 	 JE	Check_bpb_MediaByte		; NO NEED FOR NOP
-	 CMP	BYTE PTR CS:[DISKSECTOR],0EBH	; HOW ABOUT A SHORT JUMP.
+	 CMP	BYTE PTR ES:[DISKSECTOR],0EBH	; HOW ABOUT A SHORT JUMP.
 	 JNE	INVALIDBOOTSEC
-	 CMP	BYTE PTR CS:[DISKSECTOR]+2,090H ; IS NEXT ONE A NOP?
+	 CMP	BYTE PTR ES:[DISKSECTOR]+2,090H ; IS NEXT ONE A NOP?
 	 JNE	INVALIDBOOTSEC
 
 
 ;J.K. 10/15/86 Don't have to perform the following signature check since
 ; we need to check the media byte even with the good signatured diskette.
 ;CHECK_SIGNATURE:
-;	  CMP	  WORD PTR CS:[DISKSECTOR+1FEH],0AA55H	 ; SEE IF NON-IBM DISK OR 1.X
+;	  CMP	  WORD PTR ES:[DISKSECTOR+1FEH],0AA55H	 ; SEE IF NON-IBM DISK OR 1.X
 ;						   ; MEDIA.
 ;	  JZ	  CHECKSINGLESIDED	 ; GO SEE IF SINGLE SIDED MEDIUM. MAY
 ;					 ; NEED SOME SPECIAL HANDLING
@@ -688,7 +751,7 @@ READBOOTSEC PROC NEAR
 
 Check_bpb_MediaByte:
 
-	 MOV	 AL,BYTE PTR CS:MEDIABYTE
+	 MOV	 AL,BYTE PTR ES:MEDIABYTE
 	 AND	 AL,0F0H
 	 CMP	 AL,0F0H		; ALLOW FOR STRANGE MEDIA
 	 JNZ	 INVALIDBOOTSEC
@@ -705,23 +768,24 @@ Check_bpb_MediaByte:
 ; IS SINGLE-SIDED AND IS A PRE-DOS 3.20 DISKETTE. IF IT IS, WE SET THE
 ; SEC/CLUS FIELD TO 1. IF NOT, WE CARRY ON AS NORMAL.
 CHECKSINGLESIDED:
-	MOV	AL,BYTE PTR CS:MEDIABYTE
+	MOV	AL,BYTE PTR ES:MEDIABYTE
 	TEST	AL,0001H	; IS LOW BIT SET? - INDICATES DOUBLE SIDED
 	JNZ	GOODDSK
-	CMP	WORD PTR CS:[DISKSECTOR+8],"." SHL 8 + "3"
+	CMP	WORD PTR ES:[DISKSECTOR+8],"." SHL 8 + "3"
 	JNZ	MUSTBEEARLIER
-	CMP	BYTE PTR CS:[DISKSECTOR+10],"2"
+	CMP	BYTE PTR ES:[DISKSECTOR+10],"2"
 	JAE	GOODDSK
 
 ; WE MUST HAVE A PRE-3.20 DISKETTE. SET THE SEC/CLUS FIELD TO 1
 MUSTBEEARLIER:
-	MOV	BYTE PTR CS:[SECPERCLUSINSECTOR],1
+	MOV	BYTE PTR ES:[SECPERCLUSINSECTOR],1
 	JMP	SHORT GOODDSK
 ;******************************************************************************
 
 INVALIDBOOTSEC:
 	 INC	 BX			    ; INDICATE THAT BOOT SECTOR INVALID
 GOODDSK:				    ; CARRY ALREADY RESET
+	 POP	 ES
 	 CLC
 	 RET
 
@@ -742,8 +806,7 @@ READBOOTSEC ENDP
 
 MOVBPB	PROC	NEAR
 	SAVEREG <DS,DI>
-	PUSH	CS
-	POP	DS
+	MOV	DS,CS:[BiosDataSeg]
 	MOV	DI,OFFSET BPB_IN_SECTOR
 	MOV	DH,BYTE PTR [DI].SECALL     ;SECTORS PER UNIT
 	MOV	BH,BYTE PTR [DI].DIRNUM     ;NUMBER OF DIRECTORY ENTRIES
@@ -759,7 +822,7 @@ MOVBPB	PROC	NEAR
 	jc	MovBPB_Conv		     ;AC008 Conventional boot record?
 	mov	cs:[Set_ID_Flag],2	     ;AC008 signals that Volume ID is set.
 MovBPB_Conv:				     ;AC008
-	cmp	cs:fHave96, 1		     ;AC008
+	BDATA	<cmp DS:fHave96, 1>	;AC008
 	jne	MovBPB_Ret		     ;AC008
 	call	ResetChanged		     ;AC008 Reset Flags in BDS to NOT fCHANGED.
 MovBPB_Ret:				     ;AC008
@@ -782,35 +845,31 @@ Mov_Media_IDs	Proc	near		    ;AN000;
 ;     All registers saved except the flag.
 
 	push	si
+	push	ds
+	push	es
+	push	di
+	push	cx
+	push	ds
+	pop	es			    ; ES:DI -> BDS
+	mov	ds, cs:[BiosDataSeg]	    ; DS -> Bios_Data (DiskSector / Bpb_In_Sector)
 	; CK-DOS 5: Check FAT32 Extended Boot Record (FATSz16=0, RootEntCnt=0, sig 29h at +42h)
-	cmp	word ptr cs:[Bpb_In_Sector+11], 0
+	cmp	word ptr ds:[Bpb_In_Sector+11], 0
 	jne	MMI_Check16
-	cmp	word ptr cs:[Bpb_In_Sector+6], 0
+	cmp	word ptr ds:[Bpb_In_Sector+6], 0
 	jne	MMI_Check16
-	cmp	byte ptr cs:[DiskSector+42h], EXT_BOOT_SIGNATURE
+	cmp	byte ptr ds:[DiskSector+42h], EXT_BOOT_SIGNATURE
 	jne	MMI_Check16
 	mov	si, offset DiskSector+43h   ; FAT32 BS_VolID (+43h), VolLab (+47h), FilSysType (+52h)
 	jmp	short MMI_DoCopy
 MMI_Check16:
-	cmp	cs:[Ext_Boot_Sig], EXT_BOOT_SIGNATURE ;AN000; = 41
+	cmp	ds:[Ext_Boot_Sig], EXT_BOOT_SIGNATURE ;AN000; = 41
 	jne	MMI_Not_Ext
 	mov	si, offset Boot_Serial_L
 MMI_DoCopy:
-	push	cx
-	mov	cx, cs:[si]
-	mov	word ptr ds:[di.VOL_SERIAL],cx
-	mov	cx, cs:[si+2]
-	mov	word ptr ds:[di.VOL_SERIAL+2],cx
-	push	ds			    ;AN000; Save regs.
-	push	di			    ;AN000;
-	push	es			    ;AN000;
-	push	si			    ;AN000;
-
-	push	ds			    ;AN000; ds-> cs, es-> bds
-	pop	es			    ;AN000;
-	push	cs			    ;AN000;
-	pop	ds			    ;AN000;
-
+	mov	cx, ds:[si]
+	mov	word ptr es:[di.VOL_SERIAL], cx
+	mov	cx, ds:[si+2]
+	mov	word ptr es:[di.VOL_SERIAL+2], cx
 	add	si, 4
 	mov	cx, BOOT_VOLUME_LABEL_SIZE
 	push	di
@@ -821,16 +880,19 @@ MMI_DoCopy:
 	add	di, FILESYS_ID
 	rep	movsb
 
-	pop	si			    ;AN000;
-	pop	es			    ;AN000;
-	pop	di			    ;AN000;
-	pop	ds			    ;AN000;
-	pop	cx			    ;AN000;
+	pop	cx
+	pop	di
+	pop	es
+	pop	ds
 	pop	si
 	clc				    ;AN000;
 MMI_Ret:				    ;AN000;
 	ret				    ;AN000;
 MMI_Not_Ext:				    ;AN000;
+	pop	cx
+	pop	di
+	pop	es
+	pop	ds
 	pop	si
 	stc				    ;AN000;
 	ret				    ;AN000;
@@ -847,10 +909,10 @@ READFAT PROC	NEAR
 	PUSH	AX			    ; PRESERVE LOGICAL DRIVE IN AL
 	MOV	DH,0			    ; HEAD 0
 	MOV	CX,0002 		    ; CYLINDER 0, SECTOR 2
-	CALL	READ_SECTOR		    ; CS:BX POINTS TO FAT SECTOR
+	CALL	READ_SECTOR		    ; Bios_Data:BX POINTS TO FAT SECTOR
 	JC	BAD_FAT_RET
 	POP	AX			    ; RESET LOGICAL DRIVE
-	MOV	AH,BYTE PTR CS:[BX]	    ; MEDIA BYTE
+	BDATA	<MOV AH,BYTE PTR DS:[BX]>   ; MEDIA BYTE
 	RET
 
 BAD_FAT_RET:				     ; CARRY SET ON ENTRY
@@ -865,7 +927,7 @@ READFAT ENDP
 ;		CX HAS SECTOR AND CYLINDER
 ;		DH HAS HEAD
 ;   OUTPUTS:	CARRY CLEAR
-;		    CS:BX POINT TO SECTOR
+;		    Bios_Data:BX POINT TO SECTOR
 ;		CARRY SET
 ;		    AX HAS ROM ERROR CODE
 ; REGISTERS ES AND BP ARE PRESERVED.
@@ -879,8 +941,7 @@ READ_SECTOR PROC NEAR
 ;SB33015*****************************************************************
 	mov	DL, byte ptr ds:[di].DriveNum			       ;SB;3.30*
 	mov	BX, offset DiskSector	; Get ES:BX to point to buffer ;SB;3.30*
-	push	CS			;    get the segment right     ;SB;3.30*
-	pop	ES			; now ES:BX is correct	       ;SB;3.30*
+	MOV	ES,CS:[BiosDataSeg]	; now ES:BX is correct	       ;SB;3.30*
 ;SB33015*****************************************************************
 RD_RET:
 ;SB33016*****************************************************************
@@ -978,9 +1039,8 @@ DSK$REM ENDP
 SETDRIVE PROC	NEAR
 	MESSAGE FTESTDISK,<"SETDRIVE",CR,LF>
 	PUSH	BX
-	PUSH	CS
-	POP	DS
-	ASSUME	DS:CODE
+	MOV	DS,CS:[BiosDataSeg]
+	ASSUME	DS:Bios_Data
 
 ; ASSUME FIRST BDS IS IN THIS SEGMENT
 	MOV	DI,WORD PTR START_BDS
@@ -1082,9 +1142,8 @@ CHECKSINGLE PROC NEAR
 	MOV	AL,DS:[DI].DRIVENUM	; GET PHYSICAL DRIVE NUMBER
 	PUSH	DS			; PRESERVE POINTER TO CURRENT BDS
 	PUSH	DI
-	PUSH	CS
-	POP	DS
-	ASSUME	DS:CODE
+	MOV	DS,CS:[BiosDataSeg]
+	ASSUME	DS:Bios_Data
 
 	MOV	DI,OFFSET START_BDS
 SCAN_LIST:
@@ -1120,7 +1179,7 @@ CHECK_OWN:
 ; TO SUPPORT "BACKWARD" COMPATIBILITY WITH IBM'S "SINGLE DRIVE STATUS BYTE"
 ; WE NOW CHECK TO SEE IF WE ARE IN A SINGLE DRIVE SYSTEM AND THE APPLICATION
 ; HAS "CLEVERLY" DIDDLED THE SDSB
-	CMP	CS:[SINGLE],2		    ; IF (SINGLE_DRIVE_SYSTEM)
+	BDATA	<CMP DS:[SINGLE],2>	; IF (SINGLE_DRIVE_SYSTEM)
 	JNE	SHORT IGNORE_SDSB
 
 	SAVEREG <DS,DI,AX>		    ;	THEN
@@ -1335,12 +1394,7 @@ lba_init:
 	mov	cs:[LBA_User_Off], bx
 	mov	cs:[LBA_User_Seg], es
 	mov	ax, cs:[Saved_Word]
-	mov	cs:[LBA_DAP_LBA_L], ax
-	mov	ax, cs:[LBA_Cur_H]
-	mov	cs:[LBA_DAP_LBA_H], ax
-	xor	ax, ax
-	mov	cs:[LBA_DAP_LBA_2], ax
-	mov	cs:[LBA_DAP_LBA_3], ax
+	mov	cs:[LBA_Cur_L], ax
 
 lba_loop:
 	mov	ax, cs:[SECCNT]
@@ -1382,12 +1436,12 @@ lba_cap_rem:
 	mov	cx, cs:[SECCNT]
 lba_do_direct:
 	mov	ax, cs:[LBA_User_Off]
-	mov	cs:[LBA_DAP_Off], ax
+	mov	cs:[LBA_Xfer_Off], ax
 	mov	ax, cs:[LBA_User_Seg]
-	mov	cs:[LBA_DAP_Seg], ax
+	mov	cs:[LBA_Xfer_Seg], ax
 	call	LBA_DO_INT13
-	add	cs:[LBA_DAP_LBA_L], cx
-	adc	cs:[LBA_DAP_LBA_H], 0
+	add	cs:[LBA_Cur_L], cx
+	adc	cs:[LBA_Cur_H], 0
 	sub	cs:[SECCNT], cx
 	mov	ax, cx
 	xchg	ah, al			; AX = CX * 256
@@ -1399,14 +1453,9 @@ lba_direct_next:
 	jmp	lba_loop
 
 lba_bounce_one:
-	; Ensure A20 is enabled before accessing HMA (>= F000h)
-	in	al, 92h
-	test	al, 02h
-	jnz	lba_b_a20_1
-	or	al, 02h
-	and	al, 0FEh
-	out	92h, al
-lba_b_a20_1:
+	; HMA transfer (>= F000h): bounce through low Bios_Data:DISKSECTOR.
+	; A20 is already ON while Bios_Code runs, and INT 13h returns through
+	; ORIG13_CALL which restores A20 via XMS if the ROM turned it off.
 	cmp	cs:[RFLAG], ROMWRITE
 	jne	lba_b_do_io
 	push	ds
@@ -1415,8 +1464,7 @@ lba_b_a20_1:
 	push	di
 	mov	ds, cs:[LBA_User_Seg]
 	mov	si, cs:[LBA_User_Off]
-	push	cs
-	pop	es
+	mov	es, cs:[BiosDataSeg]
 	mov	di, offset DISKSECTOR
 	mov	cx, 256
 	cld
@@ -1426,25 +1474,18 @@ lba_b_a20_1:
 	pop	es
 	pop	ds
 lba_b_do_io:
-	mov	word ptr cs:[LBA_DAP_Off], offset DISKSECTOR
-	mov	cs:[LBA_DAP_Seg], cs
+	mov	word ptr cs:[LBA_Xfer_Off], offset DISKSECTOR
+	mov	ax, cs:[BiosDataSeg]
+	mov	cs:[LBA_Xfer_Seg], ax
 	mov	cx, 1
 	call	LBA_DO_INT13
 	cmp	cs:[RFLAG], ROMREAD
 	jne	lba_b_adv
-	in	al, 92h
-	test	al, 02h
-	jnz	lba_b_a20_2
-	or	al, 02h
-	and	al, 0FEh
-	out	92h, al
-lba_b_a20_2:
 	push	ds
 	push	es
 	push	si
 	push	di
-	push	cs
-	pop	ds
+	mov	ds, cs:[BiosDataSeg]
 	mov	si, offset DISKSECTOR
 	mov	es, cs:[LBA_User_Seg]
 	mov	di, cs:[LBA_User_Off]
@@ -1456,8 +1497,8 @@ lba_b_a20_2:
 	pop	es
 	pop	ds
 lba_b_adv:
-	add	cs:[LBA_DAP_LBA_L], 1
-	adc	cs:[LBA_DAP_LBA_H], 0
+	add	cs:[LBA_Cur_L], 1
+	adc	cs:[LBA_Cur_H], 0
 	dec	cs:[SECCNT]
 	add	cs:[LBA_User_Off], 200h
 	jmp	lba_loop
@@ -1465,11 +1506,25 @@ lba_b_adv:
 LBA_DO_INT13 PROC NEAR
 	mov	bp, MAXERR
 lba_retry:
-	mov	word ptr cs:[LBA_DAP_Size], 0010h
-	mov	cs:[LBA_DAP_Cnt], cx
 	mov	dl, [di].DRIVENUM
+	push	ds
+	push	cx
+	mov	ds, cs:[BiosDataSeg]
+	ASSUME	DS:Bios_Data
+	mov	word ptr ds:[LBA_DAP_Size], 0010h
+	mov	ds:[LBA_DAP_Cnt], cx
+	mov	ax, cs:[LBA_Xfer_Off]
+	mov	ds:[LBA_DAP_Off], ax
+	mov	ax, cs:[LBA_Xfer_Seg]
+	mov	ds:[LBA_DAP_Seg], ax
+	mov	ax, cs:[LBA_Cur_L]
+	mov	ds:[LBA_DAP_LBA_L], ax
+	mov	ax, cs:[LBA_Cur_H]
+	mov	ds:[LBA_DAP_LBA_H], ax
+	xor	ax, ax
+	mov	ds:[LBA_DAP_LBA_2], ax
+	mov	ds:[LBA_DAP_LBA_3], ax
 	mov	ah, 42h			; EDD Extended Read
-	xor	al, al
 	cmp	cs:[RFLAG], ROMREAD
 	je	lba_call_13
 	mov	ah, 43h			; EDD Extended Write
@@ -1477,14 +1532,11 @@ lba_retry:
 	jne	lba_call_13
 	mov	al, 01h			; Write with verify
 lba_call_13:
-	push	ds
-	push	cx
-	push	cs
-	pop	ds
 	mov	si, offset LBA_DAP_Size
 	int	13h
 	pop	cx
 	pop	ds
+	ASSUME	DS:NOTHING
 	jnc	lba_13_ok
 	push	ax			; Preserve BIOS error code in AH
 	cmp	ah, 0CCh		; Write fault: retry at most once
@@ -1530,7 +1582,7 @@ IOSETUP PROC	NEAR
 	jne	Skip_DPT_Setting		;AN012;
 	MOV	CX,DS
 	LDS	SI,DWORD PTR CS:[DPT]	; GET POINTER TO DISK BASE TABLE
-	MOV	AL,CS:[EOT]
+	BDATA	<MOV AL,DS:[EOT]>
 	MOV	[SI].DISK_EOT,AL	; BUMP FOR US
 	MOV	AL,[SI].DISK_MOTOR_STRT ; PRESERVE OLD MOTOR START TIME
 	MOV	CS:MOTORSTARTUP,AL
@@ -1609,7 +1661,7 @@ BLOCK:
 ;SB	Check to see if multi track operation is allowed.  If not
 ;SB	we have to go to the block_floppy below to break up the operation.
 ;SB		2 LOCS
-	test	word ptr CS:MulTrk_Flag, MulTrk_ON
+	BDATA	<test word ptr DS:MulTrk_Flag, MulTrk_ON>
 	jz	BLOCK_FLOPPY
 ;SB34DISK002*****************************************************************
 	call	DISK					;J.K.
@@ -1719,7 +1771,7 @@ NOVERIFY:
 
 	test	word ptr [di].FLAGS, fNON_REMOVABLE
 	jz	ITS_REMOVABLE
-	test	CS:MulTrk_Flag, MulTrk_ON
+	BDATA	<test DS:MulTrk_Flag, MulTrk_ON>
 	jnz	DISK_RET
 ITS_REMOVABLE:
 ;SB34DISK003*****************************************************************
@@ -1936,7 +1988,7 @@ SET_TIM PROC	NEAR
 ;SB33018******************************************************************
 	OR	AL,AL
 	JZ	NOROLL3
-	INC	CS:[DAYCNT]		; CATCH ROLLOVER
+	BDATA	<INC DS:[DAYCNT]>	; CATCH ROLLOVER
 NOROLL3:
 ; WE HAVE THE NEW TIME. IF WE SEE THAT THE TIME HAS PASSED, THEN WE RESET
 ; THE THRESHOLD COUNTER...
@@ -1954,7 +2006,7 @@ DONE_SET:
 	RET
 SET_TIM ENDP
 
-	ASSUME	CS:CODE,DS:NOTHING,ES:NOTHING,SS:NOTHING
+	ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
 
 ;
 ; THIS IS THE TRUE INT 13 HANDLER.  WE PARSE THE REQUEST TO SEE IF THERE IS
@@ -2024,13 +2076,13 @@ CHANGED_PATCH:
 NOT_FORMAT:
 	test	dl, 80h			; floppy or hard disk?
 	jnz	not_floppy		; if hard, skip this nonsense
-	cmp	cs:EC35_Flag, 0		; any electrically compat. drives?
+	BDATA	<cmp DS:EC35_Flag, 0>	; any electrically compat. drives?
 	jz	not_floppy		; no; proceed unhindered
 	SAVEREG	<ax, bx, cx>
 	mov	cl, dl			; turn drive number into bit map:
 	mov	al, 1			;   assume drive 0
 	shl	al, cl			;   shift over correct number of times
-	test	al, cs:EC35_Flag	; is THIS drive an electrically compatible 3.5 incher?
+	BDATA	<test al, DS:EC35_Flag>	; is THIS drive an electrically compatible 3.5 incher?
 	jz	not_EC35		; no; don't change anything
 	mov	bl, dl			; which drive was it?
 	xor	bh, bh			; need only one byte of index
@@ -2042,7 +2094,7 @@ NOT_FORMAT:
 not_EC35:
 	RESTOREREG <cx, bx, ax>
 not_floppy:
-	cmp	cs:[model_byte], mdl_ps2_30	; is this a ps2/30?
+	BDATA	<cmp DS:[model_byte], mdl_ps2_30>	; is this a ps2/30?
 	jne	not_ps2_30		; if not, just do normal call
 	cmp	ah, 8			;J.K. 1/30/87 Read Driver Parm ?
 	je	ps2_30_Problem		;J.K. 1/30/87
@@ -2060,7 +2112,7 @@ not_ps2_30:
 	jb	normal_orig13
 	jmp	bounce_high_io
 normal_orig13:
-	CALL	ORIG13			; SIMULATE INT 13
+	CALL	ORIG13_CALL			; SIMULATE INT 13
 	JC	GOTERR13_br		; ERROR?
 	RET	2			; NO, RETURN AND CLEAR FLAGS
 
@@ -2073,7 +2125,7 @@ GOTERR13_br: jmp Goterr13
 
 ps2_30_Problem: 			;J.K. 1/30/87; ps2_30 = PS2 Model 30.
 	mov	cs:Prev_DX, DX		;save orignal drive number
-	call	Orig13			;Do "Read drive parm"
+	call	ORIG13_CALL			;Do "Read drive parm"
 
 	mov	cs:Save_AX, AX		;Save registers,flag
 	mov	cs:Save_BX, BX
@@ -2090,7 +2142,7 @@ ps2_30_Problem: 			;J.K. 1/30/87; ps2_30 = PS2 Model 30.
 	mov	dx, cs:Prev_DX		;restore orignal drive
 	pushf
 	mov	ah, 1			;Read Status.
-	call	Orig13			;Reset the bus as a side effect of this call.
+	call	ORIG13_CALL			;Reset the bus as a side effect of this call.
 
 	mov	AX, cs:Save_AX		;restore registers,flag
 	mov	BX, cs:Save_BX
@@ -2159,13 +2211,13 @@ CHECK_ECC:
 
 	cmp	cs:[Media_Set_For_Format], 1 ; formatting?
 	je	Skip_Ecc_Check
-	cmp	cs:[Model_Byte], 0FEh	; PC or XT?
+	BDATA	<cmp DS:[Model_Byte], 0FEh>	; PC or XT?
 	jae	Go_Chk_Ecc
-	cmp	cs:[Model_Byte], 0FBh	; XT?
+	BDATA	<cmp DS:[Model_Byte], 0FBh>	; XT?
 	je	Go_Chk_Ecc
-	cmp	cs:[Model_Byte], 0FCh
+	BDATA	<cmp DS:[Model_Byte], 0FCh>
 	jne	Skip_Ecc_Check
-	cmp	cs:[Secondary_Model_Byte], 2 ; AT?
+	BDATA	<cmp DS:[Secondary_Model_Byte], 2>	; AT?
 	ja	Skip_Ecc_Check
 Go_Chk_Ecc:				; for PC, XT, AT
 	CMP	AH,11H
@@ -2193,7 +2245,7 @@ OK11:
 ;call Orig13 again
 
 	xor	ah, ah
-	call	Orig13			;reset. Don't care about the result
+	call	ORIG13_CALL			;reset. Don't care about the result
 
 	MOV	AX,CS:[PREVOPER]	; RETRIEVE REQUEST
 ;
@@ -2226,13 +2278,13 @@ LOOP_ECC:
 ;
 	CALL	CHECK_WRAP		; GET CORRECT PARAMETERS FOR INT 13
 	PUSHF
-	CALL	ORIG13
+	CALL	ORIG13_CALL
 	JNC	OK11_OP
 	CMP	AH,11H			; ONLY ALLOW ECC ERRORS
 	JNZ	OK11_EXIT_err		;J.K. 8/26/86 Other error?
 	mov	ah, 0			;J.K. ECC error. Reset the system again.
 	pushf
-	call	Orig13
+	call	ORIG13_CALL
 	xor	ax, ax			; clear the error code so that if this 
 					; was the last sector, no error code 
 					; will be returned for the corrected 
@@ -2313,12 +2365,11 @@ NO_SKIP_FIRST:
 ;
 INTVERIFY:
 	SAVEREG <ES,BX>
-	PUSH	CS
-	POP	ES
+	MOV	ES,CS:[BiosDataSeg]
 DOSIMPLE:
 	MOV	BX,OFFSET DISKSECTOR
 	PUSHF
-	CALL	ORIG13
+	CALL	ORIG13_CALL
 	RESTOREREG  <BX,ES>
 	RET	2
 
@@ -2329,8 +2380,7 @@ INTFORMAT:
 	SAVEREG <ES,BX>
 	SAVEREG <SI,DI,DS>
 	PUSH	ES
-	PUSH	CS
-	POP	ES
+	MOV	ES,CS:[BiosDataSeg]
 	POP	DS
 	MOV	SI,BX
 	MOV	DI,OFFSET DISKSECTOR
@@ -2340,8 +2390,11 @@ INTFORMAT:
 ;
 ; INLINE CONTINUATION OF OPERATION
 ;
+; (THE ROM RETURNS HERE, NOT TO OUR CALLER: 96TPI'S INT13 CALLS BLOCK13 TOO)
 INTDONE:
-	JMP	ORIG13
+	PUSHF
+	CALL	ORIG13_CALL
+	RET	2
 
 ;
 ; We can't fit the request into the entire block.  Perform the operation on
@@ -2403,7 +2456,9 @@ DoBlocklast:
 	push	ax			;save AH
 DoBlockDoInt:				;let AH = AL = # of sectors for this shot
 	CALL	DoInt
-	JC	BAD13			;something happened, bye!
+	JNC	DoBlockDone
+	JMP	BAD13			;something happened, bye!
+DoBlockDone:
 	pop	ax
 	SUB	BYTE PTR [BP.oldax], AH ;decrement by the successful operation
 	ADD	CL,AH			;advance sector number. Safety gauranteed.
@@ -2445,10 +2500,9 @@ BUFFER:
 ; COPY THE OFFENDING SECTOR INTO LOCAL BUFFER
 ;
 	SAVEREG <DS,ES,SI,DI>
-	PUSH	CS			; EXCHANGE SEGMENT REGISTERS
-	PUSH	ES
+	PUSH	ES			; EXCHANGE SEGMENT REGISTERS
 	POP	DS
-	POP	ES
+	MOV	ES,CS:[BiosDataSeg]
 	MOV	DI,OFFSET DISKSECTOR	; WHERE TO MOVE
 	PUSH	DI			; SAVE IT
 	MOV	SI,BX			; SOURCE
@@ -2476,8 +2530,7 @@ BUFFER:
 ;
 DOREAD:
 	SAVEREG <ES,BX>
-	PUSH	CS
-	POP	ES
+	MOV	ES,CS:[BiosDataSeg]
 	MOV	BX,OFFSET DISKSECTOR
 	MOV	AL,1
 ; SEE IF OUR REQUEST WILL WRAP A TRACK OR HEAD BOUNDARY
@@ -2493,8 +2546,7 @@ DOREAD:
 	RESTOREREG  <BX,ES>
 	JC	BAD13			; ERROR => CLEAN UP
 	SAVEREG <DS,SI,DI>
-	PUSH	CS
-	POP	DS
+	MOV	DS,CS:[BiosDataSeg]
 	MOV	DI,BX
 	MOV	SI,OFFSET DISKSECTOR
 	CALL	MOVE
@@ -2524,6 +2576,9 @@ BAD13:
 	RET	2
 bh_orig_cnt	db	0
 
+; A buffer at F000h and above (BUFFERS= in the HMA with DOS=HIGH) is moved
+; through DISKSECTOR.  With an HMA buffer this code runs in the HMA too, so
+; the stubs and ORIG13_CALL have A20 on for both copies.
 bounce_high_io:
 	popf				; discard initial PUSHF from BLOCK13
 	mov	cs:[bh_orig_cnt], al
@@ -2543,7 +2598,7 @@ bh_sec_loop:
 	; Normalize user ES:BX when in UMB (< F000h) so multi-sector I/O never wraps 64K
 	mov	ax, [bp+12]
 	cmp	ax, 0F000h
-	jae	bh_chk_a20_1
+	jae	bh_no_norm
 	mov	bx, [bp+2]
 	cmp	bx, 0FE00h
 	jb	bh_no_norm
@@ -2551,54 +2606,34 @@ bh_sec_loop:
 	shr	bx, cl
 	add	[bp+12], bx
 	and	word ptr [bp+2], 000Fh
-	jmp	short bh_no_norm
-
-bh_chk_a20_1:
-	in	al, 92h
-	test	al, 02h
-	jnz	bh_no_norm
-	or	al, 02h
-	and	al, 0FEh
-	out	92h, al
 
 bh_no_norm:
 	cmp	byte ptr [bp+1], 03h	; ROMWRITE?
 	jne	bh_do_bios
 	mov	ds, [bp+12]
 	mov	si, [bp+2]
-	push	cs
-	pop	es
+	MOV	ES,CS:[BiosDataSeg]
 	mov	di, offset DISKSECTOR
 	mov	cx, 256
 	rep	movsw
 
 bh_do_bios:
-	push	cs
-	pop	es
+	MOV	ES,CS:[BiosDataSeg]
 	mov	bx, offset DISKSECTOR
 	mov	ah, [bp+1]
 	mov	al, 1
 	mov	cx, [bp+4]
 	mov	dx, [bp+6]
 	pushf
-	call	ORIG13
+	call	ORIG13_CALL
 	jnc	bh_after_bios
 	jmp	bh_err
 bh_after_bios:
 
 	cmp	byte ptr [bp+1], 02h	; ROMREAD?
 	jne	bh_next_sec
-	cmp	word ptr [bp+12], 0F000h
-	jb	bh_copy_out
-	in	al, 92h
-	test	al, 02h
-	jnz	bh_copy_out
-	or	al, 02h
-	and	al, 0FEh
-	out	92h, al
-bh_copy_out:
-	push	cs
-	pop	ds
+
+	MOV	DS,CS:[BiosDataSeg]
 	mov	si, offset DISKSECTOR
 	mov	es, [bp+12]
 	mov	di, [bp+2]
@@ -2615,7 +2650,7 @@ bh_next_sec:
 	mov	dl, byte ptr [bp+6]
 	push	bp
 	pushf
-	call	ORIG13
+	call	ORIG13_CALL
 	pop	bp
 	jc	bh_inc_floppy
 	and	cl, 3Fh
@@ -2776,57 +2811,6 @@ NO_WRAP_HEAD:
 	DEC	DH			; GET IT 0-BASED
 	JMP	SHORT NO_WRAP
 
-;
-; INT_2F_13:
-;		THIS CODE IS CHAINED INTO THE INT_2F INTERRUPT DURING BIOS
-;	INITIALIZATION.  IT ALLOWS THE USER TO CHANGE THE ORIG13 INT_13 VECTOR
-;	AFTER BOOTING.	THIS ALLOWS TESTING AND IMPLEMENTATION OF CUSTOM INT_13
-;	HANDLERS, WITHOUT GIVING UP MS-DOS ERROR RECOVERY
-;
-;	ENTRY CONDITIONS
-;		AH	== RESET_INT_13  (13H)
-;		DS:DX	== ADDRESS OF NEW INT_13 HANDLER
-;		ES:BX	== ADDRESS OF NEW INT_13 VECTOR USED BY WARM BOOT
-;								(INT 19)
-;
-;	EXIT CONDITIONS
-;		ORIG13	== ADDRESS OF NEW INT_13 HANDLER
-;		DS:DX	== OLD ORIG13 VALUE
-;		ES:BX	== OLD OLD13  VALUE
-
-	ASSUME CS:CODE,DS:NOTHING,ES:NOTHING,SS:NOTHING
-
-	PUBLIC INT_2F_13
-INT_2F_13	PROC	FAR
-
-	CMP	AH,13H			; IF (INTERRUPT_VALUE != RESET_INT_13)
-	JE	CHG_ORIG13
-	JMP	CS:[NEXT2F_13]		;	THEN CONTINUE ON INT_2F CHAIN
-
-CHG_ORIG13:				;	ELSE
-	PUSH	WORD PTR CS:[ORIG13]	;	   SAVE OLD VALUE OF OLD13 AND
-	PUSH	WORD PTR CS:[ORIG13 + 2];	   ORIG13 SO THAT WE CAN
-
-	PUSH	WORD PTR CS:[OLD13]	;	   RETURN THEM TO CALLER
-	PUSH	WORD PTR CS:[OLD13 + 2]
-
-	MOV	WORD PTR CS:[ORIG13],DX ;	   ORIG13 := ADDR. OF NEW INT_13
-					;				VECTOR
-	MOV	WORD PTR CS:[ORIG13+2],DS
-
-	MOV	WORD PTR CS:[OLD13],BX	;	    OLD13 := ADDR. OF NEW
-					;			  BOOT_13 VECTOR
-	MOV	WORD PTR CS:[OLD13+2],ES
-
-	POP	ES			;	    ES:BX := OLD OLD13 VECTOR
-	POP	BX
-
-	POP	DS			;	    DS:DX := OLD ORIG13 VECTOR
-	POP	DX
-
-	IRET				;	END ELSE
-
-INT_2F_13	ENDP
 
 MOVE	PROC	NEAR
 	CLD
@@ -2854,11 +2838,11 @@ DOINT	PROC	NEAR
 	JZ	DOINTDONE
 	MOV	AH,BYTE PTR [BP.OLDAX+1]	; GET REQUEST CODE
 	PUSH	[BP.OLDF]
-	CALL	ORIG13
+	CALL	ORIG13_CALL
 	PUSHF
 	POP	[BP.OLDF]
 DOINTDONE:
 	RET
 DOINT	ENDP
-CODE	ENDS
+Bios_Code	ENDS
 	END

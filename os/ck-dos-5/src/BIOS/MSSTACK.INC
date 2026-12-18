@@ -59,7 +59,9 @@ NextEntry	dw	Stacks+(DefaultCount*EntrySize)-EntrySize
 
 ;*******************************************************************
 ;Macro Interrupt handler for the ordinary interrupt vectors and
-;the shared interrupt vectors.
+;the shared interrupt vectors.  As in MS-DOS 5, each vector gets only an
+;entry stub that calls the one common body, Do_Int_Stacks, with the offset
+;of its saved vector in the word that follows the call.
 ;*****************************
 Stack_Main	MACRO	AA
 	ASSUME	DS:NOTHING
@@ -98,11 +100,6 @@ Entry_Int&AA&_Stk:
 Keyboard_lbl	label	near
 	endif
 
-; This patches INTERRUPT 75h to be "unhooked".  We do this Wierdness,
-; rather than never hooking INT 75h, to maintain maximum compat. with IBMs
-; post production patch.
-	push	ax
-
 	ifidn	<&aa>,<02>
 
 ; *********************************************************************
@@ -130,6 +127,7 @@ Keyboard_lbl	label	near
 ;
 ; *********************************************************************
 
+	push	ax
 	push	es
 	mov	ax,0f000h
 	mov	es,ax
@@ -146,78 +144,19 @@ Special&aa:
 	jmp	dword ptr Old&aa
 
 Normal&aa:
+	pop	ax
 
 ; *********************************************************************
 
 	endif
 
-	push	bp
-	push	es
-	mov	es, cs:[STACKS+2]	; Get segment of stacks
+	call	Do_Int_Stacks		; never returns here: it IRETs
+	dw	Old&AA			; where the original vector is saved
 
-	mov	bp,NextEntry		; get most likely candidate
-	mov	al,Allocated
-	xchg	AllocByte,al		; grab the entry
-	cmp	al,Free 		; still avail?
-	jne	NotFree&aa
-
-	sub	NextEntry,EntrySize	; set for next interrupt
-
-Found&aa:
-	mov	SavedSP,sp		; save sp value
-	mov	SavedSS,ss		; save ss also
-;	mov	IntLevel,aa&h		; save the int level
-
-	mov	ax,bp			; temp save of table offset
-
-	mov	bp,NewSP		; get new SP value
-	cmp	es:[bp],ax		; check for offset into table
-	jne	FoundBad&aa
-
-	mov	ax,es			; point ss,sp to the new stack
-	mov	ss,ax
-	mov	sp,bp
-
-	pushf				; go execute the real interrupt handler
-	call	dword ptr old&aa	;  which will iret back to here
-
-	mov	bp,sp			; retrieve the table offset for us
-	mov	bp,es:[bp]		   ;  but leave it on the stack
-	mov	ss,SavedSS	     ; get old stack back
-	mov	sp,SavedSP
-
-;	cmp	AllocByte,Allocated	; If an error occured,
-;	jne	NewError&aa		;  do not free us
-
-	mov	AllocByte,Free		; free the entry
-	mov	NextEntry,bp		; setup to use next time
-
-NewError&aa:
-	pop	es
-	pop	bp			; saved on entry
-	pop	ax			; saved on entry
-
+	if	IntSharingFlag
 INTRET_&AA:								  ;3.30
-	iret				; done with this interrupt
-
-NotFree&aa:
-	cmp	al,Allocated		; error flag
-	je	findnext&aa		;  no, continue
-	xchg	AllocByte,al		;  yes, restore error value
-
-FindNext&aa:
-	call	LongPath
-	jmp	Found&aa
-
-FoundBad&aa:
-	cmp	bp,FirstEntry
-	jc	findnext&aa
-	mov	bp,ax			; flag this entry
-	mov	AllocByte,Clobbered
-;	add	bp,EntrySize		;  and previous entry
-;	mov	AllocByte,Overflowed
-;	sub	bp,EntrySize
-	jmp	findnext&aa		; keep looking
+	iret				; reset entry of the sharing header
+	endif
 
 int&aa	endp
 
@@ -241,6 +180,81 @@ int&aa	endp
 									  ;3.30
 ;********************************************************************	  ;3.30
 ;Common routines							  ;3.30
+
+;Do_Int_Stacks - the stack switcher shared by all hooked vectors.
+;
+;	Entered by a near CALL from an Int&AA stub; the return address on the
+;	interrupted stack points at the word holding the offset of Old&AA.
+;	Picks a stack from the pool, calls the saved vector on it as an
+;	interrupt, gives the stack back and IRETs to the interrupted code.
+
+Do_Int_Stacks:
+	push	ax
+	push	bp
+	push	es
+	mov	es, cs:[STACKS+2]	; Get segment of stacks
+
+	mov	bp,NextEntry		; get most likely candidate
+	mov	al,Allocated
+	xchg	AllocByte,al		; grab the entry
+	cmp	al,Free 		; still avail?
+	jne	Stk_NotFree
+
+	sub	NextEntry,EntrySize	; set for next interrupt
+
+Stk_Found:
+	mov	SavedSP,sp		; save sp value
+	mov	SavedSS,ss		; save ss also
+
+	mov	ax,bp			; temp save of table offset
+
+	mov	bp,NewSP		; get new SP value
+	cmp	es:[bp],ax		; check for offset into table
+	jne	Stk_FoundBad
+
+	push	bp			; fetch our return address, the
+	mov	bp,sp			;  pointer to the stub's Old&AA,
+	mov	ax,[bp+8]		;  from the interrupted stack
+	pop	bp
+
+	push	es			; point ss,sp to the new stack
+	pop	ss
+	mov	sp,bp
+
+	mov	bp,ax
+	mov	bp,cs:[bp]		; bp = offset of Old&AA
+	pushf				; go execute the real interrupt handler
+	call	dword ptr cs:[bp]	;  which will iret back to here
+
+	mov	bp,sp			; retrieve the table offset for us
+	mov	bp,es:[bp]		   ;  but leave it on the stack
+	mov	ss,SavedSS	     ; get old stack back
+	mov	sp,SavedSP
+
+	mov	AllocByte,Free		; free the entry
+	mov	NextEntry,bp		; setup to use next time
+
+	pop	es
+	pop	bp			; saved on entry
+	pop	ax			; saved on entry
+	add	sp,2			; drop the stub's return address
+	iret				; done with this interrupt
+
+Stk_NotFree:
+	cmp	al,Allocated		; error flag
+	je	Stk_FindNext		;  no, continue
+	xchg	AllocByte,al		;  yes, restore error value
+
+Stk_FindNext:
+	call	LongPath
+	jmp	Stk_Found
+
+Stk_FoundBad:
+	cmp	bp,FirstEntry
+	jc	Stk_FindNext
+	mov	bp,ax			; flag this entry
+	mov	AllocByte,Clobbered
+	jmp	Stk_FindNext		; keep looking
 
 longpath:
 	mov	bp,LastEntry		; start with last entry in table

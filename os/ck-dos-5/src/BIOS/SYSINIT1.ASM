@@ -117,13 +117,13 @@ clobbered		equ	3
 
 
 ;External variables in IBMBIO for INT19h handling rouitne. J.K. 10/23/86
-CODE segment public 'code'
+Bios_Data segment public 'code'
 	EXTRN	Int19sem:byte
 
 	IRP	AA,<02,08,09,0A,0B,0C,0D,0E,70,72,73,74,76,77>
 		EXTRN Int19OLD&AA:dword
 	ENDM
-CODE ends
+Bios_Data ends
 	ENDIF
 ;---------------------------------------
 ;J.K. 6/29/87 External variable defined in IBMBIO module for Multi-track
@@ -133,9 +133,15 @@ MULTRK_ON	EQU	10000000B	;User spcified Mutitrack=on, or System turns
 MULTRK_OFF1	EQU	00000000B	;initial value. No "Multitrack=" command entered.
 MULTRK_OFF2	EQU	00000001B	;User specified Multitrack=off.
 
-CODE segment public 'code'
+Bios_Data segment public 'code'
 	EXTRN	MulTrk_flag:word	;AN002;
-CODE ends
+	EXTRN	BCODE_PTRS:dword,BCODE_PTRS_END:byte
+	EXTRN	BXmsEntry:dword,BDosDataSeg:word,BCodeHigh:byte
+Bios_Data ends
+Bios_Code segment para public 'CODE'
+	EXTRN	BiosDataSeg:word	; the first word of the resident BIOS code
+	EXTRN	BCODE_END:byte		; the end of it
+Bios_Code ends
 ;J.K. 6/29/87 End of Multi-track definition.
 
 SYSINITSEG	SEGMENT PUBLIC 'SYSTEM_INIT'
@@ -164,6 +170,8 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	extrn	Xms_Entry_Ptr:dword
 	extrn	Init_XMS_And_UMBs:near
 	extrn	Claim_XMS_UMBs:near
+	extrn	Prep_UMB_Table:near,Commit_UMB_Load:near
+	extrn	Files_High:byte,Fcbs_High:byte,Cds_High:byte,Stacks_High:byte
 
 	PUBLIC	CURRENT_DOS_LOCATION
 	PUBLIC	FINAL_DOS_LOCATION
@@ -239,6 +247,7 @@ ENTRY_POINT		LABEL	DWORD
 FINAL_DOS_LOCATION	DW	0000
 Low_Stub_Seg_Save	DW	0000
 Temp_Dos_Seg_Save	DW	0000
+BCode_Park		DW	0000	; the BIOS code until the DOS is placed
 Reloc_Target_Entry	DW	0003h, 0000h
 Dos_In_HMA		DB	0
 Bucket_Start_Off	DW	0
@@ -493,6 +502,18 @@ SYSIN:
 
 	ASSUME	DS:NOTHING,ES:SYSINITSEG,SS:NOTHING
 
+; Park the resident BIOS code just below SYSINIT, out of the way of the DOS
+; image copied low below and of the temporary DOS that DOSINIT builds below
+; DX.  It gets its place when the DOS does (Place_Bios_Code).
+	MOV	AX,OFFSET BCODE_END
+	SUB	AX,OFFSET BiosDataSeg
+	CALL	ParaRound
+	MOV	CX,CS
+	SUB	CX,AX
+	MOV	AX,CX
+	MOV	CS:[BCode_Park],AX
+	CALL	Move_Bios_Code
+
 	MOV	AX,[CURRENT_DOS_LOCATION]   ; Where it is (set by BIOS)
 	MOV	DS,AX
 	MOV	AX,[FINAL_DOS_LOCATION]     ; Where it is going (set by BIOS)
@@ -507,9 +528,9 @@ SYSIN:
 	MOV	CX,DOSSIZE/2
 	REP	MOVSW
 
+	MOV	DX,CS:[BCode_Park]
 	LDS	SI,[DEVICE_LIST]	; Set for call to DOSINIT
-	MOV	DX,CS
-	SUB	DX,10h			; Keep temporary high DOSGROUP below SYSINITSEG!
+	SUB	DX,10h			; Keep temporary high DOSGROUP below the BIOS code!
 
 	CLI
 	MOV	AX,CS
@@ -978,9 +999,9 @@ ENDFILE:
 ;ENDFILE_Cont:				 ;AN000;
 
 	push	ds			    ;AN002;
-	mov	ax, Code		    ;AN002;
+	mov	ax, Bios_Data		    ;AN002;
 	mov	ds, ax			    ;AN002;
-	assume	ds:Code
+	assume	ds:Bios_Data
 	cmp	MulTrk_flag, MULTRK_OFF1    ;AN002;=0, MULTRACK= command entered?
 	jne	MulTrk_Flag_Done	    ;AN002;
 	or	MulTrk_flag, MULTRK_ON	    ;AN002; Default will be ON.
@@ -998,12 +1019,16 @@ MulTrk_Flag_Done:			    ;AN002;
 	MOV	AL,[FILES]
 	SUB	AL,5
 	JBE	DOFCBS
+	XOR	AH,AH			; DO NOT USE CBW INSTRUCTION!!!!!
+					;  IT DOES SIGN EXTEND.
+	mov	bx, 6
+	mov	cx, SIZE SF_ENTRY
+	mov	dl, [Files_High]
+	call	Prep_UMB_Table		; FILESHIGH=
 	push	ax			;AN005;
 	mov	al, DEVMARK_FILES	;AN005;
 	call	SetDevMark		;AN005; Set DEVMARK for SFTS (FILES)
 	pop	ax			;AN005;
-	XOR	AH,AH			; DO NOT USE CBW INSTRUCTION!!!!!
-					;  IT DOES SIGN EXTEND.
 	MOV	BX,[MEMLO]
 	MOV	DX,[MEMHI]
 	LDS	DI,[DOSINFO]		;GET POINTER TO DOS DATA
@@ -1026,6 +1051,7 @@ MulTrk_Flag_Done:			    ;AN002;
 	ADD	DI,AX
 	XOR	AX,AX
 	REP	STOSB			;CLEAN OUT THE STUFF
+	call	Commit_UMB_Load
 
 ;------------------------------------------------------------------------------
 ; Allocate FCBs
@@ -1033,6 +1059,12 @@ MulTrk_Flag_Done:			    ;AN002;
 DOFCBS:
 	PUSH	CS
 	POP	DS
+	MOV	AL,[FCBS]
+	XOR	AH,AH
+	mov	bx, size sf-2
+	mov	cx, SIZE sf_entry
+	mov	dl, [Fcbs_High]
+	call	Prep_UMB_Table		; FCBSHIGH=
 	INVOKE	ROUND
 	mov	al, DEVMARK_FCBS	;AN005;='X'
 	call	SetDevMark		;AN005;
@@ -1074,6 +1106,7 @@ FillLoop:
 	MOV	WORD PTR ES:[DI-(SIZE sf_entry)+sf_position+2],0
 	POP	CX
 	LOOP	FillLoop
+	call	Commit_UMB_Load
 
 ;------------------------------------------------------------------------------
 ; Allocate Buffers
@@ -1409,18 +1442,23 @@ $$IF16:
 ; Allocate CDSs
 ;------------------------------------------------------------------------------
 BUF1:
+	LES	DI,[DOSINFO]
+	MOV	AL,BYTE PTR ES:[DI.SYSI_NUMIO]
+	CMP	AL,[NUM_CDS]
+	JAE	GOTNCDS 			; User setting must be at least NUMIO
+	MOV	AL,[NUM_CDS]
+GOTNCDS:
+	XOR	AH,AH
+	xor	bx, bx
+	mov	cx, SIZE curdir_list
+	mov	dl, [Cds_High]
+	call	Prep_UMB_Table			; LASTDRIVEHIGH=
+	mov	cx, ax
 	INVOKE	ROUND
 	push	ax				;AN005;
 	mov	ax, DEVMARK_CDS 		;AN005;='L'
 	call	SetDevMark			;AN005;
 	pop	ax				;AN005;
-	LES	DI,[DOSINFO]
-	MOV	CL,BYTE PTR ES:[DI.SYSI_NUMIO]
-	CMP	CL,[NUM_CDS]
-	JAE	GOTNCDS 			; User setting must be at least NUMIO
-	MOV	CL,[NUM_CDS]
-GOTNCDS:
-	XOR	CH,CH
 	MOV	ES:[DI.SYSI_NCDS],CL
 	MOV	AX,[MEMHI]
 	MOV	WORD PTR ES:[DI.SYSI_CDS + 2],AX
@@ -1437,6 +1475,7 @@ GOTNCDS:
 ASSUME	DS:NOTHING
 	LES	DI,ES:[DI.SYSI_CDS]
 	CALL	FOOSET
+	call	Commit_UMB_Load
 
 ;------------------------------------------------------------------------------
 ; Allocate Space for Internal Stack
@@ -1474,6 +1513,12 @@ DoInstallStack:
 	mov	ax, [stack_count]		;J.K. Stack_count = 0?
 	cmp	ax, 0				;then, stack size must be 0 too.
 	jz	SkipStack_brdg			;Don't install stack.
+	mov	cx, EntrySize
+	add	cx, [STACK_SIZE]
+	mov	bx, offset Endstackcode + 15	; the code, in paragraphs
+	and	bl, 0F0h
+	mov	dl, [Stacks_High]
+	call	Prep_UMB_Table			; STACKSHIGH=
 ;J.K. 10/21/86 Dynamic Relocation of Stack code.
 	call	Round				;[memhi] = Seg. for stack code
 						;[memlo] = 0
@@ -1510,6 +1555,7 @@ DoInstallStack:
 	INVOKE	ROUND				; Check for memory error before
 						; continuing
 	CALL	StackInit			; Initialize hardware stack. CS=DS=sysinitseg, ES=Relocated stack code & data
+	call	Commit_UMB_Load
 
 SkipStack:
 	ENDIF
@@ -2315,12 +2361,13 @@ TRH_Got_End:
 	mov	cx, word ptr [Xms_Entry_Ptr+2]
 	mov	si, [Umb_Head_Seg]
 	mov	di, [Conv_End_Seg]
-	call	dword ptr [Reloc_Target_Entry]	; returns CX = byte size of the DOS data
-
+	call	dword ptr [Reloc_Target_Entry]	; CX = byte size of the DOS data,
+						; DX = offset of the DOS code
 	mov	ax, [MEMHI]
 	mov	word ptr [dosinfo+2], ax
 	mov	word ptr [SYSI_Country+2], ax
 	mov	[MEMLO], cx
+	call	Place_Bios_Code_DOS_High
 	or	[SetDevMarkFlag], FOR_DEVMARK
 	call	ROUND
 	mov	[Dos_In_HMA], 1
@@ -2336,6 +2383,39 @@ TRH_Done:
 	pop	ax
 	ret
 Try_Relocate_DOS_To_HMA endp
+
+; ---------------------------------------------------------------------------
+; Place_Bios_Code_DOS_High: with the DOS code in the HMA, the resident BIOS
+; code goes to FFFF:00E0h in front of it if it ends below it, else to
+; conventional memory behind the DOS data.  In the HMA the stubs in
+; Bios_Data turn A20 on before they enter it.
+; In: AX = segment of the DOS data, [MEMLO] = its size, DX = offset of the
+; DOS code, A20 on.
+; ---------------------------------------------------------------------------
+Place_Bios_Code_DOS_High proc near
+	assume	ds:SYSINITSEG
+	cmp	dx, offset BCODE_END
+	jae	PBH_HMA
+	call	ROUND
+	jmp	Place_Bios_Code
+PBH_HMA:
+	push	es
+	push	ax
+	mov	ax, 0FFFFh
+	call	Move_Bios_Code
+	mov	ax, Bios_Data
+	mov	es, ax
+	assume	es:Bios_Data
+	pop	es:[BDosDataSeg]	; requests in the DOS data come with A20 on
+	mov	ax, word ptr [Xms_Entry_Ptr]
+	mov	word ptr es:[BXmsEntry], ax
+	mov	ax, word ptr [Xms_Entry_Ptr+2]
+	mov	word ptr es:[BXmsEntry+2], ax
+	mov	es:[BCodeHigh], 1
+	pop	es
+	assume	es:nothing
+	ret
+Place_Bios_Code_DOS_High endp
 
 ; ---------------------------------------------------------------------------
 ; Try_Alloc_Buffers_In_HMA: places hash table + all disk buffers in HMA
@@ -2491,6 +2571,71 @@ Place_DOS_Low_Early endp
 Dos_Low_Placed	db	0
 
 ; ---------------------------------------------------------------------------
+; Place_Bios_Code: the resident BIOS code goes to [MEMHI], inside the
+; kernel's DEVMARK block: in front of a DOS in conventional memory, behind
+; the DOS data when the HMA has no room for it in front of the DOS code.
+; ---------------------------------------------------------------------------
+Place_Bios_Code proc near
+	assume	ds:SYSINITSEG
+	mov	ax, [MEMHI]
+	call	Move_Bios_Code
+	mov	[MEMLO], cx
+	jmp	ROUND
+Place_Bios_Code endp
+
+; ---------------------------------------------------------------------------
+; Move_Bios_Code: moves the resident BIOS code (Bios_Code, from BiosDataSeg
+; to BCODE_END) so that it starts at paragraph AX of conventional memory,
+; or to FFFF:BiosDataSeg in the HMA for AX = 0FFFFh, and points the far
+; pointers of the Bios_Data stubs (BCODE_PTRS) at it.  Out: CX = its size
+; in bytes; the other registers are kept.
+; ---------------------------------------------------------------------------
+Move_Bios_Code proc near
+	push	ax
+	push	si
+	push	di
+	push	ds
+	push	es
+	mov	si, offset BiosDataSeg	; the code starts at this offset
+	cmp	ax, 0FFFFh
+	je	MBC_Copy
+	mov	di, si
+	mov	cl, 4
+	shr	di, cl
+	sub	ax, di			; segment that puts it at paragraph AX
+MBC_Copy:
+	mov	es, ax
+	mov	ax, Bios_Data
+	mov	ds, ax
+	assume	ds:Bios_Data
+	push	ds
+	mov	ds, word ptr [BCODE_PTRS+2]	; where it is now
+	assume	ds:nothing
+	mov	di, si
+	mov	cx, offset BCODE_END
+	sub	cx, si
+	push	cx
+	cld
+	rep	movsb
+	pop	cx
+	pop	ds
+	assume	ds:Bios_Data
+	mov	di, offset BCODE_PTRS+2
+MBC_Ptr:
+	mov	[di], es
+	add	di, 4
+	cmp	di, offset BCODE_PTRS_END
+	jb	MBC_Ptr
+	pop	es
+	pop	ds
+	assume	ds:nothing
+	pop	di
+	pop	si
+	pop	ax
+	ret
+Move_Bios_Code endp
+
+; ---------------------------------------------------------------------------
 ; Relocate_DOS_Low: moves DOSGROUP from its temporary place at the top of
 ; conventional memory down to [MEMHI] and advances [MEMHI] past it.
 ; ---------------------------------------------------------------------------
@@ -2511,6 +2656,7 @@ Relocate_DOS_Low proc near
 	call	ROUND
 	mov	al, DEVMARK_KERNEL	; one sub-block of the system data, so
 	call	SetDevMark		; that MEM can walk past the kernel
+	call	Place_Bios_Code
 	mov	bx, [MEMORY_SIZE]
 	cmp	[Conv_End_Seg], 0
 	je	RDL_Low_End

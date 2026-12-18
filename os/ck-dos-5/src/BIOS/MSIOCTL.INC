@@ -68,6 +68,8 @@ IOWRITEJUMPTABLE DB	7					;AN012;
 MAX_SECTORS_CURR_SUP	EQU	63	; CURRENT MAXIMUM SEC/TRK THAT
 					; WE SUPPORT (Was 40 in DOS 3.2)
 SECTORSPERTRACK DW	36
+Bios_Code	ENDS
+Bios_Data	SEGMENT 			; A DMA BUFFER: KEEP IT LOW
 TRACKTABLE	DB	0,0,1,2
 		DB	0,0,2,2
 		DB	0,0,3,2
@@ -105,6 +107,8 @@ TRACKTABLE	DB	0,0,1,2
 		db	0,0,35,2
 		db	0,0,36,2
 		DB	4*MAX_SECTORS_CURR_SUP - ($ - TRACKTABLE) DUP (0)
+Bios_Data	ENDS
+Bios_Code	SEGMENT
 
 ; THIS IS A REAL UGLY PLACE TO PUT THIS
 ; IT SHOULD REALLY GO IN THE BDS
@@ -136,7 +140,8 @@ TEMPDPT 	DD	-1
 	PUBLIC GENERIC$IOCTL
 GENERIC$IOCTL:
 	MESSAGE FTESTDISK,<"GENERIC IOCTL",CR,LF>
-	LES	BX,CS:[PTRSAV]		; ES:BX POINTS TO REQUEST HEADER.
+	MOV	ES,CS:[BiosDataSeg]
+	LES	BX,ES:[PTRSAV]		; ES:BX POINTS TO REQUEST HEADER.
 	CALL	SETDRIVE		; DS:DI POINTS TO BDS FOR DRIVE.
 ;
 ; AT THIS POINT:
@@ -264,7 +269,7 @@ SETDEVPARM_1:
 
 ; IF CHANGE LINE IS NOT LOADED THEN IGNORE CHANGELING FLAG
 	MOV	AX, WORD PTR ES:[BX].DP_DEVICEATTRIBUTES
-	CMP	CS:[FHAVE96],0
+	BDATA	<CMP DS:[FHAVE96],0>
 	JNZ	HAVE_CHANGE
 	AND	AX,NOT FCHANGELINE
 HAVE_CHANGE:
@@ -368,8 +373,7 @@ UGLYTRACKLAYOUT:
 	LEA	SI, ES:[BX].DP_SECTORTABLE
 	PUSH	ES
 	POP	DS
-	PUSH	CS
-	POP	ES
+	MOV	ES,CS:[BiosDataSeg]
 STORESECTORINFO:
 	INC	DI				; SKIP OVER CYLINDER
 	INC	DI				; SKIP OVER HEAD
@@ -564,8 +568,7 @@ NO_SET_DASD:
 
 	PUSH	DI					; SAVE PTR TO BDS
 	MOV	DI, OFFSET TRACKTABLE
-	PUSH	CS
-	POP	ES
+	MOV	ES,CS:[BiosDataSeg]
 	MOV	CX, CS:SECTORSPERTRACK
 STORECYLINDERHEAD:
 	STOSW
@@ -578,8 +581,7 @@ STORECYLINDERHEAD:
 FORMATRETRY:
 	PUSH	CX
 	MOV	BX, OFFSET TRACKTABLE
-	PUSH	CS
-	POP	ES
+	MOV	ES,CS:[BiosDataSeg]
 	MOV	AX, CS:SECTORSPERTRACK
 	MOV	AH, ROMFORMAT
 	CALL	TO_ROM
@@ -671,7 +673,7 @@ VERIFYTRACK PROC NEAR
 ;Set the multi track request flag
 	test	word ptr [di].Flags, fNON_REMOVABLE	;AN009;hard disk?
 	jz	Norm_VerifyTrack			;AN009;
-	test	cs:Multrk_Flag, MULTRK_ON		;AN009;MultiTrack operation = on?
+	BDATA	<test DS:Multrk_Flag, MULTRK_ON>	;AN009;MultiTrack operation = on?
 	jz	Norm_VerifyTrack			;AN009;
 	mov	cs:Multitrk_Format_Flag, 1		;AN009; then set the flag
 Norm_VerifyTrack:				;AN006;
@@ -787,7 +789,7 @@ IONEXTSECTOR:
 	INC	SI
 	INC	SI
 ; GET SECTOR ID FROM TRACK TABLE
-	LODS	BYTE PTR CS:[SI]
+	BDATA	<LODS BYTE PTR DS:[SI]>	; TRACKTABLE
 	MOV	CS:CURSEC, AL
 ;*** For a Fixed disk multi-track disk I/O - J.K. 4/14/86
 ;Assumptions: 1). In the input CX (# of sectors to go) to TRACKIO, only CL is
@@ -795,7 +797,7 @@ IONEXTSECTOR:
 ;
 	test	word ptr [di].Flags, fNon_Removable	;Fixed disk? - J.K.
 	jz	IOREMOVABLE				;no -J.K.
-	test	cs:MulTrk_Flag, MULTRK_ON		;AN002; Allow multi-track operation?
+	BDATA	<test DS:MulTrk_Flag, MULTRK_ON>	;AN002; Allow multi-track operation?
 	jz	IORemovable				;AN002; No, don't do that.
 	mov	cs:[seccnt], dx 			;# of sectors to I/O -J.K.
 	mov	ax, dx					;J.K.
@@ -806,14 +808,14 @@ IONEXTSECTOR:
 	ret						;J.K.
 IOREMOVABLE:						;J.K.
 ; GET SECTOR SIZE INDEX FROM TRACK TABLE AND SAVE IT
-	LODS	BYTE PTR CS:[SI]
+	BDATA	<LODS BYTE PTR DS:[SI]>	; TRACKTABLE
 	PUSH	AX
 ; PATCH SECTOR SIZE IN DPT
 	PUSH	SI
 	PUSH	DS
 	LDS	SI, CS:DPT
 	MOV	BYTE PTR DS:[SI].DISK_SECTOR_SIZ,AL
-	MOV	AL,CS:[EOT]
+	BDATA	<MOV AL,DS:[EOT]>
 	MOV	[SI].DISK_EOT,AL	; SET UP THE MAX NUMBER OF SEC/TRACK
 	POP	DS
 	MOV	AL, DL
@@ -1018,8 +1020,7 @@ GOT_VALID_DPT:
 IOCTL$GETOWN:
 	CALL	SETDRIVE
 	MOV	AL,BYTE PTR [DI].DRIVENUM	; GET PHYSICAL DRIVE NUMBER
-	PUSH	CS
-	POP	DS
+	MOV	DS,CS:[BiosDataSeg]
 	MOV	DI,WORD PTR START_BDS
 OWN_LOOP:
 	CMP	BYTE PTR [DI].DRIVENUM,AL
@@ -1059,7 +1060,8 @@ EXIT_OWN:
 	MOV	CL,BYTE PTR [DI].DRIVELET	; GET LOGICAL DRIVE NUMBER
 	INC	CL				; GET IT 1-BASED
 EXIT_NO_MULT:
-	LDS	BX,CS:[PTRSAV]
+	MOV	DS,CS:[BiosDataSeg]
+	LDS	BX,DS:[PTRSAV]
 	MOV	BYTE PTR [BX].UNIT,CL
 	JMP	EXIT
 
@@ -1144,25 +1146,25 @@ GetMediaID	proc	near			;AN000;
 	call	Boot_IO 			;AN000; read boot sector into cs:DiskSector
 ;	$IF	NC				;AN000;
 	JC $IOCTL$IF1
-	   mov	   cl, cs:MediaByte		;AN000; Mediabyte in BPB
+	   BDATA	<mov cl, DS:MediaByte>	;AN000; Mediabyte in BPB
 	   and	   cl, 0F0h			;AN000;
 	   cmp	   cl, 0F0h			;AN000; Is it a valid BPB?
 	   JNE $IOCTL$IF2
 	      ; CK-DOS 5: Support FAT32 Extended Boot Record (+42h sig, +43h serial/label/id)
+	      ; DiskSector / Bpb_In_Sector live in Bios_Data (CS:[BiosDataSeg]).
+	      MOV   DS,CS:[BiosDataSeg]
 	      mov   si, offset DiskSector+43h
-	      cmp   word ptr cs:[Bpb_In_Sector+11], 0
+	      cmp   word ptr ds:[Bpb_In_Sector+11], 0
 	      jne   GMI_Try16
-	      cmp   word ptr cs:[Bpb_In_Sector+6], 0
+	      cmp   word ptr ds:[Bpb_In_Sector+6], 0
 	      jne   GMI_Try16
-	      cmp   byte ptr cs:[DiskSector+42h], EXT_BOOT_SIGNATURE
+	      cmp   byte ptr ds:[DiskSector+42h], EXT_BOOT_SIGNATURE
 	      je    GMI_Copy
 GMI_Try16:
-	      cmp   cs:Ext_Boot_Sig, EXT_BOOT_SIGNATURE ;AN000; =29h
+	      cmp   ds:[Ext_Boot_Sig], EXT_BOOT_SIGNATURE ;AN000; =29h
 	      JNE $IOCTL$IF2
 	      mov   si, offset Boot_Serial_L
 GMI_Copy:
-	      push cs				;AN000;
-	      pop  ds				;AN000;
 	      mov  di, bx			;AN000;
 	      add  di, MI_SERIAL		;AN000;
 	      mov  cx, BOOT_SERIAL_SIZE+BOOT_VOLUME_LABEL_SIZE+BOOT_SYSTEM_ID_SIZE
@@ -1236,29 +1238,36 @@ SetMediaID	proc	near
 	pop	dx				;AN000; restore drive number
 ;	$IF	NC				;AN000;
 	JC $IOCTL$IF6
-	   mov	   cl, cs:MediaByte		;AN000; Mediabyte in BPB
+	   BDATA	<mov cl, DS:MediaByte>	;AN000; Mediabyte in BPB
 	   and	   cl, 0F0h			;AN000;
 	   cmp	   cl, 0F0h			;AN000; Is it a valid BPB?
 	   JNE $IOCTL$IF7
 	      ; CK-DOS 5: Support FAT32 Extended Boot Record (+42h sig, +43h serial/label/id)
+	      push  ds
+	      mov   ds, cs:[BiosDataSeg]
 	      mov   ax, offset DiskSector+43h
-	      cmp   word ptr cs:[Bpb_In_Sector+11], 0
+	      cmp   word ptr ds:[Bpb_In_Sector+11], 0
 	      jne   SMI_Try16
-	      cmp   word ptr cs:[Bpb_In_Sector+6], 0
+	      cmp   word ptr ds:[Bpb_In_Sector+6], 0
 	      jne   SMI_Try16
-	      cmp   byte ptr cs:[DiskSector+42h], EXT_BOOT_SIGNATURE
+	      cmp   byte ptr ds:[DiskSector+42h], EXT_BOOT_SIGNATURE
 	      je    SMI_Copy
 SMI_Try16:
-	      cmp   cs:Ext_Boot_Sig, EXT_BOOT_SIGNATURE ;AN000; =41 (=29h)
-	      JNE $IOCTL$IF7
+	      cmp   ds:[Ext_Boot_Sig], EXT_BOOT_SIGNATURE ;AN000; =41 (=29h)
+	      jne   SMI_Bad
 	      mov   ax, offset Boot_Serial_L
 SMI_Copy:
+	      pop   ds
+	      jmp   short SMI_DoCopy
+SMI_Bad:
+	      pop   ds
+	      jmp   short $IOCTL$IF7
+SMI_DoCopy:
 	      push ds				;AN011; save BDS pointer
 	      push di				;AN011;
 	      push es				;AN000;
 	      pop  ds				;AN000;Now DS-> Request packet
-	      push cs				;AN000;
-	      pop  es				;AN000;Now ES -> Boot Record
+	      MOV  ES,CS:[BiosDataSeg]		;AN000;Now ES -> Boot Record
 	      mov  di, ax			;AN000;
 	      mov  si, bx			;AN000;
 	      add  si, MI_Serial		;AN000;
@@ -1328,12 +1337,10 @@ Boot_IO 	proc	near			;AN000;
 ;SB		- number of sectors <-- 1
 ;SB	7 LOCS
 
-	mov	di, cs
-	mov	ds, di
-	mov	es, di
+	mov	es, cs:[BiosDataSeg]
 	mov	di, offset DiskSector	;es:di -> transfer address
 	xor	dx, dx			;first sector (H) -> 0
-	mov	[Start_Sec_H], dx	;start sector (H) -> 0
+	mov	cs:[Start_Sec_H], dx	;start sector (H) -> 0
 	mov	cx, 01			;one sector
 	call	DISKIO
 ;SB34IOCTL003**************************************************************
@@ -1366,7 +1373,7 @@ Changeline_Chk	proc	near			;AN010;
 	mov	dl, byte ptr ds:[di].DRIVENUM	;AN010;
 	or	dl, dl				;AN010;Fixed disk?
 	js	Chln_Chk_Ret			;AN010;Yes, skip it.
-	cmp	cs:[fHave96], 1 		;AN011;This ROM support change line?
+	BDATA	<cmp DS:[fHave96], 1>	;AN011;This ROM support change line?
 	jne	Chln_Chk_Ret			;AN011;
 	call	HasChange			;AN011;This drive support change line?
 	jz	Chln_Chk_Ret			;AN011;do nothing

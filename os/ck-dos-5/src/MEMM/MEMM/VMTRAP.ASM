@@ -101,6 +101,13 @@ page	58,132
 ;			E X T E R N A L   R E F E R E N C E S
 ;******************************************************************************
 ;
+_DATA	 segment
+	extrn	HltIP:word		; client frame of a HLT (VMINST)
+	extrn	HltCS:word
+	extrn	HltFLAGS:word
+	extrn	HltFLAGShi:word
+_DATA	 ends
+
 _TEXT	 segment
 	extrn	VmFault:near		; V Mode GP fault handler (VMINST)
 	extrn	ErrHndlr:near		; Error Handler (ERRHNDLR)
@@ -384,8 +391,8 @@ vm_trap0A	endp
 vm_trap0B	proc	near
 	PUSH_EBP
 	mov	bp,sp
-	test	[bp.VTFO+VMTF_EFLAGShi],2 ; Q: client in Virtual Mode ?
-	jz	vmtB_dexit		;   N: exit to debugger
+	cmp	sp,VMT_STACK		; Q: H/W interrupt from VM ?
+	jne	vmtB_dexit		;   N: exit to debugger
 	push	000Bh			;   Y: interrupt 0B
 	jmp	hw_int			; reflect it to virtual mode
 vmtB_dexit:
@@ -405,8 +412,8 @@ vm_trap0B	endp
 vm_trap0C	proc	near
 	PUSH_EBP
 	mov	bp,sp
-	test	[bp.VTFO+VMTF_EFLAGShi],2 ; Q: client in Virtual Mode ?
-	jz	vmtC_dexit		;   N: exit to debugger
+	cmp	sp,VMT_STACK		; Q: H/W interrupt from VM ?
+	jne	vmtC_dexit		;   N: exit to debugger
 	push	000Ch			;   Y: interrupt 0C
 	jmp	hw_int			; reflect it to virtual mode
 vmtC_dexit:
@@ -695,6 +702,9 @@ vm_trap77	endp
 ;
 ;   Assume entry from Virtual Mode, for now.  We shouldn't be getting entered
 ;   here except via Hardware interrupt, so no sanity checks are performed.
+;   The one entry from Ring 0 is an interrupt that ends a client's HLT
+;   (EmHALT): its Ring 0 frame stands in place of the client's EIP, CS and
+;   EFLAGS, which EmHALT saved and which are put back first.
 ;
 ;   ENTRY:  386 Protected Mode
 ;		BP -> standard frame
@@ -709,6 +719,21 @@ vm_trap77	endp
 hw_int	proc	near
 	push	bx
 	push	si			;
+	test	[bp.VTFO+VMTF_EFLAGShi],2 ; Q: from Virtual Mode ?
+	jnz	hw_vm			;   Y: reflect it
+	mov	bx,VDMD_GSEL		;   N: it ended EmHALT's HLT:
+	mov	ds,bx			;   restore client's IP, CS, EFLAGS
+	assume	ds:DGROUP
+	mov	bx,[HltIP]
+	mov	[bp.VTFO+VMTF_EIP],bx
+	mov	bx,[HltCS]
+	mov	[bp.VTFO+VMTF_CS],bx
+	mov	bx,[HltFLAGS]
+	mov	[bp.VTFO+VMTF_EFLAGS],bx
+	mov	bx,[HltFLAGShi]
+	mov	[bp.VTFO+VMTF_EFLAGShi],bx
+	assume	ds:NOTHING
+hw_vm:
 	mov	si,[bp.VTFO+VMTF_EFLAGS] ; SI = saved low word of EFLAGS
 ;
 ; *** clear IF bit and Trace Flag on flags for reflect, but leave them

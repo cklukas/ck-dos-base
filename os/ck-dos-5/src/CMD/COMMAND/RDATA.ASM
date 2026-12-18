@@ -7,6 +7,7 @@ include comsw.asm
 .xlist
 .xcref
 include comseg.asm
+include resmsg.equ
 .list
 .cref
 
@@ -17,19 +18,11 @@ initInit    equ     01h 		; initialization in progress
 initSpecial equ     02h 		; in initialization time/date routine
 initCtrlC   equ     04h 		; already in ^C handler
 
-Tokenized = FALSE
-
-CODERES 	SEGMENT PUBLIC BYTE	;AC000;
-	PUBLIC	RSTACK
-	EXTRN	EXT_EXEC:NEAR
-	EXTRN	THEADFIX:NEAR
-	EXTRN	TREMCHECK:NEAR
-
-	DB	(80H - 3) DUP (?)
-
-RSTACK	LABEL	WORD
-
-CODERES ENDS
+DATARES 	SEGMENT PUBLIC BYTE
+	EXTRN	EXT_EXEC_STUB:NEAR
+	EXTRN	THEADFIX_STUB:NEAR
+	EXTRN	TREMCHECK_STUB:NEAR
+DATARES ENDS
 
 TRANCODE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	COMMAND:NEAR
@@ -38,17 +31,17 @@ TRANCODE	ENDS
 ; Data for resident portion
 
 DATARES SEGMENT PUBLIC BYTE
+	PUBLIC	RSTACK
 
-	IF	Tokenized
-	PUBLIC	IOTYP
-	PUBLIC	MESADD
-	ENDIF
+	DB	(80H - 3) DUP (?)
+
+RSTACK	LABEL	WORD
+
+
 
 	PUBLIC	abort_char
 	PUBLIC	append_flag		;AN020;
 	PUBLIC	append_state		;AN020;
-	PUBLIC	BADFAT_BLOCK		;AC000;
-	PUBLIC	BADFAT_OP_SEG		;AC000;
 	PUBLIC	BADFAT_SUBST		;AC000;
 	PUBLIC	BATCH
 	PUBLIC	Batch_Abort
@@ -60,9 +53,6 @@ DATARES SEGMENT PUBLIC BYTE
 	PUBLIC	COM_PTR
 	PUBLIC	COM_XLAT_ADDR
 	PUBLIC	COMDRV
-	PUBLIC	COMPRMT1_BLOCK		;AC000;
-	PUBLIC	COMPRMT1_SEG		;AC000;
-	PUBLIC	COMPRMT1_SEG2		;AC000;
 	PUBLIC	COMPRMT1_SUBST		;AC000;
 	PUBLIC	COMSPEC
 	PUBLIC	crit_msg_off		;AC000;
@@ -75,29 +65,17 @@ DATARES SEGMENT PUBLIC BYTE
 	PUBLIC	DATARESEND
 	PUBLIC	dbcs_vector_addr	;AN000;
 	PUBLIC	DEVE_OP_OFF		;AC000;
-	PUBLIC	DEVE_OP_SEG		;AC000;
-	PUBLIC	DEVE_OP_SEG2		;AC000;
-	PUBLIC	DEVEMES_BLOCK		;AC000;
 	PUBLIC	DEVEMES_SUBST		;AC000;
 	PUBLIC	DEVENAM 		;AC000;
-	PUBLIC	DISP_CLASS		;AN000;
 	PUBLIC	DRVLET
-	PUBLIC	DRVNUM_BLOCK		;AC000;
 	PUBLIC	DRVNUM_OP_OFF		;AC000;
-	PUBLIC	DRVNUM_OP_SEG		;AC000;
-	PUBLIC	DRVNUM_OP_SEG2		;AC000;
 	PUBLIC	DRVNUM_SUBST		;AC000;
 	PUBLIC	ECHOFLAG
 	PUBLIC	ENVIRSEG
-	PUBLIC	ERR15_OP_SEG		;AC000;
-	PUBLIC	ERR15_OP_SEG2		;AC000;
-	PUBLIC	ERR15_OP_SEG3		;AC000;
-	PUBLIC	ERR15MES_BLOCK		;AC000;
 	PUBLIC	ERR15MES_SUBST		;AC000;
 	PUBLIC	ERRCD_24
 	PUBLIC	ErrType
 	PUBLIC	EXEC_BLOCK
-	PUBLIC	EXECEMES_BLOCK		;AC000;
 	PUBLIC	EXECEMES_SUBST		;AC000;
 	PUBLIC	EXECEMES_OFF		;AC000;
 	PUBLIC	EXECEMES_SEG		;AC000;
@@ -128,7 +106,6 @@ DATARES SEGMENT PUBLIC BYTE
 	PUBLIC	next_batch
 	PUBLIC	no_char
 	PUBLIC	NULLFLAG
-	PUBLIC	NUMBER_SUBST		;AN000;
 	PUBLIC	olderrno
 	PUBLIC	OldTerm
 	PUBLIC	OUTPIPEPTR
@@ -168,6 +145,11 @@ DATARES SEGMENT PUBLIC BYTE
 	PUBLIC	TrnMvFlg
 	PUBLIC	VERVAL
 	PUBLIC	LH_ACTIVE
+	PUBLIC	LH_APPLIED
+	PUBLIC	LH_OLD_STRAT
+	PUBLIC	LH_OLD_UMB
+	PUBLIC	MSG_BUF
+	PUBLIC	RESMSG_CLASS
 	PUBLIC	VolName
 	PUBLIC	VOLSER			;AN000;
 	PUBLIC	yes_char
@@ -196,226 +178,46 @@ DATARES SEGMENT PUBLIC BYTE
 
 
 
-IF Tokenized
-MESADD	LABEL WORD
-	DW	OFFSET ResGroup:NEWLIN		;"0"
-	DW	OFFSET ResGroup:COM$1		;"1"
-	DW	OFFSET ResGroup:ERR3		;"2"
-	DW	OFFSET ResGroup:ALLOC$3 	;"3"
-	DW	OFFSET ResGroup:FILE$4		;"4"
-	DW	OFFSET ResGroup:RROR$5		;"5"
-	DW	OFFSET ResGroup:CAN$6		;"6"
-	DW	OFFSET ResGroup:EMORY$7 	;"7"
-	DW	OFFSET ResGroup:BAT$8		;"8"
-	DW	OFFSET ResGroup:INS$9		;"9"
 
-ERR0	DB	"Write protec","t"+80h
-ERR1	DB	"Bad uni","t"+80h
-ERR2	DB	"Not read","y"+80h
-ERR3	DB	"Bad command"," "+80h
-ERR4	DB	"Dat","a"+80h
-ERR5	DB	"Bad call forma","t"+80h
-ERR6	DB	"See","k"+80h
-ERR7	DB	"Non-DOS dis","k"+80h
-ERR8	DB	"Sector not foun","d"+80h
-ERR9	DB	"No pape","r"+80h
-ERR10	DB	"Write faul","t"+80h
-ERR11	DB	"Read faul","t"+80h
-ERR12	DB	"General Failur","e"+80h
-ERR13	DB	"Sharing Violatio","n"+80h
-ERR14	DB	"Lock Violatio","n"+80h
-ERR15	DB	"Invalid Disk Chang","e"+80h
-ERR16	DB	"FCB unavailabl","e"+80h
-ERR17	DB	"Sharing buffer exceede","d"+80h
-
-;--- Extra message for error 15
-Err15Mes	db     "Please Insert disk "
-VolName 	db	11 dup(?)
-		db	13,10,"$"
-
-MREAD		DB	"read"
-MWRITE		DB	"writ"
-ERRMES		DB	" e5"
-IOTYP		DB	"writin","g"+80h
-DRVNUM		DB	" drive "
-DRVLET		DB	"A"
-NEWLIN		DB	13,10+80h
-DEVEMES 	DB	" device "
-DEVENAM 	DB	8 DUP (?)
-		DB	13,10,"$"               ;Must be $ terminated
-COM$1		DB	" COMMAN","D"+80h
-ALLOC$3 	DB	" allocation"," "+80h
-FILE$4		DB	" file"," "+80h
-RROR$5		DB	"rror"," "+80h
-CAN$6		DB	"Cannot"," "+80h
-EMORY$7 	DB	"emor","y"+80h
-BAT$8		DB	" batc","h"+80h
-INS$9		DB	"Inser","t"+80h
-
-
-CDEVAT		DB	?
-BADFAT		DB	"0File 3table bad",","+80h
-COMBAD		DB	"0Invalid1.COM","0"+80h
-comprmt1	DB	"9 disk with"," "+80h
-comprmt2	DB	" in drive "
-cpdrv		DB	" "
-PROMPT		DB	"0and strike any key when ready","0"+80h
-ENDBATMES	DB	"0Terminate8 job (Y/N)?"," "+80h
-EXECEMES	DB	"EXEC failure","0"+80h
-EXEBAD		DB	"E5in EXE4","0"+80h
-TOOBIG		DB	"Program too big to fit in m7","0"+80h
-NOHANDMES	DB	"0No free4handle","s"+80h
-BMEMMES 	DB	"0M73e","5"+80h
-HALTMES 	DB	"06load1, system halte","d"+80h
-FRETMES 	DB	"06start1, exiting","0"+80h
-RBADNAM 	DB	"2or4name","0"+80h
-AccDen		DB	"Access Denied","0"+80h
-Patricide	DB	13,10,"Top level process aborted, cannot continue."," "+80h
-COMSPEC_PRINT	DW	?
-
-ELSE
-
-
-parm_block_size EQU	11			;AN000; size of message subst block
-blank		EQU	" "                     ;AN000; blank character
-
-DISP_CLASS	DB	-1			;AN000; utility message class
-NUMBER_SUBST	DB	0			;AN000; number of message substitutions - def 0
-
-
-DRVNUM_SUBST	db	2			;AN000; number of subst
-DRVNUM_BLOCK	db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-DRVNUM_OP_OFF	dw	0			;AN000;offset of arg
-DRVNUM_OP_SEG	dw	0			;AN000;segment of arg
-		db	1			;AN000;first subst
-		db	Char_field_ASCIIZ	;AN000;character string
-		db	128			;AN000;maximum width
-		db	0			;AN000;minimum width
-		db	blank			;AN000;pad character
-		db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-		dw	OFFSET RESGROUP:DRVLET	;AN000;offset of arg
-DRVNUM_OP_SEG2	dw	0			;AN000;segment of arg
-		db	2			;AN000;second subst
-		db	Char_field_Char 	;AN000;one character
-		db	1			;AN000;maximum width
-		db	1			;AN000;minimum width
-		db	blank			;AN000;pad character
-
+;
+; Substitution lists of the resident messages (SUBST, RESMSG.EQU)
+;
+DRVNUM_SUBST	db	SUBST_STR,127		;AN000; %1 reading/writing
+DRVNUM_OP_OFF	dw	0			;AN000;
+		db	SUBST_CHAR,1		;AN000; %2 drive letter
+		dw	OFFSET RESGROUP:DRVLET	;AN000;
 DRVLET		DB	"A"
 
-DEVEMES_SUBST	db	2			;AN000; number of subst
-DEVEMES_BLOCK	db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-DEVE_OP_OFF	dw	0			;AN000;offset of arg
-DEVE_OP_SEG	dw	0			;AN000;segment of arg
-		db	1			;AN000;first subst
-		db	Char_field_ASCIIZ	;AN000;character string
-		db	128			;AN000;maximum width
-		db	0			;AN000;minimum width
-		db	blank			;AN000;pad character
-		db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-		dw	OFFSET RESGROUP:DEVENAM ;AN000;offset of arg
-DEVE_OP_SEG2	dw	0			;AN000;segment of arg
-		db	2			;AN000;second subst
-		db	Char_field_ASCIIZ	;AN000;character string
-		db	8			;AN019;maximum width
-		db	8			;AN019;minimum width
-		db	blank			;AN000;pad character
-
+DEVEMES_SUBST	db	SUBST_STR,127		;AN000; %1 reading/writing
+DEVE_OP_OFF	dw	0			;AN000;
+		db	SUBST_STR,SUBST_PAD+8	;AN019; %2 device name
+		dw	OFFSET RESGROUP:DEVENAM ;AN000;
 DEVENAM 	DB	8 DUP (?)
 
-;--- Extra message for error 15
-ERR15MES_SUBST	db	3			;AN000; number of subst
-ERR15MES_BLOCK	db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-		dw	OFFSET RESGROUP:VOLNAME ;AN000;offset of arg
-ERR15_OP_SEG	dw	0			;AN000;segment of arg
-		db	1			;AN000;first subst
-		db	Char_field_ASCIIZ	;AN000;character string
-		db	12			;AN000;maximum width
-		db	12			;AN000;minimum width
-		db	blank			;AN000;pad character
-		db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-		dw	OFFSET RESGROUP:VOLSER+2;AN000;offset of arg
-ERR15_OP_SEG2	dw	0			;AN000;segment of arg
-		db	2			;AN000;second subst
-		db	right_align+Bin_Hex_Word ;AN000;long binary to decimal
-		db	4			;AN000;maximum width
-		db	4			;AN000;minimum width
-		db	"0"                     ;AN000;pad character
-		db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-		dw	OFFSET RESGROUP:VOLSER	;AN000;offset of arg
-ERR15_OP_SEG3	dw	0			;AN000;segment of arg
-		db	3			;AN000;third subst
-		db	right_align+Bin_Hex_Word ;AN000;long binary to decimal
-		db	4			;AN000;maximum width
-		db	4			;AN000;minimum width
-		db	"0"                     ;AN000;pad character
-
-;************************************
-;* DO NOT SEPARATE VOLNAME & VOLSER *
-;************************************
-				   ;*
-VolName 	DB	11 dup(?)  ;*
-		DB	0	   ;*
-VolSer		DD	0	   ;*
-				   ;*
-;************************************
-
-
+ERR15MES_SUBST	db	SUBST_STR,SUBST_PAD+12	;AN000; %1 volume label
+		dw	OFFSET RESGROUP:VOLNAME ;AN000;
+		db	SUBST_HEX,4		;AN000; %2 serial number, high word
+		dw	OFFSET RESGROUP:VOLSER+2;AN000;
+		db	SUBST_HEX,4		;AN000; %3 serial number, low word
+		dw	OFFSET RESGROUP:VOLSER	;AN000;
+VolName 	DB	11 dup(?)		; DSKERR copies these 16 bytes
+		DB	0			;  as one: DO NOT SEPARATE
+VolSer		DD	0
 CDEVAT		DB	?
 
-BADFAT_SUBST	db	1			;AN000; number of subst
-BADFAT_BLOCK	db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-		dw	OFFSET RESGROUP:DRVLET	;AN000;offset of arg
-BADFAT_OP_SEG	dw	0			;AN000;segment of arg
-		db	1			;AN000;first subst
-		db	Char_field_Char 	;AN000;one character
-		db	1			;AN000;maximum width
-		db	1			;AN000;minimum width
-		db	blank			;AN000;pad character
+BADFAT_SUBST	db	SUBST_CHAR,1		;AN000; %1 drive letter
+		dw	OFFSET RESGROUP:DRVLET	;AN000;
 
-
-COMPRMT1_SUBST	db	2			;AN000; number of subst
-COMPRMT1_BLOCK	db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-COMSPEC_PRINT	dw	?			;AN000;offset of arg
-COMPRMT1_SEG	dw	0			;AN000;segment of arg
-		db	1			;AN000;first subst
-		db	Char_field_ASCIIZ	;AN000;character string
-		db	64			;AN000;maximum width
-		db	0			;AN000;minimum width
-		db	blank			;AN000;pad character
-		db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-		dw	OFFSET RESGROUP:CPDRV	;AN000;offset of arg
-COMPRMT1_SEG2	dw	0			;AN000;segment of arg
-		db	2			;AN000;second subst
-		db	Char_field_Char 	;AN000;one character
-		db	1			;AN000;maximum width
-		db	1			;AN000;minimum width
-		db	blank			;AN000;pad character
-
+COMPRMT1_SUBST	db	SUBST_STR,64		;AN000; %1 COMSPEC
+COMSPEC_PRINT	dw	?			;AN000;
+		db	SUBST_CHAR,1		;AN000; %2 its drive letter
+		dw	OFFSET RESGROUP:CPDRV	;AN000;
 cpdrv		DB	" "
-;
-; Exec error messages
-;
-EXECEMES_SUBST	db	1			;AN000; number of subst
-EXECEMES_BLOCK	db	parm_block_size 	;AN000;size of sublist
-		db	0			;AN000;reserved
-EXECEMES_OFF	dw	0			;AN000;offset of arg
-EXECEMES_SEG	dw	0			;AN000;segment of arg
-		db	1			;AN000;first subst
-		db	Char_field_ASCIIZ	;AN000;character string
-		db	64			;AN000;maximum width
-		db	0			;AN000;minimum width
-		db	blank			;AN000;pad character
+
+EXECEMES_SUBST	db	SUBST_FAR,64		;AN000; %1 the program
+		dw	OFFSET RESGROUP:EXECEMES_OFF ;AN000;
+EXECEMES_OFF	dw	0			;AN000;
+EXECEMES_SEG	dw	0			;AN000;
 
 ;
 ; These characters MUST remain in order
@@ -429,7 +231,6 @@ no_char 	db	"N"
 ;
 ; End of characters that MUST remain in order
 ;
-ENDIF
 
 RemMsg		DD	?			;Pointer to message in error 15
 ErrType 	DB	?			; Error message style, 0=old, 1=new
@@ -472,6 +273,9 @@ PERMCOM 	DB	0			; TRUE => permanent command
 SINGLECOM	DW	0			; TRUE => single command version
 VERVAL		DW	-1
 LH_ACTIVE	DB	0
+LH_APPLIED	DB	0
+LH_OLD_STRAT	DB	0
+LH_OLD_UMB	DB	0
 fFail		DB	0			; TRUE => FAIL all INT 24s
 IFFLAG		DB	0			; TRUE => If statement in progress
 
@@ -556,14 +360,14 @@ COM_FCB2	LABEL	DWORD
 		DW	?
 
 TRANVARS	LABEL	BYTE			; Variables passed to transient
-		DW	OFFSET ResGroup:THEADFIX
+		DW	OFFSET ResGroup:THEADFIX_STUB
 MYSEG		DW	0			; Put our own segment here
 LTPA		DW	0			; WILL STORE TPA SEGMENT HERE
 RSWITCHAR	DB	"-"
 RDIRCHAR	DB	"/"
-		DW	OFFSET ResGroup:EXT_EXEC
+		DW	OFFSET ResGroup:EXT_EXEC_STUB
 MYSEG1		DW	?
-		DW	OFFSET ResGroup:TREMCHECK
+		DW	OFFSET ResGroup:TREMCHECK_STUB
 MYSEG2		DW	0
 ResTest 	DW	0
 RES_TPA 	DW	0			; Original TPA (not rounded to 64K)
@@ -585,8 +389,10 @@ ASSUME DS:RESGROUP,ES:RESGROUP,CS:RESGROUP
 
 MSG_UTILNAME <COMMAND>				;AN000; define utility name
 
-;AD054; MSG_SERVICES <COMR,MSGDATA,COMMAND.CLA,COMMAND.CL3,COMMAND.CL4>  ;AN000; get message services data and resident messages
-MSG_SERVICES <COMR,MSGDATA,COMMAND.CLA>  ;AN054; get message services data and resident messages
+MSG_BUF 	DB	$M_TEMP_BUF_SZ DUP (?)	; message read by READ_DISK_PROC
+
+RESMSG_CLASS		LABEL	BYTE		; the resident messages for RPRINT
+MSG_SERVICES <COMR,COMMAND.CLA>  ;AN054; get resident messages
 
 
 CRITICAL_MSG_START	LABEL	BYTE		;AN000; start of critical error messages
@@ -610,4 +416,9 @@ EXTMSGEND		LABEL	BYTE		;AN000; end of extended error messages
 include msgdcl.inc
 
 DATARES ENDS
+
+CODERES 	SEGMENT PUBLIC BYTE
+	PUBLIC	CODEEND
+CODEEND 	LABEL	BYTE			; RDATA follows the resident code
+CODERES ENDS
 	END

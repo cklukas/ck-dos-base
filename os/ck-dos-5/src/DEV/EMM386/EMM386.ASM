@@ -76,6 +76,7 @@ VDS_BUF_BUSY    DB      0
 OPT_UMB_EN      DB      0
 OPT_NOEMS       DB      0
 OPT_NOVCPI      DB      0
+R0_HLT_VEC      DB      0FFh            ; waking IRQ vector during Ring-0 HLT
 
 PM_GDTR         DB      6 DUP (0)
 PM_IDTR         DB      6 DUP (0)

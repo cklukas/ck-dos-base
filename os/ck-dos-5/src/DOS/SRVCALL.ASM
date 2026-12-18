@@ -61,6 +61,13 @@ SRVC001S label byte
 
 ServerTab	DW	DOSGroup:Server_Disp
 SERVERLEAVE	DW	DOSGROUP:ServerReturn
+
+SRVC001E label byte
+
+TABLE	ENDS
+
+; TableDispatch reads the table through CS, so it is a constant of the code:
+; with DOS=HIGH the DOS data is used only from conventional memory.
 SERVER_DISP	DB	(SERVER_DISP_END-SERVER_DISP-1)/2
 		DW	OFFSET DOSGROUP:SRV_CALL	; 0
 		DW	OFFSET DOSGROUP:COMMIT_ALL	; 1
@@ -74,10 +81,6 @@ SERVER_DISP	DB	(SERVER_DISP_END-SERVER_DISP-1)/2
 		DW	OFFSET DOSGROUP:SPOOL_OPER	; 9
 		DW	OFFSET DOSGroup:$setExtendedError   ; 10
 SERVER_DISP_END LABEL	BYTE
-
-SRVC001E label byte
-
-TABLE	ENDS
 
 ; Inputs:
 ;	DS:DX -> DPL  (except calls 7,8,9)

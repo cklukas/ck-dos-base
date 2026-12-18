@@ -356,6 +356,12 @@ COMMON_IRQ_REFLECT:
         MOV     AX,SEL_FLAT_DATA
         MOV     ES,AX
         MOV     AL,BYTE PTR SS:[BP+FR_VEC]
+        TEST    WORD PTR SS:[BP+FR_EFLAGS+2],0002h ; VM=1 (from V86)?
+        JNZ     V86_REFLECT_AL
+        ; Hardware IRQ woke our Ring-0 HLT in GP_HLT: save vector, clear IF, return to GP_HLT.
+        MOV     [R0_HLT_VEC],AL
+        AND     WORD PTR SS:[BP+FR_EFLAGS], NOT 0200h
+        JMP     V86_RETURN
 
 ; ---------------------------------------------------------------------------
 ; V86_REFLECT_AL: Reflect interrupt AL (0..255) onto the V86 stack and IVT
@@ -491,6 +497,24 @@ GP_STI:
 
 ; --- HLT ---
 GP_HLT:
+        ; When V86 IF=1, halt in Ring 0 until the next hardware interrupt and
+        ; reflect that interrupt to V86 (resuming right after HLT) instead of
+        ; busy-spinning on idle DOS prompts (CON / ANSI.SYS STI;HLT).
+        TEST    WORD PTR SS:[BP+FR_EFLAGS],0200h
+        JZ      GP_HLT_RET
+        SUB     ESI,EDX
+        ADD     WORD PTR SS:[BP+FR_EIP],SI
+        MOV     BYTE PTR [R0_HLT_VEC],0FFh
+        STI
+        HLT
+        CLI
+        MOV     AL,[R0_HLT_VEC]
+        CMP     AL,0FFh
+        JE      GP_HLT_DONE
+        JMP     V86_REFLECT_AL
+GP_HLT_DONE:
+        JMP     V86_RETURN
+GP_HLT_RET:
         JMP     GP_ADV_RET
 
 ; --- PUSHF / PUSHFD ---

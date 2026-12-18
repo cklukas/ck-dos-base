@@ -917,12 +917,12 @@ KEYB     994d 0016
 0016 U 0001 "Keyboard ID specified is inconsistent with the selected keyboard layout",CR,LF
 0017 U 0000 "Unable to create KEYB table in resident memory",CR,LF
 REDIRSYS 9d28 0000
-MEM      9d3c 0042
+MEM      9d3c 0043
 0010 U 0000  CR,LF
 0011 U 0000  "  Address     Name          Size       Type ",CR,LF
-0012 U 0000  "  컴컴컴�     컴컴컴컴     컴컴컴     컴컴컴",CR,LF
+0012 U 0000  "  -------     --------     ------     ------",CR,LF
 0013 U 0000  "  Handle      EMS Name      Size   ",CR,LF
-0014 U 0000  "  컴컴컴�     컴컴컴컴     컴컴컴  ",CR,LF
+0014 U 0000  "  -------     --------     ------  ",CR,LF
 0015 U 0000  "  %1      %2     %3     %4",CR,LF
 0016 U 0000  "                %1   %2      %3 ",CR,LF
 0017 U 0000  "                  %1              %2 ",CR,LF
@@ -960,6 +960,7 @@ MEM      9d3c 0042
 0049 U 0000  "Program",0
 0050 U 0000  "Environment",0
 0051 U 0000  "Data",0
+0052 U 0000  "SYSTEM",0
 REDIR    a37a 0029
 0004 U 0000 "Network has not been started",CR,LF
 0050 U 0000 "NET809: Network request not supported",CR,LF,0

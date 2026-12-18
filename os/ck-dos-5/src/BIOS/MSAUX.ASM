@@ -49,13 +49,18 @@
 	INCLUDE JUMPMAC.INC
 	INCLUDE MSMACRO.INC
 
+				;DATA
+	EXTRN AUXBUF:BYTE	;MSDATA
+
+Bios_Data	ENDS
+
+Bios_Code	SEGMENT
+	ASSUME	CS:Bios_Code
 	EXTRN ERR$CNT:NEAR	;MSBIO1
 	EXTRN GETDX:NEAR	;MSBIO1
 	EXTRN RDEXIT:NEAR	;MSCON
 	EXTRN EXIT:NEAR 	;MSBIO1
 	EXTRN BUS$EXIT:NEAR	;MSBIO1
-				;DATA
-	EXTRN AUXBUF:BYTE	;MSDATA
 
 ;		VALUES IN AH, REQUESTING FUNCTION OF INT 14H IN ROM BIOS
 AUXFUNC_SEND	 EQU	1	;TRANSMIT
@@ -97,7 +102,7 @@ FLAG_REC_SIG	 EQU	80H	;RECEIVE LINE SIGNAL DETECT
 ;----------------------------------------------------------------
 	PUBLIC AUX$READ
 AUX$READ PROC NEAR
-	ASSUME	DS:CODE 	; SET BY AUX DEVICE DRIVER ENTRY ROUTINE
+	ASSUME	DS:Bios_Data 	; SET BY AUX DEVICE DRIVER ENTRY ROUTINE
 	jcxz	EXVEC2		; if no characters, get out
 	call	GETBX		; put address of AUXBUF in BX
 	xor	AX,AX		; clear AX register
@@ -152,7 +157,7 @@ AUXIN	ENDP
 ;
 	PUBLIC	AUX$RDND
 AUX$RDND PROC	NEAR
-	ASSUME	DS:CODE 	; SET BY AUX DEVICE DRIVER ENTRY ROUTINE
+	ASSUME	DS:Bios_Data 	; SET BY AUX DEVICE DRIVER ENTRY ROUTINE
 	call	GETBX		; have BX point to AUXBUF
 	mov	AL,[BX] 	; copy contents of buffer to AL
 	or	AL,AL		; if AL is non-zero (char in buffer)
@@ -180,7 +185,7 @@ AUX$RDND ENDP
 ;----------------------------------------------------------------
 	PUBLIC AUX$WRST
 AUX$WRST PROC	NEAR
-	ASSUME	DS:CODE 	; SET BY AUX DEVICE DRIVER ENTRY ROUTINE
+	ASSUME	DS:Bios_Data 	; SET BY AUX DEVICE DRIVER ENTRY ROUTINE
 	call	AUXSTAT 	; get status of AUX in AX
 				; now test to see if device is busy
 				; if this bit is not set,
@@ -224,7 +229,7 @@ AUXOP	ENDP
 ;----------------------------------------------------------------
 	PUBLIC AUX$FLSH
 AUX$FLSH PROC	NEAR
-	ASSUME	DS:CODE 	; SET BY AUX DEVICE DRIVER ENTRY ROUTINE
+	ASSUME	DS:Bios_Data 	; SET BY AUX DEVICE DRIVER ENTRY ROUTINE
 	call	GETBX		; get BX to point to AUXBUF
 	mov	BYTE PTR [BX],0 ; zero out buffer
 	Jump	Exit		; all done, successful return
@@ -239,7 +244,7 @@ AUX$FLSH ENDP
 ;----------------------------------------------------------------
 	PUBLIC	AUX$WRIT
 AUX$WRIT PROC	NEAR
-	ASSUME	DS:CODE 	; SET BY AUX DEVICE DRIVER ENTRY ROUTINE
+	ASSUME	DS:Bios_Data 	; SET BY AUX DEVICE DRIVER ENTRY ROUTINE
 	jcxz	EXVEC2		; if CX is zero, no characters
 				;   to be written, jump to exit
 AUX$LOOP:
@@ -277,5 +282,5 @@ GETBX	PROC	NEAR
 	ret
 GETBX	ENDP
 
-CODE	ENDS
+Bios_Code	ENDS
 	END

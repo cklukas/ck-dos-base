@@ -12,16 +12,11 @@ NAME	COMMAND2
 .LIST
 .CREF
 
-tokenized = FALSE
-
-CODERES 	SEGMENT PUBLIC BYTE	;AC000;
-CODERES ENDS
 
 DATARES SEGMENT PUBLIC BYTE
 	EXTRN	append_state:word	;AN020;
 	EXTRN	append_flag:byte	;AN020;
 	EXTRN	COMDRV:BYTE
-	EXTRN	comprmt1_block:byte	;AN000;
 	EXTRN	comprmt1_subst:byte	;AN000;
 	EXTRN	COMSPEC:BYTE
 	EXTRN	cpdrv:byte
@@ -34,7 +29,6 @@ DATARES SEGMENT PUBLIC BYTE
 	EXTRN	LOADING:BYTE
 	EXTRN	LTPA:WORD
 	EXTRN	MEMSIZ:WORD
-	EXTRN	number_subst:byte	;AN000;
 	EXTRN	OldTerm:DWORD		;AC000;
 	EXTRN	PARENT:WORD		;AC000;
 	EXTRN	PERMCOM:BYTE
@@ -51,7 +45,13 @@ DATARES SEGMENT PUBLIC BYTE
 	EXTRN	TRANVARS:BYTE
 	EXTRN	TRNSEG:WORD
 	EXTRN	VERVAL:WORD
+	EXTRN	CONTC_STUB:NEAR
+	EXTRN	DSKERR_STUB:NEAR
+	EXTRN	LODCOM_STUB:NEAR
 DATARES ENDS
+
+CODERES 	SEGMENT PUBLIC BYTE	;AC000;
+CODERES ENDS
 
 BATARENA	SEGMENT PUBLIC PARA	;AC000;
 BATARENA ENDS
@@ -90,7 +90,7 @@ TRANSPACE	ENDS
 TRANTAIL	SEGMENT PUBLIC PARA
 TRANTAIL	ENDS
 
-RESGROUP  GROUP CODERES,DATARES,BATARENA,BATSEG,ENVARENA,ENVIRONMENT,INIT,TAIL
+RESGROUP  GROUP DATARES,CODERES,BATARENA,BATSEG,ENVARENA,ENVIRONMENT,INIT,TAIL
 TRANGROUP GROUP TRANCODE,TRANDATA,TRANSPACE,TRANTAIL
 
 ; START OF RESIDENT PORTION
@@ -103,7 +103,9 @@ CODERES 	SEGMENT PUBLIC BYTE	;AC000;
 	PUBLIC	INT_2E
 	PUBLIC	LOADCOM
 	PUBLIC	LODCOM
+	PUBLIC	LODCOM_ENT
 	PUBLIC	LODCOM1
+	PUBLIC	LODCOM1_ENT
 	PUBLIC	RESTHAND
 	PUBLIC	SAVHAND
 	PUBLIC	SETVECT
@@ -113,8 +115,6 @@ CODERES 	SEGMENT PUBLIC BYTE	;AC000;
 
 ASSUME	CS:RESGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
-	EXTRN	contc:near
-	EXTRN	DSKERR:NEAR
 	EXTRN	rstack:word
 ;
 ; If we cannot allocate enough memory for the transient or there was some
@@ -123,8 +123,6 @@ ASSUME	CS:RESGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 BADMEMERR:				; Allocation error loading transient
 	MOV	DX,BMEMMES		;AC000; get message number
 FATALC:
-	PUSH	CS
-	POP	DS
 	ASSUME	DS:ResGroup
 	invoke	RPRINT
 ;
@@ -156,17 +154,15 @@ FATALRET2:
 	JNZ	RET_2E			; must be INT_2E
 	invoke	reset_msg_pointers	;AN000; reset critical & parse error messages
 	MOV	AX,[PARENT]
-	MOV	WORD PTR CS:[PDB_Parent_PID],AX
+	MOV	WORD PTR DS:[PDB_Parent_PID],AX
 	MOV	AX,WORD PTR OldTerm
-	MOV	WORD PTR CS:[PDB_Exit],AX
+	MOV	WORD PTR DS:[PDB_Exit],AX
 	MOV	AX,WORD PTR OldTerm+2
-	MOV	WORD PTR CS:[PDB_Exit+2],AX
+	MOV	WORD PTR DS:[PDB_Exit+2],AX
 	MOV	AX,(EXIT SHL 8) 	; Return to lower level
 	INT	int_command
 
 RET_2E:
-	PUSH	CS
-	POP	DS
 ASSUME	DS:RESGROUP,ES:NOTHING,SS:NOTHING
 	MOV	[SINGLECOM],0		; Turn off singlecom
 	MOV	ES,[RES_TPA]
@@ -184,24 +180,31 @@ GOTECODE:
 	JMP	[INT_2E_RET]		;"IRET"
 
 INT_2E: 				; Magic command executer
-ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
-	POP	WORD PTR [INT_2E_RET]
-	POP	WORD PTR [INT_2E_RET+2] ;Get return address
+ASSUME	DS:NOTHING,ES:RESGROUP,SS:NOTHING
+	POP	ES			; resident segment
+	POP	DS			; DS:SI is the command line
+	POP	WORD PTR ES:[INT_2E_RET]
+	POP	WORD PTR ES:[INT_2E_RET+2] ;Get return address
 	POP	AX			;Chuck flags
-	PUSH	CS
-	POP	ES
 	MOV	DI,80H
 	MOV	CX,64
 	REP	MOVSW
+	PUSH	ES
+	POP	DS
+ASSUME	DS:RESGROUP,ES:NOTHING
 	MOV	AH,GET_CURRENT_PDB
 	INT	int_command		; Get user's header
 	MOV	[SAVE_PDB],BX
 	MOV	AH,SET_CURRENT_PDB
-	MOV	BX,CS
+	MOV	BX,DS
 	INT	int_command		; Current process is me
 	MOV	[SINGLECOM],81H
 	MOV	[EXTCOM],1		; Make sure this case forced
+	JMP	SHORT LODCOM
 
+LODCOM_ENT:				; INT 22h, through LODCOM_STUB
+	POP	DS
+	ADD	SP,2
 LODCOM: 				; Termination handler
 	CMP	[EXTCOM],0
 	jz	lodcom1 		; if internal, memory already allocated
@@ -251,12 +254,16 @@ LTPASET:
 	CALL	SetSize
 	SUB	BX,AX
 	MOV	[TRNSEG],BX		; Transient starts here
-LODCOM1:
-	MOV	AX,CS
+	JMP	SHORT LODCOM1
+
+LODCOM1_ENT:				; the transient returns here, through LODCOM1_STUB
+	POP	DS
+	ADD	SP,2
+LODCOM1:				; DS is the resident segment
+	MOV	AX,DS
 	MOV	SS,AX
 ASSUME	SS:RESGROUP
 	MOV	SP,OFFSET RESGROUP:RSTACK
-	MOV	DS,AX
 ASSUME	DS:RESGROUP
 	CALL	HEADFIX 		; Make sure files closed stdin and stdout restored
 	XOR	BP,BP			; Flag command ok
@@ -311,6 +318,7 @@ tjmp:
 
 ; Far call to REMCHECK for TRANSIENT
 TREMCHECK PROC	 FAR
+	ADD	SP,4			; nothing to do with the stub's segments
 	CALL	REMCHECK
 	RET
 TREMCHECK ENDP
@@ -338,7 +346,9 @@ ResRegs:
 
 ; Far call to HEADFIX for TRANSIENT
 THEADFIX PROC	FAR
+	POP	DS			; resident segment
 	CALL	HEADFIX
+	POP	DS			; the caller's
 	RET
 THEADFIX ENDP
 
@@ -367,9 +377,6 @@ CLOSELOOP:
 	INT	int_command
 	INC	BX
 	LOOP	CLOSELOOP
-	push	ds			;AN020; save data segment
-	push	cs			;AN020; Get local segment into DS
-	pop	ds			;AN020;
 	cmp	append_flag,-1		;AN020; Do we need to reset APPEND?
 	jnz	append_fix_end		;AN030; no - just exit
 	mov	ax,AppendSetState	;AN020; Set the state of Append
@@ -386,26 +393,25 @@ append_fix_end: 			;AN030;
 	pop	es			;AN030;
 	mov	[rsrc_xa_seg],no_xa_seg ;AN030; reset to no segment
 xa_fix_end:
-	pop	ds			;AN020; get data segment back
 	return
 
 SAVHAND:
-ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
-	PUSH	DS
+ASSUME	DS:RESGROUP,ES:NOTHING,SS:NOTHING
+	PUSH	ES
 	PUSH	BX			; Set stdin to sterr, stdout to stderr
 	PUSH	AX
 	MOV	AH,GET_CURRENT_PDB
 	INT	int_command		; Get user's header
-	MOV	DS,BX
-	LDS	BX,DS:[PDB_JFN_POINTER] ; get pointer to JFN table...
-	MOV	AX,WORD PTR DS:[BX]
+	MOV	ES,BX
+	LES	BX,ES:[PDB_JFN_POINTER] ; get pointer to JFN table...
+	MOV	AX,WORD PTR ES:[BX]
 	MOV	[HANDLE01],AX		; Save user's stdin, stdout
-	MOV	AL,CS:[PDB_JFN_Table+2] ; get COMMAND stderr
+	MOV	AL,DS:[PDB_JFN_Table+2] ; get COMMAND stderr
 	MOV	AH,AL
-	MOV	WORD PTR DS:[BX],AX	; Dup stderr
+	MOV	WORD PTR ES:[BX],AX	; Dup stderr
 	POP	AX
 	POP	BX
-	POP	DS
+	POP	ES
 	return
 
 ASSUME	DS:RESGROUP
@@ -453,16 +459,8 @@ getcomdsk4:
 
 users_drive:				;g
 	mov	dx,comprmt1		;AC000; Prompt for diskette containing command
-IF tokenized
-	or	byte ptr [si],80h
-endif
-	MOV	AL,COMPRMT1_SUBST	;AN000; get number of substitutions
-	MOV	SI,OFFSET RESGROUP:COMPRMT1_BLOCK ;AN000; get address of subst block
-	MOV	NUMBER_SUBST,AL 	;AN000;
+	MOV	SI,OFFSET RESGROUP:COMPRMT1_SUBST ;AN000; get address of subst block
 	invoke	rprint
-if tokenized
-	and	byte ptr [si],NOT 80h
-endif
 	mov	dx,prompt		;AN047; Tell the user to strike a key
 	invoke	rprint			;AN047;
 	CALL	GetRawFlushedByte
@@ -542,15 +540,15 @@ CHK:
 	return
 
 SETVECT:				; Set useful vectors
-	MOV	DX,OFFSET RESGROUP:LODCOM
+	MOV	DX,OFFSET RESGROUP:LODCOM_STUB
 	MOV	AX,(SET_INTERRUPT_VECTOR SHL 8) OR 22H
 	MOV	WORD PTR DS:[PDB_EXIT],DX
 	MOV	WORD PTR DS:[PDB_EXIT+2],DS
 	INT	int_command
-	MOV	DX,OFFSET RESGROUP:CONTC
+	MOV	DX,OFFSET RESGROUP:CONTC_STUB
 	INC	AL
 	INT	int_command
-	MOV	DX,OFFSET RESGROUP:DSKERR
+	MOV	DX,OFFSET RESGROUP:DSKERR_STUB
 	INC	AL
 	INT	int_command
 	return
@@ -561,13 +559,13 @@ SETVECT:				; Set useful vectors
 ;  at the end of initialization
 ;
 
-ENDINIT:
+ENDINIT:				; INIT jumps here through ENDINIT_VEC
+	ASSUME	DS:RESGROUP
 	push	ds			;g save segments
 	push	es			;g
-	push	cs			;g get resident segment to DS
-	pop	ds			;g
-	ASSUME	DS:RESGROUP
 	mov	cx,usedenv		;g get number of bytes to move
+	mov	dl,resetenv		;eg Do we need to setblock to env end?
+	mov	bx,envsiz		;eg get size of environment in paragraphs
 	mov	es,envirseg		;g get target environment segment
 
 	ASSUME	ES:NOTHING
@@ -581,18 +579,18 @@ ENDINIT:
 	xor	ax,ax			;g					   ;AM067;
 	stosb				;g make sure there are double 0 at end	   ;AM067;
 
-	cmp	resetenv,1		;eg Do we need to setblock to env end?
+	cmp	dl,1			;eg Do we need to setblock to env end?
 	jnz	noreset 		;eg no - we already did it
-	mov	bx,envsiz		;eg get size of environment in paragraphs
 	push	es			;eg save environment - just to make sure
 	mov	ah,SETBLOCK		;eg
 	int	int_command		;eg
 	pop	es			;eg
 
 noreset:
-	mov	InitFlag,FALSE		;AC042; Turn off init flag
 	pop	es			;g
 	pop	ds			;g
+	ASSUME	DS:RESGROUP
+	mov	InitFlag,FALSE		;AC042; Turn off init flag
 	jmp	lodcom			;g allocate transient
 
 CODERES ENDS

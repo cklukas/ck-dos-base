@@ -33,6 +33,35 @@
 	INCLUDE CMOSEQU.INC
 	include cputype.inc
 
+;
+; BCODE_END marks the end of what SYSINIT moves: MSINIT is the last module
+; of Bios_Code, and what it puts there is used only while it runs.  These
+; are far entries for the near Bios_Code routines that MSINIT calls,
+; declared before their first use (a far call).
+;
+Bios_Code	SEGMENT
+	ASSUME	CS:Bios_Code
+	PUBLIC	BCODE_END
+BCODE_END LABEL BYTE
+
+INIT_FAR MACRO	NAME
+NAME&_FAR PROC	FAR
+	CALL	NAME
+	RET
+NAME&_FAR ENDP
+	ENDM
+
+	INIT_FAR SETDRIVE
+	INIT_FAR INSTALL_BDS
+	INIT_FAR GETBP
+	INIT_FAR DISKRD
+	INIT_FAR Mov_Media_IDs
+	INIT_FAR Clear_IDs
+
+Bios_Code	ENDS
+	ASSUME	CS:Bios_Data
+
+
 ; THE FOLLOWING LABEL DEFINES THE END OF THE AT ROM PATCH.  THIS IS USED AT
 ; CONFIGURATION TIME.
 ;J.K. 10/2/86 Waring!!! This code will be dynamically relocated by MSINIT.
@@ -41,122 +70,13 @@
 					; JUST TO CAUSE ENTRY IN LINK MAP
 ENDATROM LABEL	BYTE
 
-;CMOS Clock setting support routines used by MSCLOCK.
-;J.K. 10/2/86 Waring!!! This code will be dynamically relocated by MSINIT.
-
-	EXTRN	base_century:byte
-	EXTRN	base_year:byte
-	EXTRN	month_tab:byte
-
-	public	Daycnt_to_day	;J.K. 4/30/86 for real time clock support
-Daycnt_to_day	proc	near	;J.K. 4/30/86 for real time clock support
-;Entry: [DAYCNT] = number of days since 1-1-80
-;Return: CH - centry in BCD, CL - year in BCD, DH - month in BCD, DL - day in BCD
-
-	push	[daycnt]		;save daycnt
-	cmp	daycnt, (365*20+(20/4)) ;# of days from 1-1-1980 to 1-1-2000
-	jae	century20
-	mov	base_century, 19
-	mov	base_year, 80
-	jmp	years
-century20:				;20th century
-	mov	base_century, 20
-	mov	base_year, 0
-	sub	daycnt, (365*20+(20/4)) ;adjust daycnt
-years:
-	xor	dx, dx
-	mov	ax, daycnt
-	mov	bx, (366+365*3) 	;# of days in a Leap year block
-	div	bx			;AX = # of leap block, DX = daycnt
-	mov	daycnt, dx		;save daycnt left
-;	or	ah, ah			;ax should be less than 256
-;	jz	OK1
-;	 jmp	 Erroroccur
-;OK1:
-	mov	bl,4
-	mul	bl			;AX = # of years. Less than 100 years!
-	add	base_year, al		;So, ah = 0. Adjust year accordingly.
-	inc	daycnt			;set daycnt to 1 base
-	cmp	daycnt, 366		;the daycnt here is the remainder of the leap year block.
-	jbe	Leapyear		;So, it should within 366+355+355+355 days.
-	inc	base_year		;First if daycnt <= 366, then leap year
-	sub	daycnt, 366		;else daycnt--, base_year++;
-					;And the next three years are regular years.
-	mov	cx, 3
-Regularyear:
-	cmp	daycnt, 365		;for(i=1; i>3 or daycnt <=365;i++)
-	jbe	YearDone		;{if (daycnt > 365)
-	inc	base_year		;  { daycnt -= 365
-	sub	daycnt, 365		;  }
-	loop	regularyear		;}
-;	 jmp	 Erroroccur		 ;cannot come to here
-Leapyear:
-	mov	byte ptr month_tab+1,29 ;leap year. change the month table.
-Yeardone:
-	xor	bx,bx
-	xor	dx,dx
-	mov	ax, daycnt
-	mov	si, offset month_tab
-	mov	cx, 12
-Months:
-	inc	bl			;
-	mov	dl, byte ptr ds:[si]	;compare daycnt for each month until fits
-	cmp	ax, dx			;dh=0.
-	jbe	Month_done
-	inc	si			;next month
-	sub	ax, dx			;adjust daycnt
-	loop	Months
-;	 jmp	 Erroroccur
-Month_done:
-	mov	byte ptr month_tab+1, 28 ;restore month table value
-	mov	dl, bl
-	mov	dh, base_year
-	mov	cl, base_century	;now, al=day, dl=month,dh=year,cl=century
-	call	word ptr BinToBCD	;Oh my!!! To save 15 bytes, Bin_To_BCD proc
-					;was relocated seperately from Daycnt_to_Day proc.
-;	call Bin_to_bcd 		;convert "day" to bcd
-	xchg	dl, al			;dl = bcd day, al = month
-	call	word ptr BinToBCD
-;	call Bin_to_bcd
-	xchg	dh, al			;dh = bcd month, al = year
-	call	word ptr BinToBCD
-;	call Bin_to_bcd
-	xchg	cl, al			;cl = bcd year, al = century
-	call	word ptr BinToBCD
-;	call Bin_to_bcd
-	mov	ch, al			;ch = bcd century
-	pop	[daycnt]		;restore original value
-	ret
-Daycnt_to_day	endp
-
-	public	EndDaycntToDay
-EndDaycntToDay label	byte
-
-	public	Bin_to_bcd
-Bin_to_bcd	proc	near		;J.K. 4/30/86 for real time clock support
-;Convert a binary input in AL (less than 63h or 99 decimal)
-;into a bcd value in AL.  AH destroyed.
-	push	cx
-	xor	ah, ah
-	mov	cl, 10
-	div	cl		;al - high digit for bcd, ah - low digit for bcd
-	mov	cl, 4
-	shl	al, cl		;mov the high digit to high nibble
-	or	al, ah
-	pop	cx
-	ret
-Bin_to_bcd	endp
-
-	Public	EndCMOSClockset 	;End of supporting routines for CMOS clock setting.
-EndCMOSClockset label byte
-;
 
 	EXTRN  INT6C_RET_ADDR:DWORD	; RETURN ADDRESS FROM INT 6C
 	EXTRN  BIN_DATE_TIME:BYTE
 	EXTRN  MONTH_TABLE:WORD
 	EXTRN  DAYCNT2:WORD
 	EXTRN  FEB29:BYTE
-	EXTRN  TimeToTicks:Word 	;indirect intra-segment call address
+	EXTRN  TTT_LOW:FAR		;TIME_TO_TICKS, A20 SAFE
 
 	EVENB
 ;
@@ -175,7 +95,7 @@ INT6C	PROC	FAR
 	PUSH	CS
 	POP	DS
 
-	ASSUME DS:CODE
+	ASSUME DS:Bios_Data
 
 	POP	WORD PTR INT6C_RET_ADDR ; POP OFF RETURN ADDRESS
 	POP	WORD PTR INT6C_RET_ADDR+2
@@ -294,6 +214,9 @@ DiskTable2  dw	 0, 32680, 0803h, 512, 0	;For compatibility.
 End_Of_BDSM	dw	?		;offset value of the ending address
 					;of BDSM table. Needed to figure out
 					;the Final_DOS_Location.
+Init_Temp_H	dw	0		;scratch for 32 bit divisions
+; THE LOAD SEGMENT OF Bios_Code WHILE MSINIT RUNS (SYSINIT MOVES IT LATER)
+BCodeSeg	EQU	WORD PTR BCP_ENTRY+2
 numh		db	0		;number of hard files
 mininum 	db	0		;logical drive number for mini disk(s)
 num_mini_dsk	db	0		;# of mini disk installed
@@ -453,7 +376,7 @@ INIT	PROC	NEAR
 ;
 ; SET UP INT 13 FOR NEW ACTION
 ;
-	MOV	WORD PTR DS:[13H*4],OFFSET BLOCK13
+	MOV	WORD PTR DS:[13H*4],OFFSET BIOS_INT13
 	MOV	DS:[13H*4+2],CS
 ;
 ; PRESERVE ORIGINAL INT 19 VECTOR
@@ -568,8 +491,7 @@ Turn_Timer_On:
 
 Patch_DoubleWordMov:
 	push	es			 ;AN003;
-	push	cs			 ;AN003;
-	pop	es			 ;AN003;ES -> CS
+	mov	es,cs:[BCodeSeg]	 ;AN003;ES -> Bios_Code
 	mov	di, offset DoubleWordMov ;AN003;
 	mov	cx, 3			;AN003; 3 bytes to NOP
 	mov	al, 90h 		;AN003;
@@ -663,7 +585,12 @@ Skip_Patch_DoubleWordMov:		;AN003;
 ;SB	the DISK_PARMS struc in MSDSKPRM.INC.  2 LOCS
 
 	mov	al,ds:SEC9 + DISK_MOTOR_STRT
-	mov	cs:MotorStartup,al
+	push	es
+	mov	es,cs:[BCodeSeg]
+	ASSUME	ES:Bios_Code
+	mov	es:MotorStartup,al
+	pop	es
+	ASSUME	ES:NOTHING
 ;SB34INIT002******************************************************************
 	CMP	MODEL_BYTE,0FDH       ; IS THIS AN OLD ROM?	ARR 2.41
 	JB	NO_DIDDLE		; NO			  ARR 2.41
@@ -720,15 +647,8 @@ NO_DIDDLE:				;			  ARR 2.41
 
 ; BAS DEBUG
 ;MOV	 CURRENT_DOS_LOCATION,(((END$ - START$)+15)/16)+SYSIZE
-	MOV	AX, OFFSET END$
-	SUB	AX, OFFSET START$
-	ADD	AX, 15
-	RCR	AX, 1			; DIVIDE BY 16
-	SHR	AX, 1
-	SHR	AX, 1
-	SHR	AX, 1
+	MOV	AX, SYSINITSEG		; THE DOS IS READ IN ABOVE SYSINIT
 	ADD	AX, SYSIZE
-	ADD	AX, CODE
 	MOV	CURRENT_DOS_LOCATION, AX
 ; BAS DEBUG
 ;	ADD	CURRENT_DOS_LOCATION,CODE
@@ -802,7 +722,7 @@ ORG_KEY:
 	PUSH	CS
 	POP	ES
 
-	ASSUME	DS:CODE,ES:CODE
+	ASSUME	DS:Bios_Data,ES:Bios_Data
 
 	call	CMOS_Clock_Read     ;Before doing anythig else if CMOS clock exists,
 				    ;then set the system time according to that.
@@ -851,7 +771,7 @@ ENDDRV:
 	XOR	DL,DL			; START OUT WITH DRIVE 0.
 	PUSH	CS
 	POP	DS
-	ASSUME	DS:CODE
+	ASSUME	DS:Bios_Data
 
 	MOV	EOT,9
 	MOV	DI,OFFSET START_BDS
@@ -1061,7 +981,9 @@ DOHARD:
 	MESSAGE FTESTINIT+FTESTHARD,<"HARD DISK 1",CR,LF>
 
 	CMP	HNUM,0		      ; IF (NO_HARD_FILES)
-	JLE	STATIC_CONFIGURE      ;   THEN EXIT TO CONFIGURE
+	JG	hf0_have_hd
+	JMP	STATIC_CONFIGURE      ;   THEN EXIT TO CONFIGURE
+hf0_have_hd:
 
 	MOV	DL,80H
 	MOV	DI,OFFSET BDSH		; SET UP FIRST HARD FILE.
@@ -1086,7 +1008,7 @@ HARDFILE1_OK:
 	mov	DSKDRVS[bx], ax
 	pop	bx
 hf1_bpb_ok:
-	CALL	INSTALL_BDS		; INSTALL BDS INTO LINKED LIST
+	CALL	INSTALL_BDS_FAR		; INSTALL BDS INTO LINKED LIST
 	CMP	HNUM,2		      ; IF (ONLY_ONE_HARDFILE)
 	JB	SETIT			;   THEN SETIT "IN PLACE"
 
@@ -1115,7 +1037,7 @@ HARDFILE2_OK:
 	mov	DSKDRVS[bx], ax
 	pop	bx
 hf2_bpb_ok:
-	CALL	INSTALL_BDS
+	CALL	INSTALL_BDS_FAR
 
 SETIT:
 	MOV	AL,HNUM
@@ -1152,7 +1074,7 @@ SETIT:
 ;   1.	 BASIC CONFIGURATION FOR IBMBIO (EndFloppy, EndSwap)
 ;   2.	 ENDONEHARD
 ;   3.	 ENDTWOHARD
-;   4.	 END96TPI	;a system that supports "Change Line Error"
+;   4.	 (the "Change Line Error" support is in Bios_Code: CONFIG96)
 ;   5.	 End of BDSM	;BDSM tables for mini disks.
 ;   6.	 ENDATROM	;Some of AT ROM fix module.
 ;   7.	 ENDCMOSCLOCKSET;Supporting program for CMOS clock write.
@@ -1162,7 +1084,7 @@ SETIT:
 
 ; *** For mini disk configuration. -J.K. 4/7/86
 ; *** END_OF_BDSM will contains the ending address(offset) of BDSM table for
-; *** mini disks which is located right after the label END96TPI.
+; *** mini disks which is located right after the label ENDTWOHARD.
 ; *** The variable NUM_MINI_DSK will indicate the existance of the mini disk.-J.K. 4/7/86
 
 
@@ -1170,11 +1092,10 @@ STATIC_CONFIGURE:
 
 
 	PUSH	AX
-	mov	ax, offset END96TPI	;let's start with the biggest one.
+	mov	ax, offset ENDTWOHARD	;let's start with the biggest one.
 	cmp	fHave96, 0		;Is change line support there?
 	jnz	Config96		;Yes.
 
-	mov	ax, offset ENDTWOHARD
 	cmp	HNUM, 1 		;1 hard file?
 	jbe	No_Two_HRD
 	jmp	ConfigTwoHard
@@ -1191,28 +1112,9 @@ Basic_Floppy:
 ;
 CONFIG96:
 ;
-; SAVE OLD INT 13 VECTOR
+; ROUTE THE INT 13 STUB THROUGH THE CHANGE-LINE FILTER, WHICH CALLS BLOCK13
 ;
-	PUSH	AX
-	PUSH	DS
-	XOR	AX,AX
-	MOV	DS,AX
-	ASSUME	DS:NOTHING
-
-	MOV	AX,DS:[4 * 13H]
-	MOV	WORD PTR CS:REAL13,AX
-	MOV	AX,DS:[4 * 13H+2]
-	MOV	WORD PTR CS:REAL13+2,AX
-;
-; INSERT NEW VECTOR
-;
-	MOV	WORD PTR DS:[4 * 13H],OFFSET INT13
-	MOV	DS:[4 * 13H + 2],CS
-
-	POP	DS
-	ASSUME DS:CODE
-
-	POP	AX
+	MOV	WORD PTR BCP_INT13,OFFSET INT13
 
 ; KEEP TWO HARD DISK BPBS
 
@@ -1240,7 +1142,7 @@ DYNAMIC_CONFIGURE:
 						;is in paragraph boundary.
 	push	cs
 	pop	es				;es -> code
-	assume	es:code
+	assume	es:Bios_Data
 	cld					;clear direction
 
 	cmp	[num_mini_dsk], 0		;Mini disk(s) installed ?
@@ -1267,7 +1169,7 @@ SetRomCode:				       ;Now we have to install ROM fix
 					       ;AX is the address to move.
 	push	cs			       ;
 	pop	es			       ;set ES to CODE seg
-	assume	es:code
+	assume	es:Bios_Data
 
 	mov	word ptr ORIG13, ax
 	mov	word ptr ORIG13+2, cs		;set new ROM bios int 13 vector
@@ -1282,25 +1184,7 @@ SetRomCode:				       ;Now we have to install ROM fix
 CheckCMOSClock:
 	push	cs
 	pop	es				;set ES to CODE seg
-	assume	es:code
-	cmp	HaveCMOSClock, 1		;CMOS Clock exists?
-	jne	CheckK09
-	mov	DaycntToDay, ax 		;set the address for MSCLOCK
-	mov	cx, offset EndDaycntToDay
-	mov	si, offset Daycnt_To_Day
-	sub	cx, si				;size of CMOS clock supporting routine
-	mov	di, ax
-	rep	movsb
-	mov	ax, di
-	call	Get_Para_Offset
-	mov	BinToBCD, ax			;set the address for MSCLOCK
-	mov	cx, offset EndCMOSClockSet
-	mov	si, offset Bin_To_BCD
-	sub	cx, si
-	mov	di, ax
-	rep	movsb
-	mov	ax, di
-	call	Get_Para_Offset
+	assume	es:Bios_Data
 
 CheckK09:
 ;SB33025****************************************************************
@@ -1333,7 +1217,7 @@ CheckK09:
 	mov	ds:[4 * 6Ch +2], cs
 
 	pop	ds
-	assume	ds:code
+	assume	ds:Bios_Data
 	pop	ax				;restore the ending address
 
 ; SET UP CONFIG STUFF FOR SYSINIT
@@ -1353,14 +1237,14 @@ CONFIGDONE:			;AX is final ending address of MSBIO.
 	POP	AX
 
 GOINIT:
-	ADD	FINAL_DOS_LOCATION,CODE
+	ADD	FINAL_DOS_LOCATION,Bios_Data
 	MESSAGE FTESTINIT,<"FINAL DOS LOCATION IS ">
 	MNUM	FTESTINIT,FINAL_DOS_LOCATION
 	MESSAGE FTESTINIT,<CR,LF>
 	PUSH	CS
 	POP	DS
 
-	ASSUME	DS:CODE,ES:NOTHING
+	ASSUME	DS:Bios_Data,ES:NOTHING
 
 	CMP	BYTE PTR FHAVE96,0
 	JNZ	READDOS
@@ -1369,9 +1253,9 @@ GOINIT:
 READDOS:
 	MESSAGE FTESTINIT,<"LOAD FAT",CR,LF>
 	MOV	AX,DRVFAT		; GET DRIVE AND FAT ID
-	CALL	SETDRIVE		; GET BDS FOR DRIVE
+	CALL	SETDRIVE_FAR		; GET BDS FOR DRIVE
 
-	CALL	GETBP			; ENSURE VALID BPB IS PRESENT
+	CALL	GETBP_FAR			; ENSURE VALID BPB IS PRESENT
 
 ;AN004; J.K. Don't need this. We are not read the whole FAT at once.
 ;	 CALL	 GETFAT 		 ;READ IN THE FAT SECTOR
@@ -1383,7 +1267,7 @@ READDOS:
 	MESSAGE FTESTINIT,<"FATID READ ">
 	MNUM	FTESTINIT,AX
 	MESSAGE FTESTINIT,<CR,LF>
-	CALL	SETDRIVE		;GET CORRECT BDS FOR THIS DRIVE
+	CALL	SETDRIVE_FAR		;GET CORRECT BDS FOR THIS DRIVE
 
 	mov	bx, [di].BYTEPERSEC
 	mov	cs:Md_SectorSize, bx	;AN004;Used by Get_Fat_Sector proc.
@@ -1422,16 +1306,8 @@ READDOS_FAT1216:
 ;LOADIT: MOV	 AX,(((END$ - START$)+15)/16)+SYSIZE
 
 LOADIT:
-	MOV	AX, OFFSET END$
-	SUB	AX, OFFSET START$
-	ADD	AX, 15
-	RCR	AX, 1			; DIVIDE BY 16
-	SHR	AX, 1
-	SHR	AX, 1
-	SHR	AX, 1
+	MOV	AX, SYSINITSEG		; SEE CURRENT_DOS_LOCATION
 	ADD	AX, SYSIZE
-
-	ADD	AX,CODE
 
 	MOV	ES,AX			;
 	CALL	GETCLUS 		;	CLUS = GETCLUS (CLUS);
@@ -1487,14 +1363,19 @@ rd32_root_sec:
 	push	si
 	push	dx
 	push	ax
-	mov	cs:[Start_Sec_H], dx
+	push	ds
+	mov	ds, cs:[BCodeSeg]
+	ASSUME	DS:Bios_Code
+	mov	ds:[Start_Sec_H], dx
+	pop	ds
+	ASSUME	DS:Bios_Data
 	mov	dx, ax
 	mov	cx, 1
 	mov	ax, cs:Init_BootSeg
 	mov	es, ax
 	xor	di, di
 	mov	ax, cs:DRVFAT
-	call	DISKRD
+	call	DISKRD_FAR
 	pop	ax
 	pop	dx
 	pop	si
@@ -1555,15 +1436,8 @@ rd32_found_dos:
 	pop	ds
 
 	; Compute MSDOS.SYS initial load segment (matches CURRENT_DOS_LOCATION)
-	mov	ax, offset END$
-	sub	ax, offset START$
-	add	ax, 15
-	rcr	ax, 1
-	shr	ax, 1
-	shr	ax, 1
-	shr	ax, 1
+	mov	ax, SYSINITSEG
 	add	ax, SYSIZE
-	add	ax, CODE
 	mov	es, ax
 
 rd32_load_lp:
@@ -1603,12 +1477,17 @@ rd32_do_read:
 	mov	bx, cs:Boot_Clus_L
 	mov	dx, cs:Boot_Clus_H
 	call	CLUS32_TO_SEC				; DX:AX = vol-rel LBA
-	mov	cs:[Start_Sec_H], dx
+	push	ds
+	mov	ds, cs:[BCodeSeg]
+	ASSUME	DS:Bios_Code
+	mov	ds:[Start_Sec_H], dx
+	pop	ds
+	ASSUME	DS:Bios_Data
 	mov	dx, ax
 	mov	cx, cs:DOSCNT
 	xor	di, di					; ES:0000
 	mov	ax, cs:DRVFAT
-	call	DISKRD
+	call	DISKRD_FAR
 	pop	ax					; old ES
 	mov	bx, cs:DOSCNT
 	mov	cl, 5
@@ -1618,7 +1497,7 @@ rd32_do_read:
 	pop	cx					; restore SecPerClus
 	pop	bx					; next cluster low
 	pop	dx					; next cluster high
-	jmp	short rd32_load_lp
+	jmp	rd32_load_lp
 
 READDOS_DONE:
 	CALL	SETDRVPARMS
@@ -1767,22 +1646,22 @@ rpsi_chs:
 	mov	ax, dx
 	xor	dx, dx
 	div	cx
-	mov	cs:[Temp_H], ax
+	mov	cs:[Init_Temp_H], ax
 	pop	ax
-	div	cx			; Temp_H:AX = track, DX = 0-based sector
+	div	cx			; Init_Temp_H:AX = track, DX = 0-based sector
 	mov	bl, dl
 	inc	bl			; BL = 1-based sector
 	xor	cx, cx
 	mov	cl, byte ptr [di].HDLIM
 	jcxz	rpsi_err
 	push	ax
-	mov	ax, cs:[Temp_H]
+	mov	ax, cs:[Init_Temp_H]
 	xor	dx, dx
 	div	cx
-	mov	cs:[Temp_H], ax
+	mov	cs:[Init_Temp_H], ax
 	pop	ax
-	div	cx			; Temp_H:AX = cyl, DX = head
-	cmp	cs:[Temp_H], 0
+	div	cx			; Init_Temp_H:AX = cyl, DX = head
+	cmp	cs:[Init_Temp_H], 0
 	ja	rpsi_err
 	cmp	ax, 1024
 	jae	rpsi_err
@@ -1819,7 +1698,7 @@ READ_PHYS_SEC_INIT ENDP
 ;		CARRY SET   -> BPB IS LEFT UNINITIALIZED DUE TO ERROR
 
 SETHARD PROC	NEAR
-	assume	ds:code,es:nothing
+	assume	ds:Bios_Data,es:nothing
 	PUSH	DI
 	PUSH	BX
 	PUSH	DS
@@ -2113,7 +1992,7 @@ COPYBPB_NOT32:
 
 	pop	ds			;AN000; Restore Reg.
 	pop	di			;AN000;
-	call	Mov_Media_IDs		;AN000; Set Volume id, SystemId, Serial.
+	call	Mov_Media_IDs_FAR		;AN000; Set Volume id, SystemId, Serial.
 	jmp	GoodRet
 
 COPYBPB_FAT:				;AN000;  Fat system
@@ -2176,17 +2055,17 @@ fbs_fatnum_ok:
 	mov	ax,dx			;AN000;
 	xor	dx,dx			;AN000;
 	div	cx			;AN000; cx = sectors per cluster
-	mov	cs:[Temp_H],ax		;AN000;
+	mov	cs:[Init_Temp_H],ax		;AN000;
 	pop	ax			;AN000;
 	DIV	CX			;AN000;  [Temp_H];AX NOW CONTAINS THE # CLUSTERS.
-	cmp	cs:[Temp_H],0		;AN000;
+	cmp	cs:[Init_Temp_H],0		;AN000;
 	ja	TooBig_Ret		;AN000;  Too big cluster number
 	CMP	AX,4096-10		; IS THIS 16-BIT FAT?
 	JB	CopyMediaID		; NO, small FAT
 	OR	FBIGFAT,FBIG		; 16 BIT FAT
 ;End of Old logic
 CopyMediaID:
-	call	Mov_Media_IDs		;AN000; Copy Filesys_ID, Volume label,
+	call	Mov_Media_IDs_FAR		;AN000; Copy Filesys_ID, Volume label,
 					;and Volume serial to BDS table, if extended
 					;boot record.
 	JMP	Massage_bpb		;AN000; Now final check for BPB info. and return.
@@ -2247,7 +2126,7 @@ COPYBPB_FAT32:
 cb32_tot_ok:
 	or	word ptr [di].FLAGS, FFAT32
 	or	cs:FBIGFAT, FFAT32_BIT
-	call	Mov_Media_IDs
+	call	Mov_Media_IDs_FAR
 	jmp	GOODRET
 UNKNOWN:
 ;	or	[di].FLAGS, UNFORMATTED_MEDIA	;AN005; Set unformatted media flag.
@@ -2354,7 +2233,7 @@ DOBIG:
 ;J.K. Now, set the default FileSys_ID, Volume label, Serial number
 	MOV	BL,FBIGFAT
 	MOV	[DI].FATSIZ,BL		; SET SIZE OF FAT ON MEDIA
-	call	Clear_IDs		;AN000;
+	call	Clear_IDs_FAR		;AN000;
 
 ;J.K. At this point, in BPB of BDS table, DRVLIM_H,DRVLIM_L which were
 ;set according to the partition information. We are going to
@@ -2479,10 +2358,10 @@ get_ccyl_div:
 	mov	ax,dx			;AN000;
 	xor	dx,dx			;AN000;
 	div	cx			;AN000;
-	mov	cs:[Temp_H],ax		;AN000;
+	mov	cs:[Init_Temp_H],ax	;AN000;
 	pop	ax			;AN000;
 	DIV	CX			; DIV #SEC BY SEC/CYL TO GET # CYL.
-	cmp	cs:[Temp_H], 0		; CK-DOS 5: clamp >65535 cyls safely
+	cmp	cs:[Init_Temp_H], 0	; CK-DOS 5: clamp >65535 cyls safely
 	jz	ccyl_chk_rnd
 	mov	ax, 0FFFFh
 	jmp	short NO_CYL_RND
@@ -2504,7 +2383,7 @@ NOTHARDFF:
 ;J.K. We don't use the extended BPB for a floppy.
 	PUSH	CS
 	POP	DS
-	assume	ds:code
+	assume	ds:Bios_Data
 ;J.K.6/24/87
 
 ;SB34INIT007******************************************************************
@@ -2649,13 +2528,16 @@ UNPACKX:
 
 GETCL2:
 	PUSH	BX
-	push	dx			;AN000; Sector to read (High)
-	push	ax			;AN000; Sector to read (low)
+	push	ds
+	mov	ds,cs:[BCodeSeg]
+	ASSUME	DS:Bios_Code
+	mov	ds:[Start_Sec_H],dx	;AN000; Sector to read for DISKRD (High)
+	pop	ds
+	ASSUME	DS:Bios_Data
+	mov	dx,ax			;AN000; Sector to read for DISKRD (Low)
 	MOV	AX,DRVFAT	      ;GET DRIVE AND FAT SPEC
 	MOV	CX,DOSCNT
-	pop	dx			;AN000; Sector to read for DISKRD (Low)
-	pop	cs:[Start_Sec_H]	;AN000; Sector to read for DISKRD (High)
-	CALL	DISKRD			;READ THE CLUSTERS
+	CALL	DISKRD_FAR		;READ THE CLUSTERS
 
 	POP	BX
 	POP	DI
@@ -2699,14 +2581,19 @@ Get_FAT_Sector	proc	near		;AN004;
 	je	GFS_Split_Chk			;AN004; Don't need to read it again.
 	mov	cs:Last_Fat_SecNum, ax		;AN004; Update Last_Fat_SecNum
 	push	dx				;AN004; save offset value.
-	mov	cs:[Start_Sec_H],0		;AN004; Prepare to read the FAT sector
+	push	ds				;AN004; Prepare to read the FAT sector
+	mov	ds,cs:[BCodeSeg]
+	ASSUME	DS:Bios_Code
+	mov	ds:[Start_Sec_H],0
+	pop	ds
+	ASSUME	DS:Bios_Data
 	mov	dx, ax				;AN004; Start_Sec_H is always 0 for FAT sector.
 	mov	cx, 1				;AN004; 1 sector to read
 	mov	ax, cs:DrvFAT			;AN004;
 	push	ds				;AN004;
 	pop	es				;AN004;
 	xor	di, di				;AN004; es:di -> FatLoc segment:0
-	call	DiskRD				;AN004; cross your finger.
+	call	DISKRD_FAR			;AN004; cross your finger.
 	pop	dx				;AN004; restore offset value.
 	mov	cx, cs:Md_SectorSize		;AN004;
 GFS_Split_Chk:					;AN004;
@@ -2780,14 +2667,19 @@ uf32_read:
 	mov	cs:Last_Fat_SecNum, ax
 	mov	cs:Last_Fat_Sec_H, dx
 	push	di
-	mov	cs:[Start_Sec_H], dx
+	push	ds
+	mov	ds, cs:[BCodeSeg]
+	ASSUME	DS:Bios_Code
+	mov	ds:[Start_Sec_H], dx
+	pop	ds
+	ASSUME	DS:Bios_Data
 	mov	dx, ax
 	mov	cx, 1
 	mov	ax, cs:FATLOC
 	mov	es, ax
 	xor	di, di
 	mov	ax, cs:DRVFAT
-	call	DISKRD
+	call	DISKRD_FAR
 	pop	di
 uf32_cached:
 	mov	ds, cs:FATLOC
@@ -2841,11 +2733,10 @@ PURGE_96TPI PROC NEAR			;MJB001
 	PUSH	DS
 	PUSH	ES
 
-	PUSH	CS			;MJB001
-	POP	ES			;MJB001
+	MOV	ES,CS:[BCodeSeg]	; THE PATCHES ARE IN Bios_Code
 	PUSH	CS			;MJB001
 	POP	DS			;MJB001
-	ASSUME	DS:CODE,ES:CODE
+	ASSUME	DS:Bios_Data,ES:Bios_Code
 
 	MOV	SI,OFFSET PATCHTABLE
 PATCHLOOP:
@@ -2864,6 +2755,9 @@ PATCHDONE:
 ;	MOV	AL,CS:INST_FAR_RET
 ;	STOSB
 ;********************************************************
+	PUSH	CS
+	POP	ES
+	ASSUME	ES:Bios_Data
 	MOV	DI,OFFSET TABLE_PATCH	; ARR 2.42
 	MOV	AX,OFFSET EXIT
 	STOSW
@@ -2912,7 +2806,7 @@ DoMini:
 	pop	es
 	push	cs
 	pop	ds
-	assume	ds:code,es:code
+	assume	ds:Bios_Data,es:Bios_Data
 	Message fTestHard,<"Start of DoMini...",cr,lf>
 
 	push	ax			;Do I need to do this?
@@ -3125,7 +3019,7 @@ SetMini:
 ;At entry: DS:DI -> BDSM
 ;
 Install_BDSM:
-assume	ds:code,es:nothing
+assume	ds:Bios_Data,es:nothing
 	push	ax
 	push	si
 	push	es
@@ -3175,7 +3069,7 @@ I_BDSM_ret:
 
 CMOS_Clock_Read proc	near
 
-	assume	ds:code,es:code
+	assume	ds:Bios_Data,es:Bios_Data
 ; IN ORDER TO DETERMINE IF THERE IS A CLOCK PRESENT IN THE SYSTEM, THE FOLLOWING
 ; NEEDS TO BE DONE.
 	PUSH	AX
@@ -3392,6 +3286,6 @@ CMOS_WRITE	ENDP
 
 
 END$:
-CODE	ENDS
+Bios_Data	ENDS
 	END
 

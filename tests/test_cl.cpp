@@ -661,6 +661,122 @@ DOSBASE_TEST(cl_block_scope_frame_compaction_and_zero_init_reuse) {
     DOSBASE_TEST_EXPECT(contains_seq(code, {0x33, 0xC0, 0x89, 0x46, 0xFE, 0x89, 0x46, 0xFC}));
 }
 
+DOSBASE_TEST(cl_block_scope_function_declaration_calls_the_function_directly) {
+    // C89 3.1.2.2: a function declared at block scope without a storage
+    // class has linkage as if declared extern, so the call is the ordinary
+    // direct call (E8 rel16), never "mov ax, offset; call ax". MS-DOS 4
+    // ATTRIB.C declares "WORD Parse_it();" inside main().
+    const char* src =
+        "int caller(int x) {\n"
+        "    int helper();\n"
+        "    return helper(x);\n"
+        "}\n"
+        "int helper(int x) { return x + 1; }\n";
+    const auto obj = compile_c_to_omf(src, CompileOptions{});
+    const auto code = extract_code_bytes(parse_omf_records(obj, 0, true));
+    static constexpr std::uint8_t call_op[] = {0xE8};
+    static constexpr std::uint8_t helper_body[] = {0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x04, 0x40};
+    const auto call = std::search(code.begin(), code.end(), std::begin(call_op), std::end(call_op));
+    const auto helper =
+        std::search(code.begin(), code.end(), std::begin(helper_body), std::end(helper_body));
+    DOSBASE_TEST_EXPECT(code.end() - call >= 3 && helper != code.end());
+    if (code.end() - call < 3 || helper == code.end()) return;
+    const auto rel = static_cast<std::int16_t>(call[1] | (call[2] << 8));
+    DOSBASE_TEST_EXPECT((call - code.begin()) + 3 + rel == helper - code.begin());
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0xFF, 0xD0}));
+}
+
+DOSBASE_TEST(cl_block_scope_function_declaration_hides_an_outer_local) {
+    // The inner declaration of g hides the outer int g for the rest of its
+    // block (C89 3.1.2.1), so g() calls the function, not the local's value.
+    const char* src =
+        "int g(void) { return 5; }\n"
+        "int caller(void) {\n"
+        "    int g = 3;\n"
+        "    {\n"
+        "        int g();\n"
+        "        return g();\n"
+        "    }\n"
+        "}\n";
+    const auto obj = compile_c_to_omf(src, CompileOptions{});
+    const auto code = extract_code_bytes(parse_omf_records(obj, 0, true));
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xE8}));
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0xFF, 0xD0}));
+}
+
+DOSBASE_TEST(cl_static_initializer_keeps_an_address_cast_to_an_integer) {
+    // An address constant cast to a pointer-sized integer stays a relocated
+    // address, as MS C 5.1 builds it: MS-DOS 4 ATTRIB.H initializes its
+    // parser control blocks with "(WORD)&pos3_buff" and "(WORD)plusa".
+    const char* src =
+        "int marker = 0x1234;\n"
+        "int target = 7;\n"
+        "char text[4] = \"abc\";\n"
+        "unsigned int by_address = (unsigned int)&target;\n"
+        "unsigned int by_array = (unsigned int)text;\n"
+        "char *by_pointer = (char *)&target;\n"
+        "int *plain = &target;\n"
+        "int *self = &marker;\n"
+        "void main(void) {}\n";
+    CompileOptions opts;
+    opts.omit_default_lib = true;
+    const auto records = parse_omf_records(compile_c_to_omf(src, opts), 0, true);
+    const auto linked = dosbase::devtools::link_modules({dosbase::devtools::parse_module(records)});
+    DOSBASE_TEST_EXPECT(linked.errors.empty());
+    const auto& exe = linked.exe;
+    static constexpr std::uint8_t marker[] = {0x34, 0x12, 0x07, 0x00};
+    const auto at = std::search(exe.begin(), exe.end(), std::begin(marker), std::end(marker));
+    DOSBASE_TEST_EXPECT(exe.end() - at >= 18);
+    if (exe.end() - at < 18) return;
+    const auto word = [&](int index) {
+        return static_cast<unsigned>(at[2 * index]) | (static_cast<unsigned>(at[2 * index + 1]) << 8);
+    };
+    const unsigned target = word(8) + 2U;  // self = &marker; target follows it
+    DOSBASE_TEST_EXPECT(word(7) == target);
+    DOSBASE_TEST_EXPECT(word(4) == target);
+    DOSBASE_TEST_EXPECT(word(6) == target);
+    DOSBASE_TEST_EXPECT(word(5) == target + 2U);
+}
+
+DOSBASE_TEST(cl_global_data_objects_start_on_word_boundaries) {
+    // MS C 5.1 word-aligns every multi-byte global, even under -Zp: MS-DOS 4
+    // ATTRIB.H chains its 11-byte message sublists with a 12-byte stride
+    // and its "+A"/"-A" strings sit four bytes apart in MS's own build.
+    const char* src =
+        "struct sub { char size; char res; int value; int seg; char id; char f; char w1;"
+        " char w2; char pad; };\n"
+        "int marker = 0x1234;\n"
+        "char plus[] = \"+A\";\n"
+        "char minus[] = \"-A\";\n"
+        "struct sub first = { 12, 0, 0, 0, 1, 0, 0, 0, 0 };\n"
+        "struct sub second = { 12, 0, 0, 0, 2, 0, 0, 0, 0 };\n"
+        "char *plus_at = plus;\n"
+        "char *minus_at = minus;\n"
+        "struct sub *first_at = &first;\n"
+        "struct sub *second_at = &second;\n"
+        "void main(void) {}\n";
+    CompileOptions opts;
+    opts.omit_default_lib = true;
+    opts.pack_structs = true;
+    const auto records = parse_omf_records(compile_c_to_omf(src, opts), 0, true);
+    const auto linked = dosbase::devtools::link_modules({dosbase::devtools::parse_module(records)});
+    DOSBASE_TEST_EXPECT(linked.errors.empty());
+    const auto& exe = linked.exe;
+    static constexpr std::uint8_t marker[] = {0x34, 0x12, '+', 'A', 0};
+    const auto at = std::search(exe.begin(), exe.end(), std::begin(marker), std::end(marker));
+    // marker 2, "+A" 3 + 1, "-A" 3 + 1, first 11 + 1, second 11 + 1: the
+    // four pointers follow at +34.
+    DOSBASE_TEST_EXPECT(exe.end() - at >= 42);
+    if (exe.end() - at < 42) return;
+    const auto word = [&](std::size_t offset) {
+        return static_cast<unsigned>(at[offset]) | (static_cast<unsigned>(at[offset + 1]) << 8);
+    };
+    DOSBASE_TEST_EXPECT(at[6] == '-' && at[10] == 12 && at[22] == 12);
+    DOSBASE_TEST_EXPECT(word(36) - word(34) == 4U);
+    DOSBASE_TEST_EXPECT(word(40) - word(38) == 12U);
+    DOSBASE_TEST_EXPECT(word(34) % 2U == 0U && word(38) % 2U == 0U);
+}
+
 DOSBASE_TEST(cl_base_index_addressing_and_imm_stores) {
     // 1. Local byte array indexed by SI emits 4-byte `mov byte ptr [bp+si-128], 0x20` (C6 42 80 20)
     {
@@ -708,6 +824,22 @@ DOSBASE_TEST(cl_far_ptr_les_and_inplace_arith) {
     DOSBASE_TEST_EXPECT(!contains_seq(code, {0x8E, 0xC2}));  // zero `mov es, dx`
     // Uses 4-byte `add word ptr [bp+4], 2` (83 46 04 02) for `ptr += 2`
     DOSBASE_TEST_EXPECT(contains_seq(code, {0x83, 0x46, 0x04, 0x02}));
+}
+
+DOSBASE_TEST(cl_small_model_address_through_far_pointer_is_far) {
+    // &p->member and &p[i] reached through a far pointer keep the pointer's
+    // segment in the small model, cast to a far pointer or not.  They were
+    // typed near and widened with DS, so MEM printed blank owner names and
+    // RESTORE read into DS instead of its far buffer.
+    const char* src =
+        "struct A { char Sig; unsigned Owner; unsigned Size; char Name[8]; };\n"
+        "char far *name(struct A far *p) { return (char far *)&(p->Name[0]); }\n"
+        "char far *elem(char far *b) { return &b[3]; }\n";
+    const auto obj = compile_c_to_omf(src, CompileOptions{});
+    const auto code = extract_code_bytes(parse_omf_records(obj, 0, true));
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0x8C, 0xC2}));   // mov dx, es
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0x8C, 0xDA}));  // no mov dx, ds
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0x33, 0xD2}));  // no xor dx, dx
 }
 
 DOSBASE_TEST(cl_direct_byte_and_mem_comparisons) {

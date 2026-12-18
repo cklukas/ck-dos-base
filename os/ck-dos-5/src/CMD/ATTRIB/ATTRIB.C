@@ -1857,7 +1857,7 @@ WORD Regular_attrib(fspec)                                             /*;AN000;
 {                                                                      /*;AN000;*/
    WORD status;                                                        /*;AN000;*/
    WORD i;                                                             /*;AN000;*/
-   char string[16];                                                    /*;AN000;*/
+   char string[17];         /* 16 columns and the NUL at string[16] */
 
    /* get attributes */
    if ((status = Get_reg_attrib(fspec,&attr)) != NOERROR) {            /*;AN000;*/

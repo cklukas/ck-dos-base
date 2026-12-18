@@ -679,6 +679,14 @@ MATCH:  RET
 ;
 ;       KEYBOARD NON DESTRUCTIVE READ, NO WAIT
 ;
+;       DOS SETS STATUS BIT 10 ("SYSTEM WAIT") ONLY IN ITS BLOCKING CONSOLE
+;       INPUT LOOP, AND ONLY WHILE PRINT IS NOT ACTIVE. WITH NO CHARACTER
+;       READY THE DRIVER THEN HALTS UNTIL THE NEXT INTERRUPT BEFORE IT
+;       RETURNS BUSY, AS THE CON DRIVER IN IO.SYS DOES. WITH INTERRUPTS
+;       DISABLED IT FIRST CHECKS THE BIOS KEYBOARD BUFFER, SO A KEY THAT
+;       ARRIVED AFTER THE STATUS CHECK IS NOT HELD UP. DOS STILL RUNS ITS
+;       IDLE CALLS (INT 28H, INT 2AH) ONCE PER INTERRUPT.
+;
 CON$RDND:
         MOV     AL,[ALTAH]
         OR      AL,AL
@@ -695,7 +703,7 @@ RD1:    MOV     AH,1
            ADD     AH,10H     ; WGR yes....adjust to extended call                       ;AN000;
         .ENDIF
         INT     16H
-        JZ      CONBUS
+        JZ      CONWAIT
         OR      AX,AX
         JNZ     RD2
         MOV     AH,0
@@ -726,6 +734,21 @@ RD2:    CALL    SCAN
 RDEXIT: LDS     BX,[PTRSAV]
         MOV     [BX].MEDIA,AL
 EXVEC:  JMP     EXIT
+CONWAIT:
+        LES     BX,[PTRSAV]
+        TEST    WORD PTR ES:[BX].STATUS,0400H   ;SYSTEM WAIT ENABLED?
+        JZ      CONBUS
+        MOV     AX,40H                  ;BIOS DATA AREA
+        MOV     ES,AX
+        PUSHF
+        CLI                             ;A KEY THAT CAME AFTER THE STATUS CHECK
+        MOV     AX,ES:[1AH]             ;IS ALREADY IN THE BUFFER: DO NOT WAIT
+        CMP     AX,ES:[1CH]             ;BUFFER HEAD = TAIL?
+        JNZ     CONWOKE
+        STI                             ;STI TAKES EFFECT AFTER HLT, SO AN
+        HLT                             ;INTERRUPT PENDING SINCE CLI ENDS THE WAIT
+CONWOKE:
+        POPF
 CONBUS: JMP     BUS$EXIT
 ;--------------------------------------------------------------
 ;

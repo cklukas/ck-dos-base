@@ -75,6 +75,10 @@ page	58,132
 	public	EmProtIns		; just for debug map
 	public	EmMovCDTR		; just for debug map
 	public	EmMOVSW 		; just for debug map
+	public	HltIP			; client frame of a HLT (hw_int)
+	public	HltCS
+	public	HltFLAGS
+	public	HltFLAGShi
 ;
 ;******************************************************************************
 ;			E X T E R N A L   R E F E R E N C E S
@@ -145,6 +149,10 @@ _DATA	 segment
 
 PrefixFlag	dw	0		; flags for Fault Instr Prefixes
 RefNum		dw	0		; Reflect number for RefToRom
+HltIP		dw	0		; client's IP, CS and EFLAGS while
+HltCS		dw	0		;  EmHALT waits for an interrupt
+HltFLAGS	dw	0
+HltFLAGShi	dw	0
 
 _DATA	 ends
 
@@ -970,8 +978,9 @@ page
 ;	ENTRY	386 PROTECTED MODE
 ;		see common description at top
 ;
-;	EXIT	return to VM client unless client IF=0 then
-;		    HLT is executed with IF=0
+;	EXIT	the next interrupt is reflected to the VM client, which
+;		    resumes after the HLT; if client IF=0, HLT is
+;		    executed with IF=0
 ;
 EmHALT	proc	near
 						; Q: client's IF bit is 0?
@@ -979,13 +988,30 @@ EmHALT	proc	near
 	jz     EmDoHlt			       ;   Y: execute HLT if IF=0
 	inc	si				; inc VM CS:IP past command
 	mov	[bp.VTFOE+VMTF_EIP], si 	;  we emulate
-; A halt on an INTEL architecture machine is just waiting for an interrupt
-;	We'll pretend an interrupt occurs after a short wait
-	push	cx
-	mov	cx,4000h
-	loop	$				; Wait awhile
-	pop	cx
-	jmp	EmExit				; then leave
+;
+; A HLT with IF set waits for the next interrupt, which the client takes on
+; the instruction after the HLT.  Wait the same way: HLT here with
+; interrupts enabled and SP raised past the client's EIP, CS and EFLAGS.
+; The interrupt's ring-0 frame takes their place, so its handler finds
+; SP = VMT_STACK as for an interrupt from Virtual Mode, and hw_int puts the
+; values saved here back before it reflects the interrupt to the client.
+;
+	mov	es:[HltIP],si
+	mov	si,[bp.VTFOE+VMTF_CS]
+	mov	es:[HltCS],si
+	mov	si,[bp.VTFOE+VMTF_EFLAGS]
+	mov	es:[HltFLAGS],si
+	mov	si,[bp.VTFOE+VMTF_EFLAGShi]
+	mov	es:[HltFLAGShi],si
+	HwTabLock			; enable the high ram hw protection
+	POP_ESI 			; restore client's registers
+	POP_EBX
+	POP_EBP
+	add	sp,4+12 		; error code; client's EIP, CS, EFLAGS
+	sti
+EmWait:
+	hlt				; the interrupt does not return here
+	jmp	EmWait
 emDoHlt:
 	cli
 	hlt					; Halt till NMI

@@ -3236,25 +3236,44 @@ class Assembler {
             // `dw group:label` / `dd group:label`: the group frames an
             // offset16 or pointer32 fixup, offset riding as displacement
             // and data zeroed (EDLIN.OBJ's `dd dg:Start` -- pointer32,
-            // frame F_GRP DG, target DATA, displacement 0476).
+            // frame F_GRP DG, target DATA, displacement 0476). A segment
+            // qualifier frames it F_SEG the same way (APPEND's `pars_off
+            // dd cseg: SysParse`, a forward reference sized in pass 1).
             if ((unit == 2 || unit == 4) && tokens[i].kind == Token::ident &&
                 tokens[i + 1].kind == Token::punct && tokens[i + 1].text == ":" &&
                 tokens[i + 2].kind == Token::ident) {
+                const std::string qualifier = upper(tokens[i].text);
                 int group_index = 0;
                 for (std::size_t g = 0; g < groups_.size(); ++g) {
-                    if (groups_[g].name == upper(tokens[i].text)) {
+                    if (groups_[g].name == qualifier) {
                         group_index = static_cast<int>(g) + 1;
                         break;
                     }
                 }
+                int frame_segment = 0;
+                for (std::size_t s = 0; group_index == 0 && s < segments_.size(); ++s) {
+                    if (segments_[s].name == qualifier) frame_segment = static_cast<int>(s) + 1;
+                }
                 const auto target = symbols_.find(upper(tokens[i + 2].text));
-                if (group_index > 0 && target != symbols_.end() &&
+                if (frame_segment > 0 && target == symbols_.end() && pass_ == 1) {
+                    std::vector<Token> expr(tokens.begin() + static_cast<long>(i) + 2,
+                                            tokens.end());
+                    std::size_t used = 0;
+                    (void)expression(expr, &used);
+                    emit_word(0);
+                    if (unit == 4) emit_word(0);
+                    i += 2 + used;
+                    if (tokens[i].kind == Token::punct && tokens[i].text == ",") ++i;
+                    continue;
+                }
+                if ((group_index > 0 || frame_segment > 0) && target != symbols_.end() &&
                     target->second.kind == Symbol::label) {
                     std::vector<Token> expr(tokens.begin() + static_cast<long>(i) + 2,
                                             tokens.end());
                     std::size_t used = 0;
                     const long value = expression(expr, &used).value;
                     pending_frame_group_ = group_index;
+                    pending_frame_segment_ = frame_segment;
                     if (target->second.extern_index > 0) {
                         note_fixup(unit == 4 ? 3 : 1, 0,
                                    target->second.extern_index, false,
@@ -5781,6 +5800,53 @@ class Assembler {
         emit_byte(static_cast<std::uint8_t>(0xC0 | (reg << 3) | rm));
     }
     void emit_override(const Operand& mem) {
+        // DOSBASE_MASM_REACH=<file>: append every source line whose memory
+        // operand goes through ES, CS, SS or DS and assembles to a frame
+        // other than the one its symbol is addressed in: the register is
+        // ASSUMEd to a segment or group that does not hold the symbol, or it
+        // is ASSUMEd NOTHING while the symbol's segment belongs to a group
+        // (the offset is then the segment's, not the group's). Either way
+        // the offset is wrong by the distance between the two frames. This
+        // is the audit list when data and code that shared a segment or
+        // group are separated. FS and GS are not looked at.
+        if (pass_ == 2 && mem.kind == Operand::mem) {
+            const int reach = mem.home_segment > 0 ? mem.home_segment : mem.fixup_segment;
+            const char* log = std::getenv("DOSBASE_MASM_REACH");
+            const bool bp_based = mem.has_base_bp || mem.base32 == 5;
+            const int slot = mem.segment_override >= 0 ? mem.segment_override
+                                                       : (bp_based ? 2 : 3);
+            const int target = reach - 1;
+            if (log && slot < 4 && target >= 0 &&
+                target < static_cast<int>(segments_.size())) {
+                const std::string& name = segments_[target].name;
+                const auto holds = [&](int g) {
+                    const auto& members = groups_[g - 1].members;
+                    return std::find(members.begin(), members.end(), name) != members.end();
+                };
+                const int assumed = assumes_[slot];
+                const int group = assume_group_[slot];
+                bool listed;
+                if (assumed < 0 && group == 0) {
+                    listed = false;
+                    for (int g = 1; g <= static_cast<int>(groups_.size()); ++g) {
+                        listed = listed || holds(g);
+                    }
+                } else {
+                    listed = assumed != target && !(group > 0 && holds(group));
+                }
+                if (listed) {
+                    if (std::FILE* out = std::fopen(log, "a")) {
+                        static constexpr const char* names[4] = {"ES", "CS", "SS", "DS"};
+                        std::fprintf(out, "%s[%s->%s]:%s\n", names[slot],
+                                     group > 0      ? groups_[group - 1].name.c_str()
+                                     : assumed >= 0 ? segments_[assumed].name.c_str()
+                                                    : "NOTHING",
+                                     name.c_str(), current_line_.c_str());
+                        std::fclose(out);
+                    }
+                }
+            }
+        }
         if (mem.segment_override >= 0) {
             // MASM drops a prefix that names the mode's own default segment:
             // ds:[si] emits bare 8B 04 (measured off GETCNTRY.OBJ), es:[di] a

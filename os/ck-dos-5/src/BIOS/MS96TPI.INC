@@ -182,14 +182,14 @@ CHECK_VID:
 ;SB	with code below
 ;SB		2 LOCS
 
-	cmp	cs:[Ext_Boot_Sig],Ext_Boot_Signature
+	BDATA	<cmp DS:[Ext_Boot_Sig],Ext_Boot_Signature>
 	jz	Do_Ext_Check_Id
 ;SB34MS96TPI001*********************************************************
 	call	HasChange			;AN000;
 	jz	CheckRet			;AN000;
 
 	xor	si,si				;AN000; assume I don't know.
-	cmp	byte ptr cs:[SECPERCLUSINSECTOR]+3,0 ;AN000; Don't read vol id from
+	BDATA	<cmp byte ptr DS:[SECPERCLUSINSECTOR]+3,0>	;AN000; Don't read vol id from
 	je	CHECKFATRET			;AN000; the directory if not FAT system
 	CALL	READ_VOLUME_ID
 	JC	CHECKFATRET
@@ -227,10 +227,10 @@ Do_Ext_Check_ID:				;AN000;
 ;SB		7 LOCS
 ;SB	BDS fields in inc\msbds.inc
 
-	mov	ax,cs:[Boot_Serial_L]
+	BDATA	<mov ax,DS:[Boot_Serial_L]>
 	cmp	ax,word ptr ds:[di+VOL_SERIAL]
 	jnz	Ext_Changed
-	mov	ax,cs:[Boot_Serial_H]
+	BDATA	<mov ax,DS:[Boot_Serial_H]>
 	cmp	ax,word ptr ds:[di+VOL_SERIAL+2]
 	jnz	Ext_Changed
 	xor	si,si			; don't know
@@ -287,7 +287,8 @@ RETURNVID:
 	PUSH	DI
 	PUSH	CX
 	CALL	INIT_VID_LOOP		; SETS ES:DI -> VID
-	LDS	BX,CS:[PTRSAV]
+	MOV	DS,CS:[BiosDataSeg]
+	LDS	BX,DS:[PTRSAV]
 	MOV	[BX.EXTRA],DI
 	MOV	[BX.EXTRA+2],ES
 	POP	CX
@@ -335,7 +336,8 @@ MEDIA_SET_VID:				; ARR 2.42
 	PUBLIC MEDIA_SET_VID
 
 	CALL	INIT_VID_LOOP		; SETS ES:DI -> VID
-	LDS	BX,CS:[PTRSAV]		; GET POINTER TO PACKET
+	MOV	DS,CS:[BiosDataSeg]
+	LDS	BX,DS:[PTRSAV]		; GET POINTER TO PACKET
 	MOV	WORD PTR [BX.TRANS+1],DI
 	MOV	WORD PTR [BX.TRANS+3],ES
 	RET
@@ -398,8 +400,6 @@ DOFLOPPY:
 ; WE HOOK INT 13 AND NOTE ALL ERRORS.
 ;
 	ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
-	PUBLIC REAL13
-REAL13	DD  ?
 OLDINT	DD  ?
 DMY	DW  ?
 
@@ -412,7 +412,8 @@ INT13	PROC	FAR
 	POP	DMY
 	MESSAGE FTEST13,<"*">
 	PUSHF
-	CALL	REAL13			; SIMULATE ANOTHER INT 13
+	PUSH	CS
+	CALL	BLOCK13 		; SIMULATE ANOTHER INT 13
 	JC	ERR13			; DID AN ERROR OCCUR?
 	JMP	OLDINT			; NO, RETURN AND POP OFF FLAGS
 ERR13:
@@ -457,7 +458,8 @@ ALL_SET:
 	PUSH	AX
 	PUSH	DS		    ; SAVE CURRENT BDS
 	PUSH	DI
-	LDS	DI,DWORD PTR CS:[START_BDS]
+	MOV	DS,CS:[BiosDataSeg]
+	LDS	DI,DWORD PTR DS:[START_BDS]
 SCAN_BDS:
 	CMP	DI,-1
 	JZ	SKIPSET
@@ -528,9 +530,7 @@ HASCHANGE:
 	TEST	WORD PTR [DI].FLAGS,FCHANGELINE
 	RET
 
-	ASSUME	DS:CODE
+	ASSUME	DS:Bios_Data
 
 	INCLUDE MSVOLID.INC
 
-	PUBLIC END96TPI
-END96TPI LABEL BYTE
