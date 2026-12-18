@@ -215,30 +215,22 @@ GETDEVICEPARAMETERS PROC NEAR
 	JC	GET_PARM_RET
 	LEA	SI,BYTE PTR [DI].BYTEPERSEC
 USE_BPB_PRESENT:
-	; CK-DOS 5: Category 48h returns 53-byte Extended BPB (zero-padded for FAT12/16)
-	CMP	CS:Cur_Ioctl_Cat, 48h
-	JNE	USE_STD_BPB
-	TEST	WORD PTR [DI].FLAGS, FFAT32
-	JZ	USE_48_NON32
-	LEA	SI, BYTE PTR [DI].FAT32_BPB
-	LEA	DI, BYTE PTR [BX].DP_BPB
-	MOV	CX, 53
-	REP	MOVSB
-	CLC
-	JMP	SHORT GET_PARM_RET
-USE_48_NON32:
-	LEA	DI, BYTE PTR [BX].DP_BPB
-	MOV	CX, SIZE BPB_TYPE
-	REP	MOVSB
-	XOR	AL, AL
-	MOV	CX, 53 - SIZE BPB_TYPE
-	REP	STOSB
-	CLC
-	JMP	SHORT GET_PARM_RET
-USE_STD_BPB:
-	LEA	DI, BYTE PTR [BX].DP_BPB
 	MOV	CX, SIZE BPB_TYPE		; FOR NOW USE 'SMALL' BPB
+	XOR	DX, DX				; CK-DOS 5: bytes to zero after it
+	CMP	CS:Cur_Ioctl_Cat, 48h		; category 48h returns the 53-byte
+	JNE	GDP_COPY			;   FAT32 BPB, zero padded
+	MOV	DX, BPB32_SIZE - SIZE BPB_TYPE
+	TEST	WORD PTR [DI].FLAGS, FFAT32
+	JZ	GDP_COPY
+	LEA	SI, BYTE PTR [DI].FAT32_BPB
+	MOV	CX, BPB32_KEPT
+	MOV	DX, BPB32_SIZE - BPB32_KEPT
+GDP_COPY:
+	LEA	DI, BYTE PTR [BX].DP_BPB
 	REP	MOVSB
+	MOV	CX, DX
+	XOR	AL, AL
+	REP	STOSB
 	CLC
 GET_PARM_RET:
 	RET
@@ -312,11 +304,11 @@ INSTALLFAKEBPB:
 	or	word ptr ds:[di].flags, return_fake_bpb ;AN000; Problem
 							;reported by WHS.
 	; CK-DOS 5: If Category 48h passes a FAT32 Extended BPB (FATSz16=0, RootEnt=0),
-	; store all 53 bytes into [DI].FAT32_BPB and set FFAT32, plus sync base BPB.
+	; store it into [DI].FAT32_BPB and set FFAT32, plus sync base BPB.
 	cmp	cs:Cur_Ioctl_Cat, 48h
 	jne	IFB_Clear32
 	mov	ax, ds			; only BDSH, BDSX and the BDSMs carry the
-	cmp	ax, cs:[BiosDataSeg]	;   53-byte extension: the floppy BDSes
+	cmp	ax, cs:[BiosDataSeg]	;   FAT32 extension: the floppy BDSes
 	jne	IFB_Clear32		;   and DRIVER.SYS's do not
 	cmp	di, offset BDSH
 	jb	IFB_Clear32
@@ -335,7 +327,7 @@ INSTALLFAKEBPB:
 	push	ds
 	pop	es
 	pop	ds
-	mov	cx, 53
+	mov	cx, BPB32_KEPT
 	rep	movsb
 	pop	es
 	pop	ds
@@ -796,27 +788,16 @@ IONEXTSECTOR:
 ; GET SECTOR ID FROM TRACK TABLE
 	BDATA	<LODS BYTE PTR DS:[SI]>	; TRACKTABLE
 	MOV	CS:CURSEC, AL
-;*** For a Fixed disk multi-track disk I/O - J.K. 4/14/86
-;Assumptions: 1). In the input CX (# of sectors to go) to TRACKIO, only CL is
-;valid.  2). Sector size should be set to 512 bytes. 3). GOODTRACKLAYOUT.
-;
-	test	word ptr [di].Flags, fNon_Removable	;Fixed disk? - J.K.
-	jz	IOREMOVABLE				;no -J.K.
-	BDATA	<test DS:MulTrk_Flag, MULTRK_ON>	;AN002; Allow multi-track operation?
-	jz	IORemovable				;AN002; No, don't do that.
-	mov	cs:[seccnt], dx 			;# of sectors to I/O -J.K.
-	mov	ax, dx					;J.K.
-	call	disk					;J.K.
-	pop	dx					;J.K.
-	pop	cx					;J.K.
-	clc						;J.K.
-	ret						;J.K.
-IOREMOVABLE:						;J.K.
 ; GET SECTOR SIZE INDEX FROM TRACK TABLE AND SAVE IT
 	BDATA	<LODS BYTE PTR DS:[SI]>	; TRACKTABLE
 	PUSH	AX
-; PATCH SECTOR SIZE IN DPT
 	PUSH	SI
+	test	word ptr [di].Flags, fNon_Removable
+	jz	IOREMOVABLE
+	call	TRACKIO_FIXED
+	jmp	short TRACKIO_NEXT
+IOREMOVABLE:
+; PATCH SECTOR SIZE IN DPT
 	PUSH	DS
 	LDS	SI, CS:DPT
 	MOV	BYTE PTR DS:[SI].DISK_SECTOR_SIZ,AL
@@ -828,6 +809,7 @@ DOTHEIO:
 	MOV	CS:[SECCNT],AX		; SET UP THE COUNT OF SECTORS TO I/O
 	CALL	DISK
 ; ADVANCE BUFFER POINTER BY ADDING SECTOR SIZE
+TRACKIO_NEXT:
 	POP	SI
 	POP	AX
 	CALL	SECTORSIZEINDEXTOSECTORSIZE
@@ -843,6 +825,29 @@ No_Need_Done:				;AN001;
 	RET
 
 TRACKIO ENDP
+
+; CK-DOS 5: a fixed disk takes CURTRK, CURHD and CURSEC as a sector of the
+; drive's CHS frame through DISKRD's path, which reaches every cylinder, by
+; EDD where CHS cannot, and a logical drive's EBR (bios-lba #2).
+; DX = sectors, ES:BX = transfer address.  An error returns from TRACKIO.
+TRACKIO_FIXED PROC NEAR
+	push	bx
+	mov	cs:[SECCNT], dx
+	mov	ax, [di].HDLIM
+	mul	word ptr [di].SECLIM		; sectors per cylinder (< 64K)
+	mul	cs:[CURTRK]
+	xchg	ax, cx				; DX:CX = the cylinder's first
+	mov	al, cs:[CURHD]
+	mul	byte ptr [di].SECLIM
+	add	al, cs:[CURSEC]
+	adc	ah, 0
+	dec	ax				; + its head and sector
+	add	ax, cx
+	adc	dx, 0				; DX:AX = sector in the frame
+	call	DISKIO_FRAME
+	pop	bx
+	ret
+TRACKIO_FIXED ENDP
 ;
 ; THE SECTOR SIZE IN BYTES NEEDS TO BE CONVERTED TO AN INDEX VALUE FOR THE IBM
 ; ROM. (0=>128, 1=>256,2=>512,3=>1024). IT IS ASSUMED THAT ONLY THESE VALUES

@@ -118,18 +118,6 @@ ACCESSMAX	=	5
 MulTrk_Flag	dw	0		;AN001;
 	public EC35_Flag
 EC35_Flag	db	0		; flags for electrically compatible 3.5 inch disk drives (mrw 4/88)
-	EVENB
-; CK-DOS 5 clean-room EDD LBA Disk Address Packet in low Bios_Data (0070h:xxxx)
-; so ROM BIOS INT 13h AH=42h/43h always receives a conventional-memory DS:SI DAP.
-LBA_DAP_Size	db	10h		; DAP packet size (16 bytes)
-LBA_DAP_Res	db	0		; Reserved (0)
-LBA_DAP_Cnt	dw	0		; Sector count
-LBA_DAP_Off	dw	0		; Transfer buffer offset
-LBA_DAP_Seg	dw	0		; Transfer buffer segment
-LBA_DAP_LBA_L	dw	0		; LBA bits 0..15
-LBA_DAP_LBA_H	dw	0		; LBA bits 16..31
-LBA_DAP_LBA_2	dw	0		; LBA bits 32..47 (0)
-LBA_DAP_LBA_3	dw	0		; LBA bits 48..63 (0)
 
 Bios_Data	ENDS
 
@@ -472,7 +460,7 @@ SET_PATCH PROC	NEAR			;|
 	MESSAGE FTESTDISK,<CR,LF>
 
 ALREADY_GOTBPB:
-	test	word ptr [di].FLAGS, FFAT32 ; CK-DOS 5: return 53-byte FAT32 BPB
+	test	word ptr [di].FLAGS, FFAT32 ; CK-DOS 5: return the FAT32 BPB
 	jz	agb_std
 	add	di, FAT32_BPB
 	jmp	short SETPTRSAV
@@ -1283,6 +1271,15 @@ SanityOK:				;AN000;
 	mov	dx,cs:[Start_Sec_H]	;AN000;
 	add	ax,word ptr [di].HIDSEC_L    ;AN000;
 	adc	dx,word ptr [di].Hidsec_H    ;AN000;
+; CK-DOS 5: DX:AX is the sector in the drive's own CHS frame, the one the
+; IOCTL track calls address (TRACKIO enters here).  A logical drive's frame
+; starts at its EBR (bios-lba #1).
+DISKIO_FRAME:
+	test	word ptr [di].FLAGS, FMINI
+	jz	DISKIO_PHYS
+	add	ax, [di].EBR_L
+	adc	dx, [di].EBR_H
+DISKIO_PHYS:
 ;J.K. Now DX;AX have the physical first sector.
 ;Since the following procedures is going to destroy AX, let's
 ;save it temporarily to SAVED_WORD.
@@ -1361,7 +1358,8 @@ CHS_CALC:
 CHS_OVERFLOW:
 	test	word ptr [di].FLAGS, FLBA_SUPPORTED
 	jnz	DISK_LBA_IO		; Fall back to EDD LBA if BIOS supports it
-	jmp	BADDRIVE_brdg
+	mov	ah, 4			; beyond CHS: sector not found
+	jmp	HARDERR
 CHS_OK:
 	MOV	CS:[CURHD],DL		;SAVE CURRENT HEAD
 	MOV	CS:[CURTRK],AX		;SAVE CURRENT TRACK
@@ -1377,13 +1375,14 @@ CHS_OK:
 	RET
 
 ;------------------------------------------------------------------------------
-; CK-DOS 5 clean-room EDD LBA Disk I/O path (INT 13h AH=42h / AH=43h).
+; CK-DOS 5 clean-room EDD LBA Disk I/O path (INT 13h AH=42h/43h/44h).
 ; Handles arbitrary 32-bit LBA sectors (>8.4 GiB), chunks transfers at <= 64
 ; sectors without 64 KB segment offset wrap, and bounces HMA buffers
 ; (ES >= F000h) 1 sector at a time through CS:DISKSECTOR with A20 enabled.
 ; Entry: DS:DI -> BDS, ES:BX = transfer buffer, CS:[SECCNT] = count,
 ;        CS:[LBA_Cur_H]:CS:[Saved_Word] = physical starting LBA,
-;        CS:[RFLAG] = ROMREAD/ROMWRITE, CS:[WRTVERIFY] = 0103h if verify,
+;        CS:[RFLAG] = ROMREAD/ROMWRITE/ROMVERIFY, CS:[WRTVERIFY] = 0103h
+;        to verify a write,
 ;        CS:[SPSAV] = entry SP for HARDERR.
 ;------------------------------------------------------------------------------
 DISK_LBA_IO:
@@ -1504,42 +1503,48 @@ lba_b_adv:
 	add	cs:[LBA_User_Off], 200h
 	jmp	lba_loop
 
+; Transfer CX sectors between LBA_Xfer_Seg:LBA_Xfer_Off and LBA LBA_Cur_H:
+; LBA_Cur_L with EDD, retrying like DISK; a hard error goes to HARDERR.  The
+; DAP is built on the stack, which is conventional memory (bios-lba #6).
+; A verified write is a write, AL=0, and a verify (AH=44h): AL=1 or 2 asks
+; for the verify differently in EDD 1.x and 2.1+ (bios-lba #5).
 LBA_DO_INT13 PROC NEAR
+	mov	ah, cs:[RFLAG]
+	or	ah, 40h			; ROMREAD/WRITE/VERIFY: EDD 42h/43h/44h
+	cmp	cs:[WRTVERIFY], 0103h
+	jne	lba_op
+	call	lba_op
+	mov	ah, 44h
+lba_op:
 	mov	bp, MAXERR
 lba_retry:
-	mov	dl, [di].DRIVENUM
-	push	ds
+	push	ax			; AH = EDD function
 	push	cx
-	mov	ds, cs:[BiosDataSeg]
-	ASSUME	DS:Bios_Data
-	mov	word ptr ds:[LBA_DAP_Size], 0010h
-	mov	ds:[LBA_DAP_Cnt], cx
-	mov	ax, cs:[LBA_Xfer_Off]
-	mov	ds:[LBA_DAP_Off], ax
-	mov	ax, cs:[LBA_Xfer_Seg]
-	mov	ds:[LBA_DAP_Seg], ax
-	mov	ax, cs:[LBA_Cur_L]
-	mov	ds:[LBA_DAP_LBA_L], ax
-	mov	ax, cs:[LBA_Cur_H]
-	mov	ds:[LBA_DAP_LBA_H], ax
-	xor	ax, ax
-	mov	ds:[LBA_DAP_LBA_2], ax
-	mov	ds:[LBA_DAP_LBA_3], ax
-	mov	ah, 42h			; EDD Extended Read
-	cmp	cs:[RFLAG], ROMREAD
-	je	lba_call_13
-	mov	ah, 43h			; EDD Extended Write
-	cmp	cs:[WRTVERIFY], 0103h
-	jne	lba_call_13
-	mov	al, 01h			; Write with verify
-lba_call_13:
-	mov	si, offset LBA_DAP_Size
-	int	13h
-	pop	cx
+	push	ds
+	xor	si, si
+	push	si			; DAP +0Ch: LBA bits 32..63 = 0
+	push	si
+	push	cs:[LBA_Cur_H]		; +08h: LBA bits 0..31
+	push	cs:[LBA_Cur_L]
+	push	cs:[LBA_Xfer_Seg]	; +04h: buffer
+	push	cs:[LBA_Xfer_Off]
+	push	cx			; +02h: count
+	mov	si, 10h			; +00h: size 16
+	push	si
+	mov	dl, [di].DRIVENUM
+	push	ss
 	pop	ds
-	ASSUME	DS:NOTHING
+	mov	si, sp			; DS:SI -> DAP
+	mov	al, 0
+	int	13h
+	mov	cx, 8			; drop the DAP, keeping CF and AH
+lba_pop:
+	pop	si
+	loop	lba_pop
+	pop	ds
+	pop	cx
+	pop	dx			; DH = EDD function
 	jnc	lba_13_ok
-	push	ax			; Preserve BIOS error code in AH
 	cmp	ah, 0CCh		; Write fault: retry at most once
 	jne	lba_not_wf
 	cmp	bp, 1
@@ -1548,16 +1553,14 @@ lba_call_13:
 lba_not_wf:
 	dec	bp
 	jz	lba_hard_err
+	push	dx
 	xor	ah, ah			; Reset drive before retry
 	mov	dl, [di].DRIVENUM
-	push	cx
 	int	13h
-	pop	cx
 	pop	ax
 	jmp	short lba_retry
 lba_hard_err:
-	pop	ax			; AH = BIOS error code
-	jmp	HARDERR
+	jmp	HARDERR			; AH = BIOS error code
 lba_13_ok:
 	ret
 LBA_DO_INT13 ENDP
@@ -1721,12 +1724,6 @@ RETRY:
 
 	MOV	DX,CS:[CURTRK]		;LOAD CURRENT CYLINDER
 
-	test	word ptr [di].FLAGS, fNon_Removable ;Fixed disk? - J.K. 4/7/86
-	jz	DISK_NOT_MINI		;no, skip this. - J.K. 4/7/86
-	cmp	[di].IsMini, 1		;Is this a mini disk? - J.K. 4/7/86
-	jnz	DISK_NOT_MINI		;No. continue to next.- J.K. 4/7/86
-	add	dx, [di].Hidden_Trks	;else add hidden trks.- J.K. 4/7/86
-DISK_NOT_MINI:				;J.K. 4/7/86
 	ROR	DH,1
 	ROR	DH,1
 

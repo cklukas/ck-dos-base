@@ -27,6 +27,8 @@ UNFORMATTED_MEDIA   EQU    200H 	;AN001; Fixed disk only
 FLBA_SUPPORTED      EQU    400H 	;CK-DOS 5: Physical disk supports INT 13h EDD
 FUSE_LBA            EQU    800H 	;CK-DOS 5: Partition uses EDD LBA I/O
 FFAT32              EQU   1000H 	;CK-DOS 5: Volume uses native FAT32 BPB
+FMINI		    EQU   2000H 	;CK-DOS 5: logical drive: EBR_L/EBR_H hold
+					; the LBA of its EBR (bios-lba #1)
 
 ;
 ; VARIOUS FORM FACTORS TO DESCRIBE MEDIA
@@ -36,6 +38,11 @@ FF96TPI 	    EQU     1
 FFSMALL 	    EQU     2
 FFHARDFILE	    EQU     5
 FFOTHER 	    EQU     7
+
+;CK-DOS 5: a BDS keeps the 53-byte FAT32 BPB without its 12 trailing reserved
+;bytes, which read as zero (bios-lba #6).
+BPB32_SIZE	EQU	53
+BPB32_KEPT	EQU	41
 
 BDS_TYPE	STRUC
 LINK		DD		?	; LINK TO NEXT BDS
@@ -81,11 +88,17 @@ TIM_HI		DW		?	; THESE CONTIGUOUS.
 VOLID		DB		12 DUP (?)	; VOLUME ID OF MEDIUM
 VOL_SERIAL	dd	0	  ;J.K.87 Current volume serial number from Boot record
 FILESYS_Id	db	9 dup (0) ;J.K.87 Current file system id from Boot record
-FAT32_BPB	db	53 dup (0) ;CK-DOS 5: 53-byte FAT32 Extended BPB (0Bh..3Fh)
+FAT32_BPB	db	BPB32_KEPT dup (0) ;CK-DOS 5: FAT32 Extended BPB (0Bh..33h)
 FAT32_PAD	db	0	  ;CK-DOS 5: even-align BDS size
 BDS_TYPE	ENDS
 
 BPBSIZE     =	TRACK - RBYTEPERSEC ; SIZE IN BYTES OF RECBPB AREA IN THE BDS
+
+;CK-DOS 5: a fixed disk keeps no access time, so a logical drive (FMINI) keeps
+;the absolute LBA of its EBR there.  Its HIDSEC counts from that EBR, as in
+;MS-DOS, and DISKRD adds the EBR where a sector becomes physical.
+EBR_L		EQU	TIM_LO
+EBR_H		EQU	TIM_HI
 
 
 ;*********************************************************************
@@ -118,14 +131,14 @@ mFLAGS		DW	0020H			;Various Flags
 mcCyln		dw	40			;max number of cylinders
 mRecBPB 	db	31 dup (0)		;Recommended BPB for drive
 mTrack		db	-1
-IsMini		dw	1			;Overlapping TIM_LOH
-Hidden_Trks	dw	0			;Overlapping TIM_HIH
+mEBR_L		dw	0			;Overlapping TIM_LO: EBR_L
+mEBR_H		dw	0			;Overlapping TIM_HI: EBR_H
 mVOLID		DB	"NO NAME    "           ;Volume ID for this disk
 		DB	0			;ASCIZII for "NO NAME    "
 mVol_Serial	dd	0	   ;Current volume serial number from Boot record
 mFileSys_Id	db	"FAT12   " ;Current file system id from Boot record
 		db	0
-mFAT32_BPB	db	53 dup (0) ;CK-DOS 5: 53-byte FAT32 Extended BPB (0Bh..3Fh)
+mFAT32_BPB	db	BPB32_KEPT dup (0) ;CK-DOS 5: FAT32 Extended BPB (0Bh..33h)
 mFAT32_PAD	db	0	   ;CK-DOS 5: even-align BDSM size
 
 BDSM_type	ENDS
