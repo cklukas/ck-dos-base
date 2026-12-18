@@ -912,38 +912,6 @@ void open_statement(Parser *p, int run)
     channels = file;
 }
 
-static void random_record_read(Parser *p, Channel *file)
-{
-    long here = ftell(file->stream), end;
-    unsigned count = 0;
-    if (here < 0 || fseek(file->stream, 0, SEEK_END) != 0) {
-        file_io_error(p, "Read error");
-        return;
-    }
-    end = ftell(file->stream);
-    if (end < 0 || here > 2147483647L - file->record_length) {
-        fail(p, end < 0 ? "Read error" : "Bad record number");
-        return;
-    }
-    if (here < end) {
-        unsigned available = end - here < file->record_length ?
-                             (unsigned)(end - here) : file->record_length;
-        if (fseek(file->stream, here, SEEK_SET) != 0) {
-            file_io_error(p, "Read error");
-            return;
-        }
-        count = (unsigned)fread(file->record, 1, available, file->stream);
-        if (ferror(file->stream)) {
-            file_io_error(p, "Read error");
-            return;
-        }
-    }
-    memset(file->record + count, 0, file->record_length - count);
-    /* RANDOM consumes one logical record even when its bytes are absent. */
-    if (fseek(file->stream, here + file->record_length, SEEK_SET) != 0)
-        file_io_error(p, "Read error");
-}
-
 /* Moves n bytes of a GET or PUT between the channel and bytes: COM waits
  * for every byte, a file read short of the end leaves zeros. */
 static int move_bytes(Parser *p, Channel *file, char *bytes, unsigned n, int writing)
@@ -1014,13 +982,10 @@ void file_transfer(Parser *p, int run, int writing)
     }
     if (error_message) return;
     if (!operand) {
-        if (!file->serial && !writing) random_record_read(p, file);
-        else if (move_bytes(p, file, file->record, size, writing) && !writing)
+        if (move_bytes(p, file, file->record, size, writing) && !writing)
             memset(file->record + size, ' ', file->record_length - size);
-        return;
-    }
-    if (!ref.target) return;
-    if (file->mode == FILE_RANDOM && ref.kind == '$' && !ref.width) {
+    } else if (!ref.target) return;
+    else if (file->mode == FILE_RANDOM && ref.kind == '$' && !ref.width) {
         /* A variable-length string goes with its length in two bytes. */
         unsigned char length[2];
         if (writing) {
