@@ -906,6 +906,21 @@ DOSBASE_TEST(cl_specifier_near_far_and_convention_bind_the_first_declarator_only
     DOSBASE_TEST_EXPECT(dump.find("_q") != std::string::npos);     // ... q keeps the C convention
 }
 
+DOSBASE_TEST(cl_interrupt_before_star_qualifies_the_pointee_not_the_function) {
+    // dos.h's _dos_getvect shape: MS C 5.1 calls getv near (no pointer32 fixup) and
+    // returns a far pointer to an interrupt function.  ckcl made getv a far function.
+    const char* src =
+        "void (interrupt far *getv(unsigned))();\n"
+        "void caller(void) { getv(8); }\n"
+        "int ret_size(void) { return (int)sizeof(getv(8)); }\n";
+    const auto obj = compile_c_to_omf(src, CompileOptions{});
+    const auto recs = parse_omf_records(obj, 0, true);
+    const auto code = extract_code_bytes(recs);
+    DOSBASE_TEST_EXPECT(dump_all_omf(recs).find("pointer32") == std::string::npos);
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xE8}));
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xB8, 0x04, 0x00}));
+}
+
 DOSBASE_TEST(cl_direct_byte_and_mem_comparisons) {
     const char* src =
         "int count_digits(const char *s, char target) {\n"
