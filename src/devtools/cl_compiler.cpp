@@ -1173,6 +1173,7 @@ private:
         bool is_pascal = false;
         bool is_cdecl = false;
         bool is_interrupt = false;
+        bool declarator_seen = false;
     };
 
     DeclSpecs parse_decl_specs() {
@@ -1370,7 +1371,14 @@ private:
         std::vector<ParamDecl> params;
     };
 
-    TypePtr parse_declarator(TypePtr base, const DeclSpecs& ds, std::string* out_name) {
+    TypePtr parse_declarator(TypePtr base, DeclSpecs& ds, std::string* out_name) {
+        // MS C's near/far/huge, cdecl/pascal and interrupt modify the item on their right,
+        // so written after the type they belong to the first declarator of a list only:
+        // in 'char far *a, *b' b is a near pointer.
+        if (ds.declarator_seen) {
+            ds.has_far = ds.has_near = ds.is_pascal = ds.is_cdecl = ds.is_interrupt = false;
+        }
+        ds.declarator_seen = true;
         std::vector<DeclWrap> wraps;
         parse_decl_inner(wraps, out_name, ds);
         bool saw_ptr = false;

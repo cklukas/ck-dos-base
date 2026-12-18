@@ -884,6 +884,28 @@ DOSBASE_TEST(cl_far_before_star_qualifies_the_pointer_not_the_function) {
     DOSBASE_TEST_EXPECT(contains_seq(code, {0xB8, 0x18, 0x00}));
 }
 
+DOSBASE_TEST(cl_specifier_near_far_and_convention_bind_the_first_declarator_only) {
+    // MS C 5.1 (CL run on the same declarations) applies near/far/huge, cdecl/pascal
+    // and interrupt written after the type to the first declarator of a list only.
+    const char* src =
+        "char far *a, *b;\n"
+        "typedef char far *TA, *TB;\n"
+        "struct S { char far *m1, *m2; };\n"
+        "void far f(void), g(void);\n"
+        "void pascal p(void), q(void);\n"
+        "int sizes(void) { return (int)(sizeof(b) * 1000 + sizeof(TB) * 100 + sizeof(struct S) * 10 + sizeof(a)); }\n"
+        "void caller(void) { f(); g(); p(); q(); }\n";
+    const auto obj = compile_c_to_omf(src, CompileOptions{});
+    const auto recs = parse_omf_records(obj, 0, true);
+    const auto code = extract_code_bytes(recs);
+    const std::string dump = dump_all_omf(recs);
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xB8, 0xD8, 0x08}));  // 2*1000 + 2*100 + 6*10 + 4
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0x9A}));               // f is far ...
+    DOSBASE_TEST_EXPECT(dump.find("pointer32") == dump.rfind("pointer32"));  // ... g is not
+    DOSBASE_TEST_EXPECT(dump.find("_p") == std::string::npos);     // p is pascal ...
+    DOSBASE_TEST_EXPECT(dump.find("_q") != std::string::npos);     // ... q keeps the C convention
+}
+
 DOSBASE_TEST(cl_direct_byte_and_mem_comparisons) {
     const char* src =
         "int count_digits(const char *s, char target) {\n"
