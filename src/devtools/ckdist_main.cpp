@@ -1023,7 +1023,6 @@ void build_dos_source_stage(const std::string& os_label,
     }
 
     for (const char* group : {"CMD", "DEV", "MEMM", "SELECT"}) {
-        if (build_dos5_extras && std::string(group) == "MEMM") continue;
         const fs::path gdir = out_stage / group;
         if (!fs::is_directory(gdir)) continue;
         std::vector<fs::path> candidates = {gdir};
@@ -1591,10 +1590,6 @@ void build_os_media_set(const fs::path& stage,
             throw std::runtime_error("[CK-DOS 5.0] missing built DEV/HIMEM/HIMEM.SYS");
         }
         cmd_files.emplace_back("HIMEM.SYS", himem_sys);
-        const fs::path emm386_exe = find_ci(stage / "DEV" / "EMM386", "EMM386.EXE");
-        if (!fs::is_regular_file(emm386_exe)) {
-            throw std::runtime_error("[CK-DOS 5.0] missing built DEV/EMM386/EMM386.EXE");
-        }
         std::sort(cmd_files.begin(), cmd_files.end(),
                   [](const auto& a, const auto& b) { return a.first < b.first; });
     }
