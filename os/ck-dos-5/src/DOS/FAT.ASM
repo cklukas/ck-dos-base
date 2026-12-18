@@ -103,7 +103,7 @@ EOF32:
 	CMP	AX,0FFFh
 	POP	AX
 	JB	EOF32_RET
-	CMP	BX,0FF8h
+	CMP	BX,0FFF8h		; 0FFFFFF8h..0FFFFFFFh end the chain
 EOF32_RET:
 	return
 EndProc IsEof

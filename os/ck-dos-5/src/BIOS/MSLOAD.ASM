@@ -1132,7 +1132,7 @@ G32_Have:
 	mov	cs:Last_Found_Cluster_H, dx
 	cmp	dx, 0FFFh
 	jb	Not_Last_Cluster
-	cmp	ax, 0FF8h
+	cmp	ax, 0FFF8h
 	jae	Got_Cluster_Done
 
 Not_Last_Cluster:

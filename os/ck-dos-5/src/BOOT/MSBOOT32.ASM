@@ -254,8 +254,8 @@ NEXT_FAT32      PROC    NEAR
                 AND     DH,0Fh
                 CMP     DX,0FFFh
                 JC      NF_OK
-                CMP     AX,0FF8h
-                CMC                             ; CF=1 iff AX >= 0FF8h (EOC)
+                CMP     AX,0FFF8h
+                CMC                             ; CF=1 iff DX:AX >= 0FFFFFF8h (EOC)
                 JMP     SHORT NF_RET
 NF_OK:
                 CLC

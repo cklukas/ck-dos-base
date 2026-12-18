@@ -1419,7 +1419,7 @@ rd32_next_ent:
 	call	UNPACK_FAT32
 	cmp	dx, 0FFFh
 	jb	rd32_root_next
-	cmp	bx, 0FF8h
+	cmp	bx, 0FFF8h
 	jae	rd32_fail
 rd32_root_next:
 	jmp	rd32_root_cl
@@ -1443,7 +1443,7 @@ rd32_found_dos:
 rd32_load_lp:
 	cmp	dx, 0FFFh
 	jb	rd32_not_eof
-	cmp	bx, 0FF8h
+	cmp	bx, 0FFF8h
 	jae	READDOS_DONE
 rd32_not_eof:
 	mov	cs:Boot_Clus_L, bx
