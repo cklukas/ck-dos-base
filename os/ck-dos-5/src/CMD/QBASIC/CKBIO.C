@@ -23,39 +23,37 @@
 #include <unistd.h>
 #endif
 
-/* File numbers run 1-255 as in QBasic 1.0; any FILE_MAX of them can be open
- * at once. Returns the channel open as number, or else the lowest closed one
- * (a spare that OPEN refuses when all are open) stamped with number. */
-static Channel spare_channel;
+/* The open channels. QBasic 1.0 takes a file number as an INTEGER; OPEN
+ * accepts 1-255 and -1, which opens channel 0. The print and input statements
+ * (NUMBER_EXACT) name channels 1-255, every other statement the channel of
+ * the number's low byte. An unopened number reads as closed_channel. NULL
+ * answers EOF(0), which is true, and the numbers for which INPUT$ reads the
+ * keyboard: 0 and any whose low byte is 255. */
+static Channel closed_channel;
 
 Channel *channel(unsigned number)
 {
-    Channel *closed = &spare_channel;
-    unsigned i;
-    for (i = FILE_MAX; i-- > 0;) {
-        if (!file_open(&channels[i])) closed = &channels[i];
-        else if (channels[i].number == number) return &channels[i];
-    }
-    closed->number = (unsigned char)number;
-    return closed;
+    Channel *file = channels;
+    while (file && file->number != number) file = file->next;
+    return file;
 }
 
-Channel *file_number(Parser *p, int run)
+Channel *file_number(Parser *p, int run, int how)
 {
     long n;
+    Channel *file = NULL;
     take(p, '#');
     n = integer_expression(p, run);
-    if (!run || error_message) return &spare_channel;
-    if (n < 1 || n > 255) {
-        fail(p, "Bad file number");
-        return &spare_channel;
+    if (!run || error_message) return &closed_channel;
+    if (n < -32768L || n > 32767L) fail(p, "Overflow");
+    else if (how >= NUMBER_EOF && (!n || (how == NUMBER_INPUT && (n & 255) == 255)))
+        return NULL;
+    else {
+        if (how != NUMBER_EXACT) file = channel((unsigned)n & 255);
+        else if (n >= 1 && n <= 255) file = channel((unsigned)n);
+        if (!file && how != NUMBER_ANY) fail(p, "Bad file number");
     }
-    return channel((unsigned)n);
-}
-
-int file_open(const Channel *file)
-{
-    return file->stream || file->serial || file->device;
+    return file ? file : &closed_channel;
 }
 
 /* Printer state belongs to the device, as in QBasic: LPRINT and every channel
@@ -334,7 +332,7 @@ static void print_newline(FormatOutput *output)
     if (output->device == DEVICE_LPT || output->serial) {
         device_put(output, '\r');
         if (output->binary) device_raw(output, "\n", 1);
-    } else print_text(output, output->device == DEVICE_CONS ? "\r\n" : "\n");
+    } else print_text(output, output->stream == stdout || output->device == DEVICE_SCRN ? "\n" : "\r\n");
 }
 
 /* The line width that ends a PRINT line, or 0 where lines never end. */
@@ -449,10 +447,9 @@ void print_statement(Parser *p, int run, int printer)
         format_output(&output, p, &lprint);
     }
     if (!printer && take(p, '#')) {
-        Channel *file = file_number(p, run);
+        Channel *file = file_number(p, run, NUMBER_EXACT);
         expect_token(p, ',');
-        if (run && !file_open(file)) fail(p, "Bad file number");
-        else if (run && !text_output(file)) fail(p, "Bad file mode");
+        if (run && !text_output(file)) fail(p, "Bad file mode");
         format_output(&output, p, file);
     }
     if (take_word(p, "USING")) {
@@ -516,7 +513,7 @@ void write_statement(Parser *p, int run)
     FormatOutput output;
     format_output(&output, p, NULL);
     if (take(p, '#')) {
-        Channel *file = file_number(p, run);
+        Channel *file = file_number(p, run, NUMBER_EXACT);
         expect_token(p, ',');
         if (run && !text_output(file)) fail(p, "Bad file mode");
         format_output(&output, p, file);
@@ -541,6 +538,15 @@ void write_statement(Parser *p, int run)
     if (run && !error_message) print_newline(&output);
 }
 
+/* QBasic 1.0 cuts an OUTPUT file to what was written when it first flushes
+ * it, for LOF, LOC, SEEK or CLOSE, not when it opens it. */
+static void flush_output(Channel *file)
+{
+    unsigned written;
+    if (file->cut && fflush(file->stream) == 0) _dos_write(fileno(file->stream), "", 0, &written);
+    file->cut = 0;
+}
+
 long file_position(Parser *p, Channel *file, int which)
 {
     long here, end;
@@ -553,10 +559,7 @@ long file_position(Parser *p, Channel *file, int which)
         if (which != FILE_SEEK) fail(p, device_position_error(file));
         return 0;
     }
-    if (!file->stream || (file->mode != FILE_BINARY && file->mode != FILE_RANDOM)) {
-        fail(p, "Bad file mode");
-        return 0;
-    }
+    flush_output(file);
     here = ftell(file->stream);
     if (here < 0) { fail(p, "Read error"); return 0; }
     if (which != FILE_LOF && file->mode == FILE_RANDOM) here /= file->record_length;
@@ -564,7 +567,11 @@ long file_position(Parser *p, Channel *file, int which)
         if (here >= 2147483647L) { fail(p, "Overflow"); return 0; }
         return here + 1;
     }
-    if (which == FILE_LOC) return here;
+    /* A sequential file counts 128-byte blocks: those begun by reading (at
+     * least one), or those filled by writing. */
+    if (which == FILE_LOC)
+        return file->mode == FILE_INPUT ? (here ? (here - 1) / 128 + 1 : 1) :
+               file->mode < FILE_BINARY ? here / 128 : here;
     if (fseek(file->stream, 0, SEEK_END) != 0) { fail(p, "Read error"); return 0; }
     end = ftell(file->stream);
     if (fseek(file->stream, here, SEEK_SET) != 0 || end < 0) {
@@ -578,9 +585,12 @@ void seek_file(Parser *p, Channel *file, long position)
 {
     unsigned width = file->mode == FILE_RANDOM ? file->record_length : 1;
     if (file->device) return; /* QBasic accepts SEEK on a device and ignores it */
-    if (!file->stream || (file->mode != FILE_BINARY && file->mode != FILE_RANDOM))
+    if (!file->stream) {
         fail(p, "Bad file mode");
-    else if (position < 1 || position - 1 > 2147483647L / width)
+        return;
+    }
+    flush_output(file);
+    if (position < 1 || position - 1 > 2147483647L / width)
         fail(p, "Bad record number");
     else if (fseek(file->stream, (position - 1) * width, SEEK_SET) != 0)
         fail(p, "Read error");
@@ -689,9 +699,9 @@ static const char *disk_path(const Value *name, char *path, int wild)
 /* Whether a disk file is open on any channel, by the full path it was opened by. */
 static int path_open(const char *path)
 {
-    unsigned i;
-    for (i = 0; i < FILE_MAX; ++i)
-        if (channels[i].path && strcmp(channels[i].path, path) == 0) return 1;
+    const Channel *file;
+    for (file = channels; file; file = file->next)
+        if (file->path && strcmp(file->path, path) == 0) return 1;
     return 0;
 }
 
@@ -724,8 +734,8 @@ static const char *open_error(int mode, unsigned error)
            "Path/File access error";
 }
 
-/* Opens path as QBasic 1.0 does: INPUT reads, OUTPUT writes and APPEND both
- * from the end; RANDOM and BINARY take their ACCESS, or without one try read
+/* Opens path as QBasic 1.0 does: INPUT reads, OUTPUT writes and APPEND both;
+ * RANDOM and BINARY take their ACCESS, or without one try read
  * and write, then write, then read. A missing file other than for INPUT is
  * created and opened again. Returns the DOS handle, or -1 with *error set. */
 static int open_disk_file(const char *path, int mode, int access, int sharing, const char **error)
@@ -752,128 +762,153 @@ static int open_disk_file(const char *path, int mode, int access, int sharing, c
         *error = open_error(mode, status);
         return -1;
     }
-    if (mode == FILE_APPEND) lseek(handle, 0, SEEK_END);
+    /* APPEND starts at the first CTRL+Z of the file's last 128 bytes, or at its end. */
+    if (mode == FILE_APPEND) {
+        char block[128], *eof;
+        long end = lseek(handle, 0, SEEK_END), start = end > 128 ? end - 128 : 0;
+        lseek(handle, start, SEEK_SET);
+        if (_dos_read(handle, block, sizeof(block), &status)) status = 0;
+        eof = memchr(block, 26, status);
+        lseek(handle, eof ? start + (eof - block) : end, SEEK_SET);
+    }
     return handle;
 }
+
+static const char *free_channel(Channel *file);
 
 static void file_io_error(Parser *p, const char *message)
 {
     fail(p, sharing_error() ? "Permission denied" : message);
 }
 
+/* Opens a channel as QBasic 1.0 does, in either form:
+ *   OPEN file$ [FOR mode] [ACCESS access] [lock] AS [#]n [LEN=reclen]
+ *   OPEN mode$, [#]n, file$ [, reclen]
+ * ACCESS is accepted in any mode and used by BINARY and RANDOM. Number -1
+ * opens channel 0, which only disk files may use. The name is checked before
+ * the channel, and the channel before LEN, the mode and the device. */
 void open_statement(Parser *p, int run)
 {
     Value v;
     Channel *file;
     int mode = FILE_RANDOM, access = 0;
-    long width = 128;
-    int sharing = SHARE_DEFAULT, device, handle;
-    unsigned unit;
-    const char *options, *error;
+    long width = 128, number;
+    int sharing = SHARE_DEFAULT, device = DEVICE_FILE, handle;
+    unsigned unit, slot;
+    const char *options, *error, *name;
     char path[PATH_LENGTH_MAX + 1];
     string_expression(p, &v, run);
-    if (take_word(p, "FOR")) {
-        if (take_word(p, "INPUT")) mode = FILE_INPUT;
-        else if (take_word(p, "OUTPUT")) mode = FILE_OUTPUT;
-        else if (take_word(p, "APPEND")) mode = FILE_APPEND;
-        else if (take_word(p, "BINARY")) mode = FILE_BINARY;
-        else if (!take_word(p, "RANDOM")) fail(p, "Expected: file mode");
-    }
-    if ((mode == FILE_BINARY || mode == FILE_RANDOM) && take_word(p, "ACCESS")) {
-        if (take_word(p, "READ")) {
-            access = ACCESS_READ;
-            if (take_word(p, "WRITE")) access |= ACCESS_WRITE;
-        } else if (take_word(p, "WRITE")) access = ACCESS_WRITE;
-        else fail(p, "Expected: READ or WRITE");
-    }
-    if (take_word(p, "SHARED")) sharing = SHARE_ALLOW;
-    else if (take_word(p, "LOCK")) {
-        if (take_word(p, "READ"))
-            sharing = take_word(p, "WRITE") ? SHARE_DENY_BOTH : SHARE_DENY_READ;
-        else if (take_word(p, "WRITE")) sharing = SHARE_DENY_WRITE;
-        else fail(p, "Expected: READ or WRITE");
-    }
-    expect_word(p, "AS", "Expected: AS");
-    file = file_number(p, run);
-    /* LEN is an INTEGER in any mode; -1 asks for the default of 128. */
-    if (take_word(p, "LEN")) {
-        expect_token(p, '=');
-        width = integer_expression(p, run);
-        if (width < -32768L || width > 32767L) fail(p, "Overflow");
-        else if (width == -1) width = 128;
-    }
-    if (run && !error_message) {
-        if (file_open(file)) fail(p, "File already open");
-        else if (file == &spare_channel) fail(p, "Too many files");
-        else if (memchr(ckb_string_bytes(&v), 0, v.length)) fail(p, "Bad file name");
-        else if ((device = device_name(ckb_string_bytes(&v), &unit, &options)) == DEVICE_BAD)
-            fail(p, "Bad file name");
-        else if (device == DEVICE_FILE && !v.length) fail(p, "Bad file number");
-        else if (device == DEVICE_FILE && (error = file_path(ckb_string_bytes(&v), path, 0)) != NULL)
-            fail(p, error);
-        else if (width < 1) fail(p, "Illegal function call");
-        else if (device != DEVICE_FILE && device != DEVICE_COM)
-            open_device(p, file, device, unit, options, mode);
-        else if (device == DEVICE_COM) {
-            if (mode == FILE_BINARY) error = "Bad file mode";
-            else if (mode == FILE_APPEND || (access && access != (ACCESS_READ | ACCESS_WRITE)))
-                error = "Device unavailable";
-            else error = ckb_serial_open(ckb_string_bytes(&v), &file->serial);
-            if (error) fail(p, error);
-            else {
-                file->mode = mode;
-                file->access = mode == FILE_INPUT ? ACCESS_READ :
-                    mode == FILE_OUTPUT ? ACCESS_WRITE : ACCESS_READ | ACCESS_WRITE;
-                file->column = 0;
-                file->width = serial_width[unit - 1];
-                file->record_length = mode == FILE_RANDOM ? (unsigned)width : 0;
-            }
+    if (take(p, ',')) {
+        static const char letters[] = "IOABR";
+        const char *letter = v.length ? strchr(letters, toupper((unsigned char)*ckb_string_bytes(&v))) : NULL;
+        if (run && (!letter || !*letter)) fail(p, "Bad file mode");
+        else if (letter) mode = (int)(letter - letters);
+        take(p, '#');
+        number = integer_expression(p, run);
+        expect_token(p, ',');
+        string_expression(p, &v, run);
+        if (take(p, ',')) width = integer_expression(p, run);
+    } else {
+        if (take_word(p, "FOR")) {
+            if (take_word(p, "INPUT")) mode = FILE_INPUT;
+            else if (take_word(p, "OUTPUT")) mode = FILE_OUTPUT;
+            else if (take_word(p, "APPEND")) mode = FILE_APPEND;
+            else if (take_word(p, "BINARY")) mode = FILE_BINARY;
+            else if (!take_word(p, "RANDOM")) fail(p, "Expected: file mode");
         }
+        if (take_word(p, "ACCESS")) {
+            if (take_word(p, "READ")) {
+                access = ACCESS_READ;
+                if (take_word(p, "WRITE")) access |= ACCESS_WRITE;
+            } else if (take_word(p, "WRITE")) access = ACCESS_WRITE;
+            else fail(p, "Expected: READ or WRITE");
+        }
+        if (take_word(p, "SHARED")) sharing = SHARE_ALLOW;
+        else if (take_word(p, "LOCK")) {
+            if (take_word(p, "READ"))
+                sharing = take_word(p, "WRITE") ? SHARE_DENY_BOTH : SHARE_DENY_READ;
+            else if (take_word(p, "WRITE")) sharing = SHARE_DENY_WRITE;
+            else fail(p, "Expected: READ or WRITE");
+        }
+        expect_word(p, "AS", "Expected: AS");
+        take(p, '#');
+        number = integer_expression(p, run);
+        if (take_word(p, "LEN")) {
+            expect_token(p, '=');
+            width = integer_expression(p, run);
+        }
+    }
+    if (!run || error_message) return;
+    /* The number and LEN are INTEGERs; LEN -1 asks for the default of 128. */
+    slot = number == -1 ? 0 : (unsigned)number;
+    if (width == -1) width = 128;
+    if (mode != FILE_BINARY && mode != FILE_RANDOM) access = 0;
+    name = ckb_string_bytes(&v);
+    if (number < -32768L || number > 32767L) fail(p, "Overflow");
+    else if ((number < 1 || number > 255) && number != -1) fail(p, "Bad file number");
+    else if (width < -32768L || width > 32767L) fail(p, "Overflow");
+    else if (memchr(name, 0, v.length) || (device = device_name(name, &unit, &options)) == DEVICE_BAD)
+        fail(p, "Bad file name");
+    else if (device == DEVICE_FILE && !v.length) fail(p, "Bad file number");
+    else if (device == DEVICE_FILE && (error = file_path(name, path, 0)) != NULL) fail(p, error);
+    else if (number == -1 && device != DEVICE_FILE) fail(p, "Illegal function call");
+    else if (channel(slot)) fail(p, "File already open");
+    else if (width < 1) fail(p, "Illegal function call");
+    else if (device == DEVICE_FILE && (mode == FILE_OUTPUT || mode == FILE_APPEND) && path_open(path))
+        fail(p, "File already open"); /* a file open on any channel cannot be opened to write */
+    if (error_message) return;
+    file = calloc(1, sizeof(*file));
+    if (!file) {
+        fail(p, "Out of memory");
+        return;
+    }
+    file->number = (unsigned char)slot;
+    file->mode = mode;
+    if (device == DEVICE_COM) {
+        if (mode == FILE_BINARY) error = "Bad file mode";
+        else if (mode == FILE_APPEND || (access && access != (ACCESS_READ | ACCESS_WRITE)))
+            error = "Device unavailable";
+        else error = ckb_serial_open(name, &file->serial);
+        file->access = mode == FILE_INPUT ? ACCESS_READ :
+            mode == FILE_OUTPUT ? ACCESS_WRITE : ACCESS_READ | ACCESS_WRITE;
+        file->width = serial_width[unit - 1];
+        file->record_length = mode == FILE_RANDOM ? (unsigned)width : 0;
+        if (error) fail(p, error);
+    } else if (device != DEVICE_FILE) {
+        open_device(p, file, device, unit, options, mode);
+    } else {
+        if (mode == FILE_RANDOM) {
+            file->record = calloc(1, (unsigned)width);
+            file->record_length = (unsigned)width;
+        }
+        /* Not strdup: that would link the runtime's larger DOS module. */
+        file->path = malloc(strlen(path) + 1);
+        if (!file->path || (mode == FILE_RANDOM && !file->record)) fail(p, "Out of memory");
         else {
-            /* A file open on any channel cannot be opened again to write. */
-            if ((mode == FILE_OUTPUT || mode == FILE_APPEND) && path_open(path)) {
-                fail(p, "File already open");
-                return;
-            }
-            if (mode == FILE_RANDOM) {
-                file->record = calloc(1, (unsigned)width);
-                if (!file->record) {
-                    fail(p, "Out of memory");
-                    return;
-                }
-                file->record_length = (unsigned)width;
-            }
-            /* Not strdup: that would link the runtime's larger DOS module. */
-            file->path = malloc(strlen(path) + 1);
-            if (file->path) strcpy(file->path, path);
-            else {
-                release_channel(file);
-                fail(p, "Out of memory");
-                return;
-            }
+            strcpy(file->path, path);
             handle = open_disk_file(path, mode, access, sharing, &error);
             if (!access) access = ACCESS_READ | ACCESS_WRITE;
             if (handle >= 0) {
-                file->stream = fdopen(handle, mode == FILE_INPUT ? "rb" : mode == FILE_OUTPUT ? "w" :
-                                              mode == FILE_APPEND ? "a" :
+                file->stream = fdopen(handle, mode == FILE_INPUT ? "rb" : mode < FILE_BINARY ? "wb" :
                                               access & ACCESS_WRITE ? "r+b" : "rb");
                 if (!file->stream) {
                     close(handle);
                     error = "Too many files";
                 }
             }
-            if (!file->stream) {
-                release_channel(file);
-                fail(p, error);
-                return;
-            }
-            if (sharing != SHARE_DEFAULT) setvbuf(file->stream, NULL, _IONBF, 0);
-            file->column = 0;
+            if (!file->stream) fail(p, error);
+            else if (sharing != SHARE_DEFAULT) setvbuf(file->stream, NULL, _IONBF, 0);
+            file->cut = mode == FILE_OUTPUT;
             file->width = WIDTH_UNLIMITED;
-            file->mode = mode;
             file->access = access;
         }
     }
+    if (error_message) {
+        free_channel(file);
+        return;
+    }
+    file->next = channels;
+    channels = file;
 }
 
 static void random_record_read(Parser *p, Channel *file)
@@ -910,7 +945,7 @@ static void random_record_read(Parser *p, Channel *file)
 
 void file_transfer(Parser *p, int run, int writing)
 {
-    Channel *file = file_number(p, run);
+    Channel *file = file_number(p, run, NUMBER_MASKED);
     Reference ref;
     Value value;
     long position = 0;
@@ -1040,7 +1075,7 @@ void file_transfer(Parser *p, int run, int writing)
  * range and locks the whole file. */
 void file_lock_statement(Parser *p, int run, int unlocking)
 {
-    Channel *file = file_number(p, run);
+    Channel *file = file_number(p, run, NUMBER_MASKED);
     long first = 1, last = 1;
     unsigned long start = 0, count = 0xffffffffUL, width;
     int range = take(p, ',');
@@ -1049,10 +1084,6 @@ void file_lock_statement(Parser *p, int run, int unlocking)
         if (take_word(p, "TO")) last = integer_expression(p, run);
     }
     if (!run || error_message) return;
-    if (!file_open(file)) {
-        fail(p, "Bad file number");
-        return;
-    }
     if (range && (file->mode == FILE_BINARY || file->mode == FILE_RANDOM) && file->device != DEVICE_SCRN) {
         width = file->mode == FILE_RANDOM && file->device != DEVICE_LPT ? file->record_length : 1;
         if (first < 1 || last < 1 || last < first - 1 ||
@@ -1086,7 +1117,7 @@ void file_lock_statement(Parser *p, int run, int unlocking)
 
 void field_statement(Parser *p, int run)
 {
-    Channel *file = file_number(p, run);
+    Channel *file = file_number(p, run, NUMBER_ANY);
     unsigned offset = 0;
     if (run && !error_message && (!file->stream || file->mode != FILE_RANDOM))
         fail(p, "Bad file mode");
@@ -1127,38 +1158,33 @@ void field_statement(Parser *p, int run)
     } while (p->token == ',');
 }
 
-static void release_file_record(Channel *file)
+/* Closes a channel's stream or port and frees it. */
+static const char *free_channel(Channel *file)
 {
+    const char *error = NULL;
+    if (file->serial) error = ckb_serial_close(file->serial);
+    if (file->stream) flush_output(file);
+    if (file->stream && fclose(file->stream) != 0) error = "Write error";
     while (file->fields) {
         FieldBinding *binding = file->fields;
         file->fields = binding->next;
         free(binding);
     }
     free(file->record);
-    file->record = NULL;
-}
-
-const char *release_channel(Channel *file)
-{
-    const char *error = NULL;
-    unsigned written;
-    if (file->serial) error = ckb_serial_close(file->serial);
-    /* QBasic 1.0 cuts an OUTPUT file to what was written only when it closes. */
-    if (file->stream && file->mode == FILE_OUTPUT && !file->device && fflush(file->stream) == 0)
-        _dos_write(fileno(file->stream), "", 0, &written);
-    if (file->stream && fclose(file->stream) != 0) error = "Write error";
     free(file->path);
-    file->path = NULL;
-    file->serial = NULL;
-    file->stream = NULL;
-    file->device = DEVICE_FILE;
-    release_file_record(file);
+    free(file);
     return error;
 }
 
+/* Closes an open channel; the closed channel stays as it is. */
 void close_file(Parser *p, Channel *file)
 {
-    const char *error = release_channel(file);
+    Channel **link = &channels;
+    const char *error;
+    while (*link && *link != file) link = &(*link)->next;
+    if (!*link) return;
+    *link = file->next;
+    error = free_channel(file);
     if (error) fail(p, error);
 }
 
@@ -1314,7 +1340,7 @@ static void line_end(Channel *file)
 
 void line_input_statement(Parser *p, int run)
 {
-    Channel *file = file_number(p, run);
+    Channel *file = file_number(p, run, NUMBER_EXACT);
     Value v;
     unsigned n = 0;
     int c;
@@ -1333,7 +1359,8 @@ void line_input_statement(Parser *p, int run)
     }
     INIT_VALUE(&v);
     v.string = 1;
-    while ((c = channel_getc(file)) != EOF && c != 26 && c != '\n' && c != '\r') {
+    /* A line ends at CR; LF, and CR after LF, belong to it (as in GW-BASIC). */
+    while ((c = channel_getc(file)) != EOF && c != 26 && (c != '\r' || (n && v.text[n - 1] == '\n'))) {
         if (n == TEXT_INPUT_MAX) {
             fail(p, "String too long");
             return;
@@ -1397,7 +1424,7 @@ static void input_file_field(Parser *p, Channel *file, Reference ref)
 
 void input_file_statement(Parser *p, int run)
 {
-    Channel *file = file_number(p, run);
+    Channel *file = file_number(p, run, NUMBER_EXACT);
     expect_token(p, ',');
     if (run && !error_message && !device_unreadable(p, file) &&
         ((!file->stream && file->device != DEVICE_KYBD) || file->mode != FILE_INPUT))
@@ -1625,8 +1652,7 @@ void input_string(Parser *p, Value *v, unsigned depth, int run)
     expect_token(p, '(');
     expression(p, &length, 1, depth + 1, run);
     if (length.string || record_size(length.kind)) fail(p, "Type mismatch");
-    expect_token(p, ',');
-    file = file_number(p, run);
+    file = take(p, ',') ? file_number(p, run, NUMBER_INPUT) : NULL;
     expect_token(p, ')');
     v->string = 1;
     if (!run || error_message) return;
@@ -1636,23 +1662,25 @@ void input_string(Parser *p, Value *v, unsigned depth, int run)
         fail(p, "Illegal function call");
         return;
     }
-    if (!file_open(file)) {
-        fail(p, "Bad file number");
-        return;
-    }
-    if (device_unreadable(p, file)) return;
-    if (file->mode == FILE_OUTPUT || file->mode == FILE_APPEND || !(file->access & ACCESS_READ)) {
+    if (file && device_unreadable(p, file)) return;
+    if (file && (file->mode == FILE_OUTPUT || file->mode == FILE_APPEND || !(file->access & ACCESS_READ))) {
         fail(p, "Input past end of file");
         return;
     }
     bytes = ckb_string_buffer(v, (unsigned)count);
     if (!bytes) fail(p, "Out of memory");
-    else if (file->device == DEVICE_KYBD) {
+    else if (!file || file->device == DEVICE_KYBD) {
         long i;
         for (i = 0; i < count; ++i) bytes[i] = (char)keyboard_char();
     } else if (file->serial) {
         const char *error = ckb_serial_read(file->serial, bytes, (unsigned)count);
         if (error) fail(p, error);
+    } else if (file->mode == FILE_INPUT) {
+        /* A sequential file ends at CTRL+Z. */
+        long i;
+        int c = 0;
+        for (i = 0; i < count && (c = sequential_char(file)) != EOF; ++i) bytes[i] = (char)c;
+        if (c == EOF) fail(p, channel_error(file) ? "Read error" : "Input past end of file");
     } else if (fread(bytes, 1, (unsigned)count, file->stream) != (unsigned)count) {
         fail(p, ferror(file->stream) ? "Read error" : "Input past end of file");
     }
@@ -1943,11 +1971,12 @@ void gfx_put_statement(Parser *p, int run)
 
 int close_channels(void)
 {
-    unsigned i;
     int failed = 0;
-    for (i = 0; i < FILE_MAX; ++i)
-        if (release_channel(&channels[i])) failed = 1;
-    memset(channels, 0, sizeof(channels));
+    while (channels) {
+        Channel *file = channels;
+        channels = file->next;
+        if (free_channel(file)) failed = 1;
+    }
     return !failed;
 }
 
@@ -2358,10 +2387,10 @@ void restore_common(Parser *p, CommonValue *saved, const CommonType *types,
 
 void carry_fields(int restore)
 {
-    unsigned i;
+    Channel *file;
     if (restore) any_field_bound = 1;
-    for (i = 0; i < FILE_MAX; ++i) {
-        FieldBinding **link = &channels[i].fields;
+    for (file = channels; file; file = file->next) {
+        FieldBinding **link = &file->fields;
         while (*link) {
             FieldBinding *binding = *link;
             if (!restore) {
@@ -2746,8 +2775,7 @@ static void device_width(Parser *p, Channel *file, const char *name, long width)
         (!file && (device == DEVICE_FILE || device == DEVICE_BAD))) {
         fail(p, "Illegal function call");
     } else if (file) {
-        if (!file_open(file)) fail(p, "Bad file number");
-        else if (device == DEVICE_LPT || device == DEVICE_FILE) file->width = (unsigned char)width;
+        if (device == DEVICE_LPT || device == DEVICE_FILE) file->width = (unsigned char)width;
     } else if (device == DEVICE_LPT) printer_width[unit - 1] = (unsigned char)width;
     else if (device == DEVICE_COM) serial_width[unit - 1] = (unsigned char)width;
     else if (device == DEVICE_SCRN) screen_width(p, (int)width, -1);
@@ -2761,7 +2789,7 @@ void width_statement(Parser *p, int run)
     const char *device = NULL;
     if (take_word(p, "LPRINT")) device = "LPT1:";
     else if (p->token == '#') {
-        file = file_number(p, run);
+        file = file_number(p, run, NUMBER_MASKED);
         expect_token(p, ',');
     } else if (p->token != ',' && !end_statement(p)) {
         expression(p, &first, 1, 0, run);
@@ -3248,18 +3276,17 @@ void pset_statement(Parser *p, int run)
 
 void close_statement(Parser *p, int run)
 {
-    unsigned index;
     if (end_statement(p)) {
-        if (run) for (index = 0; index < FILE_MAX; ++index) close_file(p, &channels[index]);
+        while (run && channels) close_file(p, channels);
     } else do {
-        Channel *file = file_number(p, run);
+        Channel *file = file_number(p, run, NUMBER_ANY);
         if (run && !error_message) close_file(p, file);
     } while (!error_message && take(p, ','));
 }
 
 void seek_statement(Parser *p, int run)
 {
-    Channel *file = file_number(p, run);
+    Channel *file = file_number(p, run, NUMBER_MASKED);
     long position;
     expect_token(p, ',');
     position = integer_expression(p, run);

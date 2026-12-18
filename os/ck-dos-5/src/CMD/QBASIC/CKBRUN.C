@@ -55,7 +55,7 @@ unsigned line_count, variable_count, block_count, for_depth, call_depth;
 static unsigned block_depth;
 
 unsigned screen_column;
-Channel channels[FILE_MAX];
+Channel *channels;
 static Position __far *data_statements;
 static unsigned data_count, data_index;
 Position next_position, first_error;
@@ -884,10 +884,9 @@ static FieldBinding **find_field(Channel *file, const Variable *variable)
 
 char *field_data(const Variable *variable, unsigned *width)
 {
-    unsigned i;
+    Channel *file;
     if (variable->kind != '$' || variable->array || variable->fixed_width) return NULL;
-    for (i = 0; i < FILE_MAX; ++i) {
-        Channel *file = &channels[i];
+    for (file = channels; file; file = file->next) {
         const FieldBinding *binding;
         if (!file->fields) continue;
         binding = *find_field(file, variable);
@@ -901,10 +900,10 @@ char *field_data(const Variable *variable, unsigned *width)
 
 void unbind_field(const Variable *variable)
 {
-    unsigned i;
+    Channel *file;
     if (!any_field_bound || variable->kind != '$' || variable->array || variable->fixed_width) return;
-    for (i = 0; i < FILE_MAX; ++i) {
-        FieldBinding **link = find_field(&channels[i], variable);
+    for (file = channels; file; file = file->next) {
+        FieldBinding **link = find_field(file, variable);
         FieldBinding *binding = *link;
         if (binding) {
             *link = binding->next;
@@ -1443,9 +1442,9 @@ static void expression_reference(Parser *p, Value *v, int minimum, unsigned dept
     } else if (p->token == T_NAME && p->first_upper == 'E' && take_word(p, "EOF")) {
         Channel *file;
         expect_token(p, '(');
-        file = file_number(p, run);
+        file = file_number(p, run, NUMBER_EOF);
         expect_token(p, ')');
-        if (run && !error_message) v->number = file_eof(p, file) ? -1 : 0;
+        if (run && !error_message) v->number = !file || file_eof(p, file) ? -1 : 0;
     } else if (p->token == T_NAME &&
                ((p->first_upper == 'S' && word(p, "SEEK")) ||
                 (p->first_upper == 'L' && (word(p, "LOC") || word(p, "LOF"))))) {
@@ -1453,7 +1452,7 @@ static void expression_reference(Parser *p, Value *v, int minimum, unsigned dept
         Channel *file;
         scan(p);
         expect_token(p, '(');
-        file = file_number(p, run);
+        file = file_number(p, run, NUMBER_MASKED);
         expect_token(p, ')');
         v->kind = '&';
         if (run && !error_message) v->number = (double)file_position(p, file, which);
@@ -2068,7 +2067,7 @@ static unsigned block(Parser *p, Position at, int kind, unsigned inline_depth)
 {
     unsigned i, previous;
     int expected;
-    if (inline_depth) {
+    if (inline_depth && kind < B_EXIT_FOR) {
         fail(p, "Block statement in single-line IF");
         return 0;
     }
@@ -2090,6 +2089,16 @@ static unsigned block(Parser *p, Position at, int kind, unsigned inline_depth)
     blocks[i].at = at;
     blocks[i].after = after_statement(p);
     blocks[i].peer = blocks[i].owner = blocks[i].finish = BLOCK_MAX;
+    if (kind >= B_EXIT_FOR) {
+        /* EXIT FOR and EXIT DO leave the innermost loop of their kind. */
+        expected = kind == B_EXIT_FOR ? B_FOR : B_DO;
+        for (previous = block_depth; previous && blocks[block_stack[previous - 1]].kind != expected;)
+            --previous;
+        if (!previous)
+            fail(p, kind == B_EXIT_FOR ? "EXIT FOR not within FOR...NEXT" : "EXIT DO not within DO...LOOP");
+        else blocks[i].owner = block_stack[previous - 1];
+        return i;
+    }
     if (kind == B_FOR || kind == B_DO || kind == B_WHILE || kind == B_IF || kind == B_SELECT) {
         if (kind == B_IF) blocks[i].owner = i;
         if (block_depth == STACK_MAX) fail(p, "Blocks nested too deeply");
@@ -2707,7 +2716,7 @@ static int expression_call(Parser *p, Value *v, unsigned depth, int run)
         if (take_word(p, "FREEFILE")) {
             v->kind = '%';
             if (run) {
-                for (i = 1; i < 256 && file_open(channel(i)); ++i) {}
+                for (i = 1; i < 256 && channel(i); ++i) {}
                 if (i == 256) fail(p, "Too many files");
                 else v->number = i;
             }
@@ -3743,8 +3752,17 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             if (run && !error_message) go(blocks[blocks[blocks[index].owner].finish].after);
             handled = 1;
         } else if (take_word(p, "EXIT")) {
-            if (!(take_word(p, "SUB") || take_word(p, "FUNCTION")) || current_scope < 0)
-                fail(p, "Expected: EXIT SUB or EXIT FUNCTION");
+            kind = take_word(p, "FOR") ? B_EXIT_FOR : take_word(p, "DO") ? B_EXIT_DO : 0;
+            if (kind) {
+                index = block(p, at, kind, inline_depth);
+                if (run && !error_message) {
+                    index = blocks[index].owner;
+                    if (for_depth > (activation ? activation->for_base : 0) &&
+                        for_stack[for_depth - 1].block == index) --for_depth;
+                    go(blocks[blocks[index].peer].after);
+                }
+            } else if (!(take_word(p, "SUB") || take_word(p, "FUNCTION")) || current_scope < 0)
+                fail(p, "Expected: EXIT DO, EXIT FOR, EXIT SUB or EXIT FUNCTION");
             else if (run) returning = 1;
             handled = 1;
         } else if (take_word(p, "ERASE")) {
