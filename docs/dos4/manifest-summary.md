@@ -5,7 +5,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 # CK-DOS 4.0 Reproducible Build Manifest
 
 > [!IMPORTANT]
-> Auto-generated deterministically by `ckdist gen-docs` from `docs/build-manifest.json` (`78a86f861eef`). Every CI run rebuilds all 60 MS-DOS 4.00 directories from source with the clean-room native toolchain and verifies all **654** object, library, driver, kernel, and utility outputs byte-for-byte.
+> Auto-generated deterministically by `ckdist gen-docs` from `docs/build-manifest.json` (`2f8d11c4d721`). Every CI run rebuilds all 60 MS-DOS 4.00 directories from source with the clean-room native toolchain and verifies all **654** object, library, driver, kernel, and utility outputs byte-for-byte.
 
 ## Subsystem Breakdown
 
@@ -13,7 +13,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 |---|---:|---:|
 | `BIOS/` | 17 | 93844 |
 | `BOOT/` | 3 | 65961 |
-| `CMD/` | 295 | 1620437 |
+| `CMD/` | 295 | 1620445 |
 | `DEV/` | 79 | 470950 |
 | `DOS/` | 51 | 124735 |
 | `INC/` | 13 | 24702 |
@@ -22,7 +22,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `MEMM/` | 47 | 200579 |
 | `SELECT/` | 48 | 518573 |
 | `TOOLS/` | 45 | 1990660 |
-| **Total (`third_party/ms-dos-4/src`)** | **654** | **5200510** |
+| **Total (`third_party/ms-dos-4/src`)** | **654** | **5200518** |
 
 ## Shipped Executables, Kernel & Device Drivers (67 Binaries)
 
@@ -35,7 +35,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `BOOT/MSBOOT.EXE` | 32768 | `d70132f3846fed39d954d3c36ee629c0cd8874c2a3d4493f2faf255bb6a51697` |
 | `CMD/APPEND/APPEND.EXE` | 11154 | `2b166b708e0d1b50719ac50ce32bc0e7d04ce76e6c28850d8d0ce2bd5502578b` |
 | `CMD/ASSIGN/ASSIGN.COM` | 5753 | `edf9bb8136b4a89d06f801a1e620b7107842e06fbca1c83643ca256f74437bd2` |
-| `CMD/ATTRIB/ATTRIB.EXE` | 20379 | `24eb58f5c7e06668be1c2f20d7d754931fa08d36d6ef3fa36f67f3ade946ef37` |
+| `CMD/ATTRIB/ATTRIB.EXE` | 20383 | `c886c8d794b59deb6129529b13656641fba13d9d93cbece957a8075829b53e29` |
 | `CMD/BACKUP/BACKUP.COM` | 32651 | `00e76693b27d795735f5eed63dd56a486d0c235982f4d1f7bcb31f65e87b985d` |
 | `CMD/CHKDSK/CHKDSK.COM` | 17787 | `02a683582160a16638098d9055b14d0d3e66d4ccea27a82435bebbac7f733ad3` |
 | `CMD/CHKDSK/CHKDSK.EXE` | 17648 | `292eedff34b1cd41b1a1f9d1ee2134932d6c15271bc116fad15d28c4ea38b188` |

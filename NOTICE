@@ -8,6 +8,8 @@ third_party/ms-dos-4 is a frozen, repaired snapshot of the Microsoft MS-DOS 4.0
 source release (CK-DOS 4.0 reference build) and carries its own MIT license at
 third_party/ms-dos-4/LICENSE. The snapshot contains copyright notices belonging
 to Microsoft Corporation, IBM Corporation, and other identified contributors.
+The files it changes are listed under local_changes in
+docs/MSDOS_SOURCE.lock.json.
 
 os/ck-dos-5 (CK-DOS 5.0) is an independent MIT-licensed evolution derived from
 the open-source MS-DOS 4.00 source tree (excluding historical binary tools)

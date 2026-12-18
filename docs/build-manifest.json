@@ -104,16 +104,16 @@
     "size": 5753
   },
   "CMD/ATTRIB/ATTRIB.EXE": {
-    "sha256": "24eb58f5c7e06668be1c2f20d7d754931fa08d36d6ef3fa36f67f3ade946ef37",
-    "size": 20379
+    "sha256": "c886c8d794b59deb6129529b13656641fba13d9d93cbece957a8075829b53e29",
+    "size": 20383
   },
   "CMD/ATTRIB/ATTRIB.OBJ": {
-    "sha256": "d1238566a2566ba83b5b01cc6c44df601d1c4d67a9a3f8d63fee59e9f58b5219",
+    "sha256": "3f75aa47a215653c8f9f4a5c000c3ad9f9b7909b58cb7bb92594418e4ff3cfac",
     "size": 15481
   },
   "CMD/ATTRIB/ATTRIBA.OBJ": {
-    "sha256": "e2ed2ae3f2f2aff8ccc2c6c689fa46ead8b6eb108511378546db15b4cf471bdb",
-    "size": 1128
+    "sha256": "a445d796e9da353e2295b4201d56497efa8881db9b71bb3e89968c959e911eda",
+    "size": 1132
   },
   "CMD/ATTRIB/_MSGRET.OBJ": {
     "sha256": "c9a770cb7b5182a7146b2b431de06b14357c68bef762a5117c383fd473728351",
