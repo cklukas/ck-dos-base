@@ -39,7 +39,6 @@ INCLUDE DEVSYM.INC
         i_need  NoSetDir,BYTE
         i_need  SATTRIB,BYTE
         i_need  FAT32_LOCK_FLAGS,BYTE
-        i_need  FAT32_LOCK_LVL,BYTE
         i_need  FAT32_CLUS_HI,WORD
         i_need  FAT32_VAL_HI,WORD
         i_need  CKLFN_PKT_OFF,WORD
@@ -956,13 +955,8 @@ ik_lock:
         POP     DX
         POP     BX
         POP     DI
-        MOV     [FAT32_LOCK_LVL+DI],BH
         MOV     [FAT32_LOCK_FLAGS+DI],DL
-        XOR     AX,AX
-        transfer Sys_Ret_OK
-
 ik_unlock:
-        MOV     BYTE PTR [FAT32_LOCK_LVL+DI],0
         XOR     AX,AX
         transfer Sys_Ret_OK
 
