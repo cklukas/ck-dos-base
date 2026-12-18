@@ -1182,7 +1182,8 @@ void rename_statement(Parser *p, int run)
         if (path_open(old_path) || path_open(new_path)) error = "File already open";
         else if (rename(old_path, new_path) != 0)
             error = _doserrno == 2 ? "File not found" : _doserrno == 3 ? "Path not found" :
-                    _doserrno == 5 ? "File already exists" : "Illegal function call";
+                    _doserrno == 5 ? "File already exists" :
+                    _doserrno == 17 ? "Rename across disks" : "Illegal function call";
     }
     if (error) fail(p, error);
 }

@@ -110,7 +110,8 @@ static const struct { unsigned code; const char *text; } runtime_errors[] = {
         {62, "Input past end of file"}, {63, "Bad record number"},
         {50, "FIELD overflow"}, {64, "Bad file name"}, {67, "Too many files"},
         {68, "Device unavailable"}, {69, "Communications buffer overflow"},
-        {24, "Device timeout"}, {70, "Permission denied"}, {75, "Path/File access error"}, {76, "Path not found"},
+        {24, "Device timeout"}, {70, "Permission denied"}, {74, "Rename across disks"},
+        {75, "Path/File access error"}, {76, "Path not found"},
 };
 
 unsigned runtime_error_code(const char *message)
