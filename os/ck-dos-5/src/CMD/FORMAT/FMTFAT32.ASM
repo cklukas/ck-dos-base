@@ -81,8 +81,8 @@ fmt_mid_fs      db      'FAT32   '
 
 fmt_setdpb      dw      18h, 0          ; Size=24, Level=0
 fmt_setdpb_fn   dw      0, 0            ; Func (DD)
-fmt_setdpb_p1   dw      0, 0            ; Param1 / BPB ptr
-fmt_setdpb_p2   dw      0, 0            ; Param2
+fmt_setdpb_p1   dw      0, 0            ; +08h
+fmt_setdpb_p2   dw      0, 0            ; +0Ch (Func 1: BPB pointer)
                 dw      0, 0, 0, 0      ; Reserved
 
 fmt_pkt_sec_lo  dw      0
@@ -505,21 +505,21 @@ ftf_no_volent:
         mov     dx, offset fmt_mid_level
         int     21h
 
-        ; Rebuild kernel DPB from our 53-byte FAT32 BPB (INT 21h AX=7304h Func 5)
+        ; Rebuild kernel DPB from our 53-byte FAT32 BPB (INT 21h AX=7304h Func 1)
         mov     word ptr [fmt_setdpb], 18h
         mov     word ptr [fmt_setdpb + 2], 0
-        mov     word ptr [fmt_setdpb_fn], 5
+        mov     word ptr [fmt_setdpb_fn], 1
         mov     word ptr [fmt_setdpb_fn + 2], 0
-        mov     word ptr [fmt_setdpb_p1], offset fmt_vbr_buf + 0Bh
-        mov     word ptr [fmt_setdpb_p1 + 2], ds
+        mov     word ptr [fmt_setdpb_p2], offset fmt_vbr_buf + 0Bh
+        mov     word ptr [fmt_setdpb_p2 + 2], ds
         mov     ax, 7304h
         mov     dl, fmt_drv_num
         mov     cx, 18h
         mov     di, offset fmt_setdpb
         int     21h
 
-        ; Sync DPB + FSInfo free count & next free (INT 21h AX=7304h Func 3)
-        mov     word ptr [fmt_setdpb_fn], 3
+        ; Sync DPB + FSInfo free count & next free (INT 21h AX=7304h Func 0)
+        mov     word ptr [fmt_setdpb_fn], 0
         mov     ax, fmt_free_lo
         mov     word ptr [fmt_setdpb_p1], ax
         mov     ax, fmt_free_hi

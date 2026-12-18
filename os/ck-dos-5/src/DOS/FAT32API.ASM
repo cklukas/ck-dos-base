@@ -512,7 +512,7 @@ f7302_err:
         error   error_invalid_drive
 
 f73_inv_data:
-        error   error_invalid_data
+        error   error_bad_length
 
 ;------------------------------------------------------------------------------
 ; AX=7303h: Get Extended Free Space (FAT12 / FAT16 / FAT32)
@@ -683,7 +683,16 @@ f7303_disk_err:
 ;------------------------------------------------------------------------------
 ; AX=7304h: Set DPB For Formatting
 ; Input: DL = 1-based drive (0=default), ES:DI = SetDPB struct, CX >= 18h
-;   +00h Size (DW >= 18h), +02h Level (DW == 0), +04h Func (DD: 0..5)
+;   +00h Size (DW >= 18h), +02h Level (DW == 0), +04h Func (DD: 0..4)
+;   0: +08h free cluster count, +0Ch next free cluster (0 = no change),
+;      both written through to FSInfo
+;   1: rebuild the DPB from the BPB at +0Ch (DWORD far pointer)
+;   2: force media change
+;   3: +08h new BPB_ExtFlags (active FAT/mirroring, FFFFFFFFh = get only),
+;      +0Ch returns the previous value
+;   4: +08h new root cluster (FFFFFFFFh = get only), +0Ch returns the
+;      previous value
+; The function numbers and layouts are those of Windows 95 / MS-DOS 7.1.
 ;------------------------------------------------------------------------------
 f73_set_dpb_fmt:
         CMP     CX,18h
@@ -714,49 +723,86 @@ f7304_cds_ok:
         MOV     AX,[BX+04h]             ; Func low word
         CMP     WORD PTR [BX+06h],0
         JNE     f7304_bad_func_pop
-
-        CMP     AX,0                    ; 0 = set free/next in DPB
-        JE      f7304_fn03
-        CMP     AX,3                    ; 3 = set free/next in DPB + FSInfo
-        JE      f7304_fn03
-        CMP     AX,4                    ; 4 = flush FSInfo
-        JE      f7304_fn4
-        CMP     AX,2                    ; 2 = force media change
-        JE      f7304_fn2
-        CMP     AX,1                    ; 1 = rebuild DPB from BPB at +08h
-        JE      f7304_fn15
-        CMP     AX,5                    ; 5 = rebuild DPB from ext BPB at +08h
-        JE      f7304_fn15
+        CMP     AX,4
+        JA      f7304_bad_func_pop
+        SHL     AX,1
+        XCHG    AX,SI
+        JMP     WORD PTR CS:f7304_tab[SI]
+f7304_tab       LABEL   WORD
+        short_addr f7304_fn0
+        short_addr f7304_fn1
+        short_addr f7304_fn2
+        short_addr f7304_fn3
+        short_addr f7304_fn4
 f7304_bad_func_pop:
         POP     DS
         LeaveCrit critDisk
 f7304_inv_func:
         error   error_invalid_function
 f7304_inv_data:
-        error   error_invalid_data
+        error   error_bad_length
 f7304_inv_drv:
         error   error_invalid_drive
 
-f7304_fn03:
-        ; +08h = new free cluster count (DD), +0Ch = new next free cluster (DD)
-        MOV     DX,[BX+08h]
-        MOV     ES:[BP.dpb_free_cnt],DX
-        MOV     DX,[BX+0Ah]
-        MOV     ES:[BP.dpb_x_free_cnt_hi],DX
-        MOV     DX,[BX+0Ch]
-        MOV     WORD PTR ES:[BP.dpb_x_next_free],DX
-        MOV     DX,[BX+0Eh]
-        MOV     WORD PTR ES:[BP.dpb_x_next_free+2],DX
+f7304_fn1:
+        LDS     SI,DWORD PTR [BX+0Ch]   ; far pointer to the BPB
+        ASSUME  DS:NOTHING
+        invoke  $SETDPB
+        MOV     ES:[BP.dpb_first_access],0
         POP     DS
-        DOSAssume CS,<DS>,"FAT32_7304_03"
-        CMP     AX,3
-        JNE     f7304_ok
+        DOSAssume CS,<DS>,"FAT32_7304_1"
+        JMP     f7304_ok
+
+f7304_fn0:
+        LEA     DI,[BP.dpb_free_cnt]    ; dpb_x_free_cnt_hi follows it
+        LEA     SI,[BX+08h]
+        CALL    f7304_set_nz
+        LEA     DI,[BP.dpb_x_next_free]
+        LEA     SI,[BX+0Ch]
+        CALL    f7304_set_nz
+        POP     DS
+        DOSAssume CS,<DS>,"FAT32_7304_0"
         CALL    FAT32_FLUSH_FSINFO
         JMP     SHORT f7304_ok
 
+; ES:DI = DPB dword, DS:SI = user dword; store it unless it is 0
+f7304_set_nz:
+        MOV     AX,[SI]
+        MOV     DX,[SI+2]
+        MOV     CX,AX
+        OR      CX,DX
+        JZ      f7304_set_ret
+        MOV     ES:[DI],AX
+        MOV     ES:[DI+2],DX
+f7304_set_ret:
+        retn
+
+f7304_fn3:
+        LEA     DI,[BP.dpb_x_flags]     ; active FAT and mirroring (WORD)
+        XOR     CX,CX
+        JMP     SHORT f7304_getset
 f7304_fn4:
+        LEA     DI,[BP.dpb_x_root_clus] ; root directory cluster (DWORD)
+        MOV     CX,1
+f7304_getset:                           ; CX = 0: WORD field, else DWORD
+        MOV     AX,ES:[DI]              ; +0Ch returns the previous value
+        MOV     [BX+0Ch],AX
+        XOR     AX,AX
+        JCXZ    f7304_gs_hi
+        MOV     AX,ES:[DI+2]
+f7304_gs_hi:
+        MOV     [BX+0Eh],AX
+        MOV     AX,[BX+08h]
+        MOV     DX,[BX+0Ah]
+        MOV     SI,AX
+        AND     SI,DX
+        INC     SI
+        JZ      f7304_gs_done           ; FFFFFFFFh: get only
+        MOV     ES:[DI],AX
+        JCXZ    f7304_gs_done
+        MOV     ES:[DI+2],DX
+f7304_gs_done:
         POP     DS
-        CALL    FAT32_FLUSH_FSINFO
         JMP     SHORT f7304_ok
 
 f7304_fn2:
@@ -767,15 +813,6 @@ f7304_fn2:
         MOV     AL,ES:[BP.dpb_drive]
         invoke  FLUSHBUF
         JMP     SHORT f7304_ok
-
-f7304_fn15:
-        ; +08h = pointer to BPB (DWORD far pointer)
-        LDS     SI,DWORD PTR [BX+08h]
-        ASSUME  DS:NOTHING
-        invoke  $SETDPB
-        MOV     ES:[BP.dpb_first_access],0
-        POP     DS
-        DOSAssume CS,<DS>,"FAT32_7304_15"
 
 f7304_ok:
         LeaveCrit critDisk

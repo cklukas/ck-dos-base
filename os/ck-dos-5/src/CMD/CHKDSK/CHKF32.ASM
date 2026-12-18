@@ -1208,10 +1208,10 @@ chk_repair_fsinfo proc  near
         call    chk_write_secs
 
 crf_sync_dpb:
-        ; Update kernel DPB + FSInfo via INT 21h AX=7304h Func 3
+        ; Update kernel DPB + FSInfo via INT 21h AX=7304h Func 0
         mov     word ptr [chk_setdpb], 18h
         mov     word ptr [chk_setdpb + 2], 0
-        mov     word ptr [chk_setdpb_fn], 3
+        mov     word ptr [chk_setdpb_fn], 0
         mov     word ptr [chk_setdpb_fn + 2], 0
         mov     ax, chk_free_lo
         mov     word ptr [chk_setdpb_p1], ax
