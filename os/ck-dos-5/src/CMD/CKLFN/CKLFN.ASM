@@ -756,8 +756,8 @@ dnf_not_lfn:
         je      dnf_has_lfn
 dnf_bad_lfn:
         mov     byte ptr [lfn_active], 0
-        mov     byte ptr [lfn_slot_cnt], 0
 dnf_no_lfn:
+        mov     byte ptr [lfn_slot_cnt], 0  ; not the previous entry's slots
         ; Synthesize 8.3 display name into lfn_text
         push    si
         mov     di, offset lfn_text
@@ -3136,8 +3136,9 @@ fn_7156_rename  proc    near
         jnc     f7156_src_ok
         jmp     ret_err
 f7156_src_ok:
-        ; Save all source metadata before resolving destination
-        mov     al, [res_drv]
+        ; Save all source metadata before resolving destination; the drive is
+        ; the physical one (SUBST/JOIN mapped), as DOS 5's AH=56h compares
+        mov     al, [g_drv]
         mov     [ren_src_drv], al
         mov     ax, [res_par_lo]
         mov     [ren_src_par_lo], ax
@@ -3167,8 +3168,8 @@ f7156_src_ok:
         jnc     f7156_dst_par_ok
         jmp     ret_err
 f7156_dst_par_ok:
-        ; Must be on same drive
-        mov     al, [res_drv]
+        ; Must be on same physical drive
+        mov     al, [g_drv]
         cmp     al, [ren_src_drv]
         je      f7156_same_drv
         mov     ax, 17                  ; ERROR_NOT_SAME_DEVICE
