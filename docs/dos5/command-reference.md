@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 71 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`11ee087adf7c`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`413e81d4c57a`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.
 
@@ -31,7 +31,7 @@ Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for
 | [`DATE`](#date) | Displays or sets the system date. |
 | [`DEBUG`](#debug) | Loads a program for testing with the DOS debugger. |
 | [`DEL`](#del) (`ERASE`) | Deletes files; /P asks before deleting each file. |
-| [`DIR`](#dir) | Lists files and folders; supports /P, /W, /B, FAT32, LFN. |
+| [`DIR`](#dir) | Lists files and folders; supports /P, /W, FAT32, LFN. |
 | [`DISKCOMP`](#diskcomp) | Compares the contents of two diskettes. |
 | [`DISKCOPY`](#diskcopy) | Copies the whole contents of one diskette to another. |
 | [`DOSKEY`](#doskey) | Edits command lines, recalls commands, and creates macros. |
@@ -360,15 +360,15 @@ Even without CKLFN loaded, deleting a file by its 8.3 short name automatically c
 
 ### DIR
 
-**Directory listing** — Lists files and folders; supports /P, /W, /B, FAT32, LFN.
+**Directory listing** — Lists files and folders; supports /P, /W, FAT32, LFN.
 
 ```text
-DIR [drive:][path][file] [/P] [/W] [/B]
+DIR [drive:][path][file] [/P] [/W]
 ```
 
-Lists files, folders, sizes, dates, times, and free disk space (including volumes larger than 2 GB on FAT32). /P pauses per screen, /W uses wide columns, and /B prints bare names.
+Lists files, folders, sizes, dates, times, and free disk space (including volumes larger than 2 GB on FAT32). /P pauses per screen and /W uses wide columns.
 
-When CKLFN is loaded, DIR shows both the 8.3 short alias and the full Long Filename, and accepts quoted names with spaces such as DIR "My Notes".
+When CKLFN is loaded, DIR shows both the 8.3 short alias and the full Long Filename, accepts quoted names with spaces such as DIR "My Notes", and /B prints bare names.
 
 **See also:** [`ATTRIB`](#attrib) · [`CD`](#cd) · [`CKLFN`](#cklfn) · [`TREE`](#tree)
 
@@ -405,14 +405,13 @@ DISKCOPY duplicates an entire diskette and formats the target when its layout do
 **Command history and macros** — Edits command lines, recalls commands, and creates macros.
 
 ```text
-DOSKEY [/REINSTALL] [/LISTSIZE=n] [/HISTORY]
-       [/INSERT|/OVERSTRIKE] [/MACROS[:ALL|exe]]
-       [/MACROFILE=file] [name=[text]]
+DOSKEY [/REINSTALL] [/BUFSIZE=size] [/MACROS] [/HISTORY]
+       [/INSERT|/OVERSTRIKE] [macroname=[text]]
 ```
 
-Enables Up/Down arrow command history and line editing. Load with LH DOSKEY in AUTOEXEC.BAT to keep it in Upper Memory (0 B low RAM). /REINSTALL clears history.
+Enables Up/Down arrow command history and line editing. Load with LH DOSKEY in AUTOEXEC.BAT to keep it in Upper Memory (0 B low RAM). /REINSTALL installs a new copy.
 
-/HISTORY lists past commands; /MACROS lists macros; /MACROFILE loads definitions. Macro text supports $1-$9 arguments and $T command separators.
+/BUFSIZE sets the history and macro buffer size; /HISTORY lists past commands; /MACROS lists macros. Macro text supports $1-$9 arguments and $T command separators.
 
 **See also:** [`AUTOEXEC`](#autoexec) · [`HELP`](#help) · [`LH`](#lh) · [`PROMPT`](#prompt)
 
@@ -592,13 +591,14 @@ Items containing DOS wildcards expand to matching directory entries before execu
 **Format a disk (FAT12, FAT16, FAT32)** — Prepares a floppy or hard-disk partition for DOS.
 
 ```text
-FORMAT drive: [/V[:label]] [/S] [/Q] [/FS:FAT32]
-       [/F:size] [/T:tracks] [/N:sectors] [/AUTOTEST]
+FORMAT drive: [/V[:label]] [/S] [/B] [/FS:FAT32]
+       [/F:size] [/T:tracks] [/N:sectors] [/1] [/4] [/8]
+       [/AUTOTEST]
 ```
 
-Erases and initializes a disk. /V sets the volume name, /S installs bootable system files (MSBOOT32 on FAT32), and /Q quick-formats FAT32. Partitions >2 GB auto-select FAT32.
+Erases and initializes a disk. /V sets the volume name, /S installs bootable system files (MSBOOT32 on FAT32), and /B reserves room for them. Partitions >2 GB auto-select FAT32.
 
-Pass /FS:FAT32 to force FAT32 on partitions >=33 MB. For floppies, /F picks 360/720/1200/1440 KB (or use /T and /N). /SELECT, /BACKUP, and /AUTOTEST run unattended.
+Pass /FS:FAT32 to force FAT32 on partitions >=33 MB. For floppies, /F picks 360/720/1200/1440 KB (or use /T and /N); /1, /4 and /8 select one side, 360 KB in a 1.2 MB drive, and 8 sectors per track. /SELECT, /BACKUP, and /AUTOTEST run unattended.
 
 **See also:** [`CHKDSK`](#chkdsk) · [`DISKCOPY`](#diskcopy) · [`FDISK`](#fdisk) · [`LABEL`](#label) · [`SYS`](#sys)
 

@@ -393,13 +393,13 @@
         "DIR"
       ],
       "title": "Directory listing",
-      "summary": "Lists files and folders; supports /P, /W, /B, FAT32, LFN.",
+      "summary": "Lists files and folders; supports /P, /W, FAT32, LFN.",
       "syntax": [
-        "DIR [drive:][path][file] [/P] [/W] [/B]"
+        "DIR [drive:][path][file] [/P] [/W]"
       ],
       "details": [
-        "Lists files, folders, sizes, dates, times, and free disk space (including volumes larger than 2 GB on FAT32). /P pauses per screen, /W uses wide columns, and /B prints bare names.",
-        "When CKLFN is loaded, DIR shows both the 8.3 short alias and the full Long Filename, and accepts quoted names with spaces such as DIR \"My Notes\"."
+        "Lists files, folders, sizes, dates, times, and free disk space (including volumes larger than 2 GB on FAT32). /P pauses per screen and /W uses wide columns.",
+        "When CKLFN is loaded, DIR shows both the 8.3 short alias and the full Long Filename, accepts quoted names with spaces such as DIR \"My Notes\", and /B prints bare names."
       ],
       "see_also": [
         "ATTRIB",
@@ -456,13 +456,12 @@
       "title": "Command history and macros",
       "summary": "Edits command lines, recalls commands, and creates macros.",
       "syntax": [
-        "DOSKEY [/REINSTALL] [/LISTSIZE=n] [/HISTORY]",
-        "       [/INSERT|/OVERSTRIKE] [/MACROS[:ALL|exe]]",
-        "       [/MACROFILE=file] [name=[text]]"
+        "DOSKEY [/REINSTALL] [/BUFSIZE=size] [/MACROS] [/HISTORY]",
+        "       [/INSERT|/OVERSTRIKE] [macroname=[text]]"
       ],
       "details": [
-        "Enables Up/Down arrow command history and line editing. Load with LH DOSKEY in AUTOEXEC.BAT to keep it in Upper Memory (0 B low RAM). /REINSTALL clears history.",
-        "/HISTORY lists past commands; /MACROS lists macros; /MACROFILE loads definitions. Macro text supports $1-$9 arguments and $T command separators."
+        "Enables Up/Down arrow command history and line editing. Load with LH DOSKEY in AUTOEXEC.BAT to keep it in Upper Memory (0 B low RAM). /REINSTALL installs a new copy.",
+        "/BUFSIZE sets the history and macro buffer size; /HISTORY lists past commands; /MACROS lists macros. Macro text supports $1-$9 arguments and $T command separators."
       ],
       "see_also": [
         "AUTOEXEC",
@@ -721,12 +720,13 @@
       "title": "Format a disk (FAT12, FAT16, FAT32)",
       "summary": "Prepares a floppy or hard-disk partition for DOS.",
       "syntax": [
-        "FORMAT drive: [/V[:label]] [/S] [/Q] [/FS:FAT32]",
-        "       [/F:size] [/T:tracks] [/N:sectors] [/AUTOTEST]"
+        "FORMAT drive: [/V[:label]] [/S] [/B] [/FS:FAT32]",
+        "       [/F:size] [/T:tracks] [/N:sectors] [/1] [/4] [/8]",
+        "       [/AUTOTEST]"
       ],
       "details": [
-        "Erases and initializes a disk. /V sets the volume name, /S installs bootable system files (MSBOOT32 on FAT32), and /Q quick-formats FAT32. Partitions >2 GB auto-select FAT32.",
-        "Pass /FS:FAT32 to force FAT32 on partitions >=33 MB. For floppies, /F picks 360/720/1200/1440 KB (or use /T and /N). /SELECT, /BACKUP, and /AUTOTEST run unattended."
+        "Erases and initializes a disk. /V sets the volume name, /S installs bootable system files (MSBOOT32 on FAT32), and /B reserves room for them. Partitions >2 GB auto-select FAT32.",
+        "Pass /FS:FAT32 to force FAT32 on partitions >=33 MB. For floppies, /F picks 360/720/1200/1440 KB (or use /T and /N); /1, /4 and /8 select one side, 360 KB in a 1.2 MB drive, and 8 sectors per track. /SELECT, /BACKUP, and /AUTOTEST run unattended."
       ],
       "see_also": [
         "CHKDSK",
