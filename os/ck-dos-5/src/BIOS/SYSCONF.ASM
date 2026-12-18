@@ -2889,7 +2889,9 @@ Parse_Dos_Cmd	endp
 ; ---------------------------------------------------------------------------
 ; CK-DOS 5 (Variant 2C): Parse CONFIG.SYS VERSION=x.yy (e.g. VERSION=7.10)
 ; Input: ES:SI -> text after 'V' token in CONFBOT
-; Calls INT 2Fh AX=CE11h BX=434Bh ('CK') CX=(minor SHL 8) + major
+; Calls INT 2Fh AX=CE11h BX=434Bh ('CK') CX=(minor SHL 8) + major for a
+; major of 1..99 and a minor of at most two digits; anything else is
+; reported as an unrecognized command.
 ; ---------------------------------------------------------------------------
 Parse_Version_Cmd proc near
 	push	ax
@@ -2897,6 +2899,7 @@ Parse_Version_Cmd proc near
 	push	cx
 	push	dx
 	push	si
+	push	ds
 
 PVC_Skip:
 	mov	al, es:[si]
@@ -2911,70 +2914,39 @@ PVC_Inc:
 	jmp	short PVC_Skip
 
 PVC_MajStart:
-	xor	cx, cx			; CL = major, CH = minor
-	xor	dx, dx			; DL = major digit count
-PVC_MajLp:
-	mov	al, es:[si]
-	cmp	al, '0'
-	jb	PVC_MajEnd
-	cmp	al, '9'
-	ja	PVC_MajEnd
-	sub	al, '0'
-	mov	ah, cl
-	shl	cl, 1
-	shl	cl, 1
-	add	cl, ah
-	shl	cl, 1			; CL = CL * 10
-	add	cl, al
-	inc	dl
-	inc	si
-	cmp	dl, 2
-	jb	PVC_MajLp
-PVC_MajEnd:
-	or	dl, dl
-	jz	PVC_Done
-	cmp	cl, 1
-	jb	PVC_Done
-	cmp	cl, 99
-	ja	PVC_Done
+	call	PVC_Number		; CL = major, DL = its digit count
+	dec	dl
+	cmp	dl, 1
+	ja	PVC_Bad			; none, or more than two digits
+	or	cl, cl
+	jz	PVC_Bad			; major 0
+	mov	bl, cl
 
 	; Optional ".yy" minor version (1 digit e.g. ".1" -> 10; 2 digits ".10" -> 10)
+	xor	cl, cl
 	cmp	byte ptr es:[si], '.'
 	jne	PVC_Apply
 	inc	si
-	xor	dx, dx			; DL = minor digit count
-PVC_MinLp:
-	mov	al, es:[si]
-	cmp	al, '0'
-	jb	PVC_MinEnd
-	cmp	al, '9'
-	ja	PVC_MinEnd
-	sub	al, '0'
-	mov	ah, ch
-	shl	ch, 1
-	shl	ch, 1
-	add	ch, ah
-	shl	ch, 1			; CH = CH * 10
-	add	ch, al
-	inc	dl
-	inc	si
+	call	PVC_Number
 	cmp	dl, 2
-	jb	PVC_MinLp
-PVC_MinEnd:
+	ja	PVC_Bad
 	cmp	dl, 1
-	jne	PVC_Apply
-	mov	ah, ch
-	shl	ch, 1
-	shl	ch, 1
-	add	ch, ah
-	shl	ch, 1			; single digit ".x" -> x*10 (e.g. 7.1 -> 7.10)
+	jne	PVC_Apply		; none or two digits as written
+	mov	al, 10			; one digit is tenths (7.1 -> 7.10)
+	mul	cl
+	mov	cl, al
 
 PVC_Apply:
+	mov	ch, cl
+	mov	cl, bl
 	mov	ax, 0CE11h
 	mov	bx, 434Bh		; 'CK'
 	int	2Fh
-
+	jmp	short PVC_Done
+PVC_Bad:
+	call	Badop_p			; "Unrecognized command in CONFIG.SYS"
 PVC_Done:
+	pop	ds
 	pop	si
 	pop	dx
 	pop	cx
@@ -2982,6 +2954,27 @@ PVC_Done:
 	pop	ax
 	ret
 Parse_Version_Cmd endp
+
+; PVC_Number: decimal digits at ES:SI -> CL (low 8 bits), DL = digit count;
+; SI is left behind the last digit.
+PVC_Number proc near
+	xor	cx, cx
+	xor	dx, dx
+PVN_Lp:
+	mov	al, es:[si]
+	sub	al, '0'
+	cmp	al, 9
+	ja	PVN_End
+	xchg	al, cl
+	mov	ah, 10
+	mul	ah
+	add	cl, al
+	inc	dl
+	inc	si
+	jmp	short PVN_Lp
+PVN_End:
+	ret
+PVC_Number endp
 
 ; ---------------------------------------------------------------------------
 ; Init_XMS_And_UMBs: called after Pass 0 (HIMEM.SYS + DOS= parsed).
