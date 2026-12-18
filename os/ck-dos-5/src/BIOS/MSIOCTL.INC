@@ -315,6 +315,11 @@ INSTALLFAKEBPB:
 	; store all 53 bytes into [DI].FAT32_BPB and set FFAT32, plus sync base BPB.
 	cmp	cs:Cur_Ioctl_Cat, 48h
 	jne	IFB_Clear32
+	mov	ax, ds			; only BDSH, BDSX and the BDSMs carry the
+	cmp	ax, cs:[BiosDataSeg]	;   53-byte extension: the floppy BDSes
+	jne	IFB_Clear32		;   and DRIVER.SYS's do not
+	cmp	di, offset BDSH
+	jb	IFB_Clear32
 	cmp	word ptr es:[bx].DP_BPB+11, 0
 	jne	IFB_Clear32
 	cmp	word ptr es:[bx].DP_BPB+6, 0

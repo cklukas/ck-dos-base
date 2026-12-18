@@ -234,6 +234,7 @@ Mini_LBA_Flag	dw	0		;FLBA_SUPPORTED or 0 for current physical disk
 Part_End_L	dw	0		;End LBA of partition being inspected
 Part_End_H	dw	0
 Mini_InMini	db	0		;1 while SET1/SET2 runs for a logical drive
+Mini_EbrLeft	db	0		;EBRs still to visit (bounds cyclic chains)
 Mini_ExtType	db	0		;05h or 0Fh for active extended container
 Cur_Part_Type	db	0		;Current partition ID byte
 Boot_ResSec	dw	1		;CK-DOS 5: Boot drive reserved sectors
@@ -2911,6 +2912,7 @@ FmpOuterSizeOK:
 	mov	Mini_ExtBase_H, dx
 	mov	Mini_CurEBR_L, ax
 	mov	Mini_CurEBR_H, dx
+	mov	Mini_EbrLeft, Max_mini_dsk_num	; one drive per EBR at most
 
 FmpEbrLoop:
 	cmp	num_mini_dsk, Max_mini_dsk_num
@@ -2993,6 +2995,8 @@ FmpChainFound:
 	mov	cx, ax
 	or	cx, dx
 	jz	FmpRet			; guard against zero relative offset
+	dec	Mini_EbrLeft		; a chain longer than the drive table
+	jz	FmpRet			;   is a cycle
 	add	ax, Mini_ExtBase_L
 	adc	dx, Mini_ExtBase_H
 	jc	FmpRet			; guard against 32-bit wrap

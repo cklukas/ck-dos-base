@@ -297,15 +297,14 @@ READSEC         PROC    NEAR
                 POP     SI
                 JNC     RS_DONE
                 CMP     DX,[BP+18h]
-                JB      RS_DIV
-                STC
-                JMP     SHORT RS_DONE
-RS_DIV:
+                JAE     RS_ERR                  ; beyond CHS reach
                 DIV     WORD PTR [BP+18h]
                 INC     DL
                 MOV     CL,DL
                 XOR     DX,DX
                 DIV     WORD PTR [BP+1Ah]
+                CMP     AH,3                    ; cylinder above 1023?
+                JA      RS_ERR
                 MOV     DH,DL
                 MOV     CH,AL
                 ROR     AH,1
@@ -314,6 +313,9 @@ RS_DIV:
                 MOV     DL,[BP+40h]
                 MOV     AX,0201h
                 INT     13h
+                JMP     SHORT RS_DONE
+RS_ERR:
+                STC
 RS_DONE:
                 POP     DX
                 POP     CX
