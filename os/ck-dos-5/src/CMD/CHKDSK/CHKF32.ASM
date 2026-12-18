@@ -132,8 +132,6 @@ chk_setdpb_p1   dw      0, 0
 chk_setdpb_p2   dw      0, 0
                 dw      0, 0, 0, 0
 
-; 48-bit decimal printer workspace
-
 ; Sector buffers (static inside DG)
 chk_sec_buf     db      512 dup (0)     ; VBR / FSInfo / directory sector
 chk_fcache_buf  db      512 dup (0)     ; single-sector FAT cache for walks

@@ -91,8 +91,6 @@ fmt_pkt_cnt     dw      1
 fmt_pkt_off     dw      0
 fmt_pkt_seg     dw      0
 
-; 48-bit decimal formatting workspace
-
 ; Clean-room FAT32 VBR template (512 bytes from BOOT32.INC)
 fmt_boot_tmpl   label   byte
 .xlist
