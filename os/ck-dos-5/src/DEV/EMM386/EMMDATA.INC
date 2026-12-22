@@ -100,6 +100,7 @@ EMB_OFF_EMSPHY  EQU     18000h          ; 2048 x DWORD (8 KB): base phys addr
 EMB_OFF_GEMMIS  EQU     1A000h          ; 16 KB Windows import structure
 EMB_OFF_DMABUF  EQU     1E000h          ; 16 KB VDS DMA bounce buffer
 EMB_OVERHEAD_KB EQU     136             ; 0x22000 bytes = 136 KB
+DMABUF_SIZE     EQU     EMB_OVERHEAD_KB * 1024 - EMB_OFF_DMABUF
 
 ; ---------------------------------------------------------------------------
 ; Private Ring-0 Hypercall Codes (via trapped magic CALL/UD2 from CODE seg)

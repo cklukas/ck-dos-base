@@ -264,35 +264,124 @@ VDS_02_VER:
         MOV     WORD PTR SS:[BP+FR_EDX],0000h   ; flags
         JMP     VDS_OK
 
-; --- 8103h: Lock DMA Buffer Region (ES:DI -> DDS 16B) ---
-VDS_03_LOCK:
+; VDS_DDS: EDI = the client's DDS (ES:DI), EAX = its region's linear
+; address, ECX = its size
+VDS_DDS PROC    NEAR
         MOVZX   EDI,WORD PTR SS:[BP+FR_V86_ES]
         SHL     EDI,4
         MOVZX   EAX,WORD PTR SS:[BP+FR_EDI]
         ADD     EDI,EAX
-        ; Compute linear address from DDS (+04h offset32, +08h seg16)
         MOVZX   EAX,WORD PTR ES:[EDI+08h]
         SHL     EAX,4
         ADD     EAX,ES:[EDI+04h]
-        CALL    VDS_LIN_TO_PHYS
-        MOV     ES:[EDI+0Ch],EAX        ; DDS.phys_addr
-        MOV     WORD PTR ES:[EDI+0Ah],0 ; DDS.buffer_id = 0 (direct, no bounce)
-        JMP     VDS_OK
+        MOV     ECX,ES:[EDI+00h]
+        RET
+VDS_DDS ENDP
 
-; --- 8104h: Unlock DMA Buffer Region ---
+; VDS_COPY: ECX bytes from linear ESI to linear EDX
+VDS_COPY PROC   NEAR
+VCP_LP: OR      ECX,ECX
+        JZ      VCP_DN
+        MOV     AL,ES:[ESI]
+        MOV     ES:[EDX],AL
+        INC     ESI
+        INC     EDX
+        DEC     ECX
+        JMP     SHORT VCP_LP
+VCP_DN: RET
+VDS_COPY ENDP
+
+; --- 8103h: Lock DMA Buffer Region (ES:DI -> DDS 16B, DX = flags) ---
+; The region is locked in place when it is physically contiguous, below
+; 16 MB and within the 64K/128K boundary DX bit 4/5 asks for. Otherwise
+; the DMA buffer takes it (DX bit 1: with the region's data) unless DX
+; bit 2 forbids that: then AL = 01h (not contiguous) or 02h (boundary)
+; with the usable length in the DDS's size.
+VDS_03_LOCK:
+        CALL    VDS_DDS
+        MOV     EBX,EAX                 ; EBX = linear start
+        CALL    VDS_LIN_TO_PHYS
+        MOV     ESI,EAX                 ; ESI = physical start
+        MOV     ES:[EDI+0Ch],EAX
+        MOV     WORD PTR ES:[EDI+0Ah],0
+        MOV     EDX,EBX                 ; EDX = contiguous length
+        AND     EDX,0FFFh
+        NEG     EDX
+        ADD     EDX,1000h
+V03_WALK:
+        CMP     EDX,ECX
+        JAE     V03_CONTIG
+        MOV     EAX,EBX
+        ADD     EAX,EDX
+        CALL    VDS_LIN_TO_PHYS
+        SUB     EAX,ESI
+        CMP     EAX,EDX
+        JNE     V03_SPLIT
+        ADD     EDX,1000h
+        JMP     V03_WALK
+V03_CONTIG:
+        MOV     EDX,ECX
+        MOV     EAX,ESI
+        ADD     EAX,ECX
+        DEC     EAX
+        SHR     EAX,24                  ; ISA DMA reaches 16 MB
+        JNZ     V03_SPLIT
+        MOV     EAX,0FFFFh              ; DX bit 4: no 64K crossing
+        TEST    BYTE PTR SS:[BP+FR_EDX],10h
+        JNZ     V03_BOUND
+        MOV     EAX,1FFFFh              ; DX bit 5: no 128K crossing
+        TEST    BYTE PTR SS:[BP+FR_EDX],20h
+        JZ      V03_OK
+V03_BOUND:
+        MOV     EDX,ESI
+        AND     EDX,EAX
+        SUB     EAX,EDX
+        INC     EAX                     ; room up to the boundary
+        CMP     ECX,EAX
+        JBE     V03_OK
+        MOV     EDX,EAX
+        MOV     AL,02h
+        JMP     SHORT V03_FAIL
+V03_SPLIT:
+        MOV     AL,01h
+V03_FAIL:
+        TEST    BYTE PTR SS:[BP+FR_EDX],04h
+        JZ      V03_BUFFER
+        MOV     ES:[EDI+00h],EDX        ; the length that would do
+        JMP     VDS_ERR
+V03_BUFFER:
+        MOV     AL,05h                  ; region too large for the buffer
+        CMP     ECX,DMABUF_SIZE
+        JA      VDS_ERR
+        MOV     AL,04h                  ; no buffer available
+        CMP     BYTE PTR [VDS_BUF_BUSY],0
+        JNE     VDS_ERR
+        MOV     BYTE PTR [VDS_BUF_BUSY],1
+        MOV     WORD PTR ES:[EDI+0Ah],1
+        MOV     EDX,[DMABUF_PHYS]
+        MOV     ES:[EDI+0Ch],EDX
+        TEST    BYTE PTR SS:[BP+FR_EDX],02h
+        JZ      V03_OK
+        MOV     ESI,EBX
+        CALL    VDS_COPY
+V03_OK: JMP     VDS_OK
+
+; --- 8104h: Unlock DMA Buffer Region (DX bit 1: copy the buffer back) ---
 VDS_04_UNLOCK:
+        CALL    VDS_DDS
+        CMP     WORD PTR ES:[EDI+0Ah],0
+        JE      V03_OK
+        MOV     BYTE PTR [VDS_BUF_BUSY],0
+        TEST    BYTE PTR SS:[BP+FR_EDX],02h
+        JZ      V03_OK
+        MOV     EDX,EAX
+        MOV     ESI,[DMABUF_PHYS]
+        CALL    VDS_COPY
         JMP     VDS_OK
 
 ; --- 8105h: Scatter/Gather Lock Region ---
 VDS_05_SGLOCK:
-        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_ES]
-        SHL     EDI,4
-        MOVZX   EAX,WORD PTR SS:[BP+FR_EDI]
-        ADD     EDI,EAX
-        MOV     ECX,ES:[EDI+00h]        ; region size
-        MOVZX   EAX,WORD PTR ES:[EDI+08h]
-        SHL     EAX,4
-        ADD     EAX,ES:[EDI+04h]        ; start linear
+        CALL    VDS_DDS                 ; EAX = start linear, ECX = size
         ; Emit 1 entry per 4KB page (or coalesce contiguous physical pages)
         MOV     DX,ES:[EDI+0Ch]         ; available entries
         XOR     BX,BX                   ; entries written
@@ -341,12 +430,8 @@ VDS_06_SGUNLOCK:
 
 ; --- 8107h: Request DMA Buffer (16 KB contiguous bounce buffer in EMB) ---
 VDS_07_REQBUF:
-        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_ES]
-        SHL     EDI,4
-        MOVZX   EAX,WORD PTR SS:[BP+FR_EDI]
-        ADD     EDI,EAX
-        MOV     EAX,ES:[EDI+00h]
-        CMP     EAX,4000h
+        CALL    VDS_DDS
+        CMP     ECX,DMABUF_SIZE
         JA      V07_TOOBIG
         CMP     BYTE PTR [VDS_BUF_BUSY],0
         JNE     V07_BUSY
@@ -374,34 +459,18 @@ VDS_09_COPYIN:
 VDS_0A_COPYOUT:
         MOV     BL,1
 VDS_COPY_COMMON:
-        MOVZX   EDI,WORD PTR SS:[BP+FR_V86_ES]
-        SHL     EDI,4
-        MOVZX   EAX,WORD PTR SS:[BP+FR_EDI]
-        ADD     EDI,EAX
-        MOV     ECX,ES:[EDI+00h]        ; length
-        MOVZX   ESI,WORD PTR ES:[EDI+08h]
-        SHL     ESI,4
-        ADD     ESI,ES:[EDI+04h]        ; client linear addr
+        CALL    VDS_DDS
+        MOV     ESI,EAX                 ; client linear addr
         MOV     EDX,[DMABUF_PHYS]
-        MOV     EAX,SS:[BP+FR_EBX]      ; BX:CX? Per VDS spec, BX:CX = offset in buf
+        MOV     EAX,SS:[BP+FR_EBX]      ; BX:CX = offset in the buffer
         SHL     EAX,16
         MOV     AX,WORD PTR SS:[BP+FR_ECX]
         ADD     EDX,EAX
         OR      BL,BL
         JZ      VDS_CP_IN
-        PUSH    ESI                     ; copy out: swap ESI <-> EDX cleanly in 32-bit
-        MOV     ESI,EDX
-        POP     EDX
+        XCHG    ESI,EDX                 ; copy out
 VDS_CP_IN:
-        OR      ECX,ECX
-        JZ      VDS_CP_DN
-        MOV     AL,ES:[ESI]
-        MOV     ES:[EDX],AL
-        INC     ESI
-        INC     EDX
-        DEC     ECX
-        JMP     SHORT VDS_CP_IN
-VDS_CP_DN:
+        CALL    VDS_COPY
         JMP     VDS_OK
 
 VDS_0B_DISAUTO:
