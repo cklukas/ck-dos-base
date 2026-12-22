@@ -3303,7 +3303,7 @@ static void for_statement(Parser *p, Position at, int run, unsigned inline_depth
         INIT_VALUE(&v);
         v.number = begin;
         assign(p, id, &v, 1);
-        ckbr_restart_for(index);
+        ckbr_drop_for_frames(index);
         if (step >= 0 ? v.number > end : v.number < end) go(blocks[blocks[index].peer].after);
         else if (for_depth == STACK_MAX) fail(p, "Too many active FOR loops");
         else {
@@ -3317,25 +3317,34 @@ static void for_statement(Parser *p, Position at, int run, unsigned inline_depth
     }
 }
 
-/* Running a FOR again restarts its loop: drop the frame this GOSUB level
-   holds for it. A recursive GOSUB starts its own loop above the caller's. */
-void ckbr_restart_for(unsigned block)
-{
-    while (for_depth > (activation ? activation->for_base : 0) &&
-           for_stack[for_depth - 1].block == block &&
-           for_stack[for_depth - 1].level == call_depth) --for_depth;
-}
-
 /* A FOR frame belongs to the GOSUB level that runs its loop, as in QBasic 1.0:
-   drop the frames of levels already returned from and, since blocks are
-   numbered in source order, the current level's frames from block on (the
-   loop left by EXIT and the loops inside it). */
+   drop the frames of levels already returned from and the current level's
+   frames of block's loop and the loops written inside it (EXIT, or a FOR run
+   again). A loop reached by GOTO may lie anywhere in the source, so the
+   bound is the loop's source range, not its start. */
 void ckbr_drop_for_frames(unsigned block)
 {
     ForFrame *f;
     while (for_depth > (activation ? activation->for_base : 0) &&
            ((f = &for_stack[for_depth - 1])->level > call_depth ||
-            (f->level == call_depth && f->block >= block))) --for_depth;
+            (block < BLOCK_MAX && f->level == call_depth &&
+             f->block >= block && f->block <= blocks[block].peer))) --for_depth;
+}
+
+/* NEXT belongs to its FOR, as in QBasic 1.0: continue that loop's frame at
+   this GOSUB level and drop the frames above it, which loops left by GOTO
+   leave behind. */
+ForFrame *ckbr_next_frame(unsigned block, int id)
+{
+    unsigned depth = for_depth;
+    while (depth > (activation ? activation->for_base : 0) &&
+           for_stack[depth - 1].level == call_depth)
+        if (for_stack[--depth].block == block) {
+            if (id >= 0 && id != for_stack[depth].variable) break;
+            for_depth = depth + 1;
+            return &for_stack[depth];
+        }
+    return 0;
 }
 
 static void next_statement(Parser *p, Position at, int run, unsigned inline_depth)
@@ -3348,12 +3357,9 @@ static void next_statement(Parser *p, Position at, int run, unsigned inline_dept
     index = block(p, at, B_NEXT, inline_depth);
     if (run && !error_message) {
         peer = blocks[index].peer;
-        if (for_depth == (activation ? activation->for_base : 0) ||
-            for_stack[for_depth - 1].block != peer ||
-            (id >= 0 && id != for_stack[for_depth - 1].variable)) {
+        if (!(frame = ckbr_next_frame(peer, id))) {
             fail(p, "NEXT without matching FOR");
         } else {
-            frame = &for_stack[for_depth - 1];
             if (variables[frame->variable].kind == '%') {
                 Variable *fv = variable_storage(frame->variable);
                 unsigned fw;

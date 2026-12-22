@@ -2076,7 +2076,7 @@ int ckb_vm_execute(void)
             Reference ref = reference_at(vid, 0);
             Variable *fv = variable_storage(vid);
             if (!vm_write_ref_int(ref, ibeg)) break;
-            ckbr_restart_for(bidx);
+            ckbr_drop_for_frames(bidx);
             if (istp >= 0L ? ibeg > ilst : ibeg < ilst) {
                 pc = skip_pc;
             } else if (for_depth >= STACK_MAX) {
@@ -2122,7 +2122,7 @@ int ckb_vm_execute(void)
                 if (!vm_write_ref_flt(ref, beg)) break;
                 cur_val = vk == '!' ? ckb_single_precision(beg) : beg;
             }
-            ckbr_restart_for(bidx);
+            ckbr_drop_for_frames(bidx);
             if (stp >= 0.0 ? cur_val > lst : cur_val < lst) {
                 pc = skip_pc;
             } else if (for_depth >= STACK_MAX) {
@@ -2150,14 +2150,8 @@ int ckb_vm_execute(void)
 
         case OP_FOR_NEXT: {
             unsigned opt_vid = code[pc++];
-            unsigned base = activation ? activation->for_base : 0;
-            ForFrame *ff;
-            if (for_depth <= base) {
-                error_message = "NEXT without matching FOR";
-                break;
-            }
-            ff = &for_stack[for_depth - 1];
-            if (opt_vid != 0xffffU && (int)opt_vid != ff->variable) {
+            ForFrame *ff = ckbr_next_frame(code[pc++], opt_vid == 0xffffU ? -1 : (int)opt_vid);
+            if (!ff) {
                 error_message = "NEXT without matching FOR";
                 break;
             }

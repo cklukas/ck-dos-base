@@ -1594,6 +1594,8 @@ static int compile_stmt(VmCompiler *c, Parser *p, Position at, unsigned inline_d
         if (take_word(p, "NEXT")) {
             int vid = -1;
             if (inline_depth) return 0;
+            bidx = block_at_pos(at);
+            if (bidx == BLOCK_MAX) return 0;
             if (!end_statement(p)) {
                 char vname[BASIC_NAME_MAX + 1], vkind;
                 int unsuf = unsuffixed_name(p);
@@ -1602,7 +1604,7 @@ static int compile_stmt(VmCompiler *c, Parser *p, Position at, unsigned inline_d
                 if (vid < 0 || error_message) return 0;
                 if (p->token == ',') return 0; /* NEXT j, i -> fallback */
             }
-            emit2(c, OP_FOR_NEXT, vid < 0 ? 0xffffU : (unsigned)vid);
+            emit3(c, OP_FOR_NEXT, vid < 0 ? 0xffffU : (unsigned)vid, blocks[bidx].peer);
             return end_statement(p);
         }
         break;

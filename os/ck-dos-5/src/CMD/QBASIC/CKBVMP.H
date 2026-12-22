@@ -178,7 +178,7 @@ enum {
     /* Structured Loops & SELECT CASE */
     OP_FOR_INIT,        /* w1: var_id, w2: block_idx, w3: has_step, w4: skip_pc */
     OP_FOR_INIT_I16,    /* w1: var_id, w2: block_idx, w3: has_step, w4: skip_pc */
-    OP_FOR_NEXT,        /* w1: var_id_or_ffff */
+    OP_FOR_NEXT,        /* w1: var_id_or_ffff, w2: FOR block_idx */
     OP_SEL_PUSH,        /* w1: sel_slot, w2: first_case_pc */
     OP_SEL_CASE_VAL,    /* w1: sel_slot, w2: next_try_pc (matched jumps to body_pc: w3) */
     OP_SEL_CASE_RNG,    /* w1: sel_slot, w2: body_pc */
