@@ -27,7 +27,7 @@ features:
     details: Relocates IO.SYS code, MSDOS.SYS code, disk buffers, and COMMAND.COM into HMA (DOS=HIGH) and system tables/drivers/TSRs into Upper Memory (DOS=UMB, DEVICEHIGH=, LH, *HIGH=).
     link: memory-management.md
   - title: Clean-Room EMM386.EXE
-    details: Full 386 V86 memory manager providing EMS 4.0 (RAM/NOEMS), Upper Memory Blocks, VCPI 1.0, VDS DMA, and Ring-0 idle HLT (Windows 3.1 386 Enhanced mode and DOS/4GW not yet).
+    details: Full 386 V86 memory manager providing EMS 4.0 (RAM/NOEMS), Upper Memory Blocks, VCPI 1.0, VDS DMA, and Ring-0 idle HLT; Windows 3.1 (386 Enhanced and Standard mode) and DOS/4GW games such as DOOM run over it.
     link: memory-management.md
   - title: Native Pure-8086 FAT32 & LBA (>8.4 GB)
     details: Boots and manages FAT32 volumes on BIOS LBA disks (design limit 2 TiB; tested to 17 GiB) with FDISK, FORMAT /FS:FAT32, SYS, CHKDSK /F, and ckmkimg — even on original 8086 CPUs.
