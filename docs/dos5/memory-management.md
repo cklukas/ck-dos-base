@@ -1,27 +1,10 @@
 ---
 title: Memory Management, HMA, UMBs & EMM386.EXE
-description: Plain-English and technical guide to CK-DOS 5.0's memory architecture — about 621–623 KB (635,744–638,336 bytes) of free conventional RAM via HIMEM.SYS, DOS=HIGH,UMB, IO.SYS/COMMAND.COM HMA relocation, *HIGH= tables, and clean-room EMM386.EXE (EMS 4.0, UMB, VCPI 1.0, VDS).
+description: Plain-English and technical guide to CK-DOS 5.0's memory architecture — about 621–623 KB (635,792–638,384 bytes) of free conventional RAM via HIMEM.SYS, DOS=HIGH,UMB, IO.SYS/COMMAND.COM HMA relocation, *HIGH= tables, and clean-room EMM386.EXE (EMS 4.0, UMB, VCPI 1.0, VDS).
 ---
 # Memory Management, HMA, UMBs & `EMM386.EXE`
 
-<!--
-RE-MEASURE (integrator): the byte figures in this page were measured on
-ck-dos-base joint-docs-quality-20261218 (396f9ed plus that branch's kernel
-and COMMAND changes) with the release ckdos 3bccb38fd2a2: a fresh 32 MB
-disk, --cpu i386dx, --extended-memory 4, MEM /C "Largest executable program
-size".  396f9ed itself gave 635,744 / 638,336 / 579,184 the same way.
-Re-measure after the joint merge.  The full-stack row and the QEMU column
-are older (c7256a5 and earlier) and were not re-measured.
-
-EMM386 (integrator): these sentences are true at 396f9ed and must be revisited
-if the emm386 track lands Windows 3.1 386 Enhanced mode or DOS/4GW support
-for EMM386.EXE:
-  - section 4, "Windows 3.1 and DOS/4GW" paragraph (not yet supported);
-  - section 4, VCPI bullet ("DOS/4GW programs such as DOOM do not run yet");
-  - section 6, Windows 3.1 note ("without EMM386.EXE");
-  - configuration-recipes.md #3 and #5, and HELP CONFIG/EMM386 (topics.json).
--->
-The hallmark of `CK-DOS 5.0` is **maximum conventional RAM without compromising compatibility**. With `HIMEM.SYS` and `DOS=HIGH,UMB`, `CK-DOS 5.0` leaves **`635,744` bytes (`620.8 KB`)** for the largest executable program. Measured on a fresh 32 MB disk with an `i386dx` CPU, 4 MB of extended memory and this `CONFIG.SYS`: `FILES=30`, `BUFFERS=20`, `DEVICE=HIMEM.SYS`, `DOS=HIGH,UMB` (`DEVICEHIGH=ANSI.SYS` and `LH DOSKEY` take nothing low, so the figure is the same with them). Adding `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` gives `638,336` bytes (`623.4 KB`); with `DOS` low (`FILES=30 BUFFERS=20` alone, no `HIMEM.SYS`) it is `579,216` bytes (`565.6 KB`).
+The hallmark of `CK-DOS 5.0` is **maximum conventional RAM without compromising compatibility**. With `HIMEM.SYS` and `DOS=HIGH,UMB`, `CK-DOS 5.0` leaves **`635,792` bytes (`620.9 KB`)** for the largest executable program. Measured on a fresh 32 MB disk with an `i386dx` CPU, 4 MB of extended memory and this `CONFIG.SYS`: `FILES=30`, `BUFFERS=20`, `DEVICE=HIMEM.SYS`, `DOS=HIGH,UMB` (`DEVICEHIGH=ANSI.SYS` and `LH DOSKEY` take nothing low, so the figure is the same with them). Adding `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` gives `638,384` bytes (`623.4 KB`); with `DOS` low (`FILES=30 BUFFERS=20` alone, no `HIMEM.SYS`) it is `578,992` bytes (`565.4 KB`).
 
 > [!TIP]
 > **Looking for copy-and-paste `CONFIG.SYS` / `AUTOEXEC.BAT` examples?** Jump straight to **[Configuration Recipes](configuration-recipes.md)** for 7 measured, plain-English setups (everyday work, gaming, Windows 3.1, FAT32+LFN, and 8086/XT).
@@ -54,9 +37,9 @@ Largest executable program, as `MEM /C` reports it (1 KB = 1,024 bytes):
 
 | Configuration | `CK-DOS/VM` (640 KB) | `QEMU` (639 KB, 1 KB EBDA; older build) |
 |---|---:|---:|
-| `DOS` low (no `HIMEM.SYS`) | `579,216` B (`565.6 KB`) | `578,352` B |
-| `HIMEM.SYS` + `DOS=HIGH,UMB` | **`635,744` B** (`620.8 KB`) | `634,848` B (`620.0 KB`) |
-| + `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` | **`638,336` B** (`623.4 KB`) | `637,440` B (`622.5 KB`) |
+| `DOS` low (no `HIMEM.SYS`) | `578,992` B (`565.4 KB`) | `578,352` B |
+| `HIMEM.SYS` + `DOS=HIGH,UMB` | **`635,792` B** (`620.9 KB`) | `634,848` B (`620.0 KB`) |
+| + `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` | **`638,384` B** (`623.4 KB`) | `637,440` B (`622.5 KB`) |
 | Full stack: FAT32 + `VERSION=7.10` + `EMM386.EXE RAM` + `*HIGH=` + `DEVICEHIGH=ANSI.SYS` + `LH DOSKEY` + `LH CKLFN` (older build) | `625,760` B (`611.1 KB`) | `624,768` B |
 
 The full-stack EMS pool is `EMM386.EXE`'s default: 1,888 KB with 4 MB of extended memory, 8 MB once there are 16 MB or more.
@@ -95,12 +78,12 @@ DEVICE=C:\DOS\EMM386.EXE RAM
 DOS=HIGH,UMB
 ```
 
-**Windows 3.1 and DOS/4GW:** not yet supported with `EMM386.EXE`. Windows 3.1 refuses 386 Enhanced mode while it is loaded, and `WIN /S` hangs; DOS/4GW programs such as DOOM do not run under it either. Start Windows 3.1 and DOS/4GW games from a `CONFIG.SYS` with `HIMEM.SYS` and no `EMM386.EXE` ([recipe #5](configuration-recipes.md#5-windows-31-and-wfw-311-safe-setup)). The MS-DOS 4 `EMM386.SYS` stays on the disk until `EMM386.EXE` passes Windows 3.1 and DOOM.
+**Windows 3.1 and DOS/4GW:** Windows 3.1 starts over `EMM386.EXE` in 386 Enhanced mode, with its DOS boxes, and in Standard mode (`WIN /S`); DOS returns to the prompt after Windows exits. DOS/4GW programs such as DOOM run under `EMM386.EXE RAM` and `NOEMS` through VCPI. `EMM386.EXE` is CK-DOS 5's only expanded memory manager; the MS-DOS 4 `EMM386.SYS` is no longer on the CK-DOS 5 disk (it stays part of CK-DOS 4).
 
 ### Supported Standards & Features
-- **LIM EMS 4.0 (`INT 67h AH=40h–5Dh`):** Full expanded memory manager with up to 64 handles and 32 MB EMS backed by a locked XMS EMB (keeping the conventional-RAM resident footprint compact at ~12.2 KB).
+- **LIM EMS 4.0 (`INT 67h AH=40h–5Dh`):** Full expanded memory manager with up to 64 handles and 32 MB EMS backed by a locked XMS EMB (its conventional-RAM resident part is 12,912 bytes, `12.6 KB`).
 - **Upper Memory Blocks (`RAM` and `NOEMS` modes):** Maps real physical RAM into unused adapter ROM regions (`C800h–EFFFh`) and hooks the XMS `10h`/`11h` UMB calls so `DOS=UMB`, `DEVICEHIGH=`, `LH`, and `*HIGH=` automatically claim all EMM386 UMBs. Use **`NOEMS`** to skip the 64 KB EMS page frame and gain an extra 64 KB of UMB space.
-- **VCPI 1.0 (`INT 67h AX=DE00h–DE0Ch`):** The interface 386 DOS extenders use to run beside a V86 memory manager. DOS/4GW programs such as DOOM do not run yet (see above).
+- **VCPI 1.0 (`INT 67h AX=DE00h–DE0Ch`):** The interface 386 DOS extenders use to run beside a V86 memory manager; DOS/4GW programs such as DOOM run through it.
 - **Virtual DMA Services (`INT 4Bh AX=8102h–810Ch`):** Translates V86 addresses for bus-mastering SCSI/disk DMA controllers, including a 16 KB contiguous DMA bounce buffer.
 - **Windows 3.x Startup (`INT 2Fh AX=1605h` + `EMMXXXX0` IOCTL):** Answers the broadcast with its virtual mode switch, through which Windows turns EMM386 off and on around its own virtual machine manager, and hands over the EMS pages and upper memory as they are mapped in a Global EMM Import structure (version 1.00, laid out as MS-DOS 5's EMM386 does), so Windows 3.1 / WfW 3.11 386 Enhanced Mode starts over `EMM386.EXE RAM` and its DOS boxes keep the UMBs.
 - **A20 and DMA:** A20 through port `92h` and through the 8042 output port (`D1h`/`D0h`) is virtual; VDS locks of regions DMA cannot reach in place (not contiguous, above 16 MB, across a 64/128 KB boundary) go through a 16 KB DMA buffer. All RAM is identity-mapped, also above 64 MB.
@@ -123,7 +106,7 @@ When `CONFIG.SYS` loads `HIMEM.SYS` and specifies `DOS=HIGH`:
 
 - **`DEVICEHIGH=` and `LH`:** Load character/block drivers (`ANSI.SYS`) and TSRs (`DOSKEY.COM`, `CKLFN.COM`) directly into Upper Memory Blocks, falling back cleanly to conventional memory if no UMB fits.
 - **MS-DOS 7 `*HIGH=` Table Directives:** `FILESHIGH=`, `FCBSHIGH=`, `LASTDRIVEHIGH=`, and `STACKSHIGH=` move DOS's system tables into UMBs (saving up to 4,096 bytes of conventional RAM).
-  - **Windows 3.1 Note:** Windows 3.1 runs in 386 Enhanced mode with `HIMEM.SYS`, `DOS=HIGH,UMB`, `FCBSHIGH=`, `LASTDRIVEHIGH=`, `STACKSHIGH=` and `DEVICEHIGH=ANSI.SYS`, and `WIN /S` (Standard mode) runs, both without `EMM386.EXE`. `FILESHIGH=` has not been tested with Windows 3.1; use `FILES=` there.
+  - **Windows 3.1 Note:** Windows 3.1 runs in 386 Enhanced mode and in Standard mode (`WIN /S`) with `HIMEM.SYS`, `DOS=HIGH,UMB`, `FCBSHIGH=`, `LASTDRIVEHIGH=`, `STACKSHIGH=` and `DEVICEHIGH=ANSI.SYS`, with or without `EMM386.EXE RAM`. `FILESHIGH=` has not been tested with Windows 3.1; use `FILES=` there.
 - **`MEM` Switches:** Run `MEM /C` (`/CLASSIFY`) for a clear Conventional vs. Upper Memory table, `MEM /P` (`/PROGRAM`) for loaded program addresses, or `MEM /D` (`/DEBUG`) for the complete MCB, driver, and system-table dump.
 
 ---

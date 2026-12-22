@@ -35,7 +35,7 @@ Every `ckdist release` build emits five ready-to-use `CK-DOS 5.0` media formats:
 
 ## 3. Recommended Startup Configuration
 
-Out of the box on 286/386+ machines, a clean `CONFIG.SYS` and `AUTOEXEC.BAT` leaves **635,744 to 638,336 bytes** (620.8–623.4 KB) of conventional RAM free in `CK-DOS/VM` (about 1 KB less in QEMU, whose SeaBIOS keeps a 1 KB EBDA) while keeping `ANSI.SYS` and `DOSKEY` in Upper Memory:
+Out of the box on 286/386+ machines, a clean `CONFIG.SYS` and `AUTOEXEC.BAT` leaves **635,792 to 638,384 bytes** (620.9–623.4 KB) of conventional RAM free in `CK-DOS/VM` (about 1 KB less in QEMU, whose SeaBIOS keeps a 1 KB EBDA) while keeping `ANSI.SYS` and `DOSKEY` in Upper Memory:
 
 ```ini
 ; C:\CONFIG.SYS

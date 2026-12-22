@@ -5,7 +5,7 @@ description: Clean-room 16-bit DOS with up to 623 KB free conventional RAM, EMM3
 hero:
   name: CK-DOS 5.0
   text: High-Memory 16-Bit DOS with FAT32, LBA, EMM386 & Long Filenames
-  tagline: Up to 623 KB (638,336 bytes) free conventional RAM, clean-room EMM386.EXE, native pure-8086 FAT32 & LBA (>8.4 GB), optional 0-byte-low-RAM Long Filenames (CKLFN), CK Basic, CK Edit, and CK Help — built 100% from C and assembly source under the MIT License.
+  tagline: Up to 623 KB (638,384 bytes) free conventional RAM, clean-room EMM386.EXE, native pure-8086 FAT32 & LBA (>8.4 GB), optional 0-byte-low-RAM Long Filenames (CKLFN), CK Basic, CK Edit, and CK Help — built 100% from C and assembly source under the MIT License.
   image:
     src: ../images/hero-dos5.jpg
     alt: CK-DOS 5.0 workstation running CK Basic IDE with DOS=HIGH and high free conventional memory

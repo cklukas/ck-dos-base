@@ -149,7 +149,7 @@ Add `VERSION=7.10` to `C:\CONFIG.SYS` only when a third-party DOS 7 utility expl
 | Software / Environment | Recommended `VERSION=` | Notes |
 |---|---|---|
 | **Built-in CK-DOS 5 utilities** (`DIR`, `FORMAT`, `CHKDSK`, `SYS`, `FDISK`, `CKLFN`, `EDIT`, `QBASIC`) | Either `5.00` or `7.10` | All native utilities accept `5.00–7.10`. |
-| **Windows 3.1 / WfW 3.11** | Keep default (`5.00`) | Keep `C:\WINDOWS` on FAT16, use `FILES=` and no `EMM386.EXE`. |
+| **Windows 3.1 / WfW 3.11** | Keep default (`5.00`) | Keep `C:\WINDOWS` on FAT16 and use `FILES=`; `EMM386.EXE` is optional. |
 | **DOS 7 / Win9x FAT32 & LFN tools** (e.g., DJGPP / GCC, 4DOS, Volkov/DOS Navigator, DOS zip tools) | `VERSION=7.10` + `LH CKLFN` | `INT 21h AH=30h` reports `7.10`; `AX=3306h` keeps the true version `5.00`, as in MS-DOS 5. |
 | **Vintage DOS 3.3 / 4.0 tools** | Default (`5.00`) + `SETVER` | Use `SETVER TOOL.EXE 4.00` for per-program version spoofing. |
 | **Host macOS / Linux / Windows / Windows 95–98 dual-boot** | Any | Standard `FATGEN103` FAT32 + VFAT UCS-2 LFNs; passes `/sbin/fsck_msdos -n` with 0 errors. |

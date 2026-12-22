@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 71 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`de7957bbc167`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`e2b9e5b328e2`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.
 
@@ -278,7 +278,7 @@ LASTDRIVEHIGH=E  STACKSHIGH=9,128  VERSION=7.10
 
 C:\CONFIG.SYS runs first at boot. Put HIMEM.SYS first with DOS=HIGH,UMB to load DOS into HMA (~620-623 KB free). Add EMM386.EXE RAM on 386+ for EMS/VCPI, or NOEMS for max UMBs.
 
-FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM and work with Windows 3.1. For Win 3.1 omit EMM386.EXE, keep FILES= and VERSION=5.00; use VERSION=7.10 for DOS 7 tools.
+FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM and work with Windows 3.1. For Win 3.1 keep FILES= and VERSION=5.00 (EMM386.EXE optional); use VERSION=7.10 for DOS 7 tools.
 
 **See also:** [`AUTOEXEC`](#autoexec) · [`EMM386`](#emm386) · [`HIMEM`](#himem) · [`MEM`](#mem) · [`VERSION`](#version)
 
@@ -483,7 +483,7 @@ EMM386
 
 Clean-room 386 memory manager loaded in CONFIG.SYS right after HIMEM.SYS. RAM provides EMS 4.0 expanded memory (for classic games/apps) plus UMBs; NOEMS skips EMS for +64 KB more UMBs.
 
-Includes VCPI 1.0, VDS DMA, and idle HLT. Not yet for Windows 3.1 or DOS/4GW (DOOM): boot those with HIMEM.SYS alone. Typing EMM386 shows status. MIT license, C. Klukas.
+Includes VCPI 1.0, VDS DMA, and idle HLT. Windows 3.1 runs over it (386 Enhanced and Standard); DOS/4GW (DOOM) through VCPI. Typing EMM386 shows status. MIT license, C. Klukas.
 
 **See also:** [`CONFIG`](#config) · [`HIMEM`](#himem) · [`LH`](#lh) · [`MEM`](#mem)
 
