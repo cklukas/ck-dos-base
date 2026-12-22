@@ -328,6 +328,9 @@ IDT_VEC_0E:
 
 EXC_FATAL_ERR:                          ; exception with error code
 EXC_PF_ENTRY:                           ; unexpected #PF
+        ADD     SP,2                    ; the frame EXC_GP_ENTRY builds
+        PUSHAD
+        MOV     BP,SP
         MOV     AX,SEL_R0_DATA16
         MOV     DS,AX
         MOV     AX,SEL_FLAT_DATA
@@ -337,24 +340,42 @@ EXC_PF_ENTRY:                           ; unexpected #PF
 ; PRIV_OP_STOP: a V86 program executed an instruction EMM386 cannot emulate
 ; (or caused a fault it cannot resolve).  Like MS EMM386, stop the machine
 ; with a message instead of handing the program a fake interrupt it would
-; loop on.  DS = SEL_R0_DATA16, ES = SEL_FLAT_DATA.
+; loop on.  The client resumes at PRIV_OP_V86, which says so through the
+; video BIOS (a text mode first, so it shows on any adapter and in any
+; mode) and halts with interrupts on.  BP -> frame, DS = SEL_R0_DATA16.
 ; ---------------------------------------------------------------------------
 PRIV_OP_STOP:
+        MOV     AX,[CODE_SEG]
+        MOV     WORD PTR SS:[BP+FR_CS],AX
+        MOV     WORD PTR SS:[BP+FR_EIP],OFFSET PRIV_OP_V86
+        MOV     WORD PTR SS:[BP+FR_EIP+2],0
+        JMP     V86_RETURN
+
+PRIV_OP_V86:                            ; virtual-8086 mode
+        PUSH    CS
+        POP     DS
+        MOV     AH,0Fh
+        INT     10h
+        CMP     AL,7                    ; monochrome text
+        JE      POV_TEXT
+        CMP     AL,3
+        JBE     POV_TEXT
+        MOV     AX,0003h
+        INT     10h
+POV_TEXT:
         MOV     SI,OFFSET PRIV_OP_MSG
-        MOV     EDI,0B8000h
-        MOV     AH,4Fh                  ; white on red
-PRIV_OP_LP:
-        LODSB
+POV_LP: LODSB
         OR      AL,AL
-        JZ      PRIV_OP_HALT
-        MOV     ES:[EDI],AX
-        ADD     EDI,2
-        JMP     SHORT PRIV_OP_LP
-PRIV_OP_HALT:
-        CLI
+        JZ      POV_HALT
+        MOV     AH,0Eh
+        MOV     BX,0007h
+        INT     10h
+        JMP     SHORT POV_LP
+POV_HALT:
+        STI
         HLT
-        JMP     SHORT PRIV_OP_HALT
-PRIV_OP_MSG     DB      'EMM386 Privileged operation error - system halted',0
+        JMP     SHORT POV_HALT
+PRIV_OP_MSG     DB      13,10,'EMM386 Privileged operation error - system halted',13,10,0
 
 ; ---------------------------------------------------------------------------
 ; COMMON_IRQ_REFLECT: Reflect vector byte at [BP+FR_VEC] to V86 IVT
