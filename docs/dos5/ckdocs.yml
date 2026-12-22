@@ -4,7 +4,7 @@ version: 1
 site:
   title: CK-DOS 5.0
   brand: CK-DOS 5.0
-  description: Clean-room 16-bit DOS operating system with 638 KB free RAM (DOS=HIGH,UMB), EMM386.EXE (EMS 4.0/UMB/VCPI/VDS), native pure-8086 FAT32 & LBA (>8.4 GB), hybrid Long Filenames (CKLFN), CK Basic, CK Edit, and CK Help.
+  description: Clean-room 16-bit DOS operating system with up to 623 KB free RAM (DOS=HIGH,UMB), EMM386.EXE (EMS 4.0/UMB/VCPI/VDS), native pure-8086 FAT32 & LBA (>8.4 GB), hybrid Long Filenames (CKLFN), CK Basic, CK Edit, and CK Help.
   logo: docs/images/logo.png
   favicon: docs/images/favicon.png
   stylesheet: docs/styles/retro-dos.css

@@ -35,7 +35,6 @@ DATARES SEGMENT PUBLIC BYTE
 	EXTRN	RDIRCHAR:BYTE
 	EXTRN	RES_TPA:WORD
 	EXTRN	RETCODE:WORD
-	EXTRN	rsrc_xa_seg:word	;AN030;
 	EXTRN	RSWITCHAR:BYTE
 	EXTRN	SAVE_PDB:WORD
 	EXTRN	SINGLECOM:WORD
@@ -384,15 +383,6 @@ CLOSELOOP:
 	int	2fh			;AN020;
 	mov	append_flag,0		;AN020; Set append flag to invalid
 append_fix_end: 			;AN030;
-	cmp	[rsrc_xa_seg],no_xa_seg ;AN030; Is there any active XA segment?
-	jz	xa_fix_end		;AN030; no - exit
-	push	es			;AN030; Yes - deallocate it
-	mov	es,rsrc_xa_seg		;AN030;
-	mov	ax,(Dealloc SHL 8)	;AN030; Deallocate memory call
-	int	int_command		;AN030;
-	pop	es			;AN030;
-	mov	[rsrc_xa_seg],no_xa_seg ;AN030; reset to no segment
-xa_fix_end:
 	return
 
 SAVHAND:

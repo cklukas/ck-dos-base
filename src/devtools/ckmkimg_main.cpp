@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "dosbase/devtools/core/diskimg_core.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -33,9 +34,15 @@ int host_stream_read(void* ctx, ck_u32 offset, ck_u8* buf, ck_u32 len) {
     return in.gcount() == static_cast<std::streamsize>(len) ? 0 : -1;
 }
 
+// Zero blocks are skipped, not written, so images are sparse; main() sets
+// the final size.
 int host_stream_write(void* ctx, const ck_u8* buf, ck_u32 len) {
     auto* out = static_cast<std::ofstream*>(ctx);
-    out->write(reinterpret_cast<const char*>(buf), static_cast<std::streamsize>(len));
+    if (std::all_of(buf, buf + len, [](ck_u8 b) { return b == 0; })) {
+        out->seekp(static_cast<std::streamoff>(len), std::ios::cur);
+    } else {
+        out->write(reinterpret_cast<const char*>(buf), static_cast<std::streamsize>(len));
+    }
     return out->good() ? 0 : -1;
 }
 
@@ -76,7 +83,7 @@ int main(int argc, char** argv) {
     const std::string mode = argv[1];
     fs::path out_path;
     fs::path boot_path;
-    std::string label = (mode == "iso") ? "CKDOS_400" : "CKDOS 4.00";
+    std::string label;
     ck_floppy_kind fkind = CK_FLOPPY_1440K;
     ck_u16 cyls = 64;
     ck_u16 heads = 16;
@@ -150,6 +157,10 @@ int main(int argc, char** argv) {
         } else if (a == "--size-mb" && i + 1 < argc) {
             long long mb = std::stoll(argv[++i]);
             if (mb < 4) mb = 4;
+            if (mb * 2048LL > 0xFFFFFFFFLL) {
+                std::cerr << "ckmkimg: --size-mb " << mb << " exceeds 2 TiB (2097151 MB at most)\n";
+                return 1;
+            }
             explicit_sectors = static_cast<ck_u32>(mb * 2048LL);
             if (mb > 2048 && fs_type == "auto") fs_type = "fat32";
             long long c = (mb * 2048LL) / (static_cast<long long>(heads) * static_cast<long long>(spt));
@@ -179,6 +190,9 @@ int main(int argc, char** argv) {
     if (out_path.empty()) {
         std::cerr << "ckmkimg: missing -o <output>\n";
         return 1;
+    }
+    if (label.empty()) {
+        label = mode == "iso" ? "CKDOS_400" : fs_type == "fat32" ? "CKDOS 5.00" : "CKDOS 4.00";
     }
 
     std::vector<ck_img_file> img_files(sources.size());
@@ -289,8 +303,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    const auto size = static_cast<std::uintmax_t>(out.tellp());
     out.close();
-    if (!out) {
+    std::error_code ec;
+    if (!out || (fs::resize_file(out_path, size, ec), ec)) {
         std::cerr << "ckmkimg: failed flushing output file: " << out_path << "\n";
         return 1;
     }

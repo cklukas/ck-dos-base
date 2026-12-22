@@ -91,12 +91,6 @@ fmt_pkt_cnt     dw      1
 fmt_pkt_off     dw      0
 fmt_pkt_seg     dw      0
 
-; 48-bit decimal formatting workspace
-fmt_u48_w0      dw      0
-fmt_u48_w1      dw      0
-fmt_u48_w2      dw      0
-fmt_num_buf     db      24 dup (0)
-
 ; Clean-room FAT32 VBR template (512 bytes from BOOT32.INC)
 fmt_boot_tmpl   label   byte
 .xlist
@@ -126,7 +120,6 @@ fmt_msg_avail   db      ' bytes available on disk',13,10,13,10,'$'
 fmt_msg_bpc     db      ' bytes in each allocation unit.',13,10,'$'
 fmt_msg_clus    db      ' allocation units available on disk.',13,10,13,10,'$'
 fmt_msg_ser     db      'Volume Serial Number is $'
-fmt_hex_tab     db      '0123456789ABCDEF'
 
 data    ends
 
@@ -582,8 +575,8 @@ ftf_print_report:
         mov     ax, fmt_nclus_lo
         mov     dx, fmt_nclus_hi
         mov     bx, fmt_bpc
-        call    fmt_mul32_16            ; CX:DX:AX = 48-bit bytes
-        call    fmt_print_u48
+        call    u32_mul16            ; CX:DX:AX = 48-bit bytes
+        call    u48_print
         mov     dx, offset fmt_msg_tot
         mov     ah, 09h
         int     21h
@@ -592,8 +585,8 @@ ftf_print_report:
         mov     ax, fmt_free_lo
         mov     dx, fmt_free_hi
         mov     bx, fmt_bpc
-        call    fmt_mul32_16
-        call    fmt_print_u48
+        call    u32_mul16
+        call    u48_print
         mov     dx, offset fmt_msg_avail
         mov     ah, 09h
         int     21h
@@ -602,7 +595,7 @@ ftf_print_report:
         mov     ax, fmt_bpc
         xor     dx, dx
         xor     cx, cx
-        call    fmt_print_u48
+        call    u48_print
         mov     dx, offset fmt_msg_bpc
         mov     ah, 09h
         int     21h
@@ -611,7 +604,7 @@ ftf_print_report:
         mov     ax, fmt_free_lo
         mov     dx, fmt_free_hi
         xor     cx, cx
-        call    fmt_print_u48
+        call    u48_print
         mov     dx, offset fmt_msg_clus
         mov     ah, 09h
         int     21h
@@ -621,12 +614,12 @@ ftf_print_report:
         mov     ah, 09h
         int     21h
         mov     ax, fmt_serial_hi
-        call    fmt_print_hex16
+        call    hex16_print
         mov     dl, '-'
         mov     ah, 02h
         int     21h
         mov     ax, fmt_serial_lo
-        call    fmt_print_hex16
+        call    hex16_print
         mov     dx, offset fmt_msg_crlf
         mov     ah, 09h
         int     21h
@@ -939,7 +932,7 @@ fcb_got_spc:
         adc     dx, 0
         sub     ax, 1
         sbb     dx, 0
-        call    fmt_div32_16            ; DX:AX = FATSz32
+        call    u32_div16            ; DX:AX = FATSz32
         mov     fmt_fatsz_lo, ax
         mov     fmt_fatsz_hi, dx
 
@@ -964,7 +957,7 @@ fcb_verify_fatsz:
         ; CountOfClusters = TotalDataSectors / spc
         xor     bh, bh
         mov     bl, fmt_spc
-        call    fmt_div32_16
+        call    u32_div16
         mov     fmt_nclus_lo, ax
         mov     fmt_nclus_hi, dx
 
@@ -972,7 +965,7 @@ fcb_verify_fatsz:
         add     ax, 129
         adc     dx, 0
         mov     bx, 128
-        call    fmt_div32_16            ; DX:AX = required FAT sectors
+        call    u32_div16            ; DX:AX = required FAT sectors
         cmp     dx, fmt_fatsz_hi
         ja      fcb_bump_fat
         jb      fcb_fat_ok
@@ -1384,105 +1377,7 @@ fmt_copy_file   endp
 ;------------------------------------------------------------------------------
 ; Math & Formatting Helpers (pure 8086)
 ;------------------------------------------------------------------------------
-; DX:AX / BX -> DX:AX quotient, CX remainder
-fmt_div32_16    proc    near
-        push    ax
-        mov     ax, dx
-        xor     dx, dx
-        div     bx
-        mov     cx, ax
-        pop     ax
-        div     bx
-        xchg    cx, dx
-        ret
-fmt_div32_16    endp
-
-; DX:AX * BX -> CX:DX:AX (48-bit unsigned product)
-fmt_mul32_16    proc    near
-        push    si
-        push    di
-        mov     si, dx                  ; save hi
-        mul     bx                      ; DX:AX = lo * BX
-        mov     di, ax                  ; save res_w0
-        mov     cx, dx                  ; carry to w1
-        mov     ax, si
-        mul     bx                      ; DX:AX = hi * BX
-        add     ax, cx                  ; res_w1
-        adc     dx, 0                   ; res_w2
-        mov     cx, dx                  ; CX = w2
-        mov     dx, ax                  ; DX = w1
-        mov     ax, di                  ; AX = w0
-        pop     di
-        pop     si
-        ret
-fmt_mul32_16    endp
-
-; Print unsigned 48-bit integer CX:DX:AX in decimal
-fmt_print_u48   proc    near
-        push    bx
-        push    si
-        push    di
-        mov     fmt_u48_w0, ax
-        mov     fmt_u48_w1, dx
-        mov     fmt_u48_w2, cx
-        mov     di, offset fmt_num_buf + 22
-        mov     byte ptr [di], '$'
-        mov     bx, 10
-fpu_lp:
-        xor     dx, dx
-        mov     ax, fmt_u48_w2
-        div     bx
-        mov     fmt_u48_w2, ax
-        mov     ax, fmt_u48_w1
-        div     bx
-        mov     fmt_u48_w1, ax
-        mov     ax, fmt_u48_w0
-        div     bx
-        mov     fmt_u48_w0, ax
-        add     dl, '0'
-        dec     di
-        mov     [di], dl
-        mov     ax, fmt_u48_w0
-        or      ax, fmt_u48_w1
-        or      ax, fmt_u48_w2
-        jnz     fpu_lp
-
-        mov     dx, di
-        mov     ah, 09h
-        int     21h
-        pop     di
-        pop     si
-        pop     bx
-        ret
-fmt_print_u48   endp
-
-; Print 16-bit AX as 4 uppercase hex digits
-fmt_print_hex16 proc    near
-        push    bx
-        push    cx
-        push    dx
-        mov     bx, ax
-        mov     cx, 4
-fph_lp:
-        push    cx
-        mov     cl, 4
-        rol     bx, cl
-        mov     ax, bx
-        and     ax, 0Fh
-        push    bx
-        mov     bx, offset fmt_hex_tab
-        xlat
-        mov     dl, al
-        mov     ah, 02h
-        int     21h
-        pop     bx
-        pop     cx
-        loop    fph_lp
-        pop     dx
-        pop     cx
-        pop     bx
-        ret
-fmt_print_hex16 endp
+        include ..\..\inc\u48math.inc
 
 code    ends
         end

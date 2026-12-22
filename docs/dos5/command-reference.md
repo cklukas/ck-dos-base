@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 71 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`413e81d4c57a`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`de7957bbc167`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.
 
@@ -39,12 +39,12 @@ Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for
 | [`ECHO`](#echo) | Displays text or controls command echoing. |
 | [`EDIT`](#edit) | Starts CK Edit (EDIT.COM) to create and edit text files. |
 | [`EDLIN`](#edlin) | Edits a text file one numbered line at a time. |
-| [`EMM386`](#emm386) (`EMM386.EXE`) | Provides EMS 4.0, UMBs, VCPI 1.0, VDS, and GEMMIS. |
+| [`EMM386`](#emm386) (`EMM386.EXE`) | Provides EMS 4.0, UMBs, VCPI 1.0, and VDS. |
 | [`EXE2BIN`](#exe2bin) | Converts an executable file to binary format. |
 | [`EXIT`](#exit) | Exits a secondary command processor. |
 | [`EXPAND`](#expand) | Decompresses one or more compressed distribution files. |
 | [`FC`](#fc) | Compares two files and lists the differences. |
-| [`FDISK`](#fdisk) | Creates, views, and repairs MBR partitions (up to 2 TiB). |
+| [`FDISK`](#fdisk) | Creates, views, and repairs MBR partitions (2 TiB limit). |
 | [`FIND`](#find) | Searches files for a text string. |
 | [`FOR`](#for) | Runs a command for each item in a set. |
 | [`FORMAT`](#format) | Prepares a floppy or hard-disk partition for DOS. |
@@ -276,9 +276,9 @@ FILES=30 | FILESHIGH=30   FCBSHIGH=4,0
 LASTDRIVEHIGH=E  STACKSHIGH=9,128  VERSION=7.10
 ```
 
-C:\CONFIG.SYS runs first at boot. Put HIMEM.SYS first with DOS=HIGH,UMB to load DOS into HMA (~635-638 KB free!). Add EMM386.EXE RAM on 386+ for EMS/VCPI, or NOEMS for max UMBs.
+C:\CONFIG.SYS runs first at boot. Put HIMEM.SYS first with DOS=HIGH,UMB to load DOS into HMA (~620-623 KB free). Add EMM386.EXE RAM on 386+ for EMS/VCPI, or NOEMS for max UMBs.
 
-FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM safely with Windows 3.1. Keep FILES= (not FILESHIGH=) and default VERSION=5.00 for Win 3.1; use VERSION=7.10 for DOS 7 tools.
+FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM and work with Windows 3.1. For Win 3.1 omit EMM386.EXE, keep FILES= and VERSION=5.00; use VERSION=7.10 for DOS 7 tools.
 
 **See also:** [`AUTOEXEC`](#autoexec) · [`EMM386`](#emm386) · [`HIMEM`](#himem) · [`MEM`](#mem) · [`VERSION`](#version)
 
@@ -471,7 +471,7 @@ EDLIN requires a file name. An existing file is loaded for editing and a new nam
 
 ### EMM386
 
-**Expanded memory & UMB manager (386+)** — Provides EMS 4.0, UMBs, VCPI 1.0, VDS, and GEMMIS.
+**Expanded memory & UMB manager (386+)** — Provides EMS 4.0, UMBs, VCPI 1.0, and VDS.
 
 - **Spellings:** `EMM386`, `EMM386.EXE`
 
@@ -483,7 +483,7 @@ EMM386
 
 Clean-room 386 memory manager loaded in CONFIG.SYS right after HIMEM.SYS. RAM provides EMS 4.0 expanded memory (for classic games/apps) plus UMBs; NOEMS skips EMS for +64 KB more UMBs.
 
-Includes VCPI 1.0 (386 DOS extenders), VDS DMA, Windows 3.x GEMMIS handoff, and Ring-0 idle HLT. Typing EMM386 at the prompt shows active status. MIT license, C. Klukas.
+Includes VCPI 1.0, VDS DMA, and idle HLT. Not yet for Windows 3.1 or DOS/4GW (DOOM): boot those with HIMEM.SYS alone. Typing EMM386 shows status. MIT license, C. Klukas.
 
 **See also:** [`CONFIG`](#config) · [`HIMEM`](#himem) · [`LH`](#lh) · [`MEM`](#mem)
 
@@ -544,7 +544,7 @@ FC /B file1 file2
 
 ### FDISK
 
-**Hard-disk partition manager (LBA/FAT32)** — Creates, views, and repairs MBR partitions (up to 2 TiB).
+**Hard-disk partition manager (LBA/FAT32)** — Creates, views, and repairs MBR partitions (2 TiB limit).
 
 ```text
 FDISK
@@ -622,7 +622,7 @@ GOTO searches labels in the current batch file and continues after the matching 
 HELP [topic]
 ```
 
-Opens the full-screen CK-DOS 5 guide. Pass a topic such as HELP CONFIG, HELP AUTOEXEC, HELP EMM386, or HELP CKLFN to jump right to it. Type to search, Tab to move, Esc to exit.
+Opens the full-screen CK-DOS 5 guide. Pass a topic such as HELP CONFIG, HELP AUTOEXEC, HELP EMM386, or HELP CKLFN to jump right to it. Tab to Search, then type to filter; Esc exits.
 
 Clean-room MIT software and help text by C. Klukas; zero Microsoft DOSHELP.HLP code or text is used.
 
@@ -638,7 +638,7 @@ Clean-room MIT software and help text by C. Klukas; zero Microsoft DOSHELP.HLP c
 DEVICE=C:\DOS\HIMEM.SYS
 ```
 
-Essential first driver in CONFIG.SYS on any 286/386+ PC. Manages Extended Memory (XMS 3.0), controls A20, and unlocks the 64 KB High Memory Area (HMA) so DOS=HIGH frees >635 KB low RAM.
+Essential first driver in CONFIG.SYS on any 286/386+ PC. Manages Extended Memory (XMS 3.0), controls A20, and unlocks the 64 KB High Memory Area (HMA) so DOS=HIGH leaves ~620 KB low RAM free.
 
 Without EMM386, HIMEM.SYS also provides Upper Memory Blocks (D000h-DFFFh) for DOS=UMB, DEVICEHIGH=, and LH. Clean-room MIT code by C. Klukas.
 
@@ -984,7 +984,7 @@ With no operands SUBST lists the substitutions in effect. Given a free drive let
 SYS [source-drive:] target-drive:
 ```
 
-SYS makes a formatted floppy or hard-disk partition bootable by writing the proper boot sector and copying IO.SYS, MSDOS.SYS, and COMMAND.COM onto target-drive:.
+SYS makes a formatted floppy or hard-disk partition bootable by writing the proper boot sector and copying IO.SYS and MSDOS.SYS (on FAT32 also COMMAND.COM) to target-drive:.
 
 Supports FAT12, FAT16, and native FAT32 volumes (including LBA partitions above 8.4 GB). On FAT32, SYS installs the 2-stage MSBOOT32 boot loader and preserves the partition BPB and FSInfo sector.
 
@@ -1080,7 +1080,7 @@ With no operand, VERIFY reports the current state. ON and OFF change the shell's
 VERSION=major.minor   (in CONFIG.SYS, e.g. 7.10)
 ```
 
-CK-DOS defaults to 5.00 for Windows 3.1 and DOS 5 compatibility. Adding VERSION=7.10 in CONFIG.SYS reports MS-DOS 7.10 (both INT 21h AH=30h and AX=3306h) for FAT32/LFN tools.
+CK-DOS defaults to 5.00 for Windows 3.1 and DOS 5 compatibility. VERSION=7.10 in CONFIG.SYS makes INT 21h AH=30h report 7.10 for FAT32/LFN tools; AX=3306h stays 5.00.
 
 All built-in CK-DOS 5 utilities accept 5.00-7.10. Keep default 5.00 for Windows 3.1 / WfW 3.11. For single older programs needing 3.30 or 4.00, use SETVER instead.
 

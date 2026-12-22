@@ -247,7 +247,6 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	volmes_ptr_2		;AN000;
 	PUBLIC	volsermes_ptr		;AN000;
 	PUBLIC	WEEKTAB
-	PUBLIC	xa_cp			;AN030;
 
 INCLUDE tranmsg.asm
 
@@ -363,12 +362,6 @@ batext	dB	".BAT"
 switch_list	DB	"VBAPW"                 ; flags we can recognize
 
 
-XA_cp	Label	  byte				;AN030; list for one extended attribute
-	DW	  1				;AN030;
-	DB	  EAISBINARY			;AN030; type
-	DW	  EASYSTEM			;AN030; flags
-	DB	  2				;AN030; name length
-	DB	  "CP"                          ;AN030; name
 
 
 

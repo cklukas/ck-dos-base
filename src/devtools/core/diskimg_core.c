@@ -1361,18 +1361,30 @@ int ck_diskimg_write_hdd_fat32_image(ck_u32 total_sectors,
                                      ck_error *err) {
     ck_u32 part_start = 63UL;
     ck_u32 part_secs;
+    ck_u32 heads = 16UL;
+    ck_u32 cyls;
     ck_fat_geom part_geom;
     ck_u8 sec[512];
     ck_u32 s;
 
-    if (total_sectors < 66663UL) {
-        ck_set_error(err, total_sectors, "FAT32 HDD requires at least 66663 sectors (~34 MB)");
+    /* The BIOS's LBA-assist geometry (fixed_disk_layout in ck-dos-vm): the
+     * fewest of 16, 32, 64, 128 and 255 heads that keep the disk within 1024
+     * cylinders.  As FDISK does, the partition ends on the last whole
+     * cylinder, so the MBR's CHS fields and the BPB describe that geometry. */
+    while (heads < 255UL && total_sectors / (heads * 63UL) > 1024UL) {
+        heads = heads == 128UL ? 255UL : heads * 2UL;
+    }
+    cyls = total_sectors / (heads * 63UL);
+    part_secs = cyls <= 1024UL ? cyls * heads * 63UL : total_sectors;
+    if (part_secs < part_start + 66600UL) {
+        ck_set_error(err, total_sectors, "FAT32 HDD requires at least 67536 sectors (~33 MB)");
         return -1;
     }
-    part_secs = total_sectors - part_start;
+    part_secs -= part_start;
     if (ck_diskimg_fat32_geom(part_secs, part_start, label, &part_geom, err) != 0) {
         return -1;
     }
+    part_geom.num_heads = (ck_u16)heads;
 
     /* 1. Sector 0: LBA+CHS MBR + Type 0x0C FAT32 LBA Partition */
     memset(sec, 0, sizeof(sec));
@@ -1384,13 +1396,13 @@ int ck_diskimg_write_hdd_fat32_image(ck_u32 total_sectors,
     sec[0x1BE + 4] = 0x0Cu; /* FAT32 LBA */
     {
         ck_u32 end_lba = part_start + part_secs - 1UL;
-        if (end_lba >= 1024UL * 255UL * 63UL) {
-            sec[0x1BE + 5] = 0xFEu;
+        if (end_lba >= 1024UL * heads * 63UL) {
+            sec[0x1BE + 5] = (ck_u8)(heads - 1u);
             sec[0x1BE + 6] = 0xFFu;
             sec[0x1BE + 7] = 0xFFu;
         } else {
-            ck_u32 cyl = end_lba / (255UL * 63UL);
-            ck_u32 rem = end_lba % (255UL * 63UL);
+            ck_u32 cyl = end_lba / (heads * 63UL);
+            ck_u32 rem = end_lba % (heads * 63UL);
             ck_u32 hd = rem / 63UL;
             ck_u32 sc = (rem % 63UL) + 1UL;
             sec[0x1BE + 5] = (ck_u8)(hd & 0xFFu);
@@ -1417,10 +1429,17 @@ int ck_diskimg_write_hdd_fat32_image(ck_u32 total_sectors,
         }
     }
 
-    /* 3. FAT32 partition volume */
+    /* 3. FAT32 partition volume, then the sectors past the last cylinder */
     if (ck_diskimg_write_fat32_volume(&part_geom, boot_sector_512, files, file_count,
                                       write_fn, write_ctx, err) != 0) {
         return -1;
+    }
+    memset(sec, 0, sizeof(sec));
+    for (s = part_start + part_secs; s < total_sectors; ++s) {
+        if (write_fn(write_ctx, sec, 512UL) != 0) {
+            ck_set_error(err, s * 512UL, "failed writing FAT32 disk tail");
+            return -1;
+        }
     }
 
     /* 4. Optional VHD footer */

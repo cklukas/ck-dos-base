@@ -159,12 +159,6 @@ chk_setdpb_p1   dw      0, 0
 chk_setdpb_p2   dw      0, 0
                 dw      0, 0, 0, 0
 
-; 48-bit decimal printer workspace
-chk_u48_w0      dw      0
-chk_u48_w1      dw      0
-chk_u48_w2      dw      0
-chk_num_buf     db      24 dup (0)
-
 ; Sector buffers (static inside DG)
 chk_sec_buf     db      512 dup (0)     ; VBR / FSInfo / directory sector
 chk_fcache_buf  db      512 dup (0)     ; single-sector FAT cache for walks
@@ -205,7 +199,6 @@ chk_msg_freed   db      ' bytes disk space freed',13,10,'$'
 chk_msg_wfreed  db      ' bytes disk space would be freed',13,10,'$'
 chk_msg_win     db      ' bytes would be in $'
 chk_msg_rec     db      ' recovered files',13,10,'$'
-chk_hex_tab     db      '0123456789ABCDEF'
 chk_volfcb      db      0FFh, 5 dup (0), 08h, 0, 11 dup ('?'), 25 dup (0)
 chk_orph_name   db      'C:\FILE0000.CHK', 0
 
@@ -543,14 +536,14 @@ cf32_chk_lost:
         mov     ax, chk_err_lost_lo
         mov     dx, chk_err_lost_hi
         xor     cx, cx
-        call    chk_print_u48
+        call    u48_print
         mov     dx, offset chk_msg_lost
         mov     ah, 09h
         int     21h
         mov     ax, chk_chains_lo
         mov     dx, chk_chains_hi
         xor     cx, cx
-        call    chk_print_u48
+        call    u48_print
         mov     dx, offset chk_msg_chains
         mov     ah, 09h
         int     21h
@@ -1076,7 +1069,7 @@ csds_is_file:
         sub     ax, 1
         sbb     dx, 0
         push    cx
-        call    chk_div32_16            ; DX:AX = expected clusters
+        call    u32_div16            ; DX:AX = expected clusters
         pop     cx
         jmp     short csds_cmp_sz
 csds_exp_zero:
@@ -1766,7 +1759,7 @@ cmc_msg:
         push    cx
         push    dx
         xor     cx, cx
-        call    chk_print_u48
+        call    u48_print
         mov     dx, offset chk_msg_crlf
         mov     ah, 09h
         int     21h
@@ -1944,8 +1937,8 @@ cfr_report:
         mov     ax, chk_err_lost_lo
         mov     dx, chk_err_lost_hi
         mov     bx, chk_bpc
-        call    chk_mul32_16
-        call    chk_print_u48
+        call    u32_mul16
+        call    u48_print
         pop     dx
         mov     ah, 09h
         int     21h
@@ -2028,7 +2021,7 @@ cmf_size:
         mov     ax, si
         mov     dx, di
         mov     bx, chk_bpc
-        call    chk_mul32_16
+        call    u32_mul16
         jcxz    cmf_fits
         mov     ax, 0FFFFh
         mov     dx, ax
@@ -2194,12 +2187,12 @@ cph_vl:
         mov     ah, 09h
         int     21h
         mov     ax, chk_serial_hi
-        call    chk_print_hex16
+        call    hex16_print
         mov     dl, '-'
         mov     ah, 02h
         int     21h
         mov     ax, chk_serial_lo
-        call    chk_print_hex16
+        call    hex16_print
         mov     dx, offset chk_msg_crlf
         mov     ah, 09h
         int     21h
@@ -2214,8 +2207,8 @@ chk_print_report proc   near
         mov     ax, chk_totc_lo
         mov     dx, chk_totc_hi
         mov     bx, chk_bpc
-        call    chk_mul32_16
-        call    chk_print_u48
+        call    u32_mul16
+        call    u48_print
         mov     dx, offset chk_msg_tot
         mov     ah, 09h
         int     21h
@@ -2258,8 +2251,8 @@ cpr_bad:
         mov     ax, chk_bad_lo
         mov     dx, chk_bad_hi
         mov     bx, chk_bpc
-        call    chk_mul32_16
-        call    chk_print_u48
+        call    u32_mul16
+        call    u48_print
         mov     dx, offset chk_msg_bad
         mov     ah, 09h
         int     21h
@@ -2268,8 +2261,8 @@ cpr_avail:
         mov     ax, chk_free_lo
         mov     dx, chk_free_hi
         mov     bx, chk_bpc
-        call    chk_mul32_16
-        call    chk_print_u48
+        call    u32_mul16
+        call    u48_print
         mov     dx, offset chk_msg_avail
         mov     ah, 09h
         int     21h
@@ -2278,7 +2271,7 @@ cpr_avail:
         mov     ax, chk_bpc
         xor     dx, dx
         xor     cx, cx
-        call    chk_print_u48
+        call    u48_print
         mov     dx, offset chk_msg_bpc
         mov     ah, 09h
         int     21h
@@ -2286,7 +2279,7 @@ cpr_avail:
         mov     ax, chk_totc_lo
         mov     dx, chk_totc_hi
         xor     cx, cx
-        call    chk_print_u48
+        call    u48_print
         mov     dx, offset chk_msg_totc
         mov     ah, 09h
         int     21h
@@ -2294,7 +2287,7 @@ cpr_avail:
         mov     ax, chk_free_lo
         mov     dx, chk_free_hi
         xor     cx, cx
-        call    chk_print_u48
+        call    u48_print
         mov     dx, offset chk_msg_frec
         mov     ah, 09h
         int     21h
@@ -2306,7 +2299,7 @@ cpr_avail:
         mov     ax, chk_lfn_cnt_lo
         mov     dx, chk_lfn_cnt_hi
         xor     cx, cx
-        call    chk_print_u48
+        call    u48_print
         mov     dx, offset chk_msg_lfnok
         mov     ah, 09h
         int     21h
@@ -2320,118 +2313,22 @@ chk_print_tally proc    near
         mov     ax, [si + 4]
         mov     dx, [si + 6]
         mov     bx, chk_bpc
-        call    chk_mul32_16
-        call    chk_print_u48
+        call    u32_mul16
+        call    u48_print
         mov     dx, di
         mov     ah, 09h
         int     21h
         mov     ax, [si]
         mov     dx, [si + 2]
         xor     cx, cx
-        call    chk_print_u48
+        call    u48_print
         pop     dx
         mov     ah, 09h
         int     21h
         ret
 chk_print_tally endp
 
-; DX:AX / BX -> DX:AX quotient, CX remainder
-chk_div32_16    proc    near
-        push    ax
-        mov     ax, dx
-        xor     dx, dx
-        div     bx
-        mov     cx, ax
-        pop     ax
-        div     bx
-        xchg    cx, dx
-        ret
-chk_div32_16    endp
-
-; DX:AX * BX -> CX:DX:AX (48-bit unsigned product)
-chk_mul32_16    proc    near
-        push    si
-        push    di
-        mov     si, dx
-        mul     bx
-        mov     di, ax
-        mov     cx, dx
-        mov     ax, si
-        mul     bx
-        add     ax, cx
-        adc     dx, 0
-        mov     cx, dx
-        mov     dx, ax
-        mov     ax, di
-        pop     di
-        pop     si
-        ret
-chk_mul32_16    endp
-
-chk_print_u48   proc    near
-        push    bx
-        push    si
-        push    di
-        mov     chk_u48_w0, ax
-        mov     chk_u48_w1, dx
-        mov     chk_u48_w2, cx
-        mov     di, offset chk_num_buf + 22
-        mov     byte ptr [di], '$'
-        mov     bx, 10
-cpu_lp:
-        xor     dx, dx
-        mov     ax, chk_u48_w2
-        div     bx
-        mov     chk_u48_w2, ax
-        mov     ax, chk_u48_w1
-        div     bx
-        mov     chk_u48_w1, ax
-        mov     ax, chk_u48_w0
-        div     bx
-        mov     chk_u48_w0, ax
-        add     dl, '0'
-        dec     di
-        mov     [di], dl
-        mov     ax, chk_u48_w0
-        or      ax, chk_u48_w1
-        or      ax, chk_u48_w2
-        jnz     cpu_lp
-
-        mov     dx, di
-        mov     ah, 09h
-        int     21h
-        pop     di
-        pop     si
-        pop     bx
-        ret
-chk_print_u48   endp
-
-chk_print_hex16 proc    near
-        push    bx
-        push    cx
-        push    dx
-        mov     bx, ax
-        mov     cx, 4
-cpx_lp:
-        push    cx
-        mov     cl, 4
-        rol     bx, cl
-        mov     ax, bx
-        and     ax, 0Fh
-        push    bx
-        mov     bx, offset chk_hex_tab
-        xlat
-        mov     dl, al
-        mov     ah, 02h
-        int     21h
-        pop     bx
-        pop     cx
-        loop    cpx_lp
-        pop     dx
-        pop     cx
-        pop     bx
-        ret
-chk_print_hex16 endp
+        include ..\..\inc\u48math.inc
 
 code    ends
         end

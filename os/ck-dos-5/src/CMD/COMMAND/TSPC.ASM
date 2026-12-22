@@ -45,7 +45,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE
 	PUBLIC	comspec_flag
 	PUBLIC	COMSW
 	PUBLIC	CONCAT
-	PUBLIC	concat_xa		;AN000;
 	PUBLIC	copy_Num
 	PUBLIC	CPDATE
 	PUBLIC	CPTIME
@@ -89,9 +88,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE
 	PUBLIC	EXEFCB
 	PUBLIC	expand_star
 	PUBLIC	ext_entered		;AN005;
-	PUBLIC	ext_open_off		;AN000;
-	PUBLIC	ext_open_parms		;AN000;
-	PUBLIC	ext_open_seg		;AN000;
 	PUBLIC	FBUF
 	PUBLIC	FILECNT
 	PUBLIC	file_size_high
@@ -162,8 +158,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE
 	PUBLIC	SRCTAIL
 	PUBLIC	SRCVARS
 	PUBLIC	srcxname
-	PUBLIC	src_xa_seg		;AN000;
-	PUBLIC	src_xa_size		;AN000;
 	PUBLIC	STACK
 	PUBLIC	STARTEL
 	PUBLIC	string_ptr_2
@@ -190,9 +184,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE
 	PUBLIC	vol_serial		;AC030;
 	PUBLIC	vol_label		;AC030;
 	PUBLIC	WRITTEN
-	PUBLIC	xa_cp_length		;AN030;
-	PUBLIC	xa_cp_out		;AN030;
-	PUBLIC	xa_list_attr		;AN030;
 	PUBLIC	zflag
 
 	IF  IBM
@@ -229,7 +220,6 @@ RDEOF		LABEL	BYTE			; Misc flags
 IFNOTFLAG	LABEL	BYTE
 FILTYP		DB	?
 CURDRV		DB	?
-concat_xa	db	0			;AN000; flag for XA on file concatenations
 CONCAT		LABEL	BYTE
 PARM1		DB	?
 ARGC		LABEL	BYTE
@@ -274,25 +264,6 @@ dirflag 	db	0			;AN015; set when pathcrunch called from DIR
 parse_last	dw	0			;AN018; used to hold parsing position
 
 system_cpage	DW	0			;AC001; used for CHCP variable
-src_XA_size	DW	0			;AN000; size of extended attributes
-src_XA_seg	DW	0			;AN000; segment of extended attributes
-
-ext_open_parms	label	byte			;AN000; extended open parameter list
-;emg340 ext_open_off	dw	offset trangroup:srcbuf ;AN000; offset of file name
-ext_open_off	dw	?			;AN030; offset of extended attributes
-ext_open_seg	dw	?			;AN000; segment of extended attributes
-		dw	0			;AN000; no additional parameters
-
-XA_cp_out	label	byte			;AN030; list for one extended attribute
-		DW	1			;AN030; count of entries
-		DB	EAISBINARY		;AN030; ea_type
-		DW	EASYSTEM		;AN030; ea_flags
-		DB	?			;AN030; ea_rc
-		DB	2			;AN030; ea_namelen
-		DW	2			;AN030; ea_valuelen
-		DB	"CP"                    ;AN030; ea_name
-xa_list_attr	DW	0			;AC030; code page
-xa_cp_length	DW	$-XA_cp_out		;AN030; length of buffer
 
 
 

@@ -6,12 +6,18 @@
 #include "dosbase/devtools/cl_preproc.hpp"
 #include "dosbase/devtools/core/diskimg_core.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -167,7 +173,8 @@ DOSBASE_TEST(diskimg_hdd_fat32_structure_fsinfo_and_subdirs) {
     DOSBASE_TEST_EXPECT_EQ(img[0x1BE + 0], std::uint8_t{0x80});
     DOSBASE_TEST_EXPECT_EQ(img[0x1BE + 4], std::uint8_t{0x0C});
     DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + 0x1BE + 8), ck_u32{63});
-    DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + 0x1BE + 12), total_secs - 63u);
+    // ending on the last whole cylinder of 16 x 63 (67 cylinders)
+    DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(img.data() + 0x1BE + 12), 67u * 16u * 63u - 63u);
 
     // VBR at sector 63 and backup VBR at sector 63+6
     const std::size_t vbr = 63u * 512u;
@@ -210,6 +217,90 @@ DOSBASE_TEST(diskimg_hdd_fat32_structure_fsinfo_and_subdirs) {
     DOSBASE_TEST_EXPECT_EQ(ck_read_u16_le(img.data() + dos_dir + 32 + 20), std::uint16_t{0});
     DOSBASE_TEST_EXPECT(std::memcmp(img.data() + dos_dir + 64, "FORMAT  COM", 11) == 0);
 }
+
+// The BPB and the MBR's CHS fields use the BIOS LBA-assist head count, the
+// geometry INT 13h AH=08h reports (32 heads for a 600 MB disk), not 255, and
+// the partition ends on the last whole cylinder of that geometry.
+DOSBASE_TEST(diskimg_hdd_fat32_heads_follow_lba_assist) {
+    struct Head {
+        std::vector<std::uint8_t> bytes;
+        std::uint64_t size = 0;
+    };
+    const auto write_head = [](void* ctx, const ck_u8* buf, ck_u32 len) -> int {
+        auto* h = static_cast<Head*>(ctx);
+        const std::uint64_t keep = 64u * 512u;
+        if (h->size < keep) h->bytes.insert(h->bytes.end(), buf, buf + std::min<std::uint64_t>(len, keep - h->size));
+        h->size += len;
+        return 0;
+    };
+    const struct { ck_u32 sectors; std::uint8_t heads; } cases[] = {
+        {68000u, 16u}, {1228800u, 32u}, {8388608u, 255u}, {17000000u, 255u}};
+    for (const auto& c : cases) {
+        Head h;
+        ck_error err{};
+        DOSBASE_TEST_EXPECT_EQ(
+            ck_diskimg_write_hdd_fat32_image(c.sectors, nullptr, nullptr, nullptr, 0, 0, write_head, &h, &err), 0);
+        DOSBASE_TEST_EXPECT_EQ(h.size, std::uint64_t{c.sectors} * 512u);
+        DOSBASE_TEST_EXPECT_EQ(ck_read_u16_le(h.bytes.data() + 63u * 512u + 0x1A), std::uint16_t{c.heads});
+        const ck_u32 per_cyl = c.heads * 63u, cyls = c.sectors / per_cyl;
+        const bool fits = cyls <= 1024u;
+        const ck_u32 end = (fits ? cyls * per_cyl : c.sectors) - 1u;
+        DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(h.bytes.data() + 0x1BE + 12), end + 1u - 63u);
+        DOSBASE_TEST_EXPECT_EQ(ck_read_u32_le(h.bytes.data() + 63u * 512u + 0x20), end + 1u - 63u);
+        DOSBASE_TEST_EXPECT_EQ(h.bytes[0x1BE + 5], static_cast<std::uint8_t>(c.heads - 1u));
+        DOSBASE_TEST_EXPECT_EQ(h.bytes[0x1BE + 6] & 0x3Fu, 63u);
+        DOSBASE_TEST_EXPECT_EQ(h.bytes[0x1BE + 7] | ((h.bytes[0x1BE + 6] & 0xC0u) << 2), fits ? cyls - 1u : 1023u);
+    }
+}
+
+// A disk whose whole cylinders hold less than the FAT32 minimum is refused
+// before anything is written, down to disks smaller than one cylinder.
+DOSBASE_TEST(diskimg_hdd_fat32_refuses_small_disks) {
+    const auto count = [](void* ctx, const ck_u8*, ck_u32 len) -> int {
+        auto* written = static_cast<std::uint64_t*>(ctx);
+        *written += len;
+        return *written > (1u << 20) ? -1 : 0;
+    };
+    for (const ck_u32 sectors : {0u, 1000u, 67535u}) {
+        std::uint64_t written = 0;
+        ck_error err{};
+        DOSBASE_TEST_EXPECT_EQ(
+            ck_diskimg_write_hdd_fat32_image(sectors, nullptr, nullptr, nullptr, 0, 0, count, &written, &err), -1);
+        DOSBASE_TEST_EXPECT_EQ(written, std::uint64_t{0});
+    }
+}
+
+#ifdef DOSBASE_TOOL_DIR
+// ckmkimg refuses sizes it cannot address, labels CK-DOS 5 FAT32 disks as
+// such, and leaves the zeroed data area as a hole.
+DOSBASE_TEST(ckmkimg_hdd_size_limit_label_and_sparse_output) {
+    namespace fs = std::filesystem;
+    const fs::path tool_dir(DOSBASE_TOOL_DIR);
+    const fs::path dir = fs::temp_directory_path() / ("ckmkimg-test-" + std::to_string(::getpid()));
+    fs::create_directories(dir);
+    const fs::path big = dir / "BIG.IMG";
+    DOSBASE_TEST_EXPECT(dosbase::bootstrap_test::run_tool(
+                            tool_dir, "ckmkimg", {"hdd", "--size-mb", "2097152", "-o", big.string()}, dir) != 0);
+    DOSBASE_TEST_EXPECT(!fs::exists(big));
+
+    const fs::path img = dir / "F32.IMG";
+    DOSBASE_TEST_EXPECT_EQ(dosbase::bootstrap_test::run_tool(
+                               tool_dir, "ckmkimg", {"hdd", "--size-mb", "256", "--fs", "fat32", "-o", img.string()}, dir),
+                           0);
+    DOSBASE_TEST_EXPECT_EQ(fs::file_size(img), std::uintmax_t{256u} << 20);
+    std::ifstream in(img, std::ios::binary);
+    std::vector<char> vbr(512);
+    in.seekg(63 * 512);
+    in.read(vbr.data(), 512);
+    DOSBASE_TEST_EXPECT(std::memcmp(vbr.data() + 0x47, "CKDOS 5.00 ", 11) == 0);
+#ifndef _WIN32
+    struct stat st {};
+    DOSBASE_TEST_EXPECT_EQ(::stat(img.c_str(), &st), 0);
+    DOSBASE_TEST_EXPECT(static_cast<std::uintmax_t>(st.st_blocks) * 512u < (std::uintmax_t{16u} << 20));
+#endif
+    fs::remove_all(dir);
+}
+#endif
 
 DOSBASE_TEST(diskimg_eltorito_iso9660_boot_catalog_and_extents) {
     std::vector<std::uint8_t> boot1440(1474560, 0);

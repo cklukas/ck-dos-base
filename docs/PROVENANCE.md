@@ -60,7 +60,7 @@ the first-party clean-room sources in `runtime/`.
 Every DOS 5/7-compatible kernel extension, memory manager, storage engine, LFN
 driver, and full-screen utility added under `os/ck-dos-5` — including **CK Edit**
 (`EDIT.COM`), **CK Basic** (`QBASIC.EXE`), **CK Help** (`HELP.COM`), `HIMEM.SYS`,
-`EMM386.EXE` (EMS 4.0/UMB/VCPI/VDS/GEMMIS), BIOS EDD LBA & native pure-8086
+`EMM386.EXE` (EMS 4.0/UMB/VCPI/VDS), BIOS EDD LBA & native pure-8086
 FAT32 (`MSBOOT32`, kernel `73xxh`/`440Dh 48xxh`, `SYS`/`FORMAT`/`CHKDSK`/`FDISK`),
 hybrid VFAT Long Filenames (`CKLFN.COM`, kernel `INT 2Fh CEh` hook, `COMMAND`
 LFN), `VERSION=x.yy`, `DOSKEY.COM`, `SETVER.EXE`, `LOADFIX.COM`, and

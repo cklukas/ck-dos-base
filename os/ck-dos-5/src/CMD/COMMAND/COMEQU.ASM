@@ -63,15 +63,6 @@ read_open_flag	equ   0000000100000001b ;AN000; extended open flags for read
 write_open_mode equ   0000000000000001b ;AN024; extended open mode for read
 write_open_flag equ   0000000100000001b ;AN000; extended open flags for read
 creat_open_flag equ   0000000100010010b ;AN000; extended open flags for read
-get_CPSW	equ	3		;AN000; minor function for get CPSW status
-CPSW_off	equ	0		;AN000; CPSW return from function - OFF
-Get_XA		equ	2		;AN030; minor function for get extended attributes
-Set_XA		equ	4		;AN000; minor function for set extended attributes
-file_no_cpage	equ	0		;AN000; file has no code page tag
-file_inv_cpage	equ	-1		;AN000; file has invalid code page tag
-do_xa		equ	-1		;AN000; flag to get extended attributes
-inv_cp_tag	equ	0		;AC039; tag for invalid code page
-no_xa_seg	equ	-1		;AN000; no segment for extended attributes - COPY
 capital_A	equ	'A'             ;AC000;
 vbar		equ	'|'             ;AC000;
 labracket	equ	'<'             ;AC000;
