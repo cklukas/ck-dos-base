@@ -124,7 +124,7 @@
     "size": 4316
   },
   "CMD/BACKUP/BACKUP.COM": {
-    "sha256": "e1bc4cae4cff0dd6c707551ede9b28d7732187f9be007b1a9c4c5557a60b0cfe",
+    "sha256": "144d211d0555e4a08eb0f5c9d22ecc3b28e85854141d40dcaf29a5cf1ef1daa6",
     "size": 32651
   },
   "CMD/BACKUP/BACKUP.OBJ": {
@@ -500,7 +500,7 @@
     "size": 276
   },
   "CMD/FC/FC.EXE": {
-    "sha256": "38c3efede80a4dcb91e97eb0a2cba0e292e26fc3a10e72acb09e3446091442d8",
+    "sha256": "d9d280b32996641ea35f39d2733b8deeaeca8922359c6284d339ead63261dd8e",
     "size": 13302
   },
   "CMD/FC/FC.OBJ": {
@@ -580,7 +580,7 @@
     "size": 379
   },
   "CMD/FDISK/FDISK.EXE": {
-    "sha256": "22135c48780482607c5be240941e586bd47f032d09c6d017bf8f09b9344fd03d",
+    "sha256": "b296e47051c096ab109249cf9942b4d0412c06fa95dabaeda478ff5b10bbeb69",
     "size": 61105
   },
   "CMD/FDISK/FDISK.OBJ": {
@@ -656,7 +656,7 @@
     "size": 3706
   },
   "CMD/FILESYS/FILESYS.EXE": {
-    "sha256": "fa42ed6c8de143dd8b1d9d9a5483366c3edc28c3b1177576ba6083a18321bfc0",
+    "sha256": "f30e98c1f9956a617282d7fa361e34a1c599455b498559dae8164fa3c506973d",
     "size": 11686
   },
   "CMD/FILESYS/FILESYS.OBJ": {
@@ -860,7 +860,7 @@
     "size": 5072
   },
   "CMD/JOIN/JOIN.EXE": {
-    "sha256": "955b8e7f4d86a0ff3a4732161517f8b494fa1553ae0dc6710d2a562e7079cd92",
+    "sha256": "81a3f9b983ebc28b76fd40aa14eb3dbc7c5d77a423235bac9e0543f801befedd",
     "size": 16474
   },
   "CMD/JOIN/JOIN.OBJ": {
@@ -932,8 +932,8 @@
     "size": 3679
   },
   "CMD/MEM/MEM.EXE": {
-    "sha256": "dfeabb41ba8160efa05c5d382b8cf7642faeaca679c20d08efe05563c94852ab",
-    "size": 18974
+    "sha256": "383cd0e4e967b90da8052ca6bf2bc743c339a49ae8480d800e67779db1c75bfa",
+    "size": 18990
   },
   "CMD/MEM/MEM.OBJ": {
     "sha256": "0c7afa81d67aa28a935951c3899e59eb0d434bcacf51960877e98d6a4dca95d2",
@@ -1080,8 +1080,8 @@
     "size": 1320
   },
   "CMD/REPLACE/REPLACE.EXE": {
-    "sha256": "6a1a0bfd0cdae6fdc235321ac66ff285ae15767afea2a7ea5c21531f9e69f24c",
-    "size": 19674
+    "sha256": "558d55ffc646aa3c0a2157aff029d747828c6144e415975a3856e9d9a6f4b060",
+    "size": 19690
   },
   "CMD/REPLACE/REPLACE.OBJ": {
     "sha256": "7702f7cf63126213ebbf1813233a919df91c69454f0fd7a42c737fd0bd156c22",
@@ -1100,7 +1100,7 @@
     "size": 397
   },
   "CMD/RESTORE/RESTORE.COM": {
-    "sha256": "9c3c20f7e629bf4439e47b307a1d4b26334eaa6edb79782c07dd1656577a6ab4",
+    "sha256": "57a9b69e800ce83780a880c6d4c91f817d55af2b1034a2743c6f4001135d3f24",
     "size": 36321
   },
   "CMD/RESTORE/RESTORE.OBJ": {
@@ -1192,7 +1192,7 @@
     "size": 327
   },
   "CMD/SUBST/SUBST.EXE": {
-    "sha256": "a0fcad081f1400c38895c399f7b7b93e41400c9a07163a7df6f3dec461603926",
+    "sha256": "0f5451682519d542b2796312e953b758adf1c0e90c04fc2ad802195dd9cdec7f",
     "size": 18104
   },
   "CMD/SUBST/SUBST.OBJ": {
@@ -1836,7 +1836,7 @@
     "size": 46071
   },
   "LIB/MEM.LIB": {
-    "sha256": "a36041969f42d4861a1dbc8ed6f9ab9fad0e8e9e0e6c09153a717743b12565e7",
+    "sha256": "af6b4f0176857e8fa4bab274e17a17ad447ae67ef9958ed2a9481393628e710f",
     "size": 10799
   },
   "MAPPER/ALLOCSEG.OBJ": {
@@ -2448,7 +2448,7 @@
     "size": 153
   },
   "TOOLS/BLD/LIB/CLIBCE.LIB": {
-    "sha256": "a36041969f42d4861a1dbc8ed6f9ab9fad0e8e9e0e6c09153a717743b12565e7",
+    "sha256": "af6b4f0176857e8fa4bab274e17a17ad447ae67ef9958ed2a9481393628e710f",
     "size": 10799
   },
   "TOOLS/BLD/LIB/CLIBCR.LIB": {
@@ -2476,7 +2476,7 @@
     "size": 14209
   },
   "TOOLS/BLD/LIB/LLIBCE.LIB": {
-    "sha256": "a36041969f42d4861a1dbc8ed6f9ab9fad0e8e9e0e6c09153a717743b12565e7",
+    "sha256": "af6b4f0176857e8fa4bab274e17a17ad447ae67ef9958ed2a9481393628e710f",
     "size": 10799
   },
   "TOOLS/BLD/LIB/LLIBCR.LIB": {
@@ -2492,7 +2492,7 @@
     "size": 487
   },
   "TOOLS/BLD/LIB/MLIBCE.LIB": {
-    "sha256": "a36041969f42d4861a1dbc8ed6f9ab9fad0e8e9e0e6c09153a717743b12565e7",
+    "sha256": "af6b4f0176857e8fa4bab274e17a17ad447ae67ef9958ed2a9481393628e710f",
     "size": 10799
   },
   "TOOLS/BLD/LIB/MLIBCR.LIB": {
@@ -2512,11 +2512,11 @@
     "size": 154
   },
   "TOOLS/BLD/LIB/SLIBC.LIB": {
-    "sha256": "a36041969f42d4861a1dbc8ed6f9ab9fad0e8e9e0e6c09153a717743b12565e7",
+    "sha256": "af6b4f0176857e8fa4bab274e17a17ad447ae67ef9958ed2a9481393628e710f",
     "size": 10799
   },
   "TOOLS/BLD/LIB/SLIBCE.LIB": {
-    "sha256": "a36041969f42d4861a1dbc8ed6f9ab9fad0e8e9e0e6c09153a717743b12565e7",
+    "sha256": "af6b4f0176857e8fa4bab274e17a17ad447ae67ef9958ed2a9481393628e710f",
     "size": 10799
   },
   "TOOLS/BLD/LIB/SLIBCR.LIB": {
