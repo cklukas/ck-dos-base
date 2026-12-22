@@ -1375,11 +1375,12 @@ int ck_diskimg_write_hdd_fat32_image(ck_u32 total_sectors,
         heads = heads == 128UL ? 255UL : heads * 2UL;
     }
     cyls = total_sectors / (heads * 63UL);
-    part_secs = (cyls <= 1024UL ? cyls * heads * 63UL : total_sectors) - part_start;
-    if (part_secs < 66600UL) {
+    part_secs = cyls <= 1024UL ? cyls * heads * 63UL : total_sectors;
+    if (part_secs < part_start + 66600UL) {
         ck_set_error(err, total_sectors, "FAT32 HDD requires at least 67536 sectors (~33 MB)");
         return -1;
     }
+    part_secs -= part_start;
     if (ck_diskimg_fat32_geom(part_secs, part_start, label, &part_geom, err) != 0) {
         return -1;
     }

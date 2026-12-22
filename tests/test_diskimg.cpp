@@ -253,6 +253,23 @@ DOSBASE_TEST(diskimg_hdd_fat32_heads_follow_lba_assist) {
     }
 }
 
+// A disk whose whole cylinders hold less than the FAT32 minimum is refused
+// before anything is written, down to disks smaller than one cylinder.
+DOSBASE_TEST(diskimg_hdd_fat32_refuses_small_disks) {
+    const auto count = [](void* ctx, const ck_u8*, ck_u32 len) -> int {
+        auto* written = static_cast<std::uint64_t*>(ctx);
+        *written += len;
+        return *written > (1u << 20) ? -1 : 0;
+    };
+    for (const ck_u32 sectors : {0u, 1000u, 67535u}) {
+        std::uint64_t written = 0;
+        ck_error err{};
+        DOSBASE_TEST_EXPECT_EQ(
+            ck_diskimg_write_hdd_fat32_image(sectors, nullptr, nullptr, nullptr, 0, 0, count, &written, &err), -1);
+        DOSBASE_TEST_EXPECT_EQ(written, std::uint64_t{0});
+    }
+}
+
 #ifdef DOSBASE_TOOL_DIR
 // ckmkimg refuses sizes it cannot address, labels CK-DOS 5 FAT32 disks as
 // such, and leaves the zeroed data area as a hole.
