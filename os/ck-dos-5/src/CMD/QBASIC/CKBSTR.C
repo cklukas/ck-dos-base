@@ -507,7 +507,7 @@ char __far *ckb_salloc(unsigned n)
 
 void ckb_sfree(char __far *ptr)
 {
-    unsigned char __far *hdr, *slab;
+    unsigned char __far *hdr, __far *slab;
     unsigned sz, s, off;
     if (!ptr) return;
     hdr = (unsigned char __far *)ptr - 4U;

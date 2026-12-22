@@ -1173,6 +1173,7 @@ private:
         bool is_pascal = false;
         bool is_cdecl = false;
         bool is_interrupt = false;
+        bool declarator_seen = false;
     };
 
     DeclSpecs parse_decl_specs() {
@@ -1370,7 +1371,14 @@ private:
         std::vector<ParamDecl> params;
     };
 
-    TypePtr parse_declarator(TypePtr base, const DeclSpecs& ds, std::string* out_name) {
+    TypePtr parse_declarator(TypePtr base, DeclSpecs& ds, std::string* out_name) {
+        // MS C's near/far/huge, cdecl/pascal and interrupt modify the item on their right,
+        // so written after the type they belong to the first declarator of a list only:
+        // in 'char far *a, *b' b is a near pointer.
+        if (ds.declarator_seen) {
+            ds.has_far = ds.has_near = ds.is_pascal = ds.is_cdecl = ds.is_interrupt = false;
+        }
+        ds.declarator_seen = true;
         std::vector<DeclWrap> wraps;
         parse_decl_inner(wraps, out_name, ds);
         bool saw_ptr = false;
@@ -1431,10 +1439,10 @@ private:
         bool decl_pascal = ds.is_pascal;
         bool decl_cdecl = ds.is_cdecl;
         bool decl_interrupt = ds.is_interrupt;
-        // As in MS C, near/far modifies the item to its right: the next '*', or else
-        // the declarator itself ('char far *f()' is a near function returning a far pointer).
+        // As in MS C, near/far and interrupt modify the item to their right: the next '*',
+        // or else the declarator itself ('char far *f()' is a near function returning a far
+        // pointer, 'void (interrupt far *f())()' a near function returning a vector).
         while (true) {
-            bool mod_interrupt = false;
             while (at(Tok::kw_const) || at(Tok::kw_volatile) ||
                    at(Tok::kw_near) || at(Tok::kw_far) || at(Tok::kw_huge) ||
                    at(Tok::kw_cdecl) || at(Tok::kw_pascal) || at(Tok::kw_interrupt)) {
@@ -1448,7 +1456,6 @@ private:
                     decl_pascal = true; decl_cdecl = false;
                 } else if (at(Tok::kw_interrupt)) {
                     decl_interrupt = true;
-                    mod_interrupt = true;
                 }
                 ++pos_;
             }
@@ -1456,8 +1463,8 @@ private:
             PtrDist dist = decl_far ? PtrDist::force_far
                                     : (decl_near ? PtrDist::force_near : PtrDist::unspecified);
             bool is_far = decl_far ? true : (decl_near ? false : default_far_data());
-            ptrs.push_back({DeclWrap::Kind::ptr, dist, is_far, false, mod_interrupt, false, 0, {}});
-            decl_far = decl_near = false;
+            ptrs.push_back({DeclWrap::Kind::ptr, dist, is_far, false, decl_interrupt, false, 0, {}});
+            decl_far = decl_near = decl_interrupt = false;
         }
 
         std::vector<DeclWrap> inner_after;
@@ -1468,9 +1475,10 @@ private:
              peek(1).kind == Tok::kw_cdecl || peek(1).kind == Tok::kw_pascal ||
              peek(1).kind == Tok::kw_const || peek(1).kind == Tok::kw_volatile)) {
             consume(Tok::lparen, "");
-            DeclSpecs inner = ds;  // only a still-unbound near/far reaches inside
+            DeclSpecs inner = ds;  // only a still-unbound near/far/interrupt reaches inside
             inner.has_far = decl_far;
             inner.has_near = decl_near;
+            inner.is_interrupt = decl_interrupt;
             parse_decl_inner(inner_after, out_name, inner);
             consume(Tok::rparen, "expected ')' in declarator");
         } else if (at(Tok::ident) && out_name != nullptr) {

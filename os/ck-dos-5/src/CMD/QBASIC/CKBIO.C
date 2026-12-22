@@ -1673,7 +1673,7 @@ void swap_statement(Parser *p, int run)
     Reference left = lvalue(p, run), right;
     Value a, b;
     unsigned size;
-    char __far *x, *y;
+    char __far *x, __far *y;
     if (!expect_token(p, ',')) return;
     right = lvalue(p, run);
     if (error_message || !left.target || !right.target) return;
