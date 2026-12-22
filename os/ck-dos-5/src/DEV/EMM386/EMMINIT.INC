@@ -999,15 +999,13 @@ SPEV_A20_OK:
         DW      0008h
 
 SPEV_PM_UNPAGED:
-        ; Flat 4GB data in ES (and FS/GS); keep CS:data in DS via BOOT_GDT?
-        ; Wait: use flat ES for EMB writes, and CS-relative? Better: BOOT_GDT
-        ; has 10h = flat 4GB, so set ES=10h, and build our real GDT first!
+        ; ES, FS, GS = BOOT_GDT's flat 4 GB data (10h) for the EMB writes.
+        ; DS keeps its cached real-mode descriptor (CODE_PHYS) until the
+        ; permanent GDT is loaded and SEL_R0_DATA16 replaces it.
         MOV     AX,0010h
         MOV     ES,AX
         MOV     FS,AX
         MOV     GS,AX
-        ; Note: DS still has real-mode CODE_SEG cached descriptor (16-bit R/W at CODE_PHYS)!
-        ; That's valid on 386 until DS is reloaded, and we load SEL_R0_DATA16 right after LGDT!
 
         ; 1. Build permanent GDT at [GDT_PHYS] (8 descriptors = 64 bytes)
         MOV     EDI,[GDT_PHYS]

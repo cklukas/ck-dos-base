@@ -66,7 +66,7 @@ Before relocating a single byte to high memory, `os/ck-dos-5/` removes major con
 
 ## 4. Clean-Room `EMM386.EXE` (`os/ck-dos-5/src/DEV/EMM386/`)
 
-`EMM386.EXE` (`18,384` bytes) is a clean-room 80386 protected-mode / Virtual-8086 (V86) memory manager loaded right after `HIMEM.SYS` in `CONFIG.SYS`:
+`EMM386.EXE` (`18,400` bytes) is a clean-room 80386 protected-mode / Virtual-8086 (V86) memory manager loaded right after `HIMEM.SYS` in `CONFIG.SYS`:
 
 ```ini
 DEVICE=C:\DOS\HIMEM.SYS

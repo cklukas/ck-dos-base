@@ -434,13 +434,9 @@ VPM_RET:
         DB      66h, 0CBh               ; 32-bit RETFD back to client!
 
 ; --- DE0Ch (Protected Mode): Switch from Client PM back to V86 Mode ---
-; Per VCPI 1.0 spec:
-;   Client calls DE0Ch with IF=0 and SS:ESP pointing to the 9-dword V86 frame
-;   (after the 8-byte 32-bit CALL FAR return address, wait: spec says client
-;    executes CALL FAR so SS:[ESP+8] has EIP, CS, reserved, ESP, SS, ES, DS, FS, GS!).
-; Wait: per VCPI 1.0 spec section 5.2 (DE0Ch):
-;   Client uses CALL FAR to enter DE0Ch, and the V86 IRETD frame is right at
-;   SS:[ESP+8] (after the 8-byte 32-bit far return address pushed by CALL FAR)!
+; The client enters with a 32-bit CALL FAR and IF = 0.  The V86 frame
+; follows its 8-byte return address at SS:[ESP+8]: EIP, CS, EFLAGS
+; (reserved), ESP, SS, ES, DS, FS, GS, one dword each.
 VPM_0C_TOV86:
         CLI
         ; DE0Ch destroys only EAX: park the registers this path uses

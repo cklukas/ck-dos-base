@@ -62,31 +62,25 @@ MAX_POOL_4K     EQU     8192            ; Up to 32 MB 4KB page bitmap (1024 byte
 MAX_UMB_BLOCKS  EQU     16              ; Up to 16 disjoint UMB regions
 MAX_MAP_PAGES   EQU     4               ; 4 x 16 KB physical pages in page frame
 MAX_SAVE_SLOTS  EQU     16              ; Saved page-map slots (AH=47h/48h)
-MAX_ID_TABLES   EQU     16              ; Up to 64 MB identity-mapped (16 x 4 MB PT)
+MAX_ID_TABLES   EQU     16              ; identity page tables in the fixed part (0..64 MB)
 
-; Page allocation tags in POOL_OWNER_4K? Instead use compact bitmap:
-;   Bit = 0 -> free 4 KB page in pool
-;   Bit = 1 -> allocated (by UMB, EMS handle, or VCPI client)
-; EMS handle page lists stored in our locked XMS EMB (at EMS_META_PHYS) so
-; conventional RAM stays tiny (~6 KB)!
+; The 4 KB page pool is a bitmap (POOL_BITMAP, bit set = taken by a UMB, an
+; EMS handle or a VCPI client).  The EMS page tables live in the locked XMS
+; block below; the resident tables (bitmap, handle names) stay in CODE.
 ;
-; Locked XMS EMB layout starting at POOL_PHYS_BASE (4 KB aligned):
-;   +00000h (  4 KB) : Page Directory (1024 PDEs)
-;   +01000h ( 64 KB) : Page Tables 0..15 (identity maps 0..64 MB)
-;   +11000h (  4 KB) : Ring-0 Monitor Stack (ESP0 = 0FFCh)
-;   +12000h ( 12 KB) : 32-bit TSS (104 B) + 8 KB I/O Permission Bitmap + FFh
-;   +15000h (  4 KB) : GDT (512 B) + IDT (2048 B) + scratch
-;   +16000h ( 32 KB) : EMS handle page-pointer tables & metadata:
-;                      64 handles x 512 bytes? Better: linked 16KB page array!
-;                      EMS_PAGE_OWNER[2048] (WORD: FFFFh=free, else handle 0..63)
-;                      EMS_PAGE_LOG[2048]   (WORD: logical page index in handle)
-;                      EMS_PAGE_PHYS[2048]  (DWORD: physical addr of 16KB page)
-;                      Total = 4KB + 4KB + 8KB = 16 KB! (O(N) scan of <=2048
-;                      entries in Ring 0 takes <2 us, zero fragmentation!)
-;                      + 16 KB for GEMMIS export structure + VDS bounce buffer (4 KB)!
-;   +1E000h ( 32 KB) : Reserved / VDS 16 KB contiguous DMA bounce buffer (+1E000h..+21FFFh)
-;   +22000h (  ... ) : Allocatable 4 KB page pool (UMBs + EMS + VCPI)!
-; Total fixed monitor overhead = 0x22000 = 136 KB (34 x 4 KB pages).
+; Locked XMS block layout from POOL_PHYS_BASE (4 KB aligned):
+;   +00000h (  4 KB) : page directory
+;   +01000h ( 64 KB) : identity page tables 0..15 (0..64 MB)
+;   +11000h (  4 KB) : ring-0 monitor stack (ESP0 = 0FFCh)
+;   +12000h ( 12 KB) : 32-bit TSS (104 B) + 8 KB I/O permission bitmap + FFh
+;   +15000h (  4 KB) : GDT (512 B) + IDT (2 KB)
+;   +16000h ( 16 KB) : per 16 KB EMS page (2048): owner handle or FFFFh
+;                      (WORD), logical page (WORD), physical address (DWORD)
+;   +1A000h ( 16 KB) : Windows' Global EMM Import structure
+;   +1E000h ( 16 KB) : VDS DMA buffer
+;   +22000h          : identity page tables for the RAM above 64 MB
+;                      (ID_XTRA_TABLES x 4 KB), then the 4 KB page pool
+; The fixed part is 22000h bytes = 136 KB.
 
 EMB_OFF_PD      EQU     00000h
 EMB_OFF_PT0     EQU     01000h
