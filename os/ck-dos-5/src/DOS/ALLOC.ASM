@@ -74,7 +74,11 @@ arena_free_process_loop:
 arena_free_next:
 	CMP     BYTE PTR DS:[DI],arena_signature_end
 					; end of road, Jack?
-	retz                            ; never come back no more
+	JNZ     arena_free_step
+	MOV     AX,DS                   ; the unlinked bridge ends only the
+	CMP     AX,[CONV_END_ARENA]     ; low arena: upper memory follows it
+	retnz
+arena_free_step:
 	CALL    arena_next              ; next item in ES/AX carry set if trash
 	JMP     arena_free_process_loop
 

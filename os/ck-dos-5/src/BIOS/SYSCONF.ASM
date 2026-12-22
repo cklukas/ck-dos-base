@@ -596,7 +596,7 @@ Swit_K		label	byte	;AN019;
 P_Swit_K	db     0	;AN019;
 
 	PUBLIC	Dos_High_Flag, Dos_Umb_Flag, Umb_Head_Seg, Conv_End_Seg, Xms_Entry_Ptr
-	PUBLIC	Init_XMS_And_UMBs, Claim_XMS_UMBs, Prep_UMB_Table, Commit_UMB_Load
+	PUBLIC	Init_XMS_Entry, Claim_XMS_UMBs, Prep_UMB_Table, Commit_UMB_Load
 	PUBLIC	Files_High, Fcbs_High, Cds_High, Stacks_High
 ; FILESHIGH=, FCBSHIGH=, LASTDRIVEHIGH= and STACKSHIGH= (MS-DOS 7): the
 ; table goes into an upper memory block when DOS=UMB provides one that holds it.
@@ -2984,12 +2984,13 @@ PVC_Done:
 Parse_Version_Cmd endp
 
 ; ---------------------------------------------------------------------------
-; Init_XMS_And_UMBs: called after Pass 0 (HIMEM.SYS + DOS= parsed).
+; Init_XMS_Entry: called after Pass 0 (HIMEM.SYS + DOS= parsed).
 ; Queries XMS entry so Place_DOS_Low_Early / Try_Relocate_DOS_To_HMA can move
 ; MSDOS.SYS into the HMA immediately. UMB claiming is deferred to Claim_XMS_UMBs
-; so DEVICE=EMM386.EXE in Pass 1 can install its XMS UMB provider first.
+; so DEVICE=EMM386.EXE in Pass 1 can install its XMS UMB provider first: it
+; hooks HIMEM's entry in place, so the entry found here serves both.
 ; ---------------------------------------------------------------------------
-Init_XMS_And_UMBs proc near
+Init_XMS_Entry proc near
 	push	ax
 	push	bx
 	push	ds
@@ -3013,12 +3014,12 @@ IXU_Init_Done:
 	pop	bx
 	pop	ax
 	ret
-Init_XMS_And_UMBs endp
+Init_XMS_Entry endp
 
 ; ---------------------------------------------------------------------------
 ; Claim_XMS_UMBs: lazily called before the first DEVICEHIGH= (after Pass 1
-; DEVICE=EMM386.EXE has loaded) and before EndFile. Re-queries INT 2Fh 4310h,
-; claims all XMS UMBs into a sorted DOS MCB chain, and publishes UMB_HEAD /
+; DEVICE=EMM386.EXE has loaded) and before EndFile, as MS-DOS 5 links the
+; upper memory after the DEVICE= drivers. Claims all XMS UMBs into a sorted DOS MCB chain, and publishes UMB_HEAD /
 ; CONV_END_ARENA / ENDMEM into DOSDATA via INT 2Fh AX=CE10h BX=434Bh.
 ; ---------------------------------------------------------------------------
 Claim_XMS_UMBs proc near
@@ -3040,16 +3041,11 @@ Claim_XMS_UMBs proc near
 	cmp	[UMB_Claimed_Flag], 0
 	jne	IXU_Done
 	mov	[UMB_Claimed_Flag], 1
-
-	mov	ax, 4300h
-	int	2Fh
-	cmp	al, 80h
-	jne	IXU_Done
-	mov	ax, 4310h
-	int	2Fh
-	mov	word ptr [Xms_Entry_Ptr], bx
-	mov	word ptr [Xms_Entry_Ptr+2], es
-	jmp	short IXU_Start_Claim
+	cmp	word ptr [Xms_Entry_Ptr+2], 0	; HIMEM.SYS in Pass 0?
+	jne	IXU_Start_Claim
+	call	Init_XMS_Entry		; (a later one)
+	cmp	word ptr [Xms_Entry_Ptr+2], 0
+	jne	IXU_Start_Claim
 IXU_Done:
 	jmp	IXU_Done_Exit
 IXU_Start_Claim:

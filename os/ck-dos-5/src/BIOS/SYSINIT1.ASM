@@ -168,7 +168,7 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	extrn	Umb_Head_Seg:word
 	extrn	Conv_End_Seg:word
 	extrn	Xms_Entry_Ptr:dword
-	extrn	Init_XMS_And_UMBs:near
+	extrn	Init_XMS_Entry:near
 	extrn	Claim_XMS_UMBs:near
 	extrn	Prep_UMB_Table:near,Commit_UMB_Load:near
 	extrn	Files_High:byte,Fcbs_High:byte,Cds_High:byte,Stacks_High:byte
@@ -681,7 +681,7 @@ ASSUME	DS:NOTHING
 ;J.K.  2/23/87	Modified to handle INSTALL= command.
 NODRVSET:
 	CALL	DOCONF			;DO THE CONFIG STUFF (Pass 0: DOS= and HIMEM.SYS)
-	CALL	Init_XMS_And_UMBs
+	CALL	Init_XMS_Entry
 	CALL	Place_DOS_Low_Early
 	inc	cs:Multi_Pass_Id	;AN027;
 	call	Multi_Pass		;AN027;

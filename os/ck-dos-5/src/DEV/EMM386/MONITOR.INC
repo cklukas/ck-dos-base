@@ -229,6 +229,12 @@ RM_JUMP_SEG     DW      0
 RM_RESUMED:
         DB      66h
         LIDT    FWORD PTR CS:[REAL_IDTR]
+        CMP     BYTE PTR CS:[VIRT_A20],0        ; the client's A20 state
+        JNE     RMR_A20_SET
+        IN      AL,92h
+        AND     AL,0FCh
+        OUT     92h,AL
+RMR_A20_SET:
         MOV     SS,CS:[SAVE_RM_SS]
         MOV     SP,CS:[SAVE_RM_SP]
         MOV     DS,CS:[SAVE_RM_DS]
@@ -322,6 +328,9 @@ IDT_VEC_0E:
 
 EXC_FATAL_ERR:                          ; exception with error code
 EXC_PF_ENTRY:                           ; unexpected #PF
+        ADD     SP,2                    ; the frame EXC_GP_ENTRY builds
+        PUSHAD
+        MOV     BP,SP
         MOV     AX,SEL_R0_DATA16
         MOV     DS,AX
         MOV     AX,SEL_FLAT_DATA
@@ -331,24 +340,42 @@ EXC_PF_ENTRY:                           ; unexpected #PF
 ; PRIV_OP_STOP: a V86 program executed an instruction EMM386 cannot emulate
 ; (or caused a fault it cannot resolve).  Like MS EMM386, stop the machine
 ; with a message instead of handing the program a fake interrupt it would
-; loop on.  DS = SEL_R0_DATA16, ES = SEL_FLAT_DATA.
+; loop on.  The client resumes at PRIV_OP_V86, which says so through the
+; video BIOS (a text mode first, so it shows on any adapter and in any
+; mode) and halts with interrupts on.  BP -> frame, DS = SEL_R0_DATA16.
 ; ---------------------------------------------------------------------------
 PRIV_OP_STOP:
+        MOV     AX,[CODE_SEG]
+        MOV     WORD PTR SS:[BP+FR_CS],AX
+        MOV     WORD PTR SS:[BP+FR_EIP],OFFSET PRIV_OP_V86
+        MOV     WORD PTR SS:[BP+FR_EIP+2],0
+        JMP     V86_RETURN
+
+PRIV_OP_V86:                            ; virtual-8086 mode
+        PUSH    CS
+        POP     DS
+        MOV     AH,0Fh
+        INT     10h
+        CMP     AL,7                    ; monochrome text
+        JE      POV_TEXT
+        CMP     AL,3
+        JBE     POV_TEXT
+        MOV     AX,0003h
+        INT     10h
+POV_TEXT:
         MOV     SI,OFFSET PRIV_OP_MSG
-        MOV     EDI,0B8000h
-        MOV     AH,4Fh                  ; white on red
-PRIV_OP_LP:
-        LODSB
+POV_LP: LODSB
         OR      AL,AL
-        JZ      PRIV_OP_HALT
-        MOV     ES:[EDI],AX
-        ADD     EDI,2
-        JMP     SHORT PRIV_OP_LP
-PRIV_OP_HALT:
-        CLI
+        JZ      POV_HALT
+        MOV     AH,0Eh
+        MOV     BX,0007h
+        INT     10h
+        JMP     SHORT POV_LP
+POV_HALT:
+        STI
         HLT
-        JMP     SHORT PRIV_OP_HALT
-PRIV_OP_MSG     DB      'EMM386 Privileged operation error - system halted',0
+        JMP     SHORT POV_HALT
+PRIV_OP_MSG     DB      13,10,'EMM386 Privileged operation error - system halted',13,10,0
 
 ; ---------------------------------------------------------------------------
 ; COMMON_IRQ_REFLECT: Reflect vector byte at [BP+FR_VEC] to V86 IVT
@@ -541,7 +568,9 @@ GP_INT_NOT4B:
 GP_INT_REFL:
         JMP     V86_REFLECT_AL
 
-; --- IN/OUT trapped ports (Port 92h virtual A20) ---
+; --- IN/OUT trapped ports: virtual A20 at port 92h and at the 8042's
+; output port (command D1h writes it through port 60h, D0h reads it back).
+; The hardware keeps A20 on; the client sees and sets VIRT_A20.
 GP_IN_IMM8:
         MOVZX   BX,BYTE PTR ES:[ESI]
         INC     ESI
@@ -549,19 +578,22 @@ GP_IN_IMM8:
 GP_IN_DX:
         MOV     BX,WORD PTR SS:[BP+FR_EDX]
 GP_DO_IN8:
-        CMP     BX,92h
-        JNE     GP_IN8_HW
-        IN      AL,92h
-        AND     AL,0FDh                 ; clear real A20 bit
-        CMP     BYTE PTR [VIRT_A20],0
-        JZ      GP_IN92_PUT
-        OR      AL,02h                  ; inject virtual A20 bit
-GP_IN92_PUT:
-        MOV     BYTE PTR SS:[BP+FR_EAX],AL
-        JMP     GP_ADV_RET
-GP_IN8_HW:
-        MOV     DX,BX
+        XCHG    DX,BX                   ; EDX is the client's CS base
         IN      AL,DX
+        XCHG    DX,BX
+        CMP     BX,92h
+        JE      GP_IN_A20
+        CMP     BX,60h
+        JNE     GP_IN_PUT
+        CMP     BYTE PTR [KBC_CMD],0D0h ; the output port D0h asked for
+        MOV     BYTE PTR [KBC_CMD],0
+        JNE     GP_IN_PUT
+GP_IN_A20:
+        AND     AL,0FDh                 ; the virtual A20 bit
+        CMP     BYTE PTR [VIRT_A20],0
+        JZ      GP_IN_PUT
+        OR      AL,02h
+GP_IN_PUT:
         MOV     BYTE PTR SS:[BP+FR_EAX],AL
         JMP     GP_ADV_RET
 
@@ -573,20 +605,28 @@ GP_OUT_DX:
         MOV     BX,WORD PTR SS:[BP+FR_EDX]
 GP_DO_OUT8:
         MOV     AL,BYTE PTR SS:[BP+FR_EAX]
+        CMP     BX,64h
+        JNE     GP_OUT_NOT64
+        MOV     [KBC_CMD],AL            ; a command: D0h/D1h take port 60h next
+        JMP     SHORT GP_OUT_HW
+GP_OUT_NOT64:
         CMP     BX,92h
-        JNE     GP_OUT8_HW
-        TEST    AL,01h                  ; Fast CPU reset bit?
-        JNZ     GP_OUT92_RESET
-        SHR     AL,1
-        AND     AL,1                    ; bit 1 = virtual A20 enable
+        JE      GP_OUT_A20
+        CMP     BX,60h
+        JNE     GP_OUT_HW
+        CMP     BYTE PTR [KBC_CMD],0D1h ; the output port D1h announced
+        MOV     BYTE PTR [KBC_CMD],0
+        JNE     GP_OUT_HW
+GP_OUT_A20:
+        PUSH    AX
+        SHR     AL,1                    ; bit 1 = virtual A20 enable
         CALL    PM_SET_A20
-        JMP     GP_ADV_RET
-GP_OUT92_RESET:
-        OUT     92h,AL                  ; pass reset through
-        JMP     GP_ADV_RET
-GP_OUT8_HW:
-        MOV     DX,BX
-        OUT     DX,AL
+        POP     AX
+        OR      AL,02h                  ; the hardware keeps A20 on
+GP_OUT_HW:
+        XCHG    DX,BX
+        OUT     DX,AL                   ; port 92h bit 0 still resets
+        XCHG    DX,BX
         JMP     GP_ADV_RET
 
 ; --- 0Fh Two-Byte Opcodes ---
@@ -663,8 +703,6 @@ GP_HC_DISPATCH:
         JE      HC_DO_EXIT_REAL
         CMP     AL,HC_INT67_CHAIN
         JE      HC_DO_INT67
-        CMP     AL,HC_REFRESH_GEM
-        JE      HC_DO_REFRESH_GEM
         JMP     V86_RETURN
 
 HC_DO_VDS:
@@ -681,14 +719,16 @@ HC_DO_GET_A20:
         JMP     V86_RETURN
 
 HC_DO_EXIT_REAL:
+        CALL    PM_BUILD_IMPORT
+        JC      HC_EXIT_REFUSED
+        AND     WORD PTR SS:[BP+FR_EFLAGS], NOT 0001h
         JMP     PM_EXIT_TO_REAL
+HC_EXIT_REFUSED:
+        OR      WORD PTR SS:[BP+FR_EFLAGS], 0001h
+        JMP     V86_RETURN
 
 HC_DO_INT67:
         JMP     PM_INT67_DISPATCH
-
-HC_DO_REFRESH_GEM:
-        CALL    PM_BUILD_GEMMIS_TABLE
-        JMP     V86_RETURN
 
 GP_ADV_RET:
         SUB     ESI,EDX

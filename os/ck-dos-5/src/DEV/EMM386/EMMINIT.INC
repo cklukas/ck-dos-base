@@ -159,10 +159,6 @@ DI_POOL_OK:
         ; 9. Install INT 67h, INT 4Bh (+ BDA VDS bit), INT 2Fh, and XMS hook
         CALL    INSTALL_V86_HOOKS
 
-        ; Refresh GEMMIS table now that UMBs & hooks are live
-        MOV     AL,HC_REFRESH_GEM
-        DB      0Fh, 0Bh
-
         MOV     BYTE PTR [INSTALLED_OK],1
 
         ; Print startup banner
@@ -730,6 +726,7 @@ PLAN_UMB_BLOCKS ENDP
 ; ALLOC_XMS_POOL: Allocate & lock one contiguous XMS EMB from HIMEM.SYS
 ; ---------------------------------------------------------------------------
 ALLOC_XMS_POOL  PROC    NEAR
+        CALL    ID_TABLE_COUNT
         ; Query free XMS (AH=08h -> AX = largest free block in KB)
         MOV     AH,08h
         CALL    DWORD PTR [XMS_ORIG_ENTRY]
@@ -738,7 +735,9 @@ ALLOC_XMS_POOL  PROC    NEAR
         MOV     CX,AX                   ; CX = largest free XMS in KB
 
         ; Required base KB = EMB_OVERHEAD_KB + 4 (align) + TOTAL_UMB_4K * 4
+        ;                  + 4 per identity page table above 64 MB
         MOV     BX,[TOTAL_UMB_4K]
+        ADD     BX,[ID_XTRA_TABLES]
         SHL     BX,2
         ADD     BX,EMB_OVERHEAD_KB + 4
         CMP     CX,BX
@@ -841,6 +840,10 @@ AXP_ALIGN16:
         MOV     [DMABUF_PHYS],EAX
         MOV     EAX,[POOL_PHYS_BASE]
         ADD     EAX,EMB_OVERHEAD_KB * 1024
+        MOV     [ID_XTRA_PHYS],EAX
+        MOVZX   EDX,WORD PTR [ID_XTRA_TABLES]
+        SHL     EDX,12
+        ADD     EAX,EDX
         MOV     [POOL_FREE_BASE],EAX
 
         ; Compute usable pool size (after alignment slack and overhead)
@@ -877,6 +880,56 @@ AXP_FAIL:
         STC
         RET
 ALLOC_XMS_POOL  ENDP
+
+; ---------------------------------------------------------------------------
+; ID_TABLE_COUNT: [ID_XTRA_TABLES] = identity page tables the RAM above
+; 64 MB needs (INT 15h AX=E801h; without it XMS 2.0's 1 MB + 64 MB)
+; ---------------------------------------------------------------------------
+ID_TABLE_COUNT  PROC    NEAR
+        MOV     AX,0E801h
+        INT     15h
+        MOV     AX,MAX_ID_TABLES + 1
+        JC      ITC_SET
+        OR      BX,BX                   ; 64 KB blocks above 16 MB
+        JNZ     ITC_ABOVE
+        MOV     BX,DX                   ; (some BIOSes answer in CX/DX)
+ITC_ABOVE:
+        MOVZX   EAX,BX
+        ADD     EAX,63
+        SHR     EAX,6                   ; 4 MB tables above 16 MB
+        ADD     AX,4
+ITC_SET:
+        SUB     AX,MAX_ID_TABLES
+        JA      ITC_STORE
+        XOR     AX,AX
+ITC_STORE:
+        MOV     [ID_XTRA_TABLES],AX
+        RET
+ID_TABLE_COUNT  ENDP
+
+; ---------------------------------------------------------------------------
+; MAP_ID_TABLES: CX page tables at physical EBX, their PDEs at EDI, mapping
+; identity from the PTE in EAX on (all three advance).  ES = flat.
+; ---------------------------------------------------------------------------
+MAP_ID_TABLES   PROC    NEAR
+MIT_LP: OR      CX,CX
+        JZ      MIT_DN
+        PUSH    CX
+        MOV     EDX,EBX
+        OR      EDX,PTE_URW
+        MOV     ES:[EDI],EDX
+        ADD     EDI,4
+        MOV     CX,1024
+MIT_PTE:
+        MOV     ES:[EBX],EAX
+        ADD     EBX,4
+        ADD     EAX,1000h
+        LOOP    MIT_PTE
+        POP     CX
+        DEC     CX
+        JMP     MIT_LP
+MIT_DN: RET
+MAP_ID_TABLES   ENDP
 
 ; ---------------------------------------------------------------------------
 ; INIT_EMS_TABLES: Initialize handle 0, save map slots, current map
@@ -946,15 +999,13 @@ SPEV_A20_OK:
         DW      0008h
 
 SPEV_PM_UNPAGED:
-        ; Flat 4GB data in ES (and FS/GS); keep CS:data in DS via BOOT_GDT?
-        ; Wait: use flat ES for EMB writes, and CS-relative? Better: BOOT_GDT
-        ; has 10h = flat 4GB, so set ES=10h, and build our real GDT first!
+        ; ES, FS, GS = BOOT_GDT's flat 4 GB data (10h) for the EMB writes.
+        ; DS keeps its cached real-mode descriptor (CODE_PHYS) until the
+        ; permanent GDT is loaded and SEL_R0_DATA16 replaces it.
         MOV     AX,0010h
         MOV     ES,AX
         MOV     FS,AX
         MOV     GS,AX
-        ; Note: DS still has real-mode CODE_SEG cached descriptor (16-bit R/W at CODE_PHYS)!
-        ; That's valid on 386 until DS is reloaded, and we load SEL_R0_DATA16 right after LGDT!
 
         ; 1. Build permanent GDT at [GDT_PHYS] (8 descriptors = 64 bytes)
         MOV     EDI,[GDT_PHYS]
@@ -1044,7 +1095,7 @@ SPEV_PERM_GDT:
         MOV     SS,AX
         MOV     ESP,R0_ESP0
 
-        ; 2. Build Page Directory (1024 PDEs) & 16 Identity Page Tables (0..64 MB)
+        ; 2. Build Page Directory (1024 PDEs) & identity page tables for all RAM
         MOV     EDI,[PD_PHYS]
         XOR     EAX,EAX
         MOV     CX,1024
@@ -1055,24 +1106,12 @@ SPEV_ZPD:
 
         MOV     EDI,[PD_PHYS]
         MOV     EBX,[PT0_PHYS]
-        MOV     CX,MAX_ID_TABLES        ; 16 PDEs covering 0..64 MB
-SPEV_PD_LP:
-        MOV     EAX,EBX
-        OR      EAX,PTE_URW
-        MOV     ES:[EDI],EAX
-        ADD     EDI,4
-        ADD     EBX,1000h
-        LOOP    SPEV_PD_LP
-
-        ; Fill all 16 * 1024 = 16384 PTEs with 1:1 identity mapping
-        MOV     EDI,[PT0_PHYS]
         MOV     EAX,PTE_URW             ; physical 00000000h | P|RW|U
-        MOV     CX,MAX_ID_TABLES * 1024
-SPEV_PT_LP:
-        MOV     ES:[EDI],EAX
-        ADD     EDI,4
-        ADD     EAX,1000h
-        LOOP    SPEV_PT_LP
+        MOV     CX,MAX_ID_TABLES        ; 0..64 MB
+        CALL    MAP_ID_TABLES
+        MOV     EBX,[ID_XTRA_PHYS]
+        MOV     CX,[ID_XTRA_TABLES]     ; the RAM above
+        CALL    MAP_ID_TABLES
 
         ; 3. Allocate physical 4KB pages from POOL_BITMAP for every UMB page
         ;    (UMA_MAP[idx] == 5) and wire PT0 PTEs + zero each UMB page!
@@ -1133,8 +1172,9 @@ SPEV_ZTSS:
         MOV     EAX,[PD_PHYS]
         MOV     DWORD PTR ES:[EDI+1Ch],EAX            ; CR3
         MOV     WORD PTR  ES:[EDI+66h],104            ; IOMapBase = 104
-        ; Trap port 92h (Fast A20) in IOBM: byte offset = 104 + (92h >> 3) = 104 + 18, bit 2
+        ; Trap the A20 gates in the IOBM: port 92h and the 8042's 60h, 64h
         OR      BYTE PTR ES:[EDI + 104 + (92h SHR 3)], (1 SHL (92h AND 7))
+        OR      BYTE PTR ES:[EDI + 104 + (60h SHR 3)], (1 SHL (60h AND 7)) OR (1 SHL (64h AND 7))
         ; Terminating 0FFh byte at end of 8 KB IOBM
         MOV     BYTE PTR ES:[EDI + 104 + 8192], 0FFh
 

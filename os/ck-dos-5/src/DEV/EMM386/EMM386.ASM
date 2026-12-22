@@ -39,6 +39,8 @@ CODE_SEG        DW      0
 CODE_PHYS       DD      0
 EMB_RAW_PHYS    DD      0
 EMB_SIZE_KB     DW      0
+ID_XTRA_TABLES  DW      0               ; identity page tables above 64 MB
+ID_XTRA_PHYS    DD      0               ; ... after the EMB's fixed part
 EMB_SIZE_BYTES  DD      0
 XMS_EMB_HDL     DW      0
 
@@ -66,8 +68,8 @@ EMS_FRAME_SEG   DW      0
 
 INSTALLED_OK    DB      0
 IN_V86_MODE     DB      0
-WIN_SUSPENDED   DB      0
 VIRT_A20        DB      1
+KBC_CMD         DB      0               ; last 8042 command (D0h/D1h pending)
 A20_GLOB_FLAG   DB      1
 A20_LOCAL_CNT   DW      0
 VDS_BUF_BUSY    DB      0
@@ -110,14 +112,8 @@ VCPI_CLI_LDTR   DW      0
 VCPI_CLI_TR     DW      0
 VCPI_CLI_EIP    DD      0
 VCPI_CLI_CS     DW      0
-VCPI_V86_FRAME  DD      9 DUP (0)
-
-; Windows 3.x Startup Info Structure (SIS v3.00) node for INT 2Fh AX=1605h
-WIN_SIS_NODE    DW      0003h           ; SIS_Version = 3.00
-WIN_SIS_NEXT    DD      0               ; SIS_Next_Dev_Ptr
-                DD      0               ; SIS_Virt_Dev_File_Ptr
-                DD      0               ; SIS_Reference_Data
-                DD      0               ; SIS_Instance_Data_Ptr
+VCPI_V86_REGS   DD      6 DUP (0)       ; client EBX ECX ESI EDI + its far return
+VCPI_V86_FRAME  DD      9 DUP (0)       ; must follow VCPI_V86_REGS
 
 ; EMS 57h Move/Exchange scratch
 M57_LEN         DD      0
@@ -185,18 +181,14 @@ DI_GO_INIT:
 DEV_INTERRUPT   ENDP
 
 ; ---------------------------------------------------------------------------
-; V86 Interrupt Stubs (chained into IVT[67h] and IVT[4Bh])
-;   - Direct INT 67h hits fast path in EXC_GP; if a TSR hooked INT 67h and
-;     chains here, this stub invokes HC_INT67_CHAIN cleanly!
+; V86 Interrupt Stubs (IVT[67h] and IVT[4Bh]).  An INT 67h or INT 4Bh that
+; finds them in the IVT is served straight from the #GP of the INT; they
+; run only when a TSR hooked the vector and chains here.  Their UD2 traps
+; to the monitor, which tells them apart by CS:IP and serves the client's
+; registers.
 ; ---------------------------------------------------------------------------
 INT67_V86_STUB  PROC    FAR
-        ; Reached only when a V86 TSR hooked INT 67h and chained to us:
-        ; preserve AX on stack? No, HC_INT67_CHAIN reads registers from V86 frame!
-        ; Wait: HC_INT67_CHAIN needs original AL! So use a dedicated opcode
-        ; or keep INT67_V86_STUB invoking HC_INT67_CHAIN via CS:IP check!
-        ; Simpler: EXC_GP checks if faulting CS:IP == CODE:INT67_V86_STUB ->
-        ; direct jump to PM_INT67_DISPATCH without clobbering AL!
-        DB      0Fh, 0Bh                ; UD2 (trapped in EXC_GP!)
+        DB      0Fh, 0Bh                ; UD2 -> PM_INT67_DISPATCH
         IRET
 INT67_V86_STUB  ENDP
 
@@ -204,8 +196,16 @@ INT4B_V86_STUB  PROC    FAR
         CMP     AH,81h
         JNE     I4B_CHAIN
 INT4B_V86_TRAP:
-        DB      0Fh, 0Bh                ; UD2 -> trapped in EXC_GP -> PM_VDS_DISPATCH
-        RET     2                       ; RETF 2: preserve CF set/cleared by VDS!
+        DB      0Fh, 0Bh                ; UD2 -> PM_VDS_DISPATCH
+        PUSH    BP                      ; VDS answers in CF: put it into
+        MOV     BP,SP                   ; the caller's FLAGS, keep its IF
+        JC      I4B_CY
+        AND     BYTE PTR [BP+6],0FEh
+        POP     BP
+        IRET
+I4B_CY: OR      BYTE PTR [BP+6],01h
+        POP     BP
+        IRET
 I4B_CHAIN:
         JMP     DWORD PTR CS:[OLD_INT4B]
 INT4B_V86_STUB  ENDP

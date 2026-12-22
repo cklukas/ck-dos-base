@@ -49,7 +49,7 @@ Before relocating a single byte to high memory, `os/ck-dos-5/` removes major con
 1. **No Mandatory `SHARE.EXE` on >32 MB Partitions (~13.5 KB saved):** 16-bit FCB safety checks live directly inside `DOS/FCBIO.ASM` (`SHARE.EXE` remains available when explicit network/file locking is desired).
 2. **Dead DOS 4 Subsystems Stripped (-14,295 lines):** Removes `DOS/IFS.ASM`, `DOS/EXTATTR.ASM`, `CMD/IFSFUNC/`, `CMD/FILESYS/`, and EMS `BUFFERS /X`, while preserving the standard `INT 2Fh AX=11xxh` redirector ABI for `MSCDEX` and network drives.
 3. **Shared `STACKS` Handler (+1,440 B saved):** `BIOS/MSSTACK.INC` shares one compact interrupt handler body across all hardware stack slots.
-4. **Idle `HLT` Power Efficiency:** `CON`, `ANSI.SYS`, legacy `EMM386.SYS`, and clean-room `EMM386.EXE` halt the CPU while waiting at the DOS prompt instead of busy-spinning.
+4. **Idle `HLT` Power Efficiency:** `CON`, `ANSI.SYS`, and clean-room `EMM386.EXE` halt the CPU while waiting at the DOS prompt instead of busy-spinning.
 
 ---
 
@@ -66,7 +66,7 @@ Before relocating a single byte to high memory, `os/ck-dos-5/` removes major con
 
 ## 4. Clean-Room `EMM386.EXE` (`os/ck-dos-5/src/DEV/EMM386/`)
 
-`EMM386.EXE` (`17,888` bytes) is a clean-room 80386 protected-mode / Virtual-8086 (V86) memory manager loaded right after `HIMEM.SYS` in `CONFIG.SYS`:
+`EMM386.EXE` (`18,400` bytes) is a clean-room 80386 protected-mode / Virtual-8086 (V86) memory manager loaded right after `HIMEM.SYS` in `CONFIG.SYS`:
 
 ```ini
 DEVICE=C:\DOS\HIMEM.SYS
@@ -79,7 +79,8 @@ DOS=HIGH,UMB
 - **Upper Memory Blocks (`RAM` and `NOEMS` modes):** Maps real physical RAM into unused adapter ROM regions (`C800h–EFFFh`) and hooks the XMS `10h`/`11h` UMB calls so `DOS=UMB`, `DEVICEHIGH=`, `LH`, and `*HIGH=` automatically claim all EMM386 UMBs. Use **`NOEMS`** to skip the 64 KB EMS page frame and gain an extra 64 KB of UMB space.
 - **VCPI 1.0 (`INT 67h AX=DE00h–DE0Ch`):** Allows 386 DOS extenders (Phar Lap, early DOS/4GW, DJGPP/CWSDPMI) to cooperate cleanly with V86 paging.
 - **Virtual DMA Services (`INT 4Bh AX=8102h–810Ch`):** Translates V86 addresses for bus-mastering SCSI/disk DMA controllers, including a 16 KB contiguous DMA bounce buffer.
-- **Windows 3.x GEMMIS & Startup Broadcast (`INT 2Fh AX=1605h/1606h` + `EMMXXXX0` IOCTL):** Exports memory-manager state so Windows 3.1 / WfW 3.11 386 Enhanced Mode can take over paging cleanly.
+- **Windows 3.x Startup (`INT 2Fh AX=1605h` + `EMMXXXX0` IOCTL):** Answers the broadcast with its virtual mode switch, through which Windows turns EMM386 off and on around its own virtual machine manager, and hands over the EMS pages and upper memory as they are mapped in a Global EMM Import structure (version 1.00, laid out as MS-DOS 5's EMM386 does), so Windows 3.1 / WfW 3.11 386 Enhanced Mode starts over `EMM386.EXE RAM` and its DOS boxes keep the UMBs.
+- **A20 and DMA:** A20 through port `92h` and through the 8042 output port (`D1h`/`D0h`) is virtual; VDS locks of regions DMA cannot reach in place (not contiguous, above 16 MB, across a 64/128 KB boundary) go through a 16 KB DMA buffer. All RAM is identity-mapped, also above 64 MB.
 - **Ring-0 Idle `HLT` (`GP_HLT`):** When a V86 program (such as `CON` or `ANSI.SYS`) executes `STI; HLT`, `EMM386.EXE` halts in Ring 0 until the next hardware IRQ and reflects that IRQ back to V86 rather than busy-spinning.
 - **Command-Line Switches & Status:** Supports `RAM`, `NOEMS`, `NOVCPI`, `FRAME=xxxx`, `I=xxxx-yyyy`, `X=xxxx-yyyy`, and `<size_kb>`. Running `EMM386` at the DOS prompt displays active mode, EMS pool, page frame, UMB, and VCPI status.
 
