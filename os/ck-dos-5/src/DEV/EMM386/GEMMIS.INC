@@ -282,16 +282,19 @@ DEV_IOCTL_READ  ENDP
 ; WIN_SWITCH: the virtual mode switch the 1605h broadcast hands Windows,
 ; called with interrupts off.  AX = 0: build the import structure and leave
 ; virtual-8086 mode for real mode (CF = 1: the structure cannot describe the
-; EMS pages in use); AX = 1: return to virtual-8086 mode.
+; EMS pages in use); AX = 1: return to virtual-8086 mode.  All registers but
+; the flags come back as they were, their upper halves too: the mode switch
+; itself keeps only the low 16 bits.
 ; ---------------------------------------------------------------------------
 WIN_SWITCH      PROC    FAR
+        PUSHAD
         OR      AX,AX
         JNZ     WS_ON
         CMP     BYTE PTR CS:[IN_V86_MODE],0
         JE      WS_OK
         MOV     AL,HC_EXIT_REAL
         DB      0Fh, 0Bh                        ; UD2 -> real mode, or CF = 1
-        MOV     AX,0                            ; keeps CF
+        POPAD                                   ; keeps CF
         RET
 WS_ON:
         CMP     BYTE PTR CS:[IN_V86_MODE],0
@@ -301,8 +304,8 @@ WS_ON:
         AND     AL,1
         MOV     CS:[VIRT_A20],AL
         CALL    ENTER_V86_MODE
-        MOV     AX,1
 WS_OK:
+        POPAD
         CLC
         RET
 WIN_SWITCH      ENDP
