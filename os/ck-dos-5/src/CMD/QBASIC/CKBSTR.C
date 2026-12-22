@@ -774,6 +774,7 @@ void ckbr_on_return_pop(void)
 {
     if (in_event_trap && call_depth == event_return_depth)
         in_event_trap = 0;
+    ckbr_drop_for_frames(BLOCK_MAX);
 }
 
 void ckbr_timer_statement(Parser *p, int run)

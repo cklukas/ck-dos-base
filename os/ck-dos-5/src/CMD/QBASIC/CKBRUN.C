@@ -55,7 +55,7 @@ unsigned line_count, variable_count, block_count, for_depth, call_depth;
 static unsigned block_depth;
 
 unsigned screen_column;
-Channel channels[FILE_MAX];
+Channel *channels;
 static Position __far *data_statements;
 static unsigned data_count, data_index;
 Position next_position, first_error;
@@ -110,7 +110,8 @@ static const struct { unsigned code; const char *text; } runtime_errors[] = {
         {62, "Input past end of file"}, {63, "Bad record number"},
         {50, "FIELD overflow"}, {64, "Bad file name"}, {67, "Too many files"},
         {68, "Device unavailable"}, {69, "Communications buffer overflow"},
-        {24, "Device timeout"}, {70, "Permission denied"}, {75, "Path/File access error"}, {76, "Path not found"},
+        {24, "Device timeout"}, {70, "Permission denied"}, {74, "Rename across disks"},
+        {75, "Path/File access error"}, {76, "Path not found"},
 };
 
 unsigned runtime_error_code(const char *message)
@@ -884,10 +885,9 @@ static FieldBinding **find_field(Channel *file, const Variable *variable)
 
 char *field_data(const Variable *variable, unsigned *width)
 {
-    unsigned i;
+    Channel *file;
     if (variable->kind != '$' || variable->array || variable->fixed_width) return NULL;
-    for (i = 0; i < FILE_MAX; ++i) {
-        Channel *file = &channels[i];
+    for (file = channels; file; file = file->next) {
         const FieldBinding *binding;
         if (!file->fields) continue;
         binding = *find_field(file, variable);
@@ -901,10 +901,10 @@ char *field_data(const Variable *variable, unsigned *width)
 
 void unbind_field(const Variable *variable)
 {
-    unsigned i;
+    Channel *file;
     if (!any_field_bound || variable->kind != '$' || variable->array || variable->fixed_width) return;
-    for (i = 0; i < FILE_MAX; ++i) {
-        FieldBinding **link = find_field(&channels[i], variable);
+    for (file = channels; file; file = file->next) {
+        FieldBinding **link = find_field(file, variable);
         FieldBinding *binding = *link;
         if (binding) {
             *link = binding->next;
@@ -1443,9 +1443,9 @@ static void expression_reference(Parser *p, Value *v, int minimum, unsigned dept
     } else if (p->token == T_NAME && p->first_upper == 'E' && take_word(p, "EOF")) {
         Channel *file;
         expect_token(p, '(');
-        file = file_number(p, run);
+        file = file_number(p, run, NUMBER_EOF);
         expect_token(p, ')');
-        if (run && !error_message) v->number = file_eof(p, file) ? -1 : 0;
+        if (run && !error_message) v->number = !file || file_eof(p, file) ? -1 : 0;
     } else if (p->token == T_NAME &&
                ((p->first_upper == 'S' && word(p, "SEEK")) ||
                 (p->first_upper == 'L' && (word(p, "LOC") || word(p, "LOF"))))) {
@@ -1453,7 +1453,7 @@ static void expression_reference(Parser *p, Value *v, int minimum, unsigned dept
         Channel *file;
         scan(p);
         expect_token(p, '(');
-        file = file_number(p, run);
+        file = file_number(p, run, NUMBER_MASKED);
         expect_token(p, ')');
         v->kind = '&';
         if (run && !error_message) v->number = (double)file_position(p, file, which);
@@ -2068,7 +2068,7 @@ static unsigned block(Parser *p, Position at, int kind, unsigned inline_depth)
 {
     unsigned i, previous;
     int expected;
-    if (inline_depth) {
+    if (inline_depth && kind < B_EXIT_FOR) {
         fail(p, "Block statement in single-line IF");
         return 0;
     }
@@ -2090,6 +2090,16 @@ static unsigned block(Parser *p, Position at, int kind, unsigned inline_depth)
     blocks[i].at = at;
     blocks[i].after = after_statement(p);
     blocks[i].peer = blocks[i].owner = blocks[i].finish = BLOCK_MAX;
+    if (kind >= B_EXIT_FOR) {
+        /* EXIT FOR and EXIT DO leave the innermost loop of their kind. */
+        expected = kind == B_EXIT_FOR ? B_FOR : B_DO;
+        for (previous = block_depth; previous && blocks[block_stack[previous - 1]].kind != expected;)
+            --previous;
+        if (!previous)
+            fail(p, kind == B_EXIT_FOR ? "EXIT FOR not within FOR...NEXT" : "EXIT DO not within DO...LOOP");
+        else blocks[i].owner = block_stack[previous - 1];
+        return i;
+    }
     if (kind == B_FOR || kind == B_DO || kind == B_WHILE || kind == B_IF || kind == B_SELECT) {
         if (kind == B_IF) blocks[i].owner = i;
         if (block_depth == STACK_MAX) fail(p, "Blocks nested too deeply");
@@ -2161,8 +2171,9 @@ void write_bytes(Parser *p, FILE *stream, unsigned *column, const char *s, size_
         return;
     }
     if (fwrite(s, 1, n, stream) != n) fail(p, "Write error");
+    /* QBasic 1.0 counts a file's column in a byte: it wraps at 256. */
     if (n && s[n - 1] == '\n') *column = 0;
-    else *column += n;
+    else *column = (*column + n) & 255;
 }
 
 /* DATA is literal, including unquoted text. Keep its source positions so
@@ -2707,9 +2718,9 @@ static int expression_call(Parser *p, Value *v, unsigned depth, int run)
         if (take_word(p, "FREEFILE")) {
             v->kind = '%';
             if (run) {
-                for (i = 1; i < 256 && file_open(channel(i)); ++i) {}
-                if (i == 256) fail(p, "Too many files");
-                else v->number = i;
+                /* With all 255 open QBasic answers 256. */
+                for (i = 1; i < 256 && channel(i); ++i) {}
+                v->number = i;
             }
             return 1;
         }
@@ -3292,18 +3303,48 @@ static void for_statement(Parser *p, Position at, int run, unsigned inline_depth
         INIT_VALUE(&v);
         v.number = begin;
         assign(p, id, &v, 1);
-        while (for_depth > (activation ? activation->for_base : 0) &&
-               for_stack[for_depth - 1].block == index) --for_depth;
+        ckbr_drop_for_frames(index);
         if (step >= 0 ? v.number > end : v.number < end) go(blocks[blocks[index].peer].after);
         else if (for_depth == STACK_MAX) fail(p, "Too many active FOR loops");
         else {
             frame = &for_stack[for_depth++];
             frame->variable = id;
             frame->block = index;
+            frame->level = call_depth;
             frame->last = end;
             frame->step = step;
         }
     }
+}
+
+/* A FOR frame belongs to the GOSUB level that runs its loop, as in QBasic 1.0:
+   drop the frames of levels already returned from and the current level's
+   frames of block's loop and the loops written inside it (EXIT, or a FOR run
+   again). A loop reached by GOTO may lie anywhere in the source, so the
+   bound is the loop's source range, not its start. */
+void ckbr_drop_for_frames(unsigned block)
+{
+    ForFrame *f;
+    while (for_depth > (activation ? activation->for_base : 0) &&
+           ((f = &for_stack[for_depth - 1])->level > call_depth ||
+            (block < BLOCK_MAX && f->level == call_depth &&
+             f->block >= block && f->block <= blocks[block].peer))) --for_depth;
+}
+
+/* NEXT belongs to its FOR, as in QBasic 1.0: continue that loop's frame at
+   this GOSUB level and drop the frames above it, which loops left by GOTO
+   leave behind. */
+ForFrame *ckbr_next_frame(unsigned block, int id)
+{
+    unsigned depth = for_depth;
+    while (depth > (activation ? activation->for_base : 0) &&
+           for_stack[depth - 1].level == call_depth)
+        if (for_stack[--depth].block == block) {
+            if (id >= 0 && id != for_stack[depth].variable) break;
+            for_depth = depth + 1;
+            return &for_stack[depth];
+        }
+    return 0;
 }
 
 static void next_statement(Parser *p, Position at, int run, unsigned inline_depth)
@@ -3316,12 +3357,9 @@ static void next_statement(Parser *p, Position at, int run, unsigned inline_dept
     index = block(p, at, B_NEXT, inline_depth);
     if (run && !error_message) {
         peer = blocks[index].peer;
-        if (for_depth == (activation ? activation->for_base : 0) ||
-            for_stack[for_depth - 1].block != peer ||
-            (id >= 0 && id != for_stack[for_depth - 1].variable)) {
+        if (!(frame = ckbr_next_frame(peer, id))) {
             fail(p, "NEXT without matching FOR");
         } else {
-            frame = &for_stack[for_depth - 1];
             if (variables[frame->variable].kind == '%') {
                 Variable *fv = variable_storage(frame->variable);
                 unsigned fw;
@@ -3743,8 +3781,16 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             if (run && !error_message) go(blocks[blocks[blocks[index].owner].finish].after);
             handled = 1;
         } else if (take_word(p, "EXIT")) {
-            if (!(take_word(p, "SUB") || take_word(p, "FUNCTION")) || current_scope < 0)
-                fail(p, "Expected: EXIT SUB or EXIT FUNCTION");
+            kind = take_word(p, "FOR") ? B_EXIT_FOR : take_word(p, "DO") ? B_EXIT_DO : 0;
+            if (kind) {
+                index = block(p, at, kind, inline_depth);
+                if (run && !error_message) {
+                    index = blocks[index].owner;
+                    ckbr_drop_for_frames(index);
+                    go(blocks[blocks[index].peer].after);
+                }
+            } else if (!(take_word(p, "SUB") || take_word(p, "FUNCTION")) || current_scope < 0)
+                fail(p, "Expected: EXIT DO, EXIT FOR, EXIT SUB or EXIT FUNCTION");
             else if (run) returning = 1;
             handled = 1;
         } else if (take_word(p, "ERASE")) {

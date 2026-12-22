@@ -37,7 +37,6 @@
 #define DATA_MAX 512U
 #define STACK_MAX 24
 #define DEPTH_MAX 16
-#define FILE_MAX 16
 #define PROC_MAX 64
 #define DEF_FN_MAX 16
 #define PARAM_MAX 8
@@ -51,6 +50,8 @@ enum { FILE_INPUT, FILE_OUTPUT, FILE_APPEND, FILE_BINARY, FILE_RANDOM };
 enum { ACCESS_READ = 1, ACCESS_WRITE = 2 };
 enum { SHARE_DEFAULT, SHARE_ALLOW, SHARE_DENY_READ, SHARE_DENY_WRITE, SHARE_DENY_BOTH };
 enum { FILE_SEEK, FILE_LOC, FILE_LOF };
+/* How a statement takes its file number (file_number). */
+enum { NUMBER_EXACT, NUMBER_MASKED, NUMBER_ANY, NUMBER_EOF, NUMBER_INPUT };
 /* QBasic device channels; a disk file or DOS device name is DEVICE_FILE. */
 enum { DEVICE_FILE, DEVICE_LPT, DEVICE_SCRN, DEVICE_CONS, DEVICE_KYBD };
 enum { CREATE_DIRECTORY, CHANGE_DIRECTORY, REMOVE_DIRECTORY, DELETE_FILE };
@@ -129,7 +130,8 @@ struct Variable {
     Reference reference;
 };
 
-enum { B_FOR, B_NEXT, B_DO, B_LOOP, B_WHILE, B_WEND, B_IF, B_ELSEIF, B_ELSE, B_ENDIF, B_SELECT, B_CASE, B_ENDSELECT };
+enum { B_FOR, B_NEXT, B_DO, B_LOOP, B_WHILE, B_WEND, B_IF, B_ELSEIF, B_ELSE, B_ENDIF, B_SELECT, B_CASE, B_ENDSELECT,
+       B_EXIT_FOR, B_EXIT_DO };
 enum { C_ALWAYS, C_WHILE, C_UNTIL };
 
 typedef struct {
@@ -151,7 +153,7 @@ typedef struct {
     long ilast, istep;
     Variable *fast_var;
     unsigned body_pc;
-    unsigned char fast_i16;
+    unsigned char fast_i16, level; /* level: call_depth of the GOSUB level running the loop */
 } ForFrame;
 
 typedef struct {
@@ -226,19 +228,22 @@ struct FieldBinding {
     unsigned offset, width, common;
 };
 
-typedef struct {
+typedef struct Channel Channel;
+struct Channel {
+    Channel *next;                             /* the next open channel */
     FILE *stream;
     CkbSerial *serial;
     char *path;                                /* disk files: the full path opened */
     unsigned column;
     int mode, access;
     unsigned char device, unit, binary, width; /* device channels only */
-    unsigned char number;                      /* the file number it is open as */
+    unsigned char cut;                         /* OUTPUT not yet cut to its end */
+    unsigned char number;                      /* its file number; 0 for #-1 */
     unsigned pushback;                         /* KYBD: byte + 1, or 0 */
     unsigned record_length;
     char *record;
     FieldBinding *fields;
-} Channel;
+};
 
 /* Prefix cross-module runtime symbols with ckbr_ to keep OMF linkage clean. */
 #define variables ckbr_variables
@@ -297,7 +302,6 @@ typedef struct {
 
 #define file_number ckbr_file_number
 #define channel ckbr_channel
-#define file_open ckbr_file_open
 #define file_eof ckbr_file_eof
 #define file_position ckbr_file_position
 #define seek_file ckbr_seek_file
@@ -309,7 +313,6 @@ typedef struct {
 #define file_transfer ckbr_file_transfer
 #define file_lock_statement ckbr_file_lock_statement
 #define field_statement ckbr_field_statement
-#define release_channel ckbr_release_channel
 #define close_file ckbr_close_file
 #define close_channels ckbr_close_channels
 #define reset_printers ckbr_reset_printers
@@ -431,7 +434,7 @@ typedef struct {
 #define ckb_vm_execute ckbr_vm_execute
 
 extern Variable variables[VALUE_MAX];
-extern Channel channels[FILE_MAX];
+extern Channel *channels;
 extern unsigned screen_column;
 extern const char *error_message;
 extern int mbf_mode;
@@ -529,9 +532,8 @@ void variable_string_store_raw(Parser *p, Variable *v, unsigned cell, const char
 int ckb_vm_execute(void);
 
 /* Exported from CKBIO.C */
-Channel *file_number(Parser *p, int run);
+Channel *file_number(Parser *p, int run, int how);
 Channel *channel(unsigned number);
-int file_open(const Channel *file);
 int file_eof(Parser *p, Channel *file);
 long file_position(Parser *p, Channel *file, int which);
 void seek_file(Parser *p, Channel *file, long position);
@@ -543,7 +545,6 @@ void open_statement(Parser *p, int run);
 void file_transfer(Parser *p, int run, int writing);
 void file_lock_statement(Parser *p, int run, int unlocking);
 void field_statement(Parser *p, int run);
-const char *release_channel(Channel *file);
 void close_file(Parser *p, Channel *file);
 int close_channels(void);
 void reset_printers(void);
@@ -617,5 +618,7 @@ void ckbr_timer_statement(Parser *p, int run);
 int ckbr_play_ctrl(Parser *p, int run);
 void ckbr_check_events(Position *at_io);
 void ckbr_on_return_pop(void);
+void ckbr_drop_for_frames(unsigned block);
+ForFrame *ckbr_next_frame(unsigned block, int id);
 
 #endif
