@@ -975,6 +975,38 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
               << fs::file_size(expand_exe) << " bytes)\n";
 }
 
+// Segment and offset of public NAME in a LINK map ("SSSS:OOOO  NAME").
+std::pair<unsigned, unsigned> map_public(const fs::path& map, const std::string& name) {
+    std::ifstream in(map);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream fields(line);
+        std::string address, symbol;
+        unsigned segment = 0, offset = 0;
+        if (fields >> address >> symbol && symbol == name &&
+            std::sscanf(address.c_str(), "%x:%x", &segment, &offset) == 2)
+            return {segment, offset};
+    }
+    throw std::runtime_error(map.string() + ": no public " + name);
+}
+
+// With DOS=HIGH, SYSINIT runs the resident IO.SYS code in the HMA in front of
+// the DOS code only when it ends below it (BIOS/SYSINIT1.ASM,
+// Place_Bios_Code_DOS_High); otherwise the code goes to conventional memory
+// without a word.  BIOS_HMA_GAP (DOS/MSINIT.ASM) keeps the room.
+void check_bios_code_fits_hma(const std::string& os_label, const fs::path& stage) {
+    const unsigned bios_end = map_public(stage / "BIOS" / "MSBIO.MAP", "BCODE_END").second;
+    const auto [segment, offset] = map_public(stage / "DOS" / "MSDOS.MAP", "DosCodeStart");
+    const unsigned dos_code = segment * 16U + offset;
+    if (bios_end > dos_code) {
+        std::ostringstream why;
+        why << "[" << os_label << "] the IO.SYS code ends at " << std::hex << bios_end
+            << "h, behind the DOS code at " << dos_code
+            << "h in the HMA: raise BIOS_HMA_GAP (DOS/MSINIT.ASM)";
+        throw std::runtime_error(why.str());
+    }
+}
+
 void build_dos_source_stage(const std::string& os_label,
                             const fs::path& src_tree,
                             const fs::path& repo_root,
@@ -1051,6 +1083,7 @@ void build_dos_source_stage(const std::string& os_label,
     }
 
     if (build_dos5_extras) {
+        check_bios_code_fits_hma(os_label, out_stage);
         build_dos5_dosui_tools(repo_root, tool_dir, scratch_root, out_stage);
     }
 

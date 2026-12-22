@@ -233,9 +233,8 @@ Mini_CurEBR_H	dw	0
 Mini_LBA_Flag	dw	0		;FLBA_SUPPORTED or 0 for current physical disk
 Part_End_L	dw	0		;End LBA of partition being inspected
 Part_End_H	dw	0
-Mini_InMini	db	0		;1 while SET1/SET2 runs for a logical drive
 Mini_EbrLeft	db	0		;EBRs still to visit (bounds cyclic chains)
-Mini_ExtType	db	0		;05h or 0Fh for active extended container
+Mini_ExtType	db	0		;05h or 0Fh while a logical drive is set up
 Cur_Part_Type	db	0		;Current partition ID byte
 Boot_ResSec	dw	1		;CK-DOS 5: Boot drive reserved sectors
 Boot_FAT_Start_L dw	0		;CK-DOS 5: Active FAT start (vol-rel low)
@@ -1710,7 +1709,7 @@ SETHARD PROC	NEAR
 	OR	WORD PTR [DI].FLAGS,AX
 	MOV	BYTE PTR [DI].FORMFACTOR,FFHARDFILE
 	MOV	FBIGFAT,0		; ASSUME 12 BIT FAT
-	MOV	cs:Mini_InMini, 0
+	MOV	cs:Mini_ExtType, 0	; a primary partition: no EBR
 	MOV	cs:Mini_CurEBR_L, 0
 	MOV	cs:Mini_CurEBR_H, 0
 	PUSH	DX
@@ -1783,17 +1782,14 @@ SET2:
 	mov	al, byte ptr es:[bx]	;CK-DOS 5: save partition type ID
 	mov	cs:Cur_Part_Type, al
 
-	; Compute true absolute 32-bit starting LBA (for logical partitions,
-	; add Mini_CurEBR_H:Mini_CurEBR_L to EBR-relative start LBA).
+	; Hidden sectors count from the EBR for a logical drive, as in MS-DOS:
+	; FORMAT divides them by the track size (bios-lba #1).
 	MOV	AX,WORD PTR ES:[BX+4]	;Hidden/relative sectors (low)
 	MOV	DX,WORD PTR ES:[BX+6]	;Hidden/relative sectors (high)
-	cmp	cs:Mini_InMini, 0
-	jz	set2_abs_ok
-	add	ax, cs:Mini_CurEBR_L
-	adc	dx, cs:Mini_CurEBR_H
-set2_abs_ok:
-	MOV	[DI].HIDSEC_L,AX	;BPB->HIDSECCT = absolute start LBA
+	MOV	[DI].HIDSEC_L,AX	;BPB->HIDSECCT = P->PARTITIONBEGIN
 	mov	[di].HIDSEC_H,dx
+	add	ax, cs:Mini_CurEBR_L	; absolute start LBA
+	adc	dx, cs:Mini_CurEBR_H
 
 	; Compute end LBA = start_lba + length - 1; check 32-bit overflow
 	SUB	AX,1			; PTM 901    12/12/86 MT
@@ -1817,14 +1813,6 @@ OKDRIVE:
 	JB	SETRET			;	RETURN -1;
 
 OKDrive_CheckLBA:
-	; For logical drives, HIDSEC_H:HIDSEC_L is now absolute physical LBA,
-	; so clear legacy cylinder-only IsMini / Hidden_Trks.
-	cmp	cs:Mini_InMini, 0
-	jz	set2_lba_chk
-	mov	word ptr [di].IsMini, 0
-	mov	word ptr [di].Hidden_Trks, 0
-
-set2_lba_chk:
 	; Decide whether this partition should use EDD LBA I/O (FUSE_LBA)
 	test	word ptr [di].FLAGS, FLBA_SUPPORTED
 	jz	OKDrive_Cont
@@ -1834,11 +1822,8 @@ set2_lba_chk:
 	je	set2_use_lba
 	cmp	cs:Cur_Part_Type, 0Bh	; FAT32 (prefer EDD when BIOS supports it)
 	je	set2_use_lba
-	cmp	cs:Mini_InMini, 0
-	jz	set2_chk_chs_lim
 	cmp	cs:Mini_ExtType, 0Fh	; Inside LBA Extended (0Fh)
 	je	set2_use_lba
-set2_chk_chs_lim:
 	; Compare Part_End against 1024 * HDLIM * SECLIM
 	mov	ax, [di].HDLIM
 	mul	word ptr [di].SECLIM	; AX = sectors/cylinder (<= 16128)
@@ -1867,6 +1852,8 @@ OKDrive_Cont:				;AN000;
 	; Note: ES is left equal to CS on return (relied on by COPYBPB_FAT).
 	mov	ax, [di].HIDSEC_L
 	mov	dx, [di].HIDSEC_H
+	add	ax, cs:Mini_CurEBR_L
+	adc	dx, cs:Mini_CurEBR_H
 	push	cs
 	pop	es
 	mov	bx, offset DiskSector
@@ -2097,7 +2084,7 @@ COPYBPB_FAT32:
 	mov	al, cs:[MediaByte]
 	mov	[di].MEDIAD, al
 
-	; Copy 53-byte FAT32 Extended BPB (DiskSector+0Bh..3Fh) into [DI].FAT32_BPB
+	; Copy the FAT32 Extended BPB (DiskSector+0Bh..33h) into [DI].FAT32_BPB
 	push	di
 	push	ds
 	push	ds
@@ -2106,12 +2093,12 @@ COPYBPB_FAT32:
 	pop	ds
 	mov	si, offset Bpb_In_Sector
 	add	di, FAT32_BPB
-	mov	cx, 53
+	mov	cx, BPB32_KEPT
 	rep	movsb
 	pop	ds
 	pop	di
 
-	; Patch FAT32_BPB.HiddSec (+11h) with true absolute partition LBA
+	; FAT32_BPB.HiddSec (+11h) is the partition's, as HIDSEC
 	mov	ax, [di].HIDSEC_L
 	mov	word ptr [di].FAT32_BPB + 11h, ax
 	mov	ax, [di].HIDSEC_H
@@ -2778,8 +2765,8 @@ PURGE_96TPI ENDP
 ;   End96Tpi.  End_Of_BDSM will have the offset value of the ending
 ;   address of BDSM table.
 ; **BDSM is the same as usual BDS structure except that TIM_LO, TIM_HI entries
-;   are overlapped and used to identify mini disk and the number of Hidden_trks.
-;   Right now, they are called as IsMini, Hidden_Trks respectively.
+;   are overlapped and hold the LBA of the drive's EBR (EBR_L, EBR_H; CK-DOS 5,
+;   flagged FMINI).
 ; **DoMini will use the same routine in SETHARD routine after label SET1 to
 ;   save coding.
 ; **DRVMAX determined in DoHard routine will be used for the next
@@ -2912,13 +2899,13 @@ FmpOuterSizeOK:
 	mov	Mini_ExtBase_H, dx
 	mov	Mini_CurEBR_L, ax
 	mov	Mini_CurEBR_H, dx
-	mov	Mini_EbrLeft, Max_mini_dsk_num	; one drive per EBR at most
-
+	mov	Mini_EbrLeft, 255	; bounds a cyclic chain; only DOS drives
+					;   count against Max_mini_dsk_num
 FmpEbrLoop:
 	cmp	num_mini_dsk, Max_mini_dsk_num
 	jae	FmpRet_Near
 	; Prepare candidate BDSM at DS:DI before reading EBR
-	mov	ax, FI_OWN_PHYSICAL or FNON_REMOVABLE
+	mov	ax, FI_OWN_PHYSICAL or FNON_REMOVABLE or FMINI
 	or	ax, Mini_LBA_Flag
 	mov	word ptr [DI].Flags, ax
 	mov	byte ptr [DI].FormFactor, ffHardFile
@@ -2931,28 +2918,26 @@ FmpEbrLoop:
 	mov	[DI].DRIVENUM, al
 	mov	al, Mininum
 	mov	[DI].DRIVELET, al
-	mov	word ptr [DI].IsMini, 0
-	mov	word ptr [DI].Hidden_Trks, 0
+	mov	ax, Mini_CurEBR_L	; the drive counts from its EBR
+	mov	dx, Mini_CurEBR_H
+	mov	[DI].EBR_L, ax
+	mov	[DI].EBR_H, dx
 
 	; Read current EBR at Mini_CurEBR_H:Mini_CurEBR_L into Init_BootSeg:BootBias
-	mov	ax, Init_BootSeg
-	mov	es, ax
+	mov	bx, Init_BootSeg
+	mov	es, bx
 	mov	bx, BootBias
-	mov	ax, Mini_CurEBR_L
-	mov	dx, Mini_CurEBR_H
 	call	READ_PHYS_SEC_INIT
 	jc	FmpRet_Near
 	cmp	word ptr ES:[BootBias+1FEh], 0AA55h
 	jne	FmpRet_Near
 
 	; Inspect logical partition entry inside EBR using SET1/SET2
-	mov	Mini_InMini, 1
 	mov	bx, 1C2h+BootBias
 	mov	dl, Rom_MiniDsk_Num
 	push	es
 	call	SetMini
 	pop	es
-	mov	Mini_InMini, 0
 	jc	FmpNextEbr
 
 	call	Install_BDSM
@@ -2995,8 +2980,8 @@ FmpChainFound:
 	mov	cx, ax
 	or	cx, dx
 	jz	FmpRet			; guard against zero relative offset
-	dec	Mini_EbrLeft		; a chain longer than the drive table
-	jz	FmpRet			;   is a cycle
+	dec	Mini_EbrLeft		; a chain of 255 EBRs is a cycle
+	jz	FmpRet
 	add	ax, Mini_ExtBase_L
 	adc	dx, Mini_ExtBase_H
 	jc	FmpRet			; guard against 32-bit wrap
@@ -3005,7 +2990,6 @@ FmpChainFound:
 	jmp	FmpEbrLoop
 
 FmpRet:
-	mov	Mini_InMini, 0
 	ret
 
 SetMini:
