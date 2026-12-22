@@ -1280,7 +1280,7 @@ std::vector<ck_zip_item> bind_zip_items(const std::vector<MemOrFileItem>& items)
     return out;
 }
 
-void collect_built_dos_payload(const fs::path& stage,
+void collect_built_dos_payload(const fs::path& stage, bool is_dos5,
                                std::vector<std::pair<std::string, fs::path>>& cmd_files,
                                std::vector<std::pair<std::string, fs::path>>& dev_files) {
     const std::set<std::string> skip_dups = {"CHKDSK.EXE", "RECOVER.EXE", "MSBOOT.EXE", "MSLOAD.EXE"};
@@ -1294,6 +1294,9 @@ void collect_built_dos_payload(const fs::path& stage,
         }
     }
     for (const char* grp : {"DEV", "MEMM"}) {
+        // CK-DOS 5 ships DEV/EMM386's EMM386.EXE; MEMM's EMM386.SYS (and
+        // its same-named EMM386.EXE) is CK-DOS 4's memory manager.
+        if (is_dos5 && std::strcmp(grp, "MEMM") == 0) continue;
         const fs::path g = stage / grp;
         if (!fs::is_directory(g)) continue;
         for (const auto& e : fs::recursive_directory_iterator(g)) {
@@ -1583,7 +1586,7 @@ void build_os_media_set(const fs::path& stage,
 
     std::vector<std::pair<std::string, fs::path>> cmd_files;
     std::vector<std::pair<std::string, fs::path>> dev_files;
-    collect_built_dos_payload(stage, cmd_files, dev_files);
+    collect_built_dos_payload(stage, spec.is_dos5, cmd_files, dev_files);
     if (spec.is_dos5) {
         const fs::path himem_sys = find_ci(stage / "DEV" / "HIMEM", "HIMEM.SYS");
         if (!fs::is_regular_file(himem_sys)) {
@@ -2215,7 +2218,7 @@ void stage_vm_boot_dir(const fs::path& stage,
 
     std::vector<std::pair<std::string, fs::path>> cmd_files;
     std::vector<std::pair<std::string, fs::path>> dev_files;
-    collect_built_dos_payload(stage, cmd_files, dev_files);
+    collect_built_dos_payload(stage, is_dos5, cmd_files, dev_files);
 
     for (const auto& [name, p] : cmd_files) {
         fs::copy_file(p, boot_out / "DOS" / name, fs::copy_options::overwrite_existing);
