@@ -182,6 +182,8 @@ IBMPATCH    label byte
       I_am     NXTCLUSNUM_HI,WORD,<0>   ; High 16 bits of NXTCLUSNUM
       I_am     DESTSTART_HI,WORD,<0>    ; High 16 bits of DESTSTART
       I_am     CLUSPOS_REQ_HI,WORD,<0>  ; High 16 bits of logical cluster offset
+      I_am     CLUSPOS_HI,WORD,<0>      ; High 16 bits of DX (cluster position) of FNDCLUS
+      I_am     LASTPOS_HI,WORD,<0>      ; High 16 bits of LASTPOS
       I_am     ALLOC_FIR_LO,WORD,<0>    ; ALLOCATE32 scratch (reentrant-safe)
       I_am     ALLOC_FIR_HI,WORD,<0>
       I_am     ALLOC_TAIL_LO,WORD,<0>

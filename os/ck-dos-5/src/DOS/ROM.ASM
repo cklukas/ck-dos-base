@@ -69,6 +69,8 @@ include EA.inc
         i_need  FAT32_VAL_HI,WORD                    ; CK-DOS 5 FAT32
         i_need  CLUSNUM_HI,WORD                      ; CK-DOS 5 FAT32
         i_need  CLUSPOS_REQ_HI,WORD                  ; CK-DOS 5 FAT32
+        i_need  CLUSPOS_HI,WORD
+        i_need  LASTPOS_HI,WORD
         i_need  ALLOC_FIR_LO,WORD                    ; CK-DOS 5 FAT32
         i_need  ALLOC_FIR_HI,WORD                    ; CK-DOS 5 FAT32
         i_need  ALLOC_TAIL_LO,WORD                   ; CK-DOS 5 FAT32
@@ -93,6 +95,8 @@ Break   <FNDCLUS -- Skip over allocation units>
 ;       DX = Position of last cluster
 ;       Carry set if error (currently user FAILed to I 24)
 ; DI destroyed. No other registers affected.
+; FAT32: [CLUSPOS_REQ_HI]:CX is the 32-bit request and the 32-bit remainder,
+;       [CLUSPOS_HI]:DX the 32-bit position (0 high word on FAT12/16).
 
         procedure   FNDCLUS,NEAR
         DOSAssume   CS,<DS>,"FndClus"
@@ -104,6 +108,7 @@ Break   <FNDCLUS -- Skip over allocation units>
         JMP     FNDCLUS32
 fndclus_1216:
         MOV     [FAT32_CLUS_HI],0
+        MOV     [CLUSPOS_HI],0
 ;; 10/31/86 FastSeek
         PUSH    ES
         LES     DI,[THISSFT]
@@ -200,6 +205,7 @@ NOCLUS:
         POP     ES
         INC     CX
         DEC     DX
+        MOV     [CLUSPOS_HI],-1         ; position -1 (null file)
         CLC
         return
 clusfound:
@@ -220,28 +226,40 @@ FNDCLUS32:
         MOV     AX,ES:[DI.sf_lstclus_hi]
         AND     AH,0Fh
         MOV     [FAT32_CLUS_HI],AX
-        MOV     DX,ES:[DI.sf_cluspos]
         OR      AX,BX
         JNZ     YCLUS32
-        POP     ES
+        POP     ES                      ; null file: position -1, request + 1 short
         POP     AX
-        INC     CX
-        DEC     DX
+        MOV     DX,-1
+        MOV     [CLUSPOS_HI],DX
+        ADD     CX,1
+        ADC     [CLUSPOS_REQ_HI],0
         CLC
         return
 YCLUS32:
-        CMP     [CLUSPOS_REQ_HI],0
-        JNZ     YCLUS32_FROM_START
+        MOV     AL,BYTE PTR ES:[DI.sf_lstclus_hi+1]
+        MOV     AH,BYTE PTR ES:[DI.sf_firclus_hi+1]
+        AND     AX,0F0F0h               ; position bits 16-19 and 20-23 (SF.INC)
+        SHR     AL,1
+        SHR     AL,1
+        SHR     AL,1
+        SHR     AL,1
+        OR      AL,AH
+        MOV     AH,0
+        MOV     DX,ES:[DI.sf_cluspos]   ; AX:DX = position of sf_lstclus
         SUB     CX,DX
-        JNB     FINDIT32
+        SBB     [CLUSPOS_REQ_HI],AX
+        JNB     FINDIT32                ; request at or past it: skip from there
         ADD     CX,DX
-YCLUS32_FROM_START:
+        ADC     [CLUSPOS_REQ_HI],AX
         XOR     DX,DX
         MOV     BX,ES:[DI.sf_firclus]
         MOV     AX,ES:[DI.sf_firclus_hi]
         AND     AH,0Fh
         MOV     [FAT32_CLUS_HI],AX
+        XOR     AX,AX
 FINDIT32:
+        MOV     [CLUSPOS_HI],AX
         POP     ES
         POP     AX
 SKPCLP32:
@@ -264,7 +282,8 @@ SKPCLP32_LP:
         MOV     BX,DI
         MOV     AX,[FAT32_VAL_HI]
         MOV     [FAT32_CLUS_HI],AX
-        INC     DX
+        ADD     DX,1
+        ADC     [CLUSPOS_HI],0
         SUB     CX,1
         SBB     [CLUSPOS_REQ_HI],0
         JMP     SHORT SKPCLP32_LP
@@ -447,7 +466,7 @@ Break   <NEXTSEC -- Compute next sector to read or write>
 
         Assert      ISDPB,<ES,BP>,"NextSec"
         TEST    BYTE PTR [TRANS],-1
-        JZ      CLRET
+        retz                            ; TEST cleared carry
         MOV     AL,[SECCLUSPOS]
         INC     AL
         CMP     AL,ES:[BP.dpb_cluster_mask]
@@ -493,11 +512,11 @@ clusgot:
         MOV     [CLUSNUM],DI
         PUSH    [FAT32_VAL_HI]          ; CK-DOS 5: save FAT32 next cluster high
         POP     [CLUSNUM_HI]
-        INC     [LASTPOS]
+        ADD     [LASTPOS],1
+        ADC     [LASTPOS_HI],0
         MOV     AL,0
 SAVPOS:
         MOV     [SECCLUSPOS],AL
-CLRET:
         CLC
         return
 NONEXT:
@@ -622,6 +641,7 @@ FINCLUS:
         POP     DX              ; Starting cluster low word
         SUB     BX,DX           ; Number of new clusters accessed
         ADD     [LASTPOS],BX
+        ADC     [LASTPOS_HI],0
         POP     BX              ; BL = sector postion within cluster
         invoke  FIGREC
         MOV     BX,SI
@@ -772,7 +792,8 @@ Break   <ALLOCATE -- Assign disk space>
 ;----+----+----+----+----+----+----+----+----+----+----+----+----+----+----;
 ;                                                                          ;
 ;       ENTRY   BX = Last cluster of file (0 if null file)
-;               CX = No. of clusters to allocate
+;               CX = No. of clusters to allocate (FAT32: high word in
+;                    [CLUSPOS_REQ_HI])
 ;               ES:BP = Base of drive parameters
 ;               [THISSFT] = Points to SFT
 ;
@@ -966,7 +987,8 @@ endif
 ;------------------------------------------------------------------------------
 ; CK-DOS 5 clean-room pure-8086 28-bit FAT32 cluster allocator.
 ; Inputs:  FAT32_CLUS_HI:BX = last cluster of file (0:0 if null file)
-;          CX = # of clusters to allocate, ES:BP -> DPB, [THISSFT] -> SFT
+;          CLUSPOS_REQ_HI:CX = # of clusters to allocate, ES:BP -> DPB,
+;          [THISSFT] -> SFT
 ; Outputs: CF=0: FAT32_CLUS_HI:BX = first cluster allocated (SFT updated if null)
 ;          CF=1: insufficient space or FAT error (CX = # allocated, rolled back)
 ;------------------------------------------------------------------------------
@@ -1099,7 +1121,10 @@ al32_have_fir:
 al32_upd_tail:
         MOV     [ALLOC_TAIL_LO],BX
         MOV     [ALLOC_TAIL_HI],DX
-        DEC     CX
+        SUB     CX,1
+        SBB     [CLUSPOS_REQ_HI],0
+        MOV     AX,CX
+        OR      AX,[CLUSPOS_REQ_HI]
         JZ      al32_done
 al32_next:
         ADD     [ALLOC_SCAN_LO],1

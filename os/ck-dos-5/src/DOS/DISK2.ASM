@@ -77,6 +77,8 @@ Installed = TRUE
 	i_need	FIRST_BUFF_ADDR,WORD	     ; first buffer address		;AN000;
 	i_need	CLUSNUM_HI,WORD		     ; CK-DOS 5 FAT32
 	i_need	CLUSPOS_REQ_HI,WORD	     ; CK-DOS 5 FAT32
+	i_need	CLUSPOS_HI,WORD
+	i_need	LASTPOS_HI,WORD
 	i_need	FAT32_CLUS_HI,WORD	     ; CK-DOS 5 FAT32
 	i_need	FAT32_VAL_HI,WORD	     ; CK-DOS 5 FAT32
 
@@ -505,7 +507,7 @@ IF	NOT IBMCOPYRIGHT
 					; migrated from 330a - HKN
 ENDIF
 ;------------------------------------------------------------------------
-	OR	CX,CX
+	OR	CX,[CLUSPOS_REQ_HI]
 	JZ	SKIPERR
 RDERR:
 	MOV	[DISK_FULL],1		;MS. EOF detection  ;AN000;
@@ -534,6 +536,8 @@ ASSUME	DS:NOTHING,ES:NOTHING
 
 SKIPERR:
 	MOV	[LASTPOS],DX
+	PUSH	[CLUSPOS_HI]
+	POP	[LASTPOS_HI]
 	MOV	[CLUSNUM],BX
 	PUSH	[FAT32_CLUS_HI]
 	POP	[CLUSNUM_HI]
@@ -732,7 +736,8 @@ SCAN_DONE:
 	JAE	SETSFT
 	MOV	[CLUSNUM_HI],DX		; advancing to next cluster in RDLP
 	MOV	DL,0
-	INC	[LASTPOS]	; We'll be using next cluster
+	ADD	[LASTPOS],1	; We'll be using next cluster
+	ADC	[LASTPOS_HI],0
 	JMP	RDLP
 
 RDLAST:
@@ -776,10 +781,19 @@ RDLAST:
 	JNZ	ADDREC			 ; don't set clusters if device
 	MOV	AX,[CLUSNUM]
 	MOV	ES:[DI.sf_lstclus],AX
-	MOV	AX,[CLUSNUM_HI]
-	MOV	ES:[DI.sf_lstclus_hi],AX
 	MOV	AX,[LASTPOS]
 	MOV	ES:[DI.sf_cluspos],AX
+	MOV	AX,[LASTPOS_HI] 	; < 80h: a file < 4 GB has < 2^23 clusters
+	AND	BYTE PTR ES:[DI.sf_firclus_hi+1],0Fh
+	MOV	AH,AL
+	AND	AH,0F0h 		; position bits 20-23 (SF.INC)
+	OR	BYTE PTR ES:[DI.sf_firclus_hi+1],AH
+	MOV	AH,16
+	MUL	AH			; AL = position bits 16-19 shl 4
+	MOV	AH,AL
+	MOV	AL,0
+	OR	AX,[CLUSNUM_HI]
+	MOV	ES:[DI.sf_lstclus_hi],AX
 
 ; Inputs:
 ;	ES:DI points to SFT
