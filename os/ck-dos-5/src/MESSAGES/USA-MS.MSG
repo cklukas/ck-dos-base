@@ -173,7 +173,7 @@ COMMAND  14c8 0091
 0235 U 0000 CR,LF
 0463 U 0000 "Out of environment space",CR,LF
 0464 U 0001 CR,LF,CR,LF,"CK-DOS Version 5.00",CR,LF
-	"             (C)Copyright 1981-1988 Microsoft Corp, 2026 C. Klukas",CR,LF
+	"(C)Copyright 2026 C. Klukas",CR,LF
 0465 U 0000 "Specified COMMAND search directory bad",CR,LF
 0466 U 0000 "Specified COMMAND search directory bad access denied",CR,LF
 1002 U 0000 "Duplicate file name or file not found",CR,LF
@@ -1004,7 +1004,7 @@ REDIR    a37a 0029
 XMA2EMS  a9f8 0030
 0001 U 0000 CR,LF,"$"
 0002 U 0000 "XMA2EMS: Expanded Memory Manager",CR,LF
-	"(c)Copyright Microsoft Corporation 1988                     All rights reserved",CR,LF,"$"
+	"(C)Copyright 2026 C. Klukas",CR,LF,"$"
 0003 U 0000 CR,LF,"Performing XMA diagnostics:   ","$"
 0004 U 0000 CR,LF,"Diagnostics completed ",CR,LF,LF,"$"
 0005 U 0000 "Page Frame starts at........................ "
@@ -1050,7 +1050,7 @@ FDISK    b1ba 0122
 0010 U 0003 "N",0
 1001 U 0000 "CK-DOS Version 5.00"
 1002 U 0000 "Fixed Disk Setup Program"
-1003 U 0000 "(C)Copyright Microsoft Corp. 1983, 1988"
+1003 U 0000 "(C)Copyright 2026 C. Klukas"
 1004 U 0000 "FDISK Options"
 1005 U 0000 "1. <R>Create DOS Partition or Logical DOS Drive"
 1006 U 0000 "2. <R>Set active partition"
@@ -1166,7 +1166,7 @@ FDISK    b1ba 0122
 1116 U 0001 "Missing operating system",0
 XMAEM    cdb9 0006
 0001 U 0000 "80386 XMA Emulator Version 1.10",CR,LF
-	"         (C) Copyright IBM Corporation 1987, 1988  All rights reserved",CR,LF,CR,LF,"$"
+	"(C)Copyright 2026 C. Klukas",CR,LF,CR,LF,"$"
 0002 U 0000 "80386 XMA Emulator installed",CR,LF,"$"
 0003 U 0004 "80386 XMA Emulator not installed. This system unit",CR,LF
 	"         is not supported.",CR,LF,CR,LF,"$"

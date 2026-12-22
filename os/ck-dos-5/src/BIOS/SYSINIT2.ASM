@@ -1463,13 +1463,13 @@ INT24:
 ;	 IRET				 ;BACK TO USER
 
 	IF	ALTVECT
-BOOTMES DB	13,10,"MS-DOS version "
+BOOTMES DB	13,10,"CK-DOS Version "
 	DB	MAJOR_VERSION + "0"
 	DB	"."
 	DB	(MINOR_VERSION / 10) + "0"
 	DB	(MINOR_VERSION MOD 10) + "0"
 	DB	13,10
-	DB	"Copyright 1981,88 Microsoft Corp.",13,10,"$"
+	DB	"(C)Copyright 2026 C. Klukas",13,10,"$"
 	ENDIF
 
 include copyrigh.inc			;P1821; Copyright statement

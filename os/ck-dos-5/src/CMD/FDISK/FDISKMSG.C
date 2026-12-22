@@ -126,9 +126,9 @@
 /*-------------------------------------------------------------*/
  char far *menu_1 =
 
-"^0029^<R>Microsoft DOS        \
- ^0121^<R>Fixed Disk Setup Program Version 4.00\
- ^0124^<R>(C)Copyright 1988 Microsoft Corp";
+"^0030^<R>CK-DOS Version 5.00  \
+ ^0128^<R>Fixed Disk Setup Program\
+ ^0124^<R>(C)Copyright 2026 C. Klukas";
 
 
 

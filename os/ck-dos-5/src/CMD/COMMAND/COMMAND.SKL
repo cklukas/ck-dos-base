@@ -60,7 +60,7 @@
 :use 461 COMMON1		;AC000; "Incorrect DOS version"
 :def 463 "Out of environment space",CR,LF               ;AC000;
 :def 464 CR,LF,CR,LF,"CK-DOS Version 5.00",CR,LF
-	 "(C)Copyright 1981-1988 IBM & Microsoft Corp, 2026 C. Klukas",CR,LF ;AC000;
+	 "(C)Copyright 2026 C. Klukas",CR,LF ;AC000;
 :def 465 "Specified COMMAND search directory bad",CR,LF ;AC025;
 :def 466 "Specified COMMAND search directory bad access denied",CR,LF ;AC025;
 
@@ -174,7 +174,7 @@
 :def 1038 ",    Delete (Y/N)?"                          ;AC000;
 :def 1039 "All files in directory will be deleted!",CR,LF
 	  "Are you sure (Y/N)?"                         ;AC000;
-:def 1040 "Microsoft DOS             Version %1.%2",CR,LF ;AC000;
+:def 1040 "CK-DOS Version %1.%2",CR,LF ;AC000;
 :def 1044 "Invalid directory",CR,LF                     ;AC000;
 :def 1046 "Invalid path, not directory,",CR,LF,"or directory not empty",CR,LF ;AC000;
 :def 1047 "Must specify ON or OFF",CR,LF                ;AC000;
