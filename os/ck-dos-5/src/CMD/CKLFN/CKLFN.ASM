@@ -50,6 +50,9 @@ r_ds            dw      0
 r_es            dw      0
 r_cf            db      0
 
+upcase_tbl      dd      0               ; country upper-case table, 80h..FFh
+nls_buf         db      5 dup (0)       ; INT 21h AX=6502h answer
+
 ; Kernel INT 2Fh AH=CEh BX=434Bh packets
 kern_pkt        db      16 dup (0)
 ; Drive geometry (filled by CE06h):
@@ -131,9 +134,10 @@ wr_ent_32       db      32 dup (0)
 ;   +00 in_use(1), +01 drv(1), +02 root_fixed(1), +03 time_fmt(1)
 ;   +04 attr_allow(1), +05 attr_must(1), +06 clus_lo(2), +08 clus_hi(2)
 ;   +0A sec_in_c(2), +0C ent_idx(2), +0E dir_lo(2), +10 dir_hi(2)
-;   +12 pat(78 bytes ASCIIZ)
+;   +12 pat(76 bytes ASCIIZ), +5E owner PSP(2): freed when the owner exits
 FIND_MAX        equ     8
 FIND_SZ         equ     96
+FIND_OWNER      equ     FIND_SZ - 2
 find_tbl        db      (FIND_MAX * FIND_SZ) dup (0)
 
 ; Saved DTA / helper vars for 7156h & 716Ch & 7141h
@@ -209,6 +213,11 @@ int2f_handler   proc    far
         iret
 
 i2f_chk_win:
+        cmp     ax, 1122h               ; DOS: the current process terminates
+        jne     i2f_chk_1605
+        call    free_proc_finds
+        jmp     short i2f_chain
+i2f_chk_1605:
         cmp     ax, 1605h               ; Windows 3.x startup broadcast
         jne     i2f_chk_wexit
         mov     byte ptr cs:[win_active], 1
@@ -222,6 +231,30 @@ i2f_chk_wexit:
 i2f_chain:
         jmp     dword ptr cs:[old_int2f]
 int2f_handler   endp
+
+; Release the find handles of the current process (DOS calls INT 2Fh
+; AX=1122h for every termination: exit, Ctrl-C and critical-error abort)
+free_proc_finds proc    near
+        push    ax
+        push    bx
+        push    cx
+        mov     ah, 51h                 ; current PSP -> BX (no stack switch)
+        call    dos_call
+        mov     ax, bx
+        mov     bx, offset find_tbl
+        mov     cx, FIND_MAX
+fpf_lp:
+        cmp     word ptr cs:[bx + FIND_OWNER], ax
+        jne     fpf_next
+        mov     byte ptr cs:[bx], 0
+fpf_next:
+        add     bx, FIND_SZ
+        loop    fpf_lp
+        pop     cx
+        pop     bx
+        pop     ax
+        ret
+free_proc_finds endp
 
 ;==============================================================================
 ; INT 21h Handler (Intercepts AH=71h VFAT LFN API)
@@ -322,6 +355,7 @@ kern_2f         endp
 ; AH=71h Subfunction Dispatcher (DS = ES = CS)
 ;==============================================================================
 dispatch_71     proc    near
+        call    load_upcase
         mov     al, byte ptr [r_ax]
         cmp     al, 39h
         jne     d71_3a
@@ -376,6 +410,24 @@ d71_unsup:
         mov     byte ptr [r_cf], 1
         ret
 dispatch_71     endp
+
+; The active country's upper-case table (AX=6502h), for 8.3 names and compares
+load_upcase     proc    near
+        mov     ax, 6502h
+        mov     bx, -1
+        mov     dx, bx
+        mov     cx, 5
+        mov     di, offset nls_buf
+        call    dos_call
+        jc      lu_ret
+        mov     ax, word ptr [nls_buf + 1]
+        add     ax, 2                   ; skip the table's size word
+        mov     word ptr [upcase_tbl], ax
+        mov     ax, word ptr [nls_buf + 3]
+        mov     word ptr [upcase_tbl + 2], ax
+lu_ret:
+        ret
+load_upcase     endp
 
 ;==============================================================================
 ; Error / Success Return Helpers
@@ -704,8 +756,8 @@ dnf_not_lfn:
         je      dnf_has_lfn
 dnf_bad_lfn:
         mov     byte ptr [lfn_active], 0
-        mov     byte ptr [lfn_slot_cnt], 0
 dnf_no_lfn:
+        mov     byte ptr [lfn_slot_cnt], 0  ; not the previous entry's slots
         ; Synthesize 8.3 display name into lfn_text
         push    si
         mov     di, offset lfn_text
@@ -932,14 +984,25 @@ cvc_lp:
         ret
 calc_vfat_cksum endp
 
-; Uppercase ASCII char AL (a-z -> A-Z)
+; Uppercase char AL: a-z, and 80h..FFh through the country table (6502h)
 upcase_al       proc    near
+        cmp     al, 80h
+        jae     uca_tbl
         cmp     al, 'a'
         jb      uca_ret
         cmp     al, 'z'
         ja      uca_ret
         sub     al, 20h
 uca_ret:
+        ret
+uca_tbl:
+        push    bx
+        push    ds
+        lds     bx, cs:[upcase_tbl]
+        sub     al, 80h
+        xlat
+        pop     ds
+        pop     bx
         ret
 upcase_al       endp
 
@@ -1254,14 +1317,7 @@ plb_base_lp:
         inc     si
         inc     cx
 
-        ; Lowercase forces LFN
-        cmp     al, 'a'
-        jb      plb_b_nl
-        cmp     al, 'z'
-        ja      plb_b_nl
-        mov     byte ptr [gen_need_lfn], 1
-        sub     al, 20h
-plb_b_nl:
+        call    upcase_case             ; lowercase forces LFN
         ; Spaces and extra dots are stripped (lossy -> needs ~n!)
         cmp     al, ' '
         je      plb_b_loss
@@ -1306,13 +1362,7 @@ plb_ext_lp:
         or      al, al
         jz      plb_done
         inc     si
-        cmp     al, 'a'
-        jb      plb_e_nl
-        cmp     al, 'z'
-        ja      plb_e_nl
-        mov     byte ptr [gen_need_lfn], 1
-        sub     al, 20h
-plb_e_nl:
+        call    upcase_case
         cmp     al, ' '
         je      plb_e_loss
         call    is_valid_83_char
@@ -1339,6 +1389,17 @@ plb_e_trunc:
 plb_done:
         ret
 parse_lfn_basis endp
+
+; Upper-case AL; a character that changes needs the long name
+upcase_case     proc    near
+        mov     ah, al
+        call    upcase_al
+        cmp     al, ah
+        je      ucc_ret
+        mov     byte ptr [gen_need_lfn], 1
+ucc_ret:
+        ret
+upcase_case     endp
 
 ; Build 11-byte FCB name in sfn_work from gen_base/gen_ext with numeric tail AX
 ; (AX == 0 means NO ~n tail, pure basis!)
@@ -1558,6 +1619,8 @@ rlp_geom_ok:
         xor     ax, ax
         mov     [res_par_lo], ax
         mov     [res_par_hi], ax
+        call    sync_phys               ; a SUBST drive starts at its path
+        jc      rlp_bad_path
 
         mov     bl, [si]
         cmp     bl, '\'
@@ -1669,21 +1732,13 @@ rlp_chk_ddot:
         jnc     rlp_dd_ok
         jmp     rlp_bad_path
 rlp_dd_ok:
-        ; Move up to parent cluster
-        mov     ax, word ptr [res_ent_copy + 26]
-        xor     dx, dx
-        cmp     byte ptr [g_is_fat32], 0
-        je      rlp_dd_set
-        mov     dx, word ptr [res_ent_copy + 20]
-        and     dh, 0Fh
-rlp_dd_set:
-        mov     [res_par_lo], ax
-        mov     [res_par_hi], dx
-        ; Trim last component from path_sfn and path_lfn
+        ; Trim last component from path_sfn and path_lfn, move up to parent
         mov     di, offset path_sfn
         call    trim_last_comp
         mov     di, offset path_lfn
         call    trim_last_comp
+        call    enter_entry_dir
+        jc      rlp_bad_path_j
         cmp     byte ptr [si], 0
         je      rlp_dd_end
         jmp     rlp_next_comp
@@ -1710,18 +1765,10 @@ rlp_not_dot:
 rlp_bad_path_j:
         jmp     rlp_bad_path
 rlp_is_dir_ok:
-        ; Append SFN & LFN to path_sfn / path_lfn
+        ; Append SFN & LFN to path_sfn / path_lfn, descend into the subdir
         call    append_matched_to_paths
-        ; Descend into subdir cluster
-        mov     ax, word ptr [res_ent_copy + 26]
-        xor     dx, dx
-        cmp     byte ptr [g_is_fat32], 0
-        je      rlp_desc_go
-        mov     dx, word ptr [res_ent_copy + 20]
-        and     dh, 0Fh
-rlp_desc_go:
-        mov     [res_par_lo], ax
-        mov     [res_par_hi], dx
+        call    enter_entry_dir
+        jc      rlp_bad_path_j
         jmp     rlp_next_comp
 
 rlp_last_comp:
@@ -1780,15 +1827,8 @@ wdc_find:
         test    byte ptr [res_ent_copy + 11], 10h
         jz      wdc_err
         call    append_matched_to_paths
-        mov     ax, word ptr [res_ent_copy + 26]
-        xor     dx, dx
-        cmp     byte ptr [g_is_fat32], 0
-        je      wdc_set
-        mov     dx, word ptr [res_ent_copy + 20]
-        and     dh, 0Fh
-wdc_set:
-        mov     [res_par_lo], ax
-        mov     [res_par_hi], dx
+        call    enter_entry_dir
+        jc      wdc_err
         jmp     short wdc_lp
 wdc_ok:
         clc
@@ -1797,6 +1837,86 @@ wdc_err:
         stc
         ret
 walk_dir_chain  endp
+
+; Enter the directory of the entry in res_ent_copy (path_sfn already names it)
+enter_entry_dir proc    near
+        call    set_par_from_entry
+enter_entry_dir endp                    ; falls through into sync_phys
+
+;------------------------------------------------------------------------------
+; sync_phys: SUBST and JOIN map a path to another directory, or another drive.
+; TRUENAME (AH=60h) of path_sfn names the physical directory; when it is not
+; path_sfn itself, walk it from its drive's root into g_drv / res_par.
+; Output: CF=1 -> AX = 3 (path not found)
+;------------------------------------------------------------------------------
+phys_path       equ     wfd_buf         ; free while a path is resolved
+sync_phys       proc    near
+        push    si
+        mov     ah, 60h
+        mov     si, offset path_sfn
+        mov     di, offset phys_path
+        call    dos_call
+        jc      sp_bad
+        mov     si, offset path_sfn
+        mov     di, offset phys_path
+        call    strcmpi
+        je      sp_ok
+        mov     al, [phys_path]
+        sub     al, 'A' - 1
+        call    load_geom
+        jc      sp_bad
+        xor     ax, ax
+        mov     [res_par_lo], ax
+        mov     [res_par_hi], ax
+        mov     si, offset phys_path + 3
+sp_walk:
+        cmp     byte ptr [si], 0
+        je      sp_ok
+        mov     di, offset comp_buf
+sp_cp:
+        lodsb
+        cmp     al, '\'
+        je      sp_c_end
+        stosb
+        or      al, al
+        jnz     sp_cp
+        dec     si
+sp_c_end:
+        mov     byte ptr [di], 0
+        push    si
+        mov     ax, [res_par_lo]
+        mov     dx, [res_par_hi]
+        call    find_comp_in_dir
+        pop     si
+        jc      sp_bad
+        test    byte ptr [res_ent_copy + 11], 10h
+        jz      sp_bad
+        call    set_par_from_entry
+        jmp     short sp_walk
+sp_ok:
+        pop     si
+        clc
+        ret
+sp_bad:
+        pop     si
+        mov     ax, 3
+        stc
+        ret
+sync_phys       endp
+
+; res_par = first cluster of the directory entry in res_ent_copy
+set_par_from_entry proc near
+        mov     ax, word ptr [res_ent_copy + 26]
+        xor     dx, dx
+        cmp     byte ptr [g_is_fat32], 0
+        je      spfe_set
+        mov     dx, word ptr [res_ent_copy + 20]
+        and     dh, 0Fh
+spfe_set:
+        mov     [res_par_lo], ax
+        mov     [res_par_hi], dx
+        ret
+set_par_from_entry endp
 
 ; Search dir DX:AX for comp_buf matching either LFN (lfn_text) or 8.3 SFN
 find_comp_in_dir proc   near
@@ -2648,7 +2768,7 @@ f7139_made_sfn:
 f7139_reloc_lfn:
 
         ; Locate the newly created 8.3 dir entry in parent dir, copy its 32 bytes,
-        ; mark the old 8.3 slot 0E5h, and write VFAT LFN entries + 32-byte dir entry!
+        ; write VFAT LFN entries + the 32-byte entry, then free the old 8.3 slot
         mov     ax, [res_par_lo]
         mov     dx, [res_par_hi]
         call    dir_init
@@ -2668,7 +2788,19 @@ f7139_find_new:
         mov     cx, 16
         rep     movsw
 
-        ; Free old 8.3 slot (mark 0E5h)
+        ; Write LFN entries + exact 32-byte dir entry into contiguous slots;
+        ; without room for them, take the new directory away again
+        mov     si, offset comp_buf
+        mov     ax, [res_par_lo]
+        mov     dx, [res_par_hi]
+        call    write_vfat_entry
+        jnc     f7139_free_old
+        mov     ah, 3Ah
+        mov     dx, offset path_sfn
+        call    dos_call
+        mov     ax, 82
+        jmp     ret_err
+f7139_free_old:
         mov     ax, [res_ent_sec_lo]
         mov     dx, [res_ent_sec_hi]
         call    read_dir_sec
@@ -2679,15 +2811,6 @@ f7139_find_new:
         shl     bx, cl
         mov     byte ptr [sec_buf + bx], 0E5h
         call    write_dir_sec
-
-        ; Write LFN entries + exact 32-byte dir entry into contiguous slots
-        mov     si, offset comp_buf
-        mov     ax, [res_par_lo]
-        mov     dx, [res_par_hi]
-        call    write_vfat_entry
-        jnc     f7139_done
-        mov     ax, 82
-        jmp     ret_err
 
 f7139_done:
         mov     word ptr [r_ax], 0
@@ -2962,6 +3085,12 @@ f716c_open_new:
         mov     si, offset path_sfn
         call    dos_call
         jnc     f716c_created_ok
+        push    ax                      ; open failed: take the stub away
+        mov     cl, [wr_lfn_cnt]
+        inc     cl
+        mov     si, offset slot_locs
+        call    delete_lfn_slots
+        pop     ax
         jmp     ret_err
 f716c_created_ok:
         mov     [r_ax], ax
@@ -3007,8 +3136,9 @@ fn_7156_rename  proc    near
         jnc     f7156_src_ok
         jmp     ret_err
 f7156_src_ok:
-        ; Save all source metadata before resolving destination
-        mov     al, [res_drv]
+        ; Save all source metadata before resolving destination; the drive is
+        ; the physical one (SUBST/JOIN mapped), as DOS 5's AH=56h compares
+        mov     al, [g_drv]
         mov     [ren_src_drv], al
         mov     ax, [res_par_lo]
         mov     [ren_src_par_lo], ax
@@ -3038,8 +3168,8 @@ f7156_src_ok:
         jnc     f7156_dst_par_ok
         jmp     ret_err
 f7156_dst_par_ok:
-        ; Must be on same drive
-        mov     al, [res_drv]
+        ; Must be on same physical drive
+        mov     al, [g_drv]
         cmp     al, [ren_src_drv]
         je      f7156_same_drv
         mov     ax, 17                  ; ERROR_NOT_SAME_DEVICE
@@ -3063,32 +3193,43 @@ f7156_exists:
         jmp     ret_err
 
 f7156_dst_free:
+        ; Like DOS 5's AH=56h, move no directory to another parent: that also
+        ; keeps a directory from being moved into its own subtree.
+        test    byte ptr [ren_src_ent + 11], 10h
+        jz      f7156_name
+        mov     ax, [res_par_lo]
+        cmp     ax, [ren_src_par_lo]
+        jne     f7156_exists
+        mov     ax, [res_par_hi]
+        cmp     ax, [ren_src_par_hi]
+        jne     f7156_exists
+f7156_name:
         ; Copy destination component name to ren_dst_name
         mov     si, offset comp_buf
         mov     di, offset ren_dst_name
         mov     cx, 130
         rep     movsw
 
-        ; Remove source's old VFAT LFN slots and old 8.3 slot (0E5h)
-        ; (Doing this first ensures case-only rename can reuse the same 8.3 SFN!)
-        mov     cl, [ren_src_lfn_cnt]
-        mov     si, offset ren_src_locs
-        call    delete_lfn_slots
+        cmp     byte ptr [res_found], 0
+        je      f7156_gen
+        ; Same entry, new case: keep its 8.3 name unless the new name is it
+        mov     si, offset ren_dst_name
+        call    parse_lfn_basis
+        xor     ax, ax
+        call    build_sfn_cand
+        mov     si, offset ren_src_ent
+        mov     di, offset sfn_work
+        mov     cx, 11
+        repe    cmpsb
+        je      f7156_gen_ok
+        mov     si, offset ren_src_ent
+        mov     di, offset sfn_work
+        mov     cx, 11
+        rep     movsb
+        mov     byte ptr [gen_need_lfn], 1
+        jmp     short f7156_gen_ok
 
-        mov     ax, [ren_src_sec_lo]
-        mov     dx, [ren_src_sec_hi]
-        call    read_dir_sec
-        jnc     f7156_clr_src
-        mov     ax, 5
-        jmp     ret_err
-f7156_clr_src:
-        xor     bh, bh
-        mov     bl, [ren_src_idx]
-        mov     cl, 5
-        shl     bx, cl
-        mov     byte ptr [sec_buf + bx], 0E5h
-        call    write_dir_sec
-
+f7156_gen:
         ; Generate unique 8.3 SFN in destination parent dir
         mov     si, offset ren_dst_name
         mov     ax, [res_par_lo]
@@ -3109,61 +3250,30 @@ f7156_gen_ok:
         mov     cx, 11
         rep     movsb
 
-        ; Write new VFAT LFN entries + 8.3 entry in destination parent dir
+        ; Write the new LFN + 8.3 entries first: if the directory is full the
+        ; source is left as it was
         mov     si, offset ren_dst_name
         mov     ax, [res_par_lo]
         mov     dx, [res_par_hi]
         call    write_vfat_entry
-        jnc     f7156_chk_dd
+        jnc     f7156_free_src
         mov     ax, 82
         jmp     ret_err
 
-f7156_chk_dd:
-        ; If moving a subdirectory to a DIFFERENT parent dir, update its ".." cluster!
-        test    byte ptr [ren_src_ent + 11], 10h
-        jnz     f7156_is_dir
-        jmp     f7156_ok
-f7156_is_dir:
-        mov     ax, [res_par_lo]
-        cmp     ax, [ren_src_par_lo]
-        jne     f7156_upd_dd
-        mov     ax, [res_par_hi]
-        cmp     ax, [ren_src_par_hi]
-        jne     f7156_upd_dd
-        jmp     f7156_ok
-f7156_upd_dd:
-        ; Read sector 0 of moved subdir's cluster and update ".." (+32) cluster
-        mov     ax, word ptr [ren_src_ent + 26]
-        xor     dx, dx
-        cmp     byte ptr [g_is_fat32], 0
-        je      f7156_dd_sec
-        mov     dx, word ptr [ren_src_ent + 20]
-        and     dh, 0Fh
-f7156_dd_sec:
-        xor     bx, bx
-        call    clus_to_sec
-        push    ax
-        push    dx
+f7156_free_src:
+        ; Only then free the source's LFN slots and its 8.3 slot (0E5h)
+        mov     cl, [ren_src_lfn_cnt]
+        mov     si, offset ren_src_locs
+        call    delete_lfn_slots
+        mov     ax, [ren_src_sec_lo]
+        mov     dx, [ren_src_sec_hi]
         call    read_dir_sec
-        pop     dx
-        pop     ax
         jc      f7156_ok
-        cmp     word ptr [sec_buf + 32], '..'
-        jne     f7156_ok
-        mov     bx, [res_par_lo]
-        mov     cx, [res_par_hi]
-        ; On FAT32, ".." pointing to root stores 0:0 per FATGEN103!
-        cmp     byte ptr [g_is_fat32], 0
-        je      f7156_dd_wr
-        cmp     bx, [g_root_lo]
-        jne     f7156_dd_wr
-        cmp     cx, [g_root_hi]
-        jne     f7156_dd_wr
-        xor     bx, bx
-        xor     cx, cx
-f7156_dd_wr:
-        mov     word ptr [sec_buf + 32 + 26], bx
-        mov     word ptr [sec_buf + 32 + 20], cx
+        xor     bh, bh
+        mov     bl, [ren_src_idx]
+        mov     cl, 5
+        shl     bx, cl
+        mov     byte ptr [sec_buf + bx], 0E5h
         call    write_dir_sec
 
 f7156_ok:
@@ -3215,7 +3325,7 @@ f714e_par_ok:
 f714e_setup:
         mov     bx, [wild_pat_ptr]
         mov     byte ptr [bx + 0], 1    ; in_use
-        mov     al, [res_drv]
+        mov     al, [g_drv]             ; physical drive (SUBST/JOIN mapped)
         mov     byte ptr [bx + 1], al
         mov     al, byte ptr [r_si]     ; time_fmt (0 or 1)
         mov     byte ptr [bx + 3], al
@@ -3223,6 +3333,12 @@ f714e_setup:
         mov     byte ptr [bx + 4], al
         mov     al, byte ptr [r_cx + 1] ; CH = required attrs
         mov     byte ptr [bx + 5], al
+        push    bx
+        mov     ah, 51h
+        call    dos_call
+        mov     ax, bx
+        pop     bx
+        mov     word ptr [bx + FIND_OWNER], ax
 
         ; Init directory iterator on res_par_lo/hi and snapshot into handle!
         mov     ax, [res_par_lo]
@@ -3242,10 +3358,10 @@ f714e_setup:
         mov     ax, [di_dir_hi]
         mov     word ptr [bx + 16], ax
 
-        ; Copy wildcard pattern comp_buf -> handle + 18 (max 77 chars)
+        ; Copy wildcard pattern comp_buf -> handle + 18 (max 75 chars)
         mov     si, offset comp_buf
         lea     di, [bx + 18]
-        mov     cx, 77
+        mov     cx, 75
 f714e_cp_p:
         lodsb
         stosb
@@ -3742,6 +3858,9 @@ ci_no_env:
         mov     dx, offset int21_handler
         mov     ax, 2521h
         int     21h
+        push    cs
+        pop     es
+        call    load_upcase
 
         ; Print installed banner
         mov     dx, offset msg_installed

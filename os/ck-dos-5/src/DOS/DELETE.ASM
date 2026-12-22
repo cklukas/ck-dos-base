@@ -251,17 +251,18 @@ DoDelete:
 	JMP	SHORT DelNxt		; Skip it
 
 DEL_SHARE_OK:
+	; CK-DOS 5: free the entry's VFAT long-name entries first; that can move
+	; the entry's sector to another buffer and returns DS:DI and BX there.
+	CMP	AH,0E5H
+	JNE	del_no_lfn_clean
+	invoke	VFAT_CLEANUP_ORPHAN_LFN
+del_no_lfn_clean:
 	Assert	ISBUF,<DS,DI>,"Del_Share_OK"
 	TEST	[DI.buf_flags],buf_dirty  ;LB. if already dirty 		;AN000;
 	JNZ	yesdirty		  ;LB.	  don't increment dirty count   ;AN000;
 	invoke	INC_DIRTY_COUNT 	  ;LB.					;AN000;
 	OR	[DI.buf_flags],buf_dirty
 yesdirty:
-	; CK-DOS 5: clean up preceding VFAT 0x0F orphan LFN entries when CKLFN inactive
-	CMP	AH,0E5H
-	JNE	del_no_lfn_clean
-	invoke	VFAT_CLEANUP_ORPHAN_LFN
-del_no_lfn_clean:
 	MOV	[BX],AH 		; Put in E5H or 0
 	; CK-DOS 5: extract dir_first_hi (+14h) on FAT32
 	XOR	AX,AX
@@ -271,7 +272,7 @@ del_no_lfn_clean:
 	AND	AH,0Fh
 del_hi_ok:
 	MOV	SS:[FAT32_CLUS_HI],AX
-	MOV	BX,[SI] 		; Get firclus pointer
+	MOV	BX,[BX.dir_first]	; Get firclus pointer
 	POP	DS
 	DOSAssume   CS,<DS>,"Del_Share_OK"
 	OR	[FoundDel],fileDeleted	; Deleted file
