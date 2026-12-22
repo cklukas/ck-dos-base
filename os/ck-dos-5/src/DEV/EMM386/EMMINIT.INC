@@ -1129,8 +1129,9 @@ SPEV_ZTSS:
         MOV     EAX,[PD_PHYS]
         MOV     DWORD PTR ES:[EDI+1Ch],EAX            ; CR3
         MOV     WORD PTR  ES:[EDI+66h],104            ; IOMapBase = 104
-        ; Trap port 92h (Fast A20) in IOBM: byte offset = 104 + (92h >> 3) = 104 + 18, bit 2
+        ; Trap the A20 gates in the IOBM: port 92h and the 8042's 60h, 64h
         OR      BYTE PTR ES:[EDI + 104 + (92h SHR 3)], (1 SHL (92h AND 7))
+        OR      BYTE PTR ES:[EDI + 104 + (60h SHR 3)], (1 SHL (60h AND 7)) OR (1 SHL (64h AND 7))
         ; Terminating 0FFh byte at end of 8 KB IOBM
         MOV     BYTE PTR ES:[EDI + 104 + 8192], 0FFh
 

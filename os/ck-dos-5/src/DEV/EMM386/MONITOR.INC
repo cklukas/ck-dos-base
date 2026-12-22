@@ -547,7 +547,9 @@ GP_INT_NOT4B:
 GP_INT_REFL:
         JMP     V86_REFLECT_AL
 
-; --- IN/OUT trapped ports (Port 92h virtual A20) ---
+; --- IN/OUT trapped ports: virtual A20 at port 92h and at the 8042's
+; output port (command D1h writes it through port 60h, D0h reads it back).
+; The hardware keeps A20 on; the client sees and sets VIRT_A20.
 GP_IN_IMM8:
         MOVZX   BX,BYTE PTR ES:[ESI]
         INC     ESI
@@ -555,19 +557,22 @@ GP_IN_IMM8:
 GP_IN_DX:
         MOV     BX,WORD PTR SS:[BP+FR_EDX]
 GP_DO_IN8:
-        CMP     BX,92h
-        JNE     GP_IN8_HW
-        IN      AL,92h
-        AND     AL,0FDh                 ; clear real A20 bit
-        CMP     BYTE PTR [VIRT_A20],0
-        JZ      GP_IN92_PUT
-        OR      AL,02h                  ; inject virtual A20 bit
-GP_IN92_PUT:
-        MOV     BYTE PTR SS:[BP+FR_EAX],AL
-        JMP     GP_ADV_RET
-GP_IN8_HW:
-        MOV     DX,BX
+        XCHG    DX,BX                   ; EDX is the client's CS base
         IN      AL,DX
+        XCHG    DX,BX
+        CMP     BX,92h
+        JE      GP_IN_A20
+        CMP     BX,60h
+        JNE     GP_IN_PUT
+        CMP     BYTE PTR [KBC_CMD],0D0h ; the output port D0h asked for
+        MOV     BYTE PTR [KBC_CMD],0
+        JNE     GP_IN_PUT
+GP_IN_A20:
+        AND     AL,0FDh                 ; the virtual A20 bit
+        CMP     BYTE PTR [VIRT_A20],0
+        JZ      GP_IN_PUT
+        OR      AL,02h
+GP_IN_PUT:
         MOV     BYTE PTR SS:[BP+FR_EAX],AL
         JMP     GP_ADV_RET
 
@@ -579,20 +584,28 @@ GP_OUT_DX:
         MOV     BX,WORD PTR SS:[BP+FR_EDX]
 GP_DO_OUT8:
         MOV     AL,BYTE PTR SS:[BP+FR_EAX]
+        CMP     BX,64h
+        JNE     GP_OUT_NOT64
+        MOV     [KBC_CMD],AL            ; a command: D0h/D1h take port 60h next
+        JMP     SHORT GP_OUT_HW
+GP_OUT_NOT64:
         CMP     BX,92h
-        JNE     GP_OUT8_HW
-        TEST    AL,01h                  ; Fast CPU reset bit?
-        JNZ     GP_OUT92_RESET
-        SHR     AL,1
-        AND     AL,1                    ; bit 1 = virtual A20 enable
+        JE      GP_OUT_A20
+        CMP     BX,60h
+        JNE     GP_OUT_HW
+        CMP     BYTE PTR [KBC_CMD],0D1h ; the output port D1h announced
+        MOV     BYTE PTR [KBC_CMD],0
+        JNE     GP_OUT_HW
+GP_OUT_A20:
+        PUSH    AX
+        SHR     AL,1                    ; bit 1 = virtual A20 enable
         CALL    PM_SET_A20
-        JMP     GP_ADV_RET
-GP_OUT92_RESET:
-        OUT     92h,AL                  ; pass reset through
-        JMP     GP_ADV_RET
-GP_OUT8_HW:
-        MOV     DX,BX
-        OUT     DX,AL
+        POP     AX
+        OR      AL,02h                  ; the hardware keeps A20 on
+GP_OUT_HW:
+        XCHG    DX,BX
+        OUT     DX,AL                   ; port 92h bit 0 still resets
+        XCHG    DX,BX
         JMP     GP_ADV_RET
 
 ; --- 0Fh Two-Byte Opcodes ---
