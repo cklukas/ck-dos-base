@@ -39,6 +39,8 @@ CODE_SEG        DW      0
 CODE_PHYS       DD      0
 EMB_RAW_PHYS    DD      0
 EMB_SIZE_KB     DW      0
+ID_XTRA_TABLES  DW      0               ; identity page tables above 64 MB
+ID_XTRA_PHYS    DD      0               ; ... after the EMB's fixed part
 EMB_SIZE_BYTES  DD      0
 XMS_EMB_HDL     DW      0
 
