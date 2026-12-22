@@ -66,7 +66,6 @@ EMS_FRAME_SEG   DW      0
 
 INSTALLED_OK    DB      0
 IN_V86_MODE     DB      0
-WIN_SUSPENDED   DB      0
 VIRT_A20        DB      1
 A20_GLOB_FLAG   DB      1
 A20_LOCAL_CNT   DW      0
@@ -112,13 +111,6 @@ VCPI_CLI_EIP    DD      0
 VCPI_CLI_CS     DW      0
 VCPI_V86_REGS   DD      6 DUP (0)       ; client EBX ECX ESI EDI + its far return
 VCPI_V86_FRAME  DD      9 DUP (0)       ; must follow VCPI_V86_REGS
-
-; Windows 3.x Startup Info Structure (SIS v3.00) node for INT 2Fh AX=1605h
-WIN_SIS_NODE    DW      0003h           ; SIS_Version = 3.00
-WIN_SIS_NEXT    DD      0               ; SIS_Next_Dev_Ptr
-                DD      0               ; SIS_Virt_Dev_File_Ptr
-                DD      0               ; SIS_Reference_Data
-                DD      0               ; SIS_Instance_Data_Ptr
 
 ; EMS 57h Move/Exchange scratch
 M57_LEN         DD      0

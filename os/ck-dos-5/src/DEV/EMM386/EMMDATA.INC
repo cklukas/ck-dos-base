@@ -97,7 +97,7 @@ EMB_OFF_IDT     EQU     15200h
 EMB_OFF_EMSOWN  EQU     16000h          ; 2048 x WORD (4 KB): handle id or FFFFh
 EMB_OFF_EMSLOG  EQU     17000h          ; 2048 x WORD (4 KB): logical page #
 EMB_OFF_EMSPHY  EQU     18000h          ; 2048 x DWORD (8 KB): base phys addr
-EMB_OFF_GEMMIS  EQU     1A000h          ; 4 KB GEMMIS export table
+EMB_OFF_GEMMIS  EQU     1A000h          ; 16 KB Windows import structure
 EMB_OFF_DMABUF  EQU     1E000h          ; 16 KB VDS DMA bounce buffer
 EMB_OVERHEAD_KB EQU     136             ; 0x22000 bytes = 136 KB
 
@@ -108,4 +108,3 @@ HC_SET_A20      EQU     01h             ; BL = 0 disable, 1 enable
 HC_GET_A20      EQU     02h             ; returns AL = A20 state
 HC_EXIT_REAL    EQU     03h             ; exit V86 mode cleanly back to real mode
 HC_INT67_CHAIN  EQU     04h             ; enter PM_INT67_DISPATCH from V86 stub
-HC_REFRESH_GEM  EQU     05h             ; rebuild GEMMIS export structure in EMB

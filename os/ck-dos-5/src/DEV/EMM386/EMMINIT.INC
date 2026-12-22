@@ -159,10 +159,6 @@ DI_POOL_OK:
         ; 9. Install INT 67h, INT 4Bh (+ BDA VDS bit), INT 2Fh, and XMS hook
         CALL    INSTALL_V86_HOOKS
 
-        ; Refresh GEMMIS table now that UMBs & hooks are live
-        MOV     AL,HC_REFRESH_GEM
-        DB      0Fh, 0Bh
-
         MOV     BYTE PTR [INSTALLED_OK],1
 
         ; Print startup banner

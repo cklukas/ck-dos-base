@@ -1,275 +1,339 @@
 ; Copyright (c) 2026 C. Klukas
 ; SPDX-License-Identifier: MIT
 ;
-; GEMMIS.INC — Clean-room Windows 3.x 386 Enhanced Mode Global EMM Import
-;              Specification (GEMMIS 1.11) + INT 2Fh AX=1605h/1606h Handoff.
+; GEMMIS.INC — Windows 3.x 386 enhanced mode over EMM386: the INT 2Fh
+;              AX=1605h virtual mode switch and the Global EMM Import
+;              structure (version 1.00) that hands Windows the EMS handles,
+;              the page frame and the upper memory EMM386 has mapped.
 ;
-; Implements:
-;   1. EMMXXXX0 / EMMQXXX0 Character Device IOCTL Read (INT 21h AX=4402h):
-;        - Subfunction 00h: Get EMM386 API / Status (8 bytes)
-;        - Subfunction 01h: Get Global EMM Import API Version (1.11)
-;        - Subfunction 02h: Get Global EMM Import Data Structure physical addr
-;   2. INT 2Fh AX=1605h (Windows Init Broadcast):
-;        - Chains to DOS/HIMEM first; for 386 Enhanced Mode (DX bit 0 == 0),
-;          refreshes the GEMMIS structure and allows WIN386 to take over
-;          paging (exiting V86 to Real Mode cleanly if no GEMMIS consumer
-;          already took over or on explicit shutdown!).
-;   3. INT 2Fh AX=1606h (Windows Exit Broadcast):
-;        - Re-enters V86 mode if it was suspended for Windows 3.x.
+; Windows asks the EMMXXXX0 device (IOCTL read, subfunction 1) where the
+; import structure is, switches EMM386 off through the routine the 1605h
+; broadcast returned in DS:SI (AX=0) and builds its own page tables from
+; the structure.  When it ends, Windows switches EMM386 on again (AX=1) and
+; only then broadcasts AX=1606h.
+
+GEM_FRAMES      EQU     0Ah             ; 64 x 6-byte 16 KB frame descriptors
+GEM_UMB_COUNT   EQU     18Bh            ; count of 16-byte UMB PFN lists after it
+GEM_AREA        EQU     EMB_OFF_DMABUF - EMB_OFF_GEMMIS
 
 ; ---------------------------------------------------------------------------
-; PM_BUILD_GEMMIS_TABLE: Populate documented GEMMIS 1.11 Global EMM Import
-; Data Structure in our locked EMB at [GEMMIS_PHYS] (Ring-0, ES=SEL_FLAT_DATA).
-; Layout per public Windows 3.1 GEMMIS specification:
-;   +00h DWORD  Size of structure in bytes
-;   +04h WORD   GEMMIS version (010Bh = 1.11)
-;   +06h DWORD  Reserved (0)
-;   +0Ah DWORD  Flags (bit 0 = UMBs present, bit 1 = EMS present)
-;   +0Eh WORD   EMS page frame segment (0 if none)
-;   +10h WORD   Count of UMB regions
-;   +12h WORD   Count of allocated EMS handles
-;   +14h DWORD  Physical base of EMM386 locked XMS EMB
-;   +18h DWORD  Size of EMM386 locked XMS EMB in bytes
-;   +1Ch WORD   HIMEM XMS handle of locked EMB
-;   +1Eh WORD   Reserved (0)
-;   +20h ...    UMB descriptor array: { WORD seg, WORD paras, DWORD phys_base }
+; PM_BUILD_IMPORT: the import structure at GEMMIS_PHYS (Ring 0, DS = data,
+; ES = flat).  Layout:
+;   +00h WORD  flags (0004h)          +02h WORD size up to the handle records' end
+;   +04h BYTE minor, major version (1.00) +06h DWORD reserved
+;   +0Ah 64 x { BYTE type, BYTE owner, WORD logical page, BYTE physical page,
+;               BYTE 2 bits per 4 KB page: 10b direct, 01b UMB, 00b EMS }
+;        type 3 = page frame page (owner = handle or FFh); otherwise bits
+;        2..5 mark the 4 KB pages that are upper memory, owner = UMB list #
+;   +18Ah BYTE 58h, as MS-DOS 5's EMM386 RAM writes it; its meaning is not
+;        published, and Windows 3.1 refuses the structure below 10h
+;   +18Bh BYTE UMB list count, then per list 4 DWORD page frame numbers
+;   BYTE handle count, then per open handle { BYTE handle, BYTE named,
+;        8 BYTE name, WORD pages, DWORD physical address of its PTEs (4 per
+;        16 KB page, in logical order) }; the PTE arrays follow.
+; Out: CF = 1 if the PTE arrays do not fit in the area.  Destroys registers.
 ; ---------------------------------------------------------------------------
-PM_BUILD_GEMMIS_TABLE PROC NEAR
-        PUSH    EAX
-        PUSH    EBX
-        PUSH    ECX
-        PUSH    EDX
-        PUSH    ESI
-        PUSH    EDI
-
+PM_BUILD_IMPORT PROC    NEAR
+        PUSH    BP
         MOV     EDI,[GEMMIS_PHYS]
-        ; Zero header (32 bytes)
-        XOR     EAX,EAX
-        MOV     CX,8
-PBG_Z:
+        MOV     DWORD PTR ES:[EDI],4            ; flags; size patched below
+        MOV     DWORD PTR ES:[EDI+4],0100h      ; version 1.00, reserved
+        MOV     DWORD PTR ES:[EDI+6],0
+        MOV     ESI,EDI
+        ADD     ESI,GEM_UMB_COUNT+1             ; ESI -> next UMB PFN list
+        MOV     EBX,EDI
+        ADD     EBX,GEM_FRAMES                  ; EBX -> frame descriptor
+        XOR     CX,CX                           ; CL = frame, CH = UMB lists
+PBI_FRAME:
+        MOV     EAX,0FFFFFF00h                  ; type 0, no owner, no page
+        MOV     ES:[EBX],EAX
+        MOV     WORD PTR ES:[EBX+4],0AAFFh      ; direct mapping
+        CMP     CL,28h                          ; below A000h: conventional
+        JB      PBI_NEXT
+        MOV     AX,[EMS_FRAME_SEG]
+        OR      AX,AX
+        JZ      PBI_UPPER
+        SHR     AX,10
+        MOV     DL,CL
+        SUB     DL,AL
+        CMP     DL,MAX_MAP_PAGES
+        JAE     PBI_UPPER
+        ; page frame page DL
+        MOV     EAX,1FFFFF03h                   ; type 3, unmapped
+        MOV     ES:[EBX],EAX
+        MOV     ES:[EBX+4],DL                   ; physical page, flags 0
+        MOV     BYTE PTR ES:[EBX+5],0
+        MOVZX   BP,DL
+        SHL     BP,1
+        MOVZX   EAX,WORD PTR DS:[EMS_CUR_MAP+BP]
+        CMP     AX,0FFFFh
+        JE      PBI_NEXT
+        SHL     EAX,1
+        MOV     EBP,EAX
+        ADD     EAX,[EMSOWN_PHYS]
+        MOV     AL,ES:[EAX]
+        MOV     ES:[EBX+1],AL                   ; owner handle
+        ADD     EBP,[EMSLOG_PHYS]
+        MOV     AX,ES:[EBP]
+        MOV     ES:[EBX+2],AX                   ; logical page
+        JMP     PBI_NEXT
+PBI_UPPER:
+        ; a 4 KB page whose PTE is not the identity is upper memory
+        MOVZX   EBP,CL
+        SHL     EBP,4                           ; 4 PTEs = 16 bytes per frame
+        ADD     EBP,[PT0_PHYS]
+        MOVZX   EDX,CL
+        SHL     EDX,14                          ; EDX = linear frame base
+        MOV     AX,0AA00h                       ; AH = flags, AL = type
+        PUSH    CX
+        MOV     CX,0402h                        ; CH = 4 pages, CL = type bit
+PBI_PAGE:
+        MOV     EDI,ES:[EBP]
+        AND     DI,0F000h
+        CMP     EDI,EDX
+        MOV     EDI,0                           ; direct: no PFN
+        JE      PBI_PAGE_PUT
+        MOV     EDI,ES:[EBP]
+        SHR     EDI,12                          ; PFN
+        PUSH    BX
+        MOV     BX,1
+        SHL     BX,CL
+        OR      AL,BL                           ; type bit 2 + page
+        SHL     BX,CL
+        SHR     BX,4                            ; bit 2 * page
+        MOV     BH,BL
+        SHL     BH,1
+        OR      BL,BH
+        XOR     AH,BL                           ; flags 10b -> 01b
+        POP     BX
+PBI_PAGE_PUT:
+        MOV     ES:[ESI],EDI
+        ADD     ESI,4
+        ADD     EBP,4
+        ADD     EDX,1000h
+        INC     CL
+        DEC     CH
+        JNZ     PBI_PAGE
+        POP     CX
+        SUB     ESI,16
+        OR      AL,AL
+        JZ      PBI_NEXT
+        MOV     ES:[EBX],AL                     ; type bits, owner = list #
+        MOV     ES:[EBX+1],CH
+        MOV     ES:[EBX+5],AH
+        ADD     ESI,16                          ; keep this list
+        INC     CH
+PBI_NEXT:
+        ADD     EBX,6
+        INC     CL
+        CMP     CL,64
+        JB      PBI_FRAME
+        MOV     EDI,[GEMMIS_PHYS]
+        MOV     BYTE PTR ES:[EDI+GEM_UMB_COUNT-1],58h
+        MOV     ES:[EDI+GEM_UMB_COUNT],CH
+
+        ; handle records at ESI+1, their PTE arrays behind them (EDX)
+        XOR     BX,BX
+        XOR     AX,AX
+PBI_HCOUNT:
+        ADD     AL,[EMS_HDL_ACTIVE+BX]
+        INC     BX
+        CMP     BX,MAX_EMS_HANDLES
+        JB      PBI_HCOUNT
+        MOV     ES:[ESI],AL
+        INC     ESI
+        MOVZX   EDX,AL
+        SHL     EDX,4
+        ADD     EDX,ESI
+        MOV     EAX,EDX
+        SUB     EAX,EDI
+        MOV     ES:[EDI+2],AX                   ; size up to the records' end
+        XOR     BX,BX
+PBI_HDL:
+        CMP     BYTE PTR [EMS_HDL_ACTIVE+BX],0
+        JE      PBI_HDL_NX
+        MOV     BP,BX
+        SHL     BP,3
+        MOV     EAX,DWORD PTR DS:[EMS_HDL_NAME+BP]
+        MOV     ES:[ESI+2],EAX
+        MOV     ECX,DWORD PTR DS:[EMS_HDL_NAME+BP+4]
+        MOV     ES:[ESI+6],ECX
+        OR      EAX,ECX
+        JZ      PBI_HDL_ID
+        MOV     AH,1                            ; named
+PBI_HDL_ID:
+        MOV     AL,BL
+        MOV     ES:[ESI],AX                     ; handle, named
+        MOV     BP,BX
+        SHL     BP,1
+        MOVZX   ECX,WORD PTR DS:[EMS_HDL_PAGES+BP]
+        MOV     ES:[ESI+10],CX
+        MOV     DWORD PTR ES:[ESI+12],0
+        JCXZ    PBI_HDL_REC
+        MOV     ES:[ESI+12],EDX
+        CALL    PBI_PTES
+        JC      PBI_RET
+PBI_HDL_REC:
+        ADD     ESI,16
+PBI_HDL_NX:
+        INC     BX
+        CMP     BX,MAX_EMS_HANDLES
+        JB      PBI_HDL
+        CLC
+PBI_RET:
+        POP     BP
+        RET
+
+; PBI_PTES: the PTEs of handle BX's ECX pages at EDX, in logical page
+; order; EDX advances past them.  CF = 1 if they do not fit.
+PBI_PTES:
+        SHL     ECX,4
+        ADD     ECX,EDX
+        MOV     EAX,[GEMMIS_PHYS]
+        ADD     EAX,GEM_AREA
+        CMP     ECX,EAX
+        JA      PBI_PTES_FULL
+        PUSH    ECX                             ; end of this handle's array
+        PUSH    ESI
+        XOR     ESI,ESI                         ; slot
+PBI_SLOT:
+        MOV     EAX,ESI
+        SHL     EAX,1
+        MOV     EBP,EAX
+        ADD     EAX,[EMSOWN_PHYS]
+        CMP     ES:[EAX],BX
+        JNE     PBI_SLOT_NX
+        ADD     EBP,[EMSLOG_PHYS]
+        MOVZX   EDI,WORD PTR ES:[EBP]
+        SHL     EDI,4
+        ADD     EDI,EDX                         ; this page's 4 PTEs
+        MOV     EAX,ESI
+        SHL     EAX,2
+        ADD     EAX,[EMSPHY_PHYS]
+        MOV     EAX,ES:[EAX]
+        OR      AL,PTE_URW
+        MOV     CX,4
+PBI_PTE:
         MOV     ES:[EDI],EAX
         ADD     EDI,4
-        LOOP    PBG_Z
-
-        MOV     EDI,[GEMMIS_PHYS]
-        MOV     WORD PTR ES:[EDI+04h],010Bh     ; GEMMIS 1.11
-        XOR     EAX,EAX
-        CMP     BYTE PTR [OPT_UMB_EN],0
-        JE      PBG_NO_U
-        OR      EAX,01h
-PBG_NO_U:
-        CMP     BYTE PTR [OPT_NOEMS],0
-        JNE     PBG_NO_E
-        OR      EAX,02h
-PBG_NO_E:
-        MOV     ES:[EDI+0Ah],EAX
-        MOV     AX,[EMS_FRAME_SEG]
-        MOV     ES:[EDI+0Eh],AX
-
-        ; Count open EMS handles
-        XOR     CX,CX
-        XOR     BX,BX
-PBG_HCNT:
-        CMP     BX,MAX_EMS_HANDLES
-        JAE     PBG_HCNT_DN
-        CMP     BYTE PTR [EMS_HDL_ACTIVE+BX],0
-        JE      PBG_HCNT_NX
-        INC     CX
-PBG_HCNT_NX:
-        INC     BX
-        JMP     SHORT PBG_HCNT
-PBG_HCNT_DN:
-        MOV     ES:[EDI+12h],CX
-
-        MOV     EAX,[POOL_PHYS_BASE]
-        MOV     ES:[EDI+14h],EAX
-        MOV     EAX,[EMB_SIZE_BYTES]
-        MOV     ES:[EDI+18h],EAX
-        MOV     AX,[XMS_EMB_HDL]
-        MOV     ES:[EDI+1Ch],AX
-
-        ; Append UMB region descriptors starting at +20h
-        MOV     ESI,EDI
-        ADD     ESI,20h
-        XOR     CX,CX                   ; UMB count
-        XOR     BX,BX                   ; UMB_LIST index
-PBG_UMB_LP:
-        CMP     BX,MAX_UMB_BLOCKS
-        JAE     PBG_UMB_DN
-        PUSH    BX
-        MOV     AX,BX
-        MOV     DL,6
-        MUL     DL
-        MOV     BX,AX
-        CMP     BYTE PTR [UMB_LIST+BX],0
-        JE      PBG_UMB_NX
-        MOV     AX,[UMB_LIST+BX+2]      ; seg
-        MOV     ES:[ESI+0],AX
-        MOV     DX,[UMB_LIST+BX+4]      ; paras
-        MOV     ES:[ESI+2],DX
-        ; Translate seg -> first 4KB PTE physical address
-        MOVZX   EAX,AX
-        SHL     EAX,4
-        CALL    VDS_LIN_TO_PHYS
-        MOV     ES:[ESI+4],EAX
-        ADD     ESI,8
-        INC     CX
-PBG_UMB_NX:
-        POP     BX
-        INC     BX
-        JMP     SHORT PBG_UMB_LP
-PBG_UMB_DN:
-        MOV     ES:[EDI+10h],CX
-        ; Compute total structure size = 20h + CX * 8
-        MOVZX   EAX,CX
-        SHL     EAX,3
-        ADD     EAX,20h
-        MOV     ES:[EDI+00h],EAX
-
-        POP     EDI
+        ADD     EAX,1000h
+        LOOP    PBI_PTE
+PBI_SLOT_NX:
+        INC     ESI
+        CMP     SI,[EMS_MAX_SLOTS]
+        JB      PBI_SLOT
         POP     ESI
         POP     EDX
-        POP     ECX
-        POP     EBX
-        POP     EAX
+        CLC
         RET
-PM_BUILD_GEMMIS_TABLE ENDP
+PBI_PTES_FULL:
+        STC
+        RET
+PM_BUILD_IMPORT ENDP
 
 ; ---------------------------------------------------------------------------
-; DEV_IOCTL_READ: Handle EMMXXXX0 / EMMQXXX0 IOCTL Read (Command 03h)
-; Called in V86/Real Mode from DEV_INTERRUPT with ES:DI -> Request Header.
-; Request Header fields:
-;   +0Eh DWORD transfer buffer (caller's IOCTL buffer)
-;   +12h WORD  transfer byte count
+; DEV_IOCTL_READ: EMMXXXX0 IOCTL read (INT 21h AX=4402h), ES:DI -> request.
+; Subfunction 1 (first buffer byte, 6 bytes): DWORD physical address of the
+; import structure, BYTE major, BYTE minor version.  Others are refused.
 ; ---------------------------------------------------------------------------
 DEV_IOCTL_READ  PROC    NEAR
-        PUSH    AX
-        PUSH    BX
-        PUSH    CX
-        PUSH    DX
-        PUSH    SI
-        PUSH    DI
         PUSH    DS
-        PUSH    ES
-
-        ; Load DS:SI -> caller's IOCTL buffer, CX = requested count
-        MOV     CX,ES:[DI+12h]
+        PUSH    SI
+        PUSH    EAX
         LDS     SI,ES:[DI+0Eh]
-        ASSUME  DS:NOTHING
-        OR      CX,CX
-        JZ      DIR_FAIL
-        MOV     AL,DS:[SI]              ; first byte selects subfunction
-        CMP     AL,00h
-        JE      DIR_SUB_00
-        CMP     AL,01h
-        JE      DIR_SUB_01
-        CMP     AL,02h
-        JE      DIR_SUB_02
-        JMP     SHORT DIR_FAIL
-
-; Subfunction 00h: EMM386 status / version (returns 2+ bytes)
-DIR_SUB_00:
-        MOV     BYTE PTR DS:[SI+0],04h  ; major 4
-        CMP     CX,1
-        JBE     DIR_OK
-        MOV     BYTE PTR DS:[SI+1],31h  ; minor 49 (4.49 compat)
-        JMP     SHORT DIR_OK
-
-; Subfunction 01h: GEMMIS API Version
-DIR_SUB_01:
-        CMP     CX,2
+        MOV     AL,DS:[SI]
+        CMP     AL,2
+        JE      DIR_VER
+        CMP     WORD PTR ES:[DI+12h],6
         JB      DIR_FAIL
-        MOV     BYTE PTR DS:[SI+0],01h  ; major 1
-        MOV     BYTE PTR DS:[SI+1],0Bh  ; minor 11 (1.11)
-        MOV     WORD PTR ES:[DI+12h],2
-        JMP     SHORT DIR_OK
-
-; Subfunction 02h: Global EMM Import Data Structure physical address (6 bytes)
-DIR_SUB_02:
-        CMP     CX,6
-        JB      DIR_FAIL
-        ; Refresh GEMMIS table in Ring 0 if V86 active
-        CMP     BYTE PTR CS:[IN_V86_MODE],0
-        JE      DIR_02_FILL
-        PUSH    AX
-        MOV     AL,HC_REFRESH_GEM
-        DB      0Fh, 0Bh                ; UD2 -> PM_BUILD_GEMMIS_TABLE
-        POP     AX
-DIR_02_FILL:
+        CMP     AL,1
+        JA      DIR_FAIL
+        JE      DIR_IMPORT
+        MOV     WORD PTR DS:[SI],0023h          ; EMM386 id, no private API
+        XOR     EAX,EAX
+        MOV     DS:[SI+2],EAX
+        JMP     SHORT DIR_SIX
+DIR_IMPORT:
         MOV     EAX,CS:[GEMMIS_PHYS]
-        MOV     DS:[SI+0],EAX           ; 32-bit physical address of GEMMIS struct
-        MOV     BYTE PTR DS:[SI+4],01h  ; GEMMIS major = 1
-        MOV     BYTE PTR DS:[SI+5],0Bh  ; GEMMIS minor = 11
+        MOV     DS:[SI],EAX
+        MOV     WORD PTR DS:[SI+4],0001h        ; import version 1.00
+DIR_SIX:
         MOV     WORD PTR ES:[DI+12h],6
-
+        JMP     SHORT DIR_OK
+DIR_VER:
+        CMP     WORD PTR ES:[DI+12h],2
+        JB      DIR_FAIL
+        MOV     WORD PTR DS:[SI],0004h          ; EMM version 4.00
+        MOV     WORD PTR ES:[DI+12h],2
 DIR_OK:
-        MOV     WORD PTR ES:[DI+3],0100h ; Done, no error
+        MOV     WORD PTR ES:[DI+3],0100h        ; done
         JMP     SHORT DIR_EXIT
 DIR_FAIL:
-        MOV     WORD PTR ES:[DI+3],8103h ; Error: unknown command
+        MOV     WORD PTR ES:[DI+12h],0
+        MOV     WORD PTR ES:[DI+3],8103h        ; error: unknown command
 DIR_EXIT:
-        POP     ES
-        POP     DS
-        POP     DI
+        POP     EAX
         POP     SI
-        POP     DX
-        POP     CX
-        POP     BX
-        POP     AX
+        POP     DS
         RET
 DEV_IOCTL_READ  ENDP
 
 ; ---------------------------------------------------------------------------
-; NEW_INT2F_EMM: Windows 3.x Broadcast Hook (INT 2Fh AX=1605h / AX=1606h)
-;                + EMM386 presence check (AX=FFA5h -> BX='CK', CX=status)
+; WIN_SWITCH: the virtual mode switch the 1605h broadcast hands Windows,
+; called with interrupts off.  AX = 0: build the import structure and leave
+; virtual-8086 mode for real mode (CF = 1: the structure cannot describe the
+; EMS pages in use); AX = 1: return to virtual-8086 mode.
+; ---------------------------------------------------------------------------
+WIN_SWITCH      PROC    FAR
+        OR      AX,AX
+        JNZ     WS_ON
+        CMP     BYTE PTR CS:[IN_V86_MODE],0
+        JE      WS_OK
+        MOV     AL,HC_EXIT_REAL
+        DB      0Fh, 0Bh                        ; UD2 -> real mode, or CF = 1
+        MOV     AX,0                            ; keeps CF
+        RET
+WS_ON:
+        CMP     BYTE PTR CS:[IN_V86_MODE],0
+        JNE     WS_OK
+        IN      AL,92h                          ; the A20 state Windows left
+        SHR     AL,1
+        AND     AL,1
+        MOV     CS:[VIRT_A20],AL
+        CALL    ENTER_V86_MODE
+        MOV     AX,1
+WS_OK:
+        CLC
+        RET
+WIN_SWITCH      ENDP
+
+; ---------------------------------------------------------------------------
+; NEW_INT2F_EMM: AX=1605h (Windows starts) answers with WIN_SWITCH in DS:SI
+; for 386 enhanced mode (DX bit 0 clear) while EMM386 is on; AX=FFA5h is the
+; EMM386 presence check (BX = 'CK', CX = resident segment).
 ; ---------------------------------------------------------------------------
 NEW_INT2F_EMM   PROC    FAR
+        CMP     AX,0FFA5h
+        JE      I2F_EMM_QUERY
         CMP     AX,1605h
         JE      I2F_WIN_INIT
-        CMP     AX,1606h
-        JE      I2F_WIN_EXIT
-        CMP     AX,0FFA5h               ; EMM386 status query (for CLI)
-        JE      I2F_EMM_QUERY
         JMP     DWORD PTR CS:[OLD_INT2F_EMM]
 
 I2F_EMM_QUERY:
-        MOV     BX,434Bh                ; 'CK' signature
-        MOV     CX,CS                   ; resident segment of EMM386
+        MOV     BX,434Bh                        ; 'CK'
+        MOV     CX,CS
         IRET
 
 I2F_WIN_INIT:
-        ; Chain first so DOS (DOSMGR) and HIMEM append their SIS nodes!
         PUSHF
         CALL    DWORD PTR CS:[OLD_INT2F_EMM]
-        ; Refresh GEMMIS structure if in V86 mode and 386 Enhanced Mode starting (DX bit 0 == 0)
-        TEST    DX,0001h
-        JNZ     I2F_WI_RET              ; Standard mode -> keep V86 / no handoff needed
+        TEST    DX,0001h                        ; standard mode: VCPI client
+        JNZ     I2F_WI_RET
         CMP     BYTE PTR CS:[IN_V86_MODE],0
         JE      I2F_WI_RET
-        PUSH    AX
-        MOV     AL,HC_REFRESH_GEM
-        DB      0Fh, 0Bh                ; refresh GEMMIS export structure
-        POP     AX
-        ; Link EMM386 SIS node into ES:BX chain (standard Windows 3.x SIS v3.00)
-        MOV     WORD PTR CS:[WIN_SIS_NEXT],BX
-        MOV     WORD PTR CS:[WIN_SIS_NEXT+2],ES
         PUSH    CS
-        POP     ES
-        MOV     BX,OFFSET WIN_SIS_NODE
+        POP     DS
+        MOV     SI,OFFSET WIN_SWITCH
 I2F_WI_RET:
-        IRET
-
-I2F_WIN_EXIT:
-        ; Chain to DOS/HIMEM
-        PUSHF
-        CALL    DWORD PTR CS:[OLD_INT2F_EMM]
-        ; If V86 mode was suspended for Windows, re-enter it cleanly
-        CMP     BYTE PTR CS:[WIN_SUSPENDED],0
-        JE      I2F_WE_RET
-        MOV     BYTE PTR CS:[WIN_SUSPENDED],0
-        PUSH    AX
-        CALL    ENTER_V86_MODE
-        POP     AX
-I2F_WE_RET:
         IRET
 NEW_INT2F_EMM   ENDP

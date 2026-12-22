@@ -229,6 +229,12 @@ RM_JUMP_SEG     DW      0
 RM_RESUMED:
         DB      66h
         LIDT    FWORD PTR CS:[REAL_IDTR]
+        CMP     BYTE PTR CS:[VIRT_A20],0        ; the client's A20 state
+        JNE     RMR_A20_SET
+        IN      AL,92h
+        AND     AL,0FCh
+        OUT     92h,AL
+RMR_A20_SET:
         MOV     SS,CS:[SAVE_RM_SS]
         MOV     SP,CS:[SAVE_RM_SP]
         MOV     DS,CS:[SAVE_RM_DS]
@@ -663,8 +669,6 @@ GP_HC_DISPATCH:
         JE      HC_DO_EXIT_REAL
         CMP     AL,HC_INT67_CHAIN
         JE      HC_DO_INT67
-        CMP     AL,HC_REFRESH_GEM
-        JE      HC_DO_REFRESH_GEM
         JMP     V86_RETURN
 
 HC_DO_VDS:
@@ -681,14 +685,16 @@ HC_DO_GET_A20:
         JMP     V86_RETURN
 
 HC_DO_EXIT_REAL:
+        CALL    PM_BUILD_IMPORT
+        JC      HC_EXIT_REFUSED
+        AND     WORD PTR SS:[BP+FR_EFLAGS], NOT 0001h
         JMP     PM_EXIT_TO_REAL
+HC_EXIT_REFUSED:
+        OR      WORD PTR SS:[BP+FR_EFLAGS], 0001h
+        JMP     V86_RETURN
 
 HC_DO_INT67:
         JMP     PM_INT67_DISPATCH
-
-HC_DO_REFRESH_GEM:
-        CALL    PM_BUILD_GEMMIS_TABLE
-        JMP     V86_RETURN
 
 GP_ADV_RET:
         SUB     ESI,EDX
