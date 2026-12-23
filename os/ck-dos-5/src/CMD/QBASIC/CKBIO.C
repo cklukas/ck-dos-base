@@ -335,11 +335,11 @@ static void print_newline(FormatOutput *output)
     } else print_text(output, output->stream == stdout || output->device == DEVICE_SCRN ? "\n" : "\r\n");
 }
 
-/* The line width that ends a PRINT line, or 0 where lines never end. */
+/* The line width that ends a PRINT line, or 0 where lines never end. The
+ * screen's width holds for redirected screen output too, as in QBasic 1.0. */
 static unsigned output_width(const FormatOutput *output)
 {
-    if (output->device == DEVICE_SCRN) return screen_video() ? ckb_con_width() : 80U;
-    if (output->stream == stdout) return ckb_con_direct_active() ? ckb_con_width() : 80U;
+    if (output->device == DEVICE_SCRN || output->stream == stdout) return ckb_con_width();
     return output->width == WIDTH_UNLIMITED ? 0 : output->width;
 }
 
@@ -1207,6 +1207,55 @@ static void kill_files(Parser *p, const Value *name)
     fail(p, error);
 }
 
+
+/* FILES as QBasic 1.0: the current directory of the drive listed, each match
+ * in an 18-column field and a new line after a field when the next would not
+ * fit, then the drive's free bytes. A name ending in a separator lists all.
+ * The text goes to the screen as it is, without PRINT's rule for an item
+ * that does not fit the line. */
+void files_statement(Parser *p, int run)
+{
+    Value spec;
+    char path[PATH_LENGTH_MAX + 4], line[PATH_LENGTH_MAX + 1], drive[3];
+    struct find_t found;
+    union REGS registers;
+    const char *error;
+    unsigned n;
+    spec.length = 0;
+    spec.text[0] = 0;
+    if (!end_statement(p)) string_expression(p, &spec, run);
+    if (!run || error_message) return;
+    if ((error = disk_path(&spec, path, 1)) == NULL) {
+        drive[0] = path[0];
+        drive[1] = ':';
+        drive[2] = 0;
+        file_path(drive, line, 0);
+        n = strlen(line);
+        if (n > 3) --n;
+        line[n++] = '\n';
+        write_bytes(p, stdout, &screen_column, line, n);
+        n = strlen(path);
+        if (path_separator(path[n - 1])) strcpy(path + n, "*.*");
+        if (_dos_findfirst(path, _A_SUBDIR, &found)) error = "File not found";
+    }
+    if (error) {
+        fail(p, error);
+        return;
+    }
+    do {
+        n = strcspn(found.name, ".");
+        n = sprintf(line, "%-8.*s%-4s%-6s", n, found.name, found.name + n,
+                    found.attrib & _A_SUBDIR ? "<DIR>" : "");
+        write_bytes(p, stdout, &screen_column, line, n);
+        if (screen_column + 18 > ckb_con_width()) write_bytes(p, stdout, &screen_column, "\n", 1);
+    } while (!_dos_findnext(&found));
+    registers.h.ah = 0x36;
+    registers.h.dl = (unsigned char)(path[0] - '@');
+    intdos(&registers, &registers);
+    n = sprintf(line, "\n %lu Bytes free\n",
+                (unsigned long)registers.x.ax * registers.x.bx * registers.x.cx);
+    write_bytes(p, stdout, &screen_column, line, n);
+}
 
 void path_statement(Parser *p, int run, int operation)
 {

@@ -3611,6 +3611,48 @@ static void run_or_chain_statement(Parser *p, int run, int chain)
     }
 }
 
+/* The statements whose keyword is all their dispatch needs, in alphabetical order. */
+static const struct {
+    const char *name;
+    void (*parse)(Parser *p, int run);
+} simple_statements[] = {
+    {"BLOAD", bload_statement}, {"BSAVE", bsave_statement}, {"CIRCLE", gfx_circle_statement},
+    {"CLEAR", clear_statement}, {"CLOSE", close_statement}, {"CLS", cls_statement},
+    {"COLOR", color_statement}, {"CONST", const_statement}, {"DRAW", draw_statement},
+    {"ENVIRON", environment_statement}, {"ERASE", erase_statement}, {"FIELD", field_statement},
+    {"FILES", files_statement}, {"KEY", ckbr_key_statement}, {"LOCATE", locate_statement}, {"MID$", mid_assign},
+    {"NAME", rename_statement}, {"ON", ckbr_on_statement}, {"OPEN", open_statement},
+    {"OUT", out_statement}, {"PAINT", gfx_paint_statement}, {"PALETTE", palette_statement},
+    {"PCOPY", pcopy_statement}, {"SCREEN", screen_statement}, {"SEEK", seek_statement},
+    {"SHELL", shell_statement}, {"SLEEP", sleep_statement}, {"SOUND", sound_statement},
+    {"SWAP", swap_statement}, {"TIMER", ckbr_timer_statement}, {"VIEW", view_statement},
+    {"WAIT", wait_statement}, {"WIDTH", width_statement}, {"WINDOW", window_statement},
+    {"WRITE", write_statement}
+};
+
+#define SIMPLE_STATEMENTS (sizeof(simple_statements) / sizeof(simple_statements[0]))
+
+/* Runs a statement of simple_statements. A binary search finds the first
+   keyword with the token's letter; the second letter skips the rest cheaply. */
+static int simple_statement(Parser *p, int run)
+{
+    unsigned low = 0, high = SIMPLE_STATEMENTS, middle;
+    char second;
+    if (p->token != T_NAME) return 0;
+    while (low < high) {
+        middle = (low + high) / 2;
+        if ((unsigned char)simple_statements[middle].name[0] < p->first_upper) low = middle + 1;
+        else high = middle;
+    }
+    second = (char)toupper((unsigned char)source[p->start + 1]);
+    for (; low < SIMPLE_STATEMENTS && simple_statements[low].name[0] == p->first_upper; ++low)
+        if (simple_statements[low].name[1] == second && take_word(p, simple_statements[low].name)) {
+            simple_statements[low].parse(p, run);
+            return 1;
+        }
+    return 0;
+}
+
 static void statement(Parser *p, int run, unsigned inline_depth)
 {
     Position at = position(p->line, p->start);
@@ -3632,6 +3674,7 @@ static void statement(Parser *p, int run, unsigned inline_depth)
                             !inline_depth && body == at.offset, procedure_depth) &&
             !before_statement(p, at)) return;
     }
+    if (simple_statement(p, run)) return;
     switch (p->token == '?' ? '?' : (p->token == T_NAME ? (int)p->first_upper : 0)) {
     case '?':
         take(p, '?');
@@ -3645,44 +3688,20 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         if (take_word(p, "BEEP")) {
             if (run) ckb_beep();
             handled = 1;
-        } else if (take_word(p, "BSAVE")) {
-            bsave_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "BLOAD")) {
-            bload_statement(p, run);
-            handled = 1;
         }
         break;
     case 'C':
         if (take_word(p, "CASE")) {
             case_statement(p, at, run, inline_depth);
             handled = 1;
-        } else if (take_word(p, "CIRCLE")) {
-            gfx_circle_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "CLS")) {
-            cls_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "COLOR")) {
-            color_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "CONST")) {
-            const_statement(p, run);
-            handled = 1;
         } else if (take_word(p, "COMMON")) {
             storage_statement(p, 1);
-            handled = 1;
-        } else if (take_word(p, "CLOSE")) {
-            close_statement(p, run);
             handled = 1;
         } else if (take_word(p, "CHDIR")) {
             path_statement(p, run, CHANGE_DIRECTORY);
             handled = 1;
         } else if (word(p, "CHAIN")) {
             run_or_chain_statement(p, run, 1);
-            handled = 1;
-        } else if (take_word(p, "CLEAR")) {
-            clear_statement(p, run);
             handled = 1;
         } else if (is_legacy_cmd(p, "CONT")) {
             handled = 1;
@@ -3699,9 +3718,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             handled = 1;
         } else if (take_word(p, "DATA")) {
             data_statement(p);
-            handled = 1;
-        } else if (take_word(p, "DRAW")) {
-            draw_statement(p, run);
             handled = 1;
         } else if (is_legacy_cmd(p, "DELETE")) {
             handled = 1;
@@ -3793,9 +3809,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
                 fail(p, "Expected: EXIT DO, EXIT FOR, EXIT SUB or EXIT FUNCTION");
             else if (run) returning = 1;
             handled = 1;
-        } else if (take_word(p, "ERASE")) {
-            erase_statement(p, run);
-            handled = 1;
         } else if (take_word(p, "ERROR")) {
             long code = integer_expression(p, run);
             if (run && !error_message) {
@@ -3806,9 +3819,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
                 }
             }
             handled = 1;
-        } else if (take_word(p, "ENVIRON")) {
-            environment_statement(p, run);
-            handled = 1;
         } else if (is_legacy_cmd(p, "EDIT")) {
             handled = 1;
         }
@@ -3816,9 +3826,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
     case 'F':
         if (take_word(p, "FOR")) {
             for_statement(p, at, run, inline_depth);
-            handled = 1;
-        } else if (take_word(p, "FIELD")) {
-            field_statement(p, run);
             handled = 1;
         }
         break;
@@ -3879,9 +3886,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         if (take_word(p, "KILL")) {
             path_statement(p, run, DELETE_FILE);
             handled = 1;
-        } else if (take_word(p, "KEY")) {
-            ckbr_key_statement(p, run);
-            handled = 1;
         }
         break;
     case 'L':
@@ -3897,9 +3901,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             } else {
                 gfx_line_statement(p, run);
             }
-            handled = 1;
-        } else if (take_word(p, "LOCATE")) {
-            locate_statement(p, run);
             handled = 1;
         } else if (take_word(p, "LPRINT")) {
             print_statement(p, run, 1);
@@ -3918,10 +3919,7 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         }
         break;
     case 'M':
-        if (take_word(p, "MID$")) {
-            mid_assign(p, run);
-            handled = 1;
-        } else if (take_word(p, "MKDIR")) {
+        if (take_word(p, "MKDIR")) {
             path_statement(p, run, CREATE_DIRECTORY);
             handled = 1;
         } else if (is_legacy_cmd(p, "MERGE") || is_legacy_cmd(p, "MOTOR")) {
@@ -3932,24 +3930,12 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         if (take_word(p, "NEXT")) {
             next_statement(p, at, run, inline_depth);
             handled = 1;
-        } else if (take_word(p, "NAME")) {
-            rename_statement(p, run);
-            handled = 1;
         } else if (is_legacy_cmd(p, "NEW")) {
             handled = 1;
         }
         break;
     case 'O':
-        if (take_word(p, "ON")) {
-            ckbr_on_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "OUT")) {
-            out_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "OPEN")) {
-            open_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "OPTION")) {
+        if (take_word(p, "OPTION")) {
             expect_word(p, "BASE", "Expected: BASE");
             if (p->token != T_NUMBER || p->length != 1 ||
                 (p->number != 0 && p->number != 1))
@@ -3971,15 +3957,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             handled = 1;
         } else if (take_word(p, "PSET") || word(p, "PRESET")) {
             pset_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "PAINT")) {
-            gfx_paint_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "PALETTE")) {
-            palette_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "PCOPY")) {
-            pcopy_statement(p, run);
             handled = 1;
         } else if (take_word(p, "PLAY")) {
             if (!ckbr_play_ctrl(p, run)) play_statement(p, run);
@@ -4055,29 +4032,11 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         if (take_word(p, "SELECT")) {
             select_statement(p, at, run, inline_depth);
             handled = 1;
-        } else if (take_word(p, "SOUND")) {
-            sound_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "SCREEN")) {
-            screen_statement(p, run);
-            handled = 1;
         } else if (take_word(p, "SHARED")) {
             storage_statement(p, 0);
             handled = 1;
         } else if (take_word(p, "STATIC")) {
             dim_statement(p, run, 0, 1);
-            handled = 1;
-        } else if (take_word(p, "SWAP")) {
-            swap_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "SLEEP")) {
-            sleep_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "SEEK")) {
-            seek_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "SHELL")) {
-            shell_statement(p, run);
             handled = 1;
         } else if (is_legacy_cmd(p, "SAVE")) {
             handled = 1;
@@ -4097,10 +4056,7 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         }
         break;
     case 'T':
-        if (take_word(p, "TIMER")) {
-            ckbr_timer_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "TRON") || take_word(p, "TROFF")) {
+        if (take_word(p, "TRON") || take_word(p, "TROFF")) {
             handled = 1;
         }
         break;
@@ -4109,12 +4065,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             file_lock_statement(p, run, 1);
             handled = 1;
         } else if (is_legacy_cmd(p, "USR")) {
-            handled = 1;
-        }
-        break;
-    case 'V':
-        if (take_word(p, "VIEW")) {
-            view_statement(p, run);
             handled = 1;
         }
         break;
@@ -4128,26 +4078,12 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             index = block(p, at, B_WEND, inline_depth);
             if (run && !error_message) go(blocks[blocks[index].peer].at);
             handled = 1;
-        } else if (take_word(p, "WIDTH")) {
-            width_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "WINDOW")) {
-            window_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "WAIT")) {
-            wait_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "WRITE")) {
-            write_statement(p, run);
-            handled = 1;
         }
         break;
     default:
         break;
     }
-    if (!handled) {
-        if (!sub_call_statement(p, run)) assignment_statement(p, run);
-    }
+    if (!handled && !sub_call_statement(p, run)) assignment_statement(p, run);
 }
 
 static void read_lines(unsigned size)

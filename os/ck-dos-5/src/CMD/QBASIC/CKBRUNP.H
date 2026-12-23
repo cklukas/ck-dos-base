@@ -550,6 +550,7 @@ int close_channels(void);
 void reset_printers(void);
 void rename_statement(Parser *p, int run);
 void path_statement(Parser *p, int run, int operation);
+void files_statement(Parser *p, int run);
 void environment_statement(Parser *p, int run);
 void shell_statement(Parser *p, int run);
 void line_input_statement(Parser *p, int run);
