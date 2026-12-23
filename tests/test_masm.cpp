@@ -1369,3 +1369,50 @@ DOSBASE_TEST(masm_evaluates_operators_with_masm_precedence_and_grouping) {
                     "b80900b82000b86200b80e00b80500b83e00b80100b82000b8c0ff"
                     "81c12000b9050081fb0400cb"});
 }
+
+DOSBASE_TEST(masm_keeps_an_offset_difference_grouped_beside_a_relocation) {
+    // Real MASM 5.10 (dos-program-runner, 2026-12-23): a grouped OFFSET
+    // difference added to a relocatable OFFSET keeps its grouping on either
+    // side and rides the fixup displacement (0113 = 0103 + 20h/2); only a
+    // lone `(OFFSET x)` is decoration. A forward grouped difference stays a
+    // word immediate under CMP BX (81 FB), as pass 2 emits it.
+    const auto object = assemble(
+        "grp.asm",
+        "code    segment\n"
+        "        assume cs:code, ds:code\n"
+        "        org     100h\n"
+        "start:  jmp     go\n"
+        "bbeg    dw      0\n"
+        "        db      30 dup (0)\n"
+        "bend    db      0\n"
+        "go:\n"
+        "        mov     dx, offset bbeg + (offset bend - offset bbeg) / 2\n"
+        "        mov     dx, (offset bend - offset bbeg) / 2 + offset bbeg\n"
+        "        mov     dx, offset fbeg + (offset fend - offset fbeg) / 2\n"
+        "        mov     dx, (offset fend - offset fbeg) / 2 + offset fbeg\n"
+        "        mov     dx, 4 + (offset bbeg)\n"
+        "        mov     ax, (offset fend - offset fbeg) * 2\n"
+        "        mov     ax, ((offset fend - offset fbeg) + 1) * 2\n"
+        "        mov     ax, -(offset fend - offset fbeg)\n"
+        "        cmp     bx, ((offset fend - offset fbeg) + 15) / 16\n"
+        "        cmp     bl, ((offset fend - offset fbeg) + 15) / 16\n"
+        "        ret\n"
+        "fbeg    db      10 dup (0)\n"
+        "fend    db      0\n"
+        "code    ends\n"
+        "        end     start\n");
+    std::string code;
+    std::string fixupp;
+    for (const auto& record : parse_omf_records(object, 0, true)) {
+        if (record.type == 0xA0 && hex(record.body).starts_with("012301")) {
+            code = hex(record.body);
+        }
+        if (record.type == 0x9C) fixupp = hex(record.body);
+    }
+    DOSBASE_TEST_EXPECT_EQ(
+        code, std::string{"01230100ba0000ba0000ba0000ba0000ba0000b81400b81600"
+                          "b8f6ff81fb010080fb01c3"});
+    DOSBASE_TEST_EXPECT_EQ(
+        fixupp, std::string{"c4020001011301c4050001011301c4080001014901"
+                            "c40b0001014901c40e0001010701"});
+}

@@ -4136,66 +4136,60 @@ class Assembler {
                 return operand;
             }
         }
-        // Parens around an OFFSET expression are decoration -- SYS1's
-        // `sub cx,FAT_BUF + (OFFSET BUF)` reads as FAT_BUF + OFFSET BUF --
-        // but only in this operand: a later one (`mov cx,(offset b-offset
-        // a)/2`) keeps its grouping for its own absolute evaluation. Strip
-        // to a fixed point, so a pass-1 forward `((OFFSET b-OFFSET a)+15)/16`
-        // sizes as the OFFSET word that pass 2 emits (RAMDRIVE's CMP BX).
-        for (std::size_t k = at; k < end;) {
+        // Parens around a lone OFFSET term are decoration -- SYS1's
+        // `sub cx,FAT_BUF + (OFFSET BUF)` reads as FAT_BUF + OFFSET BUF.
+        // Parens around arithmetic group it (`(offset b-offset a)/2`) and
+        // stay; so do those of a later operand.
+        for (std::size_t k = at; k + 1 < end; ++k) {
             if (!(tokens[k].kind == Token::punct && tokens[k].text == "(" &&
                   tokens[k + 1].kind == Token::ident &&
                   upper(tokens[k + 1].text) == "OFFSET")) {
-                ++k;
                 continue;
             }
-            int depth = 1;
-            std::size_t close = k + 1;
-            for (; close < end; ++close) {
-                if (tokens[close].kind != Token::punct) continue;
-                if (tokens[close].text == "(") ++depth;
-                if (tokens[close].text == ")" && --depth == 0) break;
+            std::size_t close = k + 2;
+            while (close < end && !(tokens[close].kind == Token::punct &&
+                                    std::string_view{"()+-*/"}.find(
+                                        tokens[close].text) != std::string_view::npos)) {
+                ++close;
             }
-            if (close == end) break;
+            if (close == end || tokens[close].text != ")") continue;
             tokens.erase(tokens.begin() + static_cast<long>(close));
             tokens.erase(tokens.begin() + static_cast<long>(k));
             end -= 2;
-            k = at;
         }
-        // A leading addend commutes over OFFSET -- `254+offset dg:arg_buf`
-        // rides 0x00fe as the fixup displacement (EDLCMD2.OBJ), exactly as
-        // the trailing-addend form does; rotate it behind the OFFSET part.
-        if (tokens[at].kind == Token::number ||
-            (tokens[at].kind == Token::ident &&
-             symbols_.contains(upper(tokens[at].text)) &&
-             symbols_.at(upper(tokens[at].text)).kind == Symbol::constant)) {
+        // A leading absolute addend commutes over OFFSET -- `254+offset
+        // dg:arg_buf` rides 0x00fe as the fixup displacement (EDLCMD2.OBJ),
+        // and `(offset b-offset a)/2+offset a` rides its difference, exactly
+        // as the trailing-addend form does; rotate it behind the OFFSET part.
+        {
             std::size_t plus = at;
-            while (tokens[plus].kind != Token::end &&
-                   !(tokens[plus].kind == Token::punct &&
-                     (tokens[plus].text == "," || tokens[plus].text == "[")) &&
-                   !(tokens[plus].kind == Token::punct && tokens[plus].text == "+" &&
-                     tokens[plus + 1].kind == Token::ident &&
-                     upper(tokens[plus + 1].text) == "OFFSET")) {
-                ++plus;
-            }
-            if (tokens[plus].kind == Token::punct && tokens[plus].text == "+" &&
-                tokens[plus + 1].kind == Token::ident &&
-                upper(tokens[plus + 1].text) == "OFFSET") {
-                std::size_t stop = plus + 1;
-                while (tokens[stop].kind != Token::end &&
-                       !(tokens[stop].kind == Token::punct && tokens[stop].text == ",")) {
-                    ++stop;
+            for (int depth = 0; plus < end; ++plus) {
+                if (tokens[plus].kind != Token::punct) continue;
+                if (tokens[plus].text == "(") ++depth;
+                if (tokens[plus].text == ")") --depth;
+                if (tokens[plus].text == "[") break;
+                if (depth == 0 && tokens[plus].text == "+" &&
+                    tokens[plus + 1].kind == Token::ident &&
+                    upper(tokens[plus + 1].text) == "OFFSET") {
+                    break;
                 }
-                std::vector<Token> prefix(tokens.begin() + static_cast<long>(at),
-                                          tokens.begin() + static_cast<long>(plus));
+            }
+            // The addend moves behind the OFFSET term as `+ addend`.
+            std::vector<Token> addend{{Token::punct, "+", 0}};
+            addend.insert(addend.end(), tokens.begin() + static_cast<long>(at),
+                          tokens.begin() + static_cast<long>(plus));
+            addend.push_back({Token::end, "", 0});
+            const Token& lead = addend[1];
+            if (plus < end && tokens[plus].text == "+" &&
+                (lead.kind == Token::number ||
+                 (lead.kind == Token::ident && symbols_.contains(upper(lead.text)) &&
+                  symbols_.at(upper(lead.text)).kind == Symbol::constant) ||
+                 instruction_expression_absolute({addend.begin() + 1, addend.end()}))) {
+                addend.pop_back();
                 tokens.erase(tokens.begin() + static_cast<long>(at),
                              tokens.begin() + static_cast<long>(plus + 1));
-                const std::size_t insert_at = stop - (plus + 1 - at);
-                std::vector<Token> tail;
-                tail.push_back({Token::punct, "+", 0});
-                tail.insert(tail.end(), prefix.begin(), prefix.end());
-                tokens.insert(tokens.begin() + static_cast<long>(insert_at),
-                              tail.begin(), tail.end());
+                tokens.insert(tokens.begin() + static_cast<long>(end - (plus + 1 - at)),
+                              addend.begin(), addend.end());
             }
         }
         // `seg X` and `offset [segname:]X` produce fixed-up immediates.
@@ -4760,6 +4754,14 @@ class Assembler {
         std::vector<Token> rest(tokens.begin() + static_cast<long>(at), tokens.end());
         std::size_t used = 0;
         const Value value = expression(rest, &used);
+        // An OFFSET expression is a word immediate, as on the absolute path
+        // above: pass 1 reaches here for a forward `((OFFSET b-OFFSET a)+15)
+        // /16` (RAMDRIVE's CMP BX, 81 FB) and must size what pass 2 emits.
+        operand.from_offset = std::any_of(
+            rest.begin(), rest.begin() + static_cast<long>(used),
+            [](const Token& token) {
+                return token.kind == Token::ident && upper(token.text) == "OFFSET";
+            });
         at += used;
         operand.value = value.value;
         operand.value_known = value.known;
