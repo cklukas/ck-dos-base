@@ -143,7 +143,7 @@ With `CKLFN` loaded:
 
 - `DIR` takes the MS-DOS 5 switches `/A[:]attr` (`H S D R A`, `-` negates), `/O[:]order` (`N E S D G`, `-` reverses), `/S`, `/B` (full paths with `/S`), `/L`, `/W` and `/P`, and presets from `SET DIRCMD=`; `/-x` turns a preset off. `/W` prints whole long names in 16-column steps, folders in brackets.
 - `DEL` of a long wildcard asks for each file with `/P`, showing its full long path. Without `/P` it skips read-only files and reports `Access denied` only when nothing could be deleted, as the MS-DOS 5 FCB delete does.
-- `COPY A+B dest`, `COPY`, `REN` and `MD` keep a lower-case or mixed-case 8.3 name as typed (`readme.txt` beside the alias `README.TXT`), as Windows 95 does. Without `CKLFN` names are upper-cased as in MS-DOS 5.
+- `COPY A+B dest`, `COPY`, `REN` and `MD` keep a lower-case or mixed-case 8.3 name as typed (`readme.txt` beside the alias `README.TXT`), as Windows 95 does; `REN readme.txt README.TXT` gives the upper-case name again. Without `CKLFN` names are upper-cased as in MS-DOS 5.
 
 ---
 

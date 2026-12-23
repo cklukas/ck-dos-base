@@ -395,7 +395,8 @@
       "title": "Directory listing",
       "summary": "Lists files and folders; supports /P, /W, FAT32, LFN.",
       "syntax": [
-        "DIR [drive:][path][file] [/P] [/W] [/A[[:]attr]] [/O[[:]order]] [/S] [/B] [/L]"
+        "DIR [drive:][path][file] [/P] [/W]",
+        "    [/A[[:]attr]] [/O[[:]order]] [/S] [/B] [/L]  (with CKLFN)"
       ],
       "details": [
         "Lists files, folders, sizes, dates, times, and free disk space (including volumes larger than 2 GB on FAT32). /P pauses per screen and /W uses wide columns.",
@@ -1115,7 +1116,7 @@
       ],
       "details": [
         "REN gives a file or folder a new name in the same directory. Wildcards may be used for batch renames on 8.3 names.",
-        "When CKLFN is loaded, quoted Long Filenames (including case-only renames such as REN \"notes.txt\" \"Notes.txt\") are supported, and a lower-case new name keeps its case. Without CKLFN, renaming an 8.3 name cleans up stale VFAT LFN entries automatically."
+        "When CKLFN is loaded, quoted Long Filenames (including case-only renames such as REN \"notes.txt\" \"Notes.txt\") are supported, and the new name keeps its case as typed (REN readme.txt README.TXT drops the lower-case long name). Without CKLFN, renaming an 8.3 name cleans up stale VFAT LFN entries automatically."
       ],
       "see_also": [
         "CKLFN",

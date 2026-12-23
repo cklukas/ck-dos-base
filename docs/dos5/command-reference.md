@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 71 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`68da4be012be`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`a2e8bd61b9c4`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.
 
@@ -363,7 +363,8 @@ Even without CKLFN loaded, deleting a file by its 8.3 short name automatically c
 **Directory listing** — Lists files and folders; supports /P, /W, FAT32, LFN.
 
 ```text
-DIR [drive:][path][file] [/P] [/W] [/A[[:]attr]] [/O[[:]order]] [/S] [/B] [/L]
+DIR [drive:][path][file] [/P] [/W]
+    [/A[[:]attr]] [/O[[:]order]] [/S] [/B] [/L]  (with CKLFN)
 ```
 
 Lists files, folders, sizes, dates, times, and free disk space (including volumes larger than 2 GB on FAT32). /P pauses per screen and /W uses wide columns.
@@ -872,7 +873,7 @@ REN [drive:][path]source destination
 
 REN gives a file or folder a new name in the same directory. Wildcards may be used for batch renames on 8.3 names.
 
-When CKLFN is loaded, quoted Long Filenames (including case-only renames such as REN "notes.txt" "Notes.txt") are supported, and a lower-case new name keeps its case. Without CKLFN, renaming an 8.3 name cleans up stale VFAT LFN entries automatically.
+When CKLFN is loaded, quoted Long Filenames (including case-only renames such as REN "notes.txt" "Notes.txt") are supported, and the new name keeps its case as typed (REN readme.txt README.TXT drops the lower-case long name). Without CKLFN, renaming an 8.3 name cleans up stale VFAT LFN entries automatically.
 
 **See also:** [`CKLFN`](#cklfn) · [`COPY`](#copy) · [`DEL`](#del) · [`DIR`](#dir)
 
