@@ -135,17 +135,24 @@ DIR /B
 DEL "Final Configuration Document.txt"
 ```
 
-Sample `DIR` output showing both the automatic 8.3 short alias and the full Long Filename, plus exact >2 GB FAT32 free space:
+Sample `DIR` output: the MS-DOS 5 header and summary lines (from `COMMAND.COM`'s message table, with exact free space beyond 4 GB on FAT32), each entry with its 8.3 alias and its full Long Filename:
 
 ```text
- Directory of C:\My Project Notes
+ Volume in drive C is CKDOS5
+ Volume Serial Number is 1988-0401
+ Directory of  C:\My Project Notes
 
-.               <DIR>         12-18-26  12:06a .
-..              <DIR>         12-18-26  12:06a ..
-FINALC~1 TXT             170  12-18-26  12:06a Final Configuration Document.txt
-         1 File(s)            170 bytes
-         2 Dir(s)        49146880 bytes free
+.            <DIR>     12-18-26  12:06a .
+..           <DIR>     12-18-26  12:06a ..
+FINALC~1 TXT       170 12-18-26  12:06a Final Configuration Document.txt
+        3 File(s)   49146880 bytes free
 ```
+
+With `CKLFN` loaded:
+
+- `DIR` takes the MS-DOS 5 switches `/A[:]attr` (`H S D R A`, `-` negates), `/O[:]order` (`N E S D G`, `-` reverses), `/S`, `/B` (full paths with `/S`), `/L`, `/W` and `/P`, and presets from `SET DIRCMD=`; `/-x` turns a preset off. `/W` prints whole long names in 16-column steps, folders in brackets.
+- `DEL` of a long wildcard asks for each file with `/P`, showing its full long path. Without `/P` it skips read-only files and reports `Access denied` only when nothing could be deleted, as the MS-DOS 5 FCB delete does.
+- `COPY A+B dest`, `COPY`, `REN` and `MD` keep a lower-case or mixed-case 8.3 name as typed (`readme.txt` beside the alias `README.TXT`), as Windows 95 does; `REN readme.txt README.TXT` gives the upper-case name again. Without `CKLFN` names are upper-cased as in MS-DOS 5.
 
 ---
 

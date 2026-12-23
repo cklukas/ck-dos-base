@@ -123,6 +123,21 @@ BytMes_Ptr	dw	1020				;AN000;message number
 		db	10				;AN000;minimum width
 		db	blank				;AN000;pad character
 
+;  " bytes free",13,10 of message 1020 after the digits of a size past 4 GB
+;
+BytMes48_Ptr	dw	1020				;message number
+		db	1				;number of subst
+		db	parm_block_size 		;size of sublist
+		db	0				;reserved
+		dw	OFFSET	TranGroup:BytMes48_Nul	;offset of arg
+		dw	0				;segment of arg
+		db	1				;first subst
+		db	Char_field_ASCIIZ		;character string
+		db	0				;maximum width: none
+		db	0				;minimum width
+		db	blank				;pad character
+BytMes48_Nul	db	0				;the empty string
+
 ;  "Invalid drive specification",13,10
 ;
 BadDrv_Ptr	dw	1021				;AN000;message number
@@ -401,6 +416,20 @@ DirHead_Ptr	dw	1048				;AN000;message number
 		db	128				;AN000;maximum width
 		db	0				;AN000;minimum width
 		db	blank				;AN000;pad character
+
+;  "Directory of  %1",13,10 for a long directory name
+;
+DirHead_Lfn_Ptr dw	1048				;message number
+		db	1				;number of subst
+		db	parm_block_size 		;size of sublist
+		db	0				;reserved
+		dw	OFFSET	TranGroup:tlfn_path	;offset of arg
+		dw	0				;segment of arg
+		db	1				;first subst
+		db	Char_field_ASCIIZ		;character string
+		db	0				;maximum width: none
+		db	0				;minimum width
+		db	blank				;pad character
 
 ;  "No Path",13,10
 ;

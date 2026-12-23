@@ -60,6 +60,7 @@ TRANCODE	SEGMENT PUBLIC BYTE
 	PUBLIC	NOTEST2
 	PUBLIC	PRINT_DATE
 	PUBLIC	SLASHP_ERASE		;AN000;
+	PUBLIC	del_ask
 	PUBLIC	VERIFY
 
 ASSUME	CS:TRANGROUP,DS:TRANGROUP,ES:TRANGROUP,SS:NOTHING
@@ -176,8 +177,6 @@ delete_prompt_loop:				;AN000;
 	stosb					;AN000;     of DEST
 	invoke	fcb_to_ascz			;AN000; convert filename from FCB to ASCIIZ string
 
-slashp_askagn:					;AN000;
-	call	crlf2				;AN000; print out carriage return, line feed
 	mov	dx,offset trangroup:bwdbuf	;AN000; print out current directory string
 	mov	bx,dx				;AN000; get string pointer in bx
 	cmp	byte ptr [bx+3],end_of_line_out ;AN000; see if only D:\,0
@@ -185,31 +184,11 @@ slashp_askagn:					;AN000;
 	mov	byte ptr [bx+2],end_of_line_out ;AN000; yes, get rid of \
 
 Not_del_root:					;AN000;
-	mov	string_ptr_2,dx 		;AN000;
-	mov	dx,offset trangroup:string_buf_ptr ;AN000;
-	invoke	std_printf			;AN000;
-	mov	dx,offset trangroup:dest	;AN000; print out file name string
-	mov	string_ptr_2,dx 		;AN000;
-	mov	dx,offset trangroup:string_buf_ptr ;AN000;
-	invoke	std_printf			;AN000;
-	mov	dx,offset trangroup:Del_Y_N_Ptr ;AN000; issue ",    Delete (Y/N)?" message
-	invoke	std_printf			;AN000;
-	mov	si,80H				;AN000; set up buffer for input
-	mov	dx,si				;AN000;
-	mov	word ptr [si],combuflen 	;AN000;
-	mov	ax,(std_con_input_flush shl 8) or std_con_string_input	 ;AN000;
-	int	int_command			;AN000; get input from the user
-	lodsw					;AN000;
-	or	ah,ah				;AN000; was a character entered?
-	jz	slashp_askagn			;AN000; no - ask again
-	invoke	scanoff 			;AN000; scan off leading delimiters
-	call	char_in_xlat			;AN000; yes - upper case it
+	mov	bx,offset trangroup:dest	;AN000; then the file name string
+	call	del_ask
 	retc					;AN000; return if function not supported
 	cmp	al,capital_n			;AN000; was it no?
 	jz	next_del_file			;AN000; yes - don't delete file
-	cmp	al,capital_y			;AN000; was it yes?
-	jz	delete_this_file		;AN000; yes - delete the file
-	jmp	short slashp_askagn		;AN000; it was neither - ask again
 
 delete_this_file:				;AN000;
 	mov	ah,fcb_delete			;AN000; delete the file
@@ -238,6 +217,47 @@ good_erase_exit:
 	call	crlf2				;AN000; print out carriage return, line feed
 	ret					;AN000; exit
 
+
+;
+; Ask "<DX><BX>,    Delete (Y/N)?" (two ASCIIZ strings) until the answer is
+; Y or N: AL = capital_y or capital_n.  CF=1: no upper case for the answer.
+;
+del_ask proc near
+	push	bx
+	push	dx
+da_ask:
+	call	crlf2
+	pop	dx
+	pop	bx
+	push	bx
+	push	dx
+	mov	string_ptr_2,dx
+	mov	dx,offset trangroup:string_buf_ptr
+	invoke	std_printf
+	mov	string_ptr_2,bx
+	invoke	std_printf
+	mov	dx,offset trangroup:Del_Y_N_Ptr ; ",    Delete (Y/N)?"
+	invoke	std_printf
+	mov	si,80H				; the answer
+	mov	dx,si
+	mov	word ptr [si],combuflen
+	mov	ax,(std_con_input_flush shl 8) or std_con_string_input
+	int	int_command
+	lodsw
+	or	ah,ah				; anything entered?
+	jz	da_ask
+	invoke	scanoff
+	call	char_in_xlat			; upper case it
+	jc	da_ret
+	cmp	al,capital_n
+	je	da_ret
+	cmp	al,capital_y
+	jne	da_ask
+da_ret:
+	pop	dx
+	pop	bx
+	ret
+del_ask endp
 
 ;************************************************
 ; ECHO, BREAK, and VERIFY commands. Check for "ON" and "OFF"
