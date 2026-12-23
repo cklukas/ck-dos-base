@@ -2152,7 +2152,7 @@ int ckb_vm_execute(void)
             unsigned opt_vid = code[pc++];
             ForFrame *ff = ckbr_next_frame(code[pc++], opt_vid == 0xffffU ? -1 : (int)opt_vid);
             if (!ff) {
-                error_message = "NEXT without matching FOR";
+                error_message = "NEXT without FOR";
                 break;
             }
             if (ff->fast_i16) {

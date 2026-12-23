@@ -99,7 +99,7 @@ unsigned trapped_error_code, trapped_error_line;
 int __far *line_scope;
 
 static const struct { unsigned code; const char *text; } runtime_errors[] = {
-        {3, "RETURN without GOSUB"}, {4, "Out of DATA"},
+        {1, "NEXT without FOR"}, {3, "RETURN without GOSUB"}, {4, "Out of DATA"},
         {5, "Illegal function call"}, {6, "Overflow"}, {7, "Out of memory"},
         {9, "Subscript out of range"}, {10, "Duplicate definition"}, {11, "Division by zero"},
         {13, "Type mismatch"}, {14, "String too long"},
@@ -114,12 +114,16 @@ static const struct { unsigned code; const char *text; } runtime_errors[] = {
         {75, "Path/File access error"}, {76, "Path not found"},
 };
 
+/* ERROR n with a number that has no message keeps n for ERR. */
+static const char unprintable_error[] = "Unprintable error";
+static unsigned unprintable_code;
+
 unsigned runtime_error_code(const char *message)
 {
     unsigned i;
     for (i = 0; i < sizeof(runtime_errors) / sizeof(runtime_errors[0]); ++i)
         if (strcmp(message, runtime_errors[i].text) == 0) return runtime_errors[i].code;
-    return 0;
+    return message == unprintable_error ? unprintable_code : 0;
 }
 
 static const char *runtime_error_text(unsigned code)
@@ -127,7 +131,8 @@ static const char *runtime_error_text(unsigned code)
     unsigned i;
     for (i = 0; i < sizeof(runtime_errors) / sizeof(runtime_errors[0]); ++i)
         if (runtime_errors[i].code == code) return runtime_errors[i].text;
-    return "Unprintable error";
+    unprintable_code = code;
+    return unprintable_error;
 }
 
 unsigned error_line_number(unsigned index)
@@ -3347,50 +3352,59 @@ ForFrame *ckbr_next_frame(unsigned block, int id)
     return 0;
 }
 
+/* NEXT j, i is NEXT j: NEXT i. A loop that ends, or is skipped or left by
+   EXIT FOR, goes on at the comma before the next variable. */
 static void next_statement(Parser *p, Position at, int run, unsigned inline_depth)
 {
     Value v;
     unsigned index, peer;
     ForFrame *frame;
-    int id = end_statement(p) ? -1 : variable(p);
-    if (error_message) return;
-    index = block(p, at, B_NEXT, inline_depth);
-    if (run && !error_message) {
+    int id, keep_going;
+    do {
+        id = end_statement(p) ? -1 : variable(p);
+        if (error_message) return;
+        index = block(p, at, B_NEXT, inline_depth);
+        if (error_message) return;
+        if (p->token == ',') blocks[index].after = at = position(p->line, p->start);
+        if (!run) continue;
         peer = blocks[index].peer;
         if (!(frame = ckbr_next_frame(peer, id))) {
-            fail(p, "NEXT without matching FOR");
-        } else {
-            if (variables[frame->variable].kind == '%') {
-                Variable *fv = variable_storage(frame->variable);
-                unsigned fw;
-                long cur, stp, lst;
-                if (!fv->reference.target && !field_data(fv, &fw) &&
-                    try_exact_int21(fv->number, &cur) &&
-                    try_exact_int21(frame->step, &stp)) {
-                    long nxt = cur + stp;
-                    if (nxt >= -32768L && nxt <= 32767L) {
-                        int keep_going;
-                        fv->number = (double)nxt;
-                        if (try_exact_int21(frame->last, &lst))
-                            keep_going = stp >= 0 ? (nxt <= lst) : (nxt >= lst);
-                        else
-                            keep_going = stp >= 0 ? (fv->number <= frame->last) : (fv->number >= frame->last);
-                        if (keep_going) go(blocks[peer].after);
-                        else --for_depth;
-                        return;
-                    }
+            fail(p, "NEXT without FOR");
+            return;
+        }
+        keep_going = -1;
+        if (variables[frame->variable].kind == '%') {
+            Variable *fv = variable_storage(frame->variable);
+            unsigned fw;
+            long cur, stp, lst;
+            if (!fv->reference.target && !field_data(fv, &fw) &&
+                try_exact_int21(fv->number, &cur) &&
+                try_exact_int21(frame->step, &stp)) {
+                long nxt = cur + stp;
+                if (nxt >= -32768L && nxt <= 32767L) {
+                    fv->number = (double)nxt;
+                    if (try_exact_int21(frame->last, &lst))
+                        keep_going = stp >= 0 ? (nxt <= lst) : (nxt >= lst);
+                    else
+                        keep_going = stp >= 0 ? (fv->number <= frame->last) : (fv->number >= frame->last);
                 }
             }
+        }
+        if (keep_going < 0) {
             fetch(p, frame->variable, 0, 1, &v);
             if (error_message) return;
             v.number += frame->step;
             if (!finite_number(v.number)) fail(p, "Overflow");
             else assign(p, frame->variable, &v, 1);
-            if (frame->step >= 0 ? v.number <= frame->last : v.number >= frame->last)
-                go(blocks[peer].after);
-            else --for_depth;
+            if (error_message) return;
+            keep_going = frame->step >= 0 ? v.number <= frame->last : v.number >= frame->last;
         }
-    }
+        if (keep_going) {
+            go(blocks[peer].after);
+            return;
+        }
+        --for_depth;
+    } while (take(p, ','));
 }
 
 static void assignment_statement(Parser *p, int run)
@@ -3611,6 +3625,48 @@ static void run_or_chain_statement(Parser *p, int run, int chain)
     }
 }
 
+/* The statements whose keyword is all their dispatch needs, in alphabetical order. */
+static const struct {
+    const char *name;
+    void (*parse)(Parser *p, int run);
+} simple_statements[] = {
+    {"BLOAD", bload_statement}, {"BSAVE", bsave_statement}, {"CIRCLE", gfx_circle_statement},
+    {"CLEAR", clear_statement}, {"CLOSE", close_statement}, {"CLS", cls_statement},
+    {"COLOR", color_statement}, {"CONST", const_statement}, {"DRAW", draw_statement},
+    {"ENVIRON", environment_statement}, {"ERASE", erase_statement}, {"FIELD", field_statement},
+    {"FILES", files_statement}, {"KEY", ckbr_key_statement}, {"LOCATE", locate_statement}, {"MID$", mid_assign},
+    {"NAME", rename_statement}, {"ON", ckbr_on_statement}, {"OPEN", open_statement},
+    {"OUT", out_statement}, {"PAINT", gfx_paint_statement}, {"PALETTE", palette_statement},
+    {"PCOPY", pcopy_statement}, {"SCREEN", screen_statement}, {"SEEK", seek_statement},
+    {"SHELL", shell_statement}, {"SLEEP", sleep_statement}, {"SOUND", sound_statement},
+    {"SWAP", swap_statement}, {"TIMER", ckbr_timer_statement}, {"VIEW", view_statement},
+    {"WAIT", wait_statement}, {"WIDTH", width_statement}, {"WINDOW", window_statement},
+    {"WRITE", write_statement}
+};
+
+#define SIMPLE_STATEMENTS (sizeof(simple_statements) / sizeof(simple_statements[0]))
+
+/* Runs a statement of simple_statements. A binary search finds the first
+   keyword with the token's letter; the second letter skips the rest cheaply. */
+static int simple_statement(Parser *p, int run)
+{
+    unsigned low = 0, high = SIMPLE_STATEMENTS, middle;
+    char second;
+    if (p->token != T_NAME) return 0;
+    while (low < high) {
+        middle = (low + high) / 2;
+        if ((unsigned char)simple_statements[middle].name[0] < p->first_upper) low = middle + 1;
+        else high = middle;
+    }
+    second = (char)(source[p->start + 1] & ~0x20); /* only a filter: take_word decides */
+    for (; low < SIMPLE_STATEMENTS && simple_statements[low].name[0] == p->first_upper; ++low)
+        if (simple_statements[low].name[1] == second && take_word(p, simple_statements[low].name)) {
+            simple_statements[low].parse(p, run);
+            return 1;
+        }
+    return 0;
+}
+
 static void statement(Parser *p, int run, unsigned inline_depth)
 {
     Position at = position(p->line, p->start);
@@ -3632,7 +3688,10 @@ static void statement(Parser *p, int run, unsigned inline_depth)
                             !inline_depth && body == at.offset, procedure_depth) &&
             !before_statement(p, at)) return;
     }
-    switch (p->token == '?' ? '?' : (p->token == T_NAME ? (int)p->first_upper : 0)) {
+    if (simple_statement(p, run)) return;
+    /* A comma starts the rest of a NEXT j, i, where a loop ending at NEXT j goes
+       on. Only a jump lands there: in the source a statement never starts with one. */
+    switch (p->token == '?' ? '?' : p->token == ',' ? 'N' : (p->token == T_NAME ? (int)p->first_upper : 0)) {
     case '?':
         take(p, '?');
         print_statement(p, run, 0);
@@ -3645,44 +3704,20 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         if (take_word(p, "BEEP")) {
             if (run) ckb_beep();
             handled = 1;
-        } else if (take_word(p, "BSAVE")) {
-            bsave_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "BLOAD")) {
-            bload_statement(p, run);
-            handled = 1;
         }
         break;
     case 'C':
         if (take_word(p, "CASE")) {
             case_statement(p, at, run, inline_depth);
             handled = 1;
-        } else if (take_word(p, "CIRCLE")) {
-            gfx_circle_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "CLS")) {
-            cls_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "COLOR")) {
-            color_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "CONST")) {
-            const_statement(p, run);
-            handled = 1;
         } else if (take_word(p, "COMMON")) {
             storage_statement(p, 1);
-            handled = 1;
-        } else if (take_word(p, "CLOSE")) {
-            close_statement(p, run);
             handled = 1;
         } else if (take_word(p, "CHDIR")) {
             path_statement(p, run, CHANGE_DIRECTORY);
             handled = 1;
         } else if (word(p, "CHAIN")) {
             run_or_chain_statement(p, run, 1);
-            handled = 1;
-        } else if (take_word(p, "CLEAR")) {
-            clear_statement(p, run);
             handled = 1;
         } else if (is_legacy_cmd(p, "CONT")) {
             handled = 1;
@@ -3699,9 +3734,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             handled = 1;
         } else if (take_word(p, "DATA")) {
             data_statement(p);
-            handled = 1;
-        } else if (take_word(p, "DRAW")) {
-            draw_statement(p, run);
             handled = 1;
         } else if (is_legacy_cmd(p, "DELETE")) {
             handled = 1;
@@ -3793,9 +3825,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
                 fail(p, "Expected: EXIT DO, EXIT FOR, EXIT SUB or EXIT FUNCTION");
             else if (run) returning = 1;
             handled = 1;
-        } else if (take_word(p, "ERASE")) {
-            erase_statement(p, run);
-            handled = 1;
         } else if (take_word(p, "ERROR")) {
             long code = integer_expression(p, run);
             if (run && !error_message) {
@@ -3806,9 +3835,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
                 }
             }
             handled = 1;
-        } else if (take_word(p, "ENVIRON")) {
-            environment_statement(p, run);
-            handled = 1;
         } else if (is_legacy_cmd(p, "EDIT")) {
             handled = 1;
         }
@@ -3816,9 +3842,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
     case 'F':
         if (take_word(p, "FOR")) {
             for_statement(p, at, run, inline_depth);
-            handled = 1;
-        } else if (take_word(p, "FIELD")) {
-            field_statement(p, run);
             handled = 1;
         }
         break;
@@ -3879,9 +3902,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         if (take_word(p, "KILL")) {
             path_statement(p, run, DELETE_FILE);
             handled = 1;
-        } else if (take_word(p, "KEY")) {
-            ckbr_key_statement(p, run);
-            handled = 1;
         }
         break;
     case 'L':
@@ -3897,9 +3917,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             } else {
                 gfx_line_statement(p, run);
             }
-            handled = 1;
-        } else if (take_word(p, "LOCATE")) {
-            locate_statement(p, run);
             handled = 1;
         } else if (take_word(p, "LPRINT")) {
             print_statement(p, run, 1);
@@ -3918,10 +3935,7 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         }
         break;
     case 'M':
-        if (take_word(p, "MID$")) {
-            mid_assign(p, run);
-            handled = 1;
-        } else if (take_word(p, "MKDIR")) {
+        if (take_word(p, "MKDIR")) {
             path_statement(p, run, CREATE_DIRECTORY);
             handled = 1;
         } else if (is_legacy_cmd(p, "MERGE") || is_legacy_cmd(p, "MOTOR")) {
@@ -3929,27 +3943,15 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         }
         break;
     case 'N':
-        if (take_word(p, "NEXT")) {
+        if (take_word(p, "NEXT") || (!checking && take(p, ','))) {
             next_statement(p, at, run, inline_depth);
-            handled = 1;
-        } else if (take_word(p, "NAME")) {
-            rename_statement(p, run);
             handled = 1;
         } else if (is_legacy_cmd(p, "NEW")) {
             handled = 1;
         }
         break;
     case 'O':
-        if (take_word(p, "ON")) {
-            ckbr_on_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "OUT")) {
-            out_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "OPEN")) {
-            open_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "OPTION")) {
+        if (take_word(p, "OPTION")) {
             expect_word(p, "BASE", "Expected: BASE");
             if (p->token != T_NUMBER || p->length != 1 ||
                 (p->number != 0 && p->number != 1))
@@ -3971,15 +3973,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             handled = 1;
         } else if (take_word(p, "PSET") || word(p, "PRESET")) {
             pset_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "PAINT")) {
-            gfx_paint_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "PALETTE")) {
-            palette_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "PCOPY")) {
-            pcopy_statement(p, run);
             handled = 1;
         } else if (take_word(p, "PLAY")) {
             if (!ckbr_play_ctrl(p, run)) play_statement(p, run);
@@ -4055,29 +4048,11 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         if (take_word(p, "SELECT")) {
             select_statement(p, at, run, inline_depth);
             handled = 1;
-        } else if (take_word(p, "SOUND")) {
-            sound_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "SCREEN")) {
-            screen_statement(p, run);
-            handled = 1;
         } else if (take_word(p, "SHARED")) {
             storage_statement(p, 0);
             handled = 1;
         } else if (take_word(p, "STATIC")) {
             dim_statement(p, run, 0, 1);
-            handled = 1;
-        } else if (take_word(p, "SWAP")) {
-            swap_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "SLEEP")) {
-            sleep_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "SEEK")) {
-            seek_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "SHELL")) {
-            shell_statement(p, run);
             handled = 1;
         } else if (is_legacy_cmd(p, "SAVE")) {
             handled = 1;
@@ -4097,10 +4072,7 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         }
         break;
     case 'T':
-        if (take_word(p, "TIMER")) {
-            ckbr_timer_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "TRON") || take_word(p, "TROFF")) {
+        if (take_word(p, "TRON") || take_word(p, "TROFF")) {
             handled = 1;
         }
         break;
@@ -4109,12 +4081,6 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             file_lock_statement(p, run, 1);
             handled = 1;
         } else if (is_legacy_cmd(p, "USR")) {
-            handled = 1;
-        }
-        break;
-    case 'V':
-        if (take_word(p, "VIEW")) {
-            view_statement(p, run);
             handled = 1;
         }
         break;
@@ -4128,26 +4094,12 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             index = block(p, at, B_WEND, inline_depth);
             if (run && !error_message) go(blocks[blocks[index].peer].at);
             handled = 1;
-        } else if (take_word(p, "WIDTH")) {
-            width_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "WINDOW")) {
-            window_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "WAIT")) {
-            wait_statement(p, run);
-            handled = 1;
-        } else if (take_word(p, "WRITE")) {
-            write_statement(p, run);
-            handled = 1;
         }
         break;
     default:
         break;
     }
-    if (!handled) {
-        if (!sub_call_statement(p, run)) assignment_statement(p, run);
-    }
+    if (!handled && !sub_call_statement(p, run)) assignment_statement(p, run);
 }
 
 static void read_lines(unsigned size)
