@@ -28,7 +28,9 @@ Every formatted disk keeps an index table (the **File Allocation Table**) tracki
 ### What Is LBA vs. CHS?
 - **CHS (Cylinder / Head / Sector)** is the 1981 IBM PC disk addressing scheme. It maxes out at 1024 cylinders (~504 MB on old BIOSes, ~7.84 GB with BIOS translation).
 - **LBA (Logical Block Addressing)** simply numbers every 512-byte sector sequentially (`0, 1, 2, ...` up to 4 billion sectors = 2 TiB) via BIOS Extended Disk Services (`INT 13h AH=41h–43h`).
-- `CK-DOS 5.0` automatically detects LBA support at boot in `MSBOOT`/`MSBOOT32`, `MSLOAD`, and `IO.SYS`, and seamlessly falls back to CHS on older machines without LBA BIOS extensions.
+- `CK-DOS 5.0` asks the BIOS for LBA support (`INT 13h AH=41h`) before it uses it, at boot in `MSBOOT`/`MSBOOT32`, `MSLOAD`, and `IO.SYS`, and falls back to CHS on older machines and SCSI adapter BIOSes without the extensions. Sectors beyond the CHS limit then cannot be read, and the boot stops with its disk error message rather than reading the wrong sector.
+- On FAT32, the boot loaders follow `BPB_ExtFlags` as the kernel does: with FAT mirroring disabled they read the active FAT it names, not FAT 1.
+- A chain of extended boot records that loops back to an EBR it has already passed ends there: each logical drive is installed once, whatever order the EBRs are in on disk.
 
 ---
 
