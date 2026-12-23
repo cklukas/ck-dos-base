@@ -3658,7 +3658,7 @@ static int simple_statement(Parser *p, int run)
         if ((unsigned char)simple_statements[middle].name[0] < p->first_upper) low = middle + 1;
         else high = middle;
     }
-    second = (char)toupper((unsigned char)source[p->start + 1]);
+    second = (char)(source[p->start + 1] & ~0x20); /* only a filter: take_word decides */
     for (; low < SIMPLE_STATEMENTS && simple_statements[low].name[0] == p->first_upper; ++low)
         if (simple_statements[low].name[1] == second && take_word(p, simple_statements[low].name)) {
             simple_statements[low].parse(p, run);
@@ -3689,7 +3689,8 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             !before_statement(p, at)) return;
     }
     if (simple_statement(p, run)) return;
-    /* A comma starts the rest of a NEXT j, i, where a loop ending at NEXT j goes on. */
+    /* A comma starts the rest of a NEXT j, i, where a loop ending at NEXT j goes
+       on. Only a jump lands there: in the source a statement never starts with one. */
     switch (p->token == '?' ? '?' : p->token == ',' ? 'N' : (p->token == T_NAME ? (int)p->first_upper : 0)) {
     case '?':
         take(p, '?');
@@ -3942,7 +3943,7 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         }
         break;
     case 'N':
-        if (take_word(p, "NEXT") || take(p, ',')) {
+        if (take_word(p, "NEXT") || (!checking && take(p, ','))) {
             next_statement(p, at, run, inline_depth);
             handled = 1;
         } else if (is_legacy_cmd(p, "NEW")) {
