@@ -99,7 +99,7 @@ unsigned trapped_error_code, trapped_error_line;
 int __far *line_scope;
 
 static const struct { unsigned code; const char *text; } runtime_errors[] = {
-        {3, "RETURN without GOSUB"}, {4, "Out of DATA"},
+        {1, "NEXT without FOR"}, {3, "RETURN without GOSUB"}, {4, "Out of DATA"},
         {5, "Illegal function call"}, {6, "Overflow"}, {7, "Out of memory"},
         {9, "Subscript out of range"}, {10, "Duplicate definition"}, {11, "Division by zero"},
         {13, "Type mismatch"}, {14, "String too long"},
@@ -114,12 +114,16 @@ static const struct { unsigned code; const char *text; } runtime_errors[] = {
         {75, "Path/File access error"}, {76, "Path not found"},
 };
 
+/* ERROR n with a number that has no message keeps n for ERR. */
+static const char unprintable_error[] = "Unprintable error";
+static unsigned unprintable_code;
+
 unsigned runtime_error_code(const char *message)
 {
     unsigned i;
     for (i = 0; i < sizeof(runtime_errors) / sizeof(runtime_errors[0]); ++i)
         if (strcmp(message, runtime_errors[i].text) == 0) return runtime_errors[i].code;
-    return 0;
+    return message == unprintable_error ? unprintable_code : 0;
 }
 
 static const char *runtime_error_text(unsigned code)
@@ -127,7 +131,8 @@ static const char *runtime_error_text(unsigned code)
     unsigned i;
     for (i = 0; i < sizeof(runtime_errors) / sizeof(runtime_errors[0]); ++i)
         if (runtime_errors[i].code == code) return runtime_errors[i].text;
-    return "Unprintable error";
+    unprintable_code = code;
+    return unprintable_error;
 }
 
 unsigned error_line_number(unsigned index)
@@ -3347,50 +3352,59 @@ ForFrame *ckbr_next_frame(unsigned block, int id)
     return 0;
 }
 
+/* NEXT j, i is NEXT j: NEXT i. A loop that ends, or is skipped or left by
+   EXIT FOR, goes on at the comma before the next variable. */
 static void next_statement(Parser *p, Position at, int run, unsigned inline_depth)
 {
     Value v;
     unsigned index, peer;
     ForFrame *frame;
-    int id = end_statement(p) ? -1 : variable(p);
-    if (error_message) return;
-    index = block(p, at, B_NEXT, inline_depth);
-    if (run && !error_message) {
+    int id, keep_going;
+    do {
+        id = end_statement(p) ? -1 : variable(p);
+        if (error_message) return;
+        index = block(p, at, B_NEXT, inline_depth);
+        if (error_message) return;
+        if (p->token == ',') blocks[index].after = at = position(p->line, p->start);
+        if (!run) continue;
         peer = blocks[index].peer;
         if (!(frame = ckbr_next_frame(peer, id))) {
-            fail(p, "NEXT without matching FOR");
-        } else {
-            if (variables[frame->variable].kind == '%') {
-                Variable *fv = variable_storage(frame->variable);
-                unsigned fw;
-                long cur, stp, lst;
-                if (!fv->reference.target && !field_data(fv, &fw) &&
-                    try_exact_int21(fv->number, &cur) &&
-                    try_exact_int21(frame->step, &stp)) {
-                    long nxt = cur + stp;
-                    if (nxt >= -32768L && nxt <= 32767L) {
-                        int keep_going;
-                        fv->number = (double)nxt;
-                        if (try_exact_int21(frame->last, &lst))
-                            keep_going = stp >= 0 ? (nxt <= lst) : (nxt >= lst);
-                        else
-                            keep_going = stp >= 0 ? (fv->number <= frame->last) : (fv->number >= frame->last);
-                        if (keep_going) go(blocks[peer].after);
-                        else --for_depth;
-                        return;
-                    }
+            fail(p, "NEXT without FOR");
+            return;
+        }
+        keep_going = -1;
+        if (variables[frame->variable].kind == '%') {
+            Variable *fv = variable_storage(frame->variable);
+            unsigned fw;
+            long cur, stp, lst;
+            if (!fv->reference.target && !field_data(fv, &fw) &&
+                try_exact_int21(fv->number, &cur) &&
+                try_exact_int21(frame->step, &stp)) {
+                long nxt = cur + stp;
+                if (nxt >= -32768L && nxt <= 32767L) {
+                    fv->number = (double)nxt;
+                    if (try_exact_int21(frame->last, &lst))
+                        keep_going = stp >= 0 ? (nxt <= lst) : (nxt >= lst);
+                    else
+                        keep_going = stp >= 0 ? (fv->number <= frame->last) : (fv->number >= frame->last);
                 }
             }
+        }
+        if (keep_going < 0) {
             fetch(p, frame->variable, 0, 1, &v);
             if (error_message) return;
             v.number += frame->step;
             if (!finite_number(v.number)) fail(p, "Overflow");
             else assign(p, frame->variable, &v, 1);
-            if (frame->step >= 0 ? v.number <= frame->last : v.number >= frame->last)
-                go(blocks[peer].after);
-            else --for_depth;
+            if (error_message) return;
+            keep_going = frame->step >= 0 ? v.number <= frame->last : v.number >= frame->last;
         }
-    }
+        if (keep_going) {
+            go(blocks[peer].after);
+            return;
+        }
+        --for_depth;
+    } while (take(p, ','));
 }
 
 static void assignment_statement(Parser *p, int run)
@@ -3675,7 +3689,8 @@ static void statement(Parser *p, int run, unsigned inline_depth)
             !before_statement(p, at)) return;
     }
     if (simple_statement(p, run)) return;
-    switch (p->token == '?' ? '?' : (p->token == T_NAME ? (int)p->first_upper : 0)) {
+    /* A comma starts the rest of a NEXT j, i, where a loop ending at NEXT j goes on. */
+    switch (p->token == '?' ? '?' : p->token == ',' ? 'N' : (p->token == T_NAME ? (int)p->first_upper : 0)) {
     case '?':
         take(p, '?');
         print_statement(p, run, 0);
@@ -3927,7 +3942,7 @@ static void statement(Parser *p, int run, unsigned inline_depth)
         }
         break;
     case 'N':
-        if (take_word(p, "NEXT")) {
+        if (take_word(p, "NEXT") || take(p, ',')) {
             next_statement(p, at, run, inline_depth);
             handled = 1;
         } else if (is_legacy_cmd(p, "NEW")) {

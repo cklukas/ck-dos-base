@@ -1041,6 +1041,18 @@ static int compile_assignment_vm(VmCompiler *c, Parser *p)
     }
 }
 
+static void record_stmt_span(VmCompiler *c, unsigned pc, unsigned line, unsigned offset)
+{
+    if (vm.stmt_len >= vm.stmt_cap) {
+        c->overflowed = 1;
+        return;
+    }
+    vm.stmts[vm.stmt_len].start_pc = pc;
+    vm.stmts[vm.stmt_len].line = line;
+    vm.stmts[vm.stmt_len].offset = offset;
+    ++vm.stmt_len;
+}
+
 static int compile_stmt(VmCompiler *c, Parser *p, Position at, unsigned inline_depth,
                         unsigned *sel_blocks, unsigned *sel_slots, unsigned *sel_top);
 
@@ -1592,20 +1604,25 @@ static int compile_stmt(VmCompiler *c, Parser *p, Position at, unsigned inline_d
 
     case 'N':
         if (take_word(p, "NEXT")) {
-            int vid = -1;
             if (inline_depth) return 0;
-            bidx = block_at_pos(at);
-            if (bidx == BLOCK_MAX) return 0;
-            if (!end_statement(p)) {
-                char vname[BASIC_NAME_MAX + 1], vkind;
-                int unsuf = unsuffixed_name(p);
-                if (!identifier(p, vname, &vkind)) return 0;
-                vid = named_variable(p, vname, vkind, 0, 0, unsuf, 0);
-                if (vid < 0 || error_message) return 0;
-                if (p->token == ',') return 0; /* NEXT j, i -> fallback */
+            for (;;) {
+                int vid = -1;
+                bidx = block_at_pos(at);
+                if (bidx == BLOCK_MAX) return 0;
+                if (!end_statement(p)) {
+                    char vname[BASIC_NAME_MAX + 1], vkind;
+                    int unsuf = unsuffixed_name(p);
+                    if (!identifier(p, vname, &vkind)) return 0;
+                    vid = named_variable(p, vname, vkind, 0, 0, unsuf, 0);
+                    if (vid < 0 || error_message) return 0;
+                }
+                emit3(c, OP_FOR_NEXT, vid < 0 ? 0xffffU : (unsigned)vid, blocks[bidx].peer);
+                if (p->token != ',') return end_statement(p);
+                /* NEXT j, i: the comma is where a loop ending at NEXT j goes on. */
+                at.offset = p->start;
+                record_stmt_span(c, vm.code_len, at.line, at.offset);
+                scan(p);
             }
-            emit3(c, OP_FOR_NEXT, vid < 0 ? 0xffffU : (unsigned)vid, blocks[bidx].peer);
-            return end_statement(p);
         }
         break;
 
@@ -1845,18 +1862,6 @@ unsigned resolve_pos_pc(Position pos)
     return vm.line_pc[pos.line + 1U];
 }
 
-static void record_stmt_span(VmCompiler *c, unsigned pc, unsigned line, unsigned offset)
-{
-    if (vm.stmt_len >= vm.stmt_cap) {
-        c->overflowed = 1;
-        return;
-    }
-    vm.stmts[vm.stmt_len].start_pc = pc;
-    vm.stmts[vm.stmt_len].line = line;
-    vm.stmts[vm.stmt_len].offset = offset;
-    ++vm.stmt_len;
-}
-
 static void advance_default_type_compile(Parser *p, char kind)
 {
     int first, last;
@@ -1964,7 +1969,7 @@ int compile_module(void)
 
         while (p.token && !comp.overflowed && !error_message) {
             Position at;
-            unsigned stmt_pc, saved_fconst_len, saved_fixup_len;
+            unsigned stmt_pc, saved_fconst_len, saved_fixup_len, saved_stmt_len;
             if (p.token == ':') {
                 scan(&p);
                 continue;
@@ -1975,6 +1980,7 @@ int compile_module(void)
             saved_fconst_len = vm.fconst_len;
             saved_fixup_len = comp.fixup_len;
             record_stmt_span(&comp, stmt_pc, line, at.offset);
+            saved_stmt_len = vm.stmt_len;
 
             /* Track DEFINT..DEFSTR during compile so subsequent lines get right kinds */
             if (p.token == T_NAME && p.first_upper == 'D') {
@@ -1992,6 +1998,7 @@ int compile_module(void)
                 vm.code_len = stmt_pc;
                 vm.fconst_len = saved_fconst_len;
                 comp.fixup_len = saved_fixup_len;
+                vm.stmt_len = saved_stmt_len;
                 emit3(&comp, OP_FALLBACK, line, at.offset);
                 init_parser_at(&p, line, at.offset);
                 /* Advance past this statement to ':' or EOL */
