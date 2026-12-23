@@ -10,68 +10,80 @@
 ; the 8.3 alias of the object it names (AX=7160h CL=1), and the MS-DOS 5
 ; command then runs on that tail: its prompts (DEL *.*), switches, wildcards
 ; and messages stay exactly as they are.  A command line without long names
-; reaches the MS-DOS 5 code untouched.  Case alone never needs a long name:
-; DOS upper-cases 8.3 names, as Windows 95 COMMAND.COM does.
+; reaches the MS-DOS 5 code untouched.
 ;
 ; Only what has no 8.3 alias yet goes through the 71xxh calls directly: MD of
 ; a long name, REN to a long name, COPY to a new long name (created empty
 ; first, then filled by the MS-DOS 5 COPY), DEL of a long wildcard, and DIR,
-; which lists through 714Eh/714Fh with each entry's long name.
+; which lists through 714Eh/714Fh with each entry's long name.  As in Windows
+; 95, a new name keeps its case: one that is an 8.3 name but holds a lower-case
+; letter (MD notes, REN A.TXT ReadMe.txt, COPY X readme.txt) is created with
+; that long name beside its upper-case 8.3 alias.  Without the LFN API, DOS
+; upper-cases it as MS-DOS 5 does.
 
         TITLE   TLFN - Clean-room COMMAND.COM LFN handlers
         NAME    TLFN
 
         INCLUDE comseg.asm
 
+SW_B    equ     01h                     ; DIR switches, in tlfn_sw_chars order
+SW_W    equ     02h
+SW_S    equ     04h
+SW_L    equ     08h
+SW_P    equ     10h
+SW_A    equ     20h
+SW_O    equ     40h
+
 TRANDATA        SEGMENT PUBLIC BYTE
         EXTRN   badcd_ptr:word
         EXTRN   badmkd_ptr:word
         EXTRN   badrmd_ptr:word
+        EXTRN   dirhead_lfn_ptr:word
+        EXTRN   dirmes_ptr:word
         EXTRN   renerr_ptr:word
 
-tlfn_msg_dir    db      ' Directory of $'
-tlfn_msg_crlf   db      13,10,'$'
-tlfn_msg_dtag   db      '    <DIR>         $'
-tlfn_msg_files  db      ' File(s) $'
-tlfn_msg_bytes  db      ' bytes',13,10,'$'
-tlfn_msg_dirs   db      ' Dir(s)  $'
-tlfn_msg_free   db      ' bytes free',13,10,'$'
-tlfn_msg_fnf    db      'File not found',13,10,'$'
 tlfn_msg_star   db      '*.*',0
+tlfn_dircmd     db      'DIRCMD='
+tlfn_sw_chars   db      'BWSLPAO'
+tlfn_attr_chars db      'RHS',0FFh,'DA' ; bit n of an attribute byte
+tlfn_ord_chars  db      'NESDG'
 tlfn_dst_at     dw      0               ; tail offset of the argument taken
                                         ; from tlfn_pat (-1: append it)
 
 TRANDATA        ENDS
 
 TRANSPACE       SEGMENT PUBLIC BYTE
+        EXTRN   bits:word
+        EXTRN   bytcnt:word
+        EXTRN   dir_num:word
+        EXTRN   tpa:word
+
+        PUBLIC  tlfn_path
 
 tlfn_arg1       db      264 dup (?)
 tlfn_arg2       db      264 dup (?)
 tlfn_tmp        db      264 dup (?)
 tlfn_pat        db      264 dup (?)
 tlfn_line       db      264 dup (?)     ; rewritten command tail
+tlfn_path        db      264 dup (?)     ; DIR: the directory listed
+tlfn_dent       db      32 dup (?)      ; DIR: the entry as a directory entry
+tlfn_lname      db      264 dup (?)     ;      and its long name, right after
 tlfn_wfd        db      320 dup (?)
-tlfn_free_pkt   db      48 dup (?)
-tlfn_u48_w0     dw      ?
-tlfn_u48_w1     dw      ?
-tlfn_u48_w2     dw      ?
-tlfn_num_buf    db      24 dup (?)
-tlfn_fcnt_lo    dw      ?
-tlfn_fcnt_hi    dw      ?
-tlfn_dcnt_lo    dw      ?
-tlfn_dcnt_hi    dw      ?
-tlfn_fbyt_lo    dw      ?
-tlfn_fbyt_hi    dw      ?
-tlfn_fbyt_w2    dw      ?
-tlfn_sw_bare    db      ?
-tlfn_sw_wide    db      ?
-tlfn_sw_page    db      ?
+tlfn_sw         db      ?               ; DIR: SW_x
+tlfn_amust      db      ?               ; DIR /A: attributes required
+tlfn_anot       db      ?               ;         and refused
+tlfn_order      db      8 dup (?)       ; DIR /O: keys, 80h = descending
 tlfn_wcol       db      ?
-tlfn_lines      db      ?
+tlfn_dcnt       dw      ?               ; DIR: entries in this directory
+tlfn_tcnt       dw      ?               ;      and in all
+tlfn_recs       dw      ?               ; DIR /O: end of the entries in TPA
+tlfn_idx        dw      ?               ;         and start of their index
 tlfn_find_h     dw      ?
 tlfn_old23      dd      ?               ; INT 23h while a find handle is open
 tlfn_any_del    db      ?
+tlfn_ask        db      ?               ; DEL /P
 tlfn_changed    db      ?
+tlfn_joined     db      ?               ; COPY: '+' before the last name
 tlfn_src        dw      ?               ; COPY: tail offset of the first name
 
 TRANSPACE       ENDS
@@ -80,8 +92,18 @@ TRANCODE        SEGMENT PUBLIC BYTE
         ASSUME  CS:TRANGROUP, DS:TRANGROUP, ES:TRANGROUP
 
         EXTRN   cerror:near
+        EXTRN   crlf2:near
+        EXTRN   del_ask:near
+        EXTRN   dir_crlf:near
+        EXTRN   dir_line:near
+        EXTRN   dir_pause_init:near
+        EXTRN   dir_trailer:near
         EXTRN   extend_setup:near
-        EXTRN   pause:near
+        EXTRN   find_name_in_environment:near
+        EXTRN   okvolarg:near
+        EXTRN   print_char:near
+        EXTRN   printf_crlf:near
+        EXTRN   std_printf:near
 
         PUBLIC  TLFN_DIR
         PUBLIC  TLFN_MD
@@ -114,7 +136,7 @@ tlfn_is_active  proc    near
         mov     byte ptr [tlfn_tmp + 3], 0
         mov     ax, 71A0h
         mov     dx, offset TRANGROUP:tlfn_tmp
-        mov     di, offset TRANGROUP:tlfn_free_pkt
+        mov     di, offset TRANGROUP:tlfn_wfd   ; file system name
         mov     cx, 16
         stc
         int     21h
@@ -294,6 +316,29 @@ tnl_dot:
         jmp     short tnl_lp
 tlfn_needs_lfn  endp
 tnl_long_chars  db      ' +,;=[]'
+
+; CF=1 if the name at SI needs a long name to keep it as given: it is no 8.3
+; name, or its last component holds a lower-case letter (Windows 95 keeps
+; the case of a new name).  Preserves SI and DI.
+tlfn_needs_case proc    near
+        call    tlfn_needs_lfn
+        jc      tnc_ret
+        push    si
+        call    tlfn_basename_ptr
+tnc_lp:
+        lodsb
+        or      al, al
+        jz      tnc_done                ; CF=0 from OR
+        cmp     al, 'a'
+        jb      tnc_lp
+        cmp     al, 'z'
+        ja      tnc_lp
+        stc
+tnc_done:
+        pop     si
+tnc_ret:
+        ret
+tlfn_needs_case endp
 
 ; 8.3 path of the name at SI -> tlfn_arg2 (AX=7160h CL=1).  A last component
 ; that is an 8.3 name need not exist (a new file, a wildcard): then only the
@@ -533,8 +578,7 @@ tcd_drive:
         call    tlfn_putc
         mov     si, offset TRANGROUP:tlfn_tmp
         call    tlfn_puts_z
-        mov     dx, offset TRANGROUP:tlfn_msg_crlf
-        call    tlfn_puts
+        call    crlf2
         clc
 tcd_ret:
         ret
@@ -544,13 +588,19 @@ tcd_change:
 TLFN_CD         endp
 
 ; DEL: the MS-DOS 5 DEL (with its "Are you sure" for *.*) on the 8.3 tail;
-; only a long wildcard, which no 8.3 pattern can express, is matched here.
+; only a long wildcard, which no 8.3 pattern can express, is matched here,
+; with the MS-DOS 5 rules: /P asks for each file and stops at the first
+; that cannot be deleted; without /P a read-only file is skipped, and if
+; nothing could be deleted, that is "Access denied".
 TLFN_DEL        proc    near
         call    tlfn_is_active
-        jc      tdel_ret
+        jc      tdel_x
         call    tlfn_rewrite
         cmc
-        jc      tdel_ret
+        jnc     tdel_long
+tdel_x:
+        ret
+tdel_long:
         mov     si, offset TRANGROUP:tlfn_arg1
         call    tlfn_has_wild
         je      tdel_wild
@@ -560,7 +610,22 @@ tdel_err:
 tdel_wild:
         mov     di, offset TRANGROUP:tlfn_arg2
         call    tlfn_copy_dir_prefix
-        mov     byte ptr [tlfn_any_del], 0
+        mov     word ptr [tlfn_any_del], 0      ; and tlfn_ask
+        mov     si, 81h
+tdel_sw:
+        mov     di, offset TRANGROUP:tlfn_tmp
+        call    tlfn_next_token
+        jc      tdel_find
+        mov     ax, word ptr [tlfn_tmp]
+        and     ah, 0DFh
+        cmp     ax, 'P' shl 8 + '/'
+        jne     tdel_sw
+        cmp     byte ptr [tlfn_tmp + 2], 0
+        jne     tdel_sw
+        mov     byte ptr [tlfn_ask], 1
+        jmp     short tdel_sw
+
+tdel_find:
         xor     cx, cx                  ; normal files only
         mov     dx, offset TRANGROUP:tlfn_arg1
         call    tlfn_find_first
@@ -574,13 +639,37 @@ tdel_lp:
         dec     di
         mov     si, offset TRANGROUP:tlfn_wfd + 2Ch
         call    tlfn_strcpy
-
+        cmp     byte ptr [tlfn_ask], 0
+        je      tdel_do
+        mov     ax, 7160h               ; ask with the whole long path
+        mov     cx, 2
+        mov     si, offset TRANGROUP:tlfn_tmp
+        mov     di, offset TRANGROUP:tlfn_pat
+        stc
+        int     21h
+        mov     dx, offset TRANGROUP:tlfn_pat
+        jnc     tdel_ask
+        mov     dx, offset TRANGROUP:tlfn_tmp
+tdel_ask:
+        mov     bx, offset TRANGROUP:tlfn_msg_star + 3  ; ""
+        call    del_ask
+        jc      tdel_done
+        test    al, al                  ; capital_n (COMEQU.ASM) is 0
+        jz      tdel_nxt
+tdel_do:
         mov     ax, 7141h
         xor     cx, cx
         xor     si, si
         mov     dx, offset TRANGROUP:tlfn_tmp
         int     21h
-        jc      tdel_nxt
+        jnc     tdel_ok
+        cmp     byte ptr [tlfn_ask], 0
+        je      tdel_nxt
+        push    ax
+        call    tlfn_find_close
+        pop     ax
+        jmp     tlfn_ext_err
+tdel_ok:
         mov     byte ptr [tlfn_any_del], 1
 tdel_nxt:
         mov     ax, 714Fh
@@ -590,12 +679,18 @@ tdel_nxt:
         int     21h
         jnc     tdel_lp
 
+        cmp     byte ptr [tlfn_ask], 0
+        je      tdel_done
+        call    crlf2
+tdel_done:
         call    tlfn_find_close
-        cmp     byte ptr [tlfn_any_del], 0
+        mov     ax, word ptr [tlfn_any_del]     ; and tlfn_ask
+        or      ax, ax
         mov     ax, 5                   ; matches, none deletable
-        je      tdel_err
+        jnz     tdel_end
+        jmp     tlfn_ext_err
+tdel_end:
         clc
-tdel_ret:
         ret
 TLFN_DEL        endp
 
@@ -612,7 +707,9 @@ TLFN_REN        proc    near
         call    tlfn_next_token
         jc      tren_legacy
         mov     si, offset TRANGROUP:tlfn_arg2
-        call    tlfn_needs_lfn
+        call    tlfn_has_wild
+        je      tren_legacy
+        call    tlfn_needs_case
         jnc     tren_legacy
         call    tlfn_basename_ptr
         cmp     si, offset TRANGROUP:tlfn_arg2
@@ -648,7 +745,7 @@ TLFN_MD         proc    near
         call    tlfn_arg_one
         jc      tmd_ret
         mov     si, offset TRANGROUP:tlfn_arg1
-        call    tlfn_needs_lfn
+        call    tlfn_needs_case
         cmc
         jc      tmd_ret
         mov     ax, 7139h
@@ -665,42 +762,60 @@ TLFN_MD         endp
 ;------------------------------------------------------------------------------
 ; COPY: the MS-DOS 5 COPY on the 8.3 tail.  A destination file that will
 ; carry a long name is created empty first, so that it has an 8.3 alias for
-; the tail: a new long destination name, or, copying one file into a
-; directory or the current directory, the source's long name.
+; the tail: a new long destination name, or, copying one file or combining
+; files ('+') into a directory or the current directory, the first source's
+; long name.  Combining without a destination appends to the first source.
 ;------------------------------------------------------------------------------
 TLFN_COPY       proc    near
         call    tlfn_is_active
         jnc     tcp_go
         ret
 tcp_go:
-        ; BP = names; tlfn_src = the first, tlfn_dst_at = the last
+        ; BP = names; tlfn_src = the first, tlfn_dst_at = the last;
+        ; BH = a '+' joined names, tlfn_joined = it joined the last one
         xor     bp, bp
+        xor     bx, bx
         mov     si, 81h
-tcp_scan:
+tcp_skip:
+        mov     al, [si]
+        cmp     al, '+'
+        jne     tcp_delim
+        mov     bl, 1
+tcp_delim:
+        call    tlfn_is_delim
+        jne     tcp_tok
+        inc     si
+        jmp     short tcp_skip
+tcp_tok:
         call    tlfn_arg_one
         jc      tcp_scanned
         cmp     byte ptr [tlfn_arg1], '/'
-        je      tcp_scan
+        je      tcp_skip
         or      bp, bp
         jnz     tcp_more
         mov     [tlfn_src], dx
 tcp_more:
         inc     bp
         mov     [tlfn_dst_at], dx
-        jmp     short tcp_scan
+        mov     [tlfn_joined], bl
+        or      bh, bl
+        mov     bl, 0
+        jmp     short tcp_skip
 
 tcp_scanned:
-        mov     di, 81h                 ; '+' combines files: no new names
-        mov     cl, ds:[80h]
-        xor     ch, ch
-        mov     al, '+'
-        repne   scasb
-        je      tcp_plain
+        or      bp, bp
+        jz      tcp_plain               ; no name at all
+        cmp     byte ptr [tlfn_joined], 0
+        jne     tcp_plain               ; "a+b": into the first source
+        cmp     bp, 1
+        je      tcp_into_cwd
+        or      bh, bh
+        jnz     tcp_dst                 ; "a+b dst"
         cmp     bp, 2
-        jb      tcp_into_cwd
         jne     tcp_plain               ; several names (DOS 5 rejects it)
 
-        ; COPY src dst: dst names a new file, an existing file or a directory
+tcp_dst:
+        ; dst names a new file, an existing file or a directory
         mov     si, [tlfn_dst_at]
         mov     di, offset TRANGROUP:tlfn_pat
         call    tlfn_next_token
@@ -730,8 +845,6 @@ tcp_legacy:
         jmp     tlfn_legacy
 
 tcp_into_cwd:
-        or      bp, bp
-        jz      tcp_plain               ; no name at all
         mov     word ptr [tlfn_dst_at], -1
         mov     byte ptr [tlfn_pat], 0
 
@@ -750,7 +863,7 @@ tcp_long_base:
         jc      tcp_plain
         mov     si, offset TRANGROUP:tlfn_tmp
         call    tlfn_basename_ptr
-        call    tlfn_needs_lfn
+        call    tlfn_needs_case
         jnc     tcp_plain
         push    si
         call    tlfn_end_pat
@@ -760,7 +873,7 @@ tcp_long_base:
 
 tcp_new:
         mov     si, offset TRANGROUP:tlfn_pat
-        call    tlfn_needs_lfn
+        call    tlfn_needs_case
         jnc     tcp_plain
         mov     si, [tlfn_src]          ; create nothing for a missing source
         call    tlfn_arg_one
@@ -851,6 +964,7 @@ tlfn_break      endp
 ; DI -> the NUL that ends tlfn_pat
 tlfn_end_pat    proc    near
         mov     di, offset TRANGROUP:tlfn_pat
+tlfn_end_di:
         mov     cx, -1
         xor     al, al
         repne   scasb
@@ -859,8 +973,11 @@ tlfn_end_pat    proc    near
 tlfn_end_pat    endp
 
 ;==============================================================================
-; TLFN_DIR: LFN-aware DIR (8.3 + size + date/time + LFN + 48-bit free space)
-; with /W, /P and /B; any other switch is left to the MS-DOS 5 DIR.
+; TLFN_DIR: the MS-DOS 5 DIR with long names.  Each line is the 8.3 DIR's
+; line followed by the long name, as in Windows 95; header, paging and
+; summary are the 8.3 DIR's.  Switches: /P /W /B /S /L /A[[:]attributes]
+; /O[[:]sortorder], each turned off by /-x, after those in DIRCMD.  Any other
+; switch is left to the MS-DOS 5 DIR.
 ;==============================================================================
 TLFN_DIR        proc    near
         call    tlfn_is_active
@@ -869,268 +986,548 @@ TLFN_DIR        proc    near
 
 tdir_go:
         xor     ax, ax
-        mov     word ptr [tlfn_sw_bare], ax     ; and tlfn_sw_wide
-        mov     word ptr [tlfn_sw_page], ax     ; and tlfn_wcol
-        mov     byte ptr [tlfn_lines], al
-        mov     byte ptr [tlfn_arg1], al
-
-        ; Parse switches and the optional path/pattern from DS:81h
+        mov     [bits], ax              ; the 8.3 DIR's /P
+        mov     [tlfn_sw], al
+        mov     [tlfn_arg1], al
+        mov     [tlfn_tcnt], ax
+        mov     [tlfn_wcol], al
+        mov     si, offset TRANGROUP:tlfn_dircmd
+        call    find_name_in_environment
+        jc      tdir_cmdline
+        push    ds                      ; DIRCMD -> tlfn_line, CR-terminated
+        push    es
+        pop     ds
+        push    cs
+        pop     es
+        mov     si, di
+        mov     di, offset TRANGROUP:tlfn_line
+        mov     cx, 255
+tdir_env:
+        lodsb
+        or      al, al
+        jz      tdir_env_end
+        stosb
+        loop    tdir_env
+tdir_env_end:
+        mov     al, 0Dh
+        stosb
+        pop     ds
+        mov     si, offset TRANGROUP:tlfn_line
+        call    tdir_parse
+        jc      tdir_legacy
+tdir_cmdline:
+        push    ds
+        pop     es
         mov     si, 81h
-tdir_tok_lp:
-        mov     di, offset TRANGROUP:tlfn_tmp
-        call    tlfn_next_token
-        jc      tdir_parsed
-        cmp     byte ptr [tlfn_tmp], '/'
-        jne     tdir_set_arg
-        cmp     byte ptr [tlfn_tmp + 2], 0
-        jne     tdir_legacy
-        mov     al, byte ptr [tlfn_tmp + 1]
-        and     al, 0DFh
-        mov     di, offset TRANGROUP:tlfn_sw_bare
-        cmp     al, 'B'
-        je      tdir_sw
-        inc     di
-        cmp     al, 'W'
-        je      tdir_sw
-        inc     di
-        cmp     al, 'P'
-        je      tdir_sw
+        call    tdir_parse
+        jnc     tdir_parsed
 tdir_legacy:
+        push    ds
+        pop     es
         xor     dx, dx                  ; a long name nothing has: DOS error
         jmp     tlfn_legacy
-tdir_sw:
-        mov     byte ptr [di], 1
-        jmp     short tdir_tok_lp
-tdir_set_arg:
-        ; Copy tlfn_tmp -> tlfn_arg1
-        push    si
-        mov     si, offset TRANGROUP:tlfn_tmp
-        mov     di, offset TRANGROUP:tlfn_arg1
-tdir_cp1:
-        lodsb
-        stosb
-        or      al, al
-        jnz     tdir_cp1
-        pop     si
-        jmp     short tdir_tok_lp
 
 tdir_parsed:
-        ; Build search pattern in tlfn_arg2:
-        ; If tlfn_arg1 is empty -> "*.*"
-        ; If tlfn_arg1 ends in '\' or ':' -> append "*.*"
-        ; Else if no wildcards and tlfn_arg1 is an existing dir -> append "\*.*"
-        cmp     byte ptr [tlfn_arg1], 0
-        jne     tdir_has_arg
-        mov     si, offset TRANGROUP:tlfn_msg_star
-        mov     di, offset TRANGROUP:tlfn_arg2
-        call    tlfn_strcpy
-        jmp     short tdir_canonical
-
-tdir_has_arg:
+        test    byte ptr [tlfn_sw], SW_P
+        jz      tdir_spec
+        call    dir_pause_init
+tdir_spec:
+        ; tlfn_arg2 = the argument, with "*.*" after a directory, '\' or ':'
         mov     si, offset TRANGROUP:tlfn_arg1
         mov     di, offset TRANGROUP:tlfn_arg2
         call    tlfn_strcpy
-        ; Check trailing '\' or ':'
-        dec     di                      ; DI -> NUL
-        mov     al, byte ptr [di - 1]
+        dec     di
+        cmp     di, offset TRANGROUP:tlfn_arg2
+        je      tdir_app_star
+        mov     al, [di - 1]
         cmp     al, '\'
         je      tdir_app_star
         cmp     al, ':'
         je      tdir_app_star
-        ; If no wildcards, check if tlfn_arg2 is an existing directory via 7143h BL=0
         mov     si, offset TRANGROUP:tlfn_arg2
         call    tlfn_has_wild
         je      tdir_canonical
         mov     ax, 7143h
         xor     bl, bl
-        mov     dx, offset TRANGROUP:tlfn_arg2
+        mov     dx, si
+        stc
         int     21h
         jc      tdir_canonical
-        test    cl, 10h                 ; ATTR_DIRECTORY?
+        test    cl, 10h
         jz      tdir_canonical
-        mov     byte ptr [di], '\'
-        inc     di
+        mov     al, '\'
+        stosb
 tdir_app_star:
         mov     si, offset TRANGROUP:tlfn_msg_star
         call    tlfn_strcpy
 
 tdir_canonical:
-        ; Resolve canonical LFN path for header ("Directory of ...") via 7160h CL=0
+        ; tlfn_path = the full long path; its last component -> tlfn_pat
         mov     ax, 7160h
-        mov     cx, 0000h
+        xor     cx, cx
         mov     si, offset TRANGROUP:tlfn_arg2
-        mov     di, offset TRANGROUP:tlfn_tmp
+        mov     di, offset TRANGROUP:tlfn_path
+        stc
         int     21h
-        jc      tdir_hdr_skip
-        ; Strip pattern after last '\' from tlfn_tmp for header display
-        mov     di, offset TRANGROUP:tlfn_tmp
-        mov     bx, di
-tdir_fsl:
-        mov     al, [di]
-        or      al, al
-        jz      tdir_fsl_end
-        cmp     al, '\'
-        jne     tdir_fsl_nxt
-        mov     bx, di
-tdir_fsl_nxt:
-        inc     di
-        jmp     short tdir_fsl
-tdir_fsl_end:
-        mov     ax, offset TRANGROUP:tlfn_tmp + 3
-        cmp     bx, ax
-        jbe     tdir_hdr_root
-        mov     byte ptr [bx], 0
-        jmp     short tdir_hdr_pr
-tdir_hdr_root:
-        mov     byte ptr [bx + 1], 0
+        jnc     tdir_split
+        jmp     tlfn_ext_err
+tdir_split:
+        mov     si, offset TRANGROUP:tlfn_path
+        call    tlfn_basename_ptr
+        push    si
+        mov     di, offset TRANGROUP:tlfn_pat
+        call    tlfn_strcpy
+        pop     si
+        dec     si
+        cmp     si, offset TRANGROUP:tlfn_path + 2
+        ja      tdir_cut
+        inc     si                      ; the root keeps its '\'
+tdir_cut:
+        mov     byte ptr [si], 0
 
-tdir_hdr_pr:
-        cmp     byte ptr [tlfn_sw_bare], 0
-        jne     tdir_hdr_skip
-        call    tdir_crlf
-        mov     dx, offset TRANGROUP:tlfn_msg_dir
-        call    tlfn_puts
-        mov     si, offset TRANGROUP:tlfn_tmp
-        call    tlfn_puts_z
-        call    tdir_crlf
-        call    tdir_crlf
+        test    byte ptr [tlfn_sw], SW_B
+        jnz     tdir_tree_go
+        mov     al, [tlfn_path]
+        sub     al, '@'
+        mov     ds:[5Ch], al            ; the FCB drive of the volume label
+        call    okvolarg
+tdir_tree_go:
+        call    tdir_tree
 
-tdir_hdr_skip:
-        xor     ax, ax
-        mov     [tlfn_fcnt_lo], ax
-        mov     [tlfn_fcnt_hi], ax
-        mov     [tlfn_dcnt_lo], ax
-        mov     [tlfn_dcnt_hi], ax
-        mov     [tlfn_fbyt_lo], ax
-        mov     [tlfn_fbyt_hi], ax
-        mov     [tlfn_fbyt_w2], ax
-
-        ; LFN FindFirst (CX=0010h allow dirs + normal)
-        mov     cx, 0010h
-        mov     dx, offset TRANGROUP:tlfn_arg2
-        call    tlfn_find_first
-        jnc     tdir_loop
-        mov     dx, offset TRANGROUP:tlfn_msg_fnf
-        call    tlfn_puts
-        clc
-        ret
-
-tdir_loop:
-        call    tdir_print_entry
-        ; LFN FindNext (714Fh)
-        mov     ax, 714Fh
-        mov     bx, [tlfn_find_h]
-        mov     si, 1
-        mov     di, offset TRANGROUP:tlfn_wfd
-        int     21h
-        jnc     tdir_loop
-        call    tlfn_find_close
-
-        cmp     byte ptr [tlfn_sw_bare], 0
-        jne     tdir_ret
-        cmp     byte ptr [tlfn_sw_wide], 0
-        je      tdir_summary
-        cmp     byte ptr [tlfn_wcol], 0
-        je      tdir_summary
-        call    tdir_crlf
-
-tdir_summary:
-        ; Print "<files> File(s) <bytes> bytes"
-        mov     ax, [tlfn_fcnt_lo]
-        mov     dx, [tlfn_fcnt_hi]
-        xor     cx, cx
-        mov     bl, 10
-        call    tlfn_print_u48_pad
-        mov     dx, offset TRANGROUP:tlfn_msg_files
-        call    tlfn_puts
-        mov     ax, [tlfn_fbyt_lo]
-        mov     dx, [tlfn_fbyt_hi]
-        mov     cx, [tlfn_fbyt_w2]
-        mov     bl, 14
-        call    tlfn_print_u48_pad
-        mov     dx, offset TRANGROUP:tlfn_msg_bytes
-        call    tlfn_puts
-
-        ; Print "<dirs> Dir(s)  <free_bytes> bytes free"
-        mov     ax, [tlfn_dcnt_lo]
-        mov     dx, [tlfn_dcnt_hi]
-        xor     cx, cx
-        mov     bl, 10
-        call    tlfn_print_u48_pad
-        mov     dx, offset TRANGROUP:tlfn_msg_dirs
-        call    tlfn_puts
-        call    tdir_print_free
-        mov     dx, offset TRANGROUP:tlfn_msg_free
-        call    tlfn_puts
-
+        test    byte ptr [tlfn_sw], SW_B
+        jnz     tdir_ret
+        mov     ax, [tlfn_tcnt]
+        or      ax, ax
+        jnz     tdir_total
+        mov     ax, 2                   ; File not found
+        jmp     tlfn_ext_err
+tdir_total:
+        test    byte ptr [tlfn_sw], SW_S
+        jz      tdir_free
+        call    crlf2
+tdir_free:
+        mov     dl, [tlfn_path]
+        sub     dl, '@'
+        call    dir_trailer
 tdir_ret:
         clc
         ret
 TLFN_DIR        endp
 
-; End a DIR line; with /P, pause when a screen is full
-tdir_crlf       proc    near
-        mov     dx, offset TRANGROUP:tlfn_msg_crlf
-        call    tlfn_puts
-        cmp     byte ptr [tlfn_sw_page], 0
-        je      tdc_ret
-        inc     byte ptr [tlfn_lines]
-        cmp     byte ptr [tlfn_lines], 23
-        jb      tdc_ret
-        mov     byte ptr [tlfn_lines], 0
-        call    pause
-tdc_ret:
+; Switches and the argument of the CR-terminated tail at SI.  CF=1: a switch
+; this DIR does not know
+tdir_parse      proc    near
+        mov     di, offset TRANGROUP:tlfn_tmp
+        call    tlfn_next_token
+        jnc     tpa_tok
+        clc
         ret
-tdir_crlf       endp
+tpa_tok:
+        push    si
+        cmp     byte ptr [tlfn_tmp], '/'
+        je      tpa_sw
+        mov     si, offset TRANGROUP:tlfn_tmp
+        mov     di, offset TRANGROUP:tlfn_arg1
+        call    tlfn_strcpy
+        pop     si
+        jmp     short tdir_parse
+tpa_sw:
+        mov     si, offset TRANGROUP:tlfn_tmp + 1
+        call    tdir_switch
+        pop     si
+        jnc     tdir_parse
+        ret
+tdir_parse      endp
 
-; Print one entry from tlfn_wfd (updating file/dir/byte totals)
-tdir_print_entry proc   near
-        test    byte ptr [tlfn_wfd + 0], 10h
-        jz      tpe_file
-        add     word ptr [tlfn_dcnt_lo], 1
-        adc     word ptr [tlfn_dcnt_hi], 0
-        jmp     short tpe_fmt
-tpe_file:
-        add     word ptr [tlfn_fcnt_lo], 1
-        adc     word ptr [tlfn_fcnt_hi], 0
-        mov     ax, word ptr [tlfn_wfd + 20h]
-        mov     dx, word ptr [tlfn_wfd + 22h]
-        add     [tlfn_fbyt_lo], ax
-        adc     [tlfn_fbyt_hi], dx
-        adc     word ptr [tlfn_fbyt_w2], 0
+; One switch at SI (after the '/'); CF=1 if it is unknown or malformed
+tdir_switch     proc    near
+        lodsb
+        xor     dx, dx
+        cmp     al, '-'
+        jne     tsw_letter
+        inc     dx
+        lodsb
+tsw_letter:
+        and     al, 0DFh
+        mov     di, offset TRANGROUP:tlfn_sw_chars
+        mov     cx, 7
+        repne   scasb
+        jne     tsw_bad
+        neg     cx
+        add     cx, 6                   ; CL = index of the letter
+        mov     ah, 1
+        shl     ah, cl
+        or      dx, dx
+        jz      tsw_on
+        not     ah
+        and     [tlfn_sw], ah
+        jmp     short tsw_end
+tsw_on:
+        or      [tlfn_sw], ah
+        cmp     al, 'A'
+        je      tsw_attr
+        cmp     al, 'O'
+        je      tsw_order
+tsw_end:
+        cmp     byte ptr [si], 0
+        je      tsw_ret                 ; CF=0
+tsw_bad:
+        stc
+tsw_ret:
+        ret
 
-tpe_fmt:
+tsw_attr:
+        mov     word ptr [tlfn_amust], 0        ; and tlfn_anot
+        call    tsw_colon
+tsa_lp:
+        lodsb
+        or      al, al
+        jz      tsw_ret                 ; CF=0
+        mov     bx, offset TRANGROUP:tlfn_amust
+        cmp     al, '-'
+        jne     tsa_letter
+        inc     bx                      ; tlfn_anot
+        lodsb
+tsa_letter:
+        and     al, 0DFh
+        mov     di, offset TRANGROUP:tlfn_attr_chars
+        mov     cx, 6
+        repne   scasb
+        jne     tsw_bad
+        neg     cx
+        add     cx, 5
+        mov     ah, 1
+        shl     ah, cl
+        or      [bx], ah
+        jmp     short tsa_lp
+
+tsw_order:
+        call    tsw_colon
+        mov     bx, offset TRANGROUP:tlfn_order
+tso_lp:
+        lodsb
+        or      al, al
+        jz      tso_end
+        mov     ah, 0
+        cmp     al, '-'
+        jne     tso_letter
+        mov     ah, 80h
+        lodsb
+tso_letter:
+        and     al, 0DFh
+        mov     di, offset TRANGROUP:tlfn_ord_chars
+        mov     cx, 5
+        repne   scasb
+        jne     tsw_bad
+        cmp     bx, offset TRANGROUP:tlfn_order + 6
+        jae     tsw_bad
+        or      al, ah
+        mov     [bx], al
+        inc     bx
+        jmp     short tso_lp
+tso_end:
+        cmp     bx, offset TRANGROUP:tlfn_order
+        jne     tso_term
+        mov     word ptr [bx], 'N' shl 8 + 'G'  ; /O alone: directories, names
+        inc     bx
+        inc     bx
+tso_term:
+        mov     byte ptr [bx], 0
+        clc
+        ret
+
+tsw_colon:
+        cmp     byte ptr [si], ':'
+        jne     tsc_ret
+        inc     si
+tsc_ret:
+        ret
+tdir_switch     endp
+
+; List tlfn_path, then with /S each directory below it
+tdir_tree       proc    near
+        call    tdir_list
+        test    byte ptr [tlfn_sw], SW_S
+        jz      tt_ret
+        xor     ax, ax
+tt_next:
+        push    ax                      ; subdirectories done so far
+        mov     si, offset TRANGROUP:tlfn_msg_star
+        call    tdir_path
+        mov     cx, 10h
+        call    tlfn_find_first
+        pop     cx
+        jc      tt_ret
+        push    cx
+tt_lp:
+        test    byte ptr [tlfn_wfd], 10h
+        jz      tt_skip
+        call    tdir_is_dot
+        je      tt_skip
+        jcxz    tt_found
+        dec     cx
+tt_skip:
+        push    cx
+        call    tdir_find_next
+        pop     cx
+        jnc     tt_lp
+        pop     cx
+        jmp     tlfn_find_close
+tt_found:
+        ; one handle at a time: close it, list the directory, find again
+        call    tlfn_find_close
+        mov     di, offset TRANGROUP:tlfn_path
+        call    tlfn_end_di
+        push    di
         mov     si, offset TRANGROUP:tlfn_wfd + 2Ch
-        ; /B bare format: cFileName + CRLF, without "." and ".."
-        cmp     byte ptr [tlfn_sw_bare], 0
-        je      tpe_chk_wide
-        cmp     byte ptr [si], '.'
-        jne     tpe_b_name
-        cmp     byte ptr [si + 1], 0
-        je      tpe_b_ret
-        cmp     word ptr [si + 1], '.'  ; ".." and NUL
-        je      tpe_b_ret
-tpe_b_name:
-        call    tlfn_puts_z
-        jmp     tdir_crlf
-tpe_b_ret:
+        call    tdir_join
+        call    tdir_tree
+        pop     di
+        mov     byte ptr [di], 0
+        pop     ax
+        inc     ax
+        jmp     short tt_next
+tt_ret:
         ret
+tdir_tree       endp
 
-tpe_chk_wide:
-        cmp     byte ptr [tlfn_sw_wide], 0
-        je      tpe_full
-        ; /W wide format: 5 columns of 16 chars; a longer name takes as many
+; The entries of tlfn_path that match tlfn_pat; with /S, a directory without
+; any is left out
+tdir_list       proc    near
+        mov     [tlfn_dcnt], 0
+        test    byte ptr [tlfn_sw], SW_S
+        jnz     tl_find
+        call    tdir_head
+tl_find:
+        mov     si, offset TRANGROUP:tlfn_pat
+        call    tdir_path
+        mov     cx, 10h                 ; directories and files
+        test    byte ptr [tlfn_sw], SW_A
+        jz      tl_first
+        mov     cl, 37h                 ; /A: every entry
+tl_first:
+        call    tlfn_find_first
+        jnc     tl_found
+        ret
+tl_found:
+        call    tdir_sort_init
+tl_lp:
+        test    byte ptr [tlfn_sw], SW_A
+        jz      tl_bare
+        mov     al, [tlfn_wfd]
+        mov     ah, al
+        and     ah, [tlfn_amust]
+        cmp     ah, [tlfn_amust]
+        jne     tl_next
+        test    al, [tlfn_anot]
+        jnz     tl_next
+tl_bare:
+        test    byte ptr [tlfn_sw], SW_B
+        jz      tl_take
+        call    tdir_is_dot             ; /B leaves out "." and ".."
+        je      tl_next
+tl_take:
+        call    tdir_dent
+        cmp     [tlfn_dcnt], 0
+        jne     tl_count
+        test    byte ptr [tlfn_sw], SW_S
+        jz      tl_count
+        call    tdir_head
+tl_count:
+        inc     [tlfn_dcnt]
+        inc     [tlfn_tcnt]
+        test    byte ptr [tlfn_sw], SW_O
+        jz      tl_print
+        call    tdir_store
+        jmp     short tl_next
+tl_print:
+        call    tdir_entry
+tl_next:
+        call    tdir_find_next
+        jnc     tl_lp
+        call    tlfn_find_close
+        call    tdir_flush
+
+        cmp     [tlfn_dcnt], 0
+        je      tl_ret
+        test    byte ptr [tlfn_sw], SW_B
+        jnz     tl_ret
+        cmp     [tlfn_wcol], 0
+        je      tl_sum
+        mov     [tlfn_wcol], 0
+        call    dir_crlf                ; end the last /W row
+tl_sum:
+        test    byte ptr [tlfn_sw], SW_S
+        jz      tl_ret
+        mov     ax, [tlfn_dcnt]
+        mov     [dir_num], ax
+        mov     dx, offset TRANGROUP:dirmes_ptr
+        call    std_printf
+        call    dir_crlf
+tl_ret:
+        ret
+tdir_list       endp
+
+; " Directory of  <tlfn_path>" and a blank line; with /S a blank line before
+; all but the first
+tdir_head       proc    near
+        test    byte ptr [tlfn_sw], SW_B
+        jnz     th_ret
+        test    byte ptr [tlfn_sw], SW_S
+        jz      th_print
+        cmp     [tlfn_tcnt], 0
+        je      th_print
+        call    crlf2
+th_print:
+        mov     al, ' '
+        call    print_char
+        mov     dx, offset TRANGROUP:dirhead_lfn_ptr
+        call    printf_crlf
+th_ret:
+        ret
+tdir_head       endp
+
+; tlfn_tmp = tlfn_path, '\' and the name at SI
+tdir_path       proc    near
+        push    si
+        mov     si, offset TRANGROUP:tlfn_path
+        mov     di, offset TRANGROUP:tlfn_tmp
+        mov     dx, di
+        call    tlfn_strcpy
+        dec     di
+        pop     si
+; DI -> the NUL ending a path: a '\' unless it ends in one, then the name SI
+tdir_join:
+        cmp     byte ptr [di - 1], '\'
+        je      tdj_name
+        mov     al, '\'
+        stosb
+tdj_name:
+        jmp     tlfn_strcpy
+tdir_path       endp
+
+tdir_find_next  proc    near
+        mov     ax, 714Fh
+        mov     bx, [tlfn_find_h]
+        mov     si, 1
+        mov     di, offset TRANGROUP:tlfn_wfd
+        int     21h
+        ret
+tdir_find_next  endp
+
+; ZF=1 if the entry found is "." or ".."
+tdir_is_dot     proc    near
+        cmp     byte ptr [tlfn_wfd + 2Ch], '.'
+        jne     tdd_ret
+        cmp     byte ptr [tlfn_wfd + 2Dh], 0
+        je      tdd_ret
+        cmp     word ptr [tlfn_wfd + 2Dh], '.' ; ".." and NUL
+tdd_ret:
+        ret
+tdir_is_dot     endp
+
+; The entry found -> tlfn_dent as a directory entry (8.3 name in FCB form,
+; attribute, time, date, size) and its long name -> tlfn_lname
+tdir_dent       proc    near
+        mov     di, offset TRANGROUP:tlfn_dent
+        mov     cx, 11
+        mov     al, ' '
+        rep     stosb
+        mov     si, offset TRANGROUP:tlfn_wfd + 130h
+        cmp     byte ptr [si], 0
+        jne     tdt_name
+        mov     si, offset TRANGROUP:tlfn_wfd + 2Ch
+tdt_name:
+        mov     di, offset TRANGROUP:tlfn_dent
+        mov     cx, 8
+tdt_base:
+        lodsb
+        or      al, al
+        jz      tdt_fields
+        cmp     al, '.'
+        jne     tdt_char
+        cmp     di, offset TRANGROUP:tlfn_dent
+        je      tdt_char                ; "." and ".."
+        cmp     byte ptr [di - 1], '.'
+        je      tdt_char
+        mov     di, offset TRANGROUP:tlfn_dent + 8
+        mov     cl, 3
+        jmp     short tdt_base
+tdt_char:
+        jcxz    tdt_base
+        stosb
+        dec     cx
+        jmp     short tdt_base
+tdt_fields:
+        mov     al, [tlfn_wfd]
+        mov     [tlfn_dent + 11], al
+        mov     si, offset TRANGROUP:tlfn_wfd + 14h     ; DOS time and date
+        mov     di, offset TRANGROUP:tlfn_dent + 22
+        movsw
+        movsw
+        mov     si, offset TRANGROUP:tlfn_wfd + 20h     ; size
+        add     di, 2
+        movsw
+        movsw
+        mov     si, offset TRANGROUP:tlfn_wfd + 2Ch
+        mov     di, offset TRANGROUP:tlfn_lname
+        jmp     tlfn_strcpy
+tdir_dent       endp
+
+; Print tlfn_dent and tlfn_lname as /B, /W or full DIR line
+tdir_entry      proc    near
+        test    byte ptr [tlfn_sw], SW_L
+        jz      te_form
+        mov     si, offset TRANGROUP:tlfn_dent
+        mov     cx, 11
+        call    tlfn_lower
+        mov     si, offset TRANGROUP:tlfn_lname
+        mov     cx, -1
+        call    tlfn_lower
+te_form:
+        mov     si, offset TRANGROUP:tlfn_lname
+        test    byte ptr [tlfn_sw], SW_B
+        jz      te_wide
+        test    byte ptr [tlfn_sw], SW_S
+        jz      te_bare
+        mov     si, offset TRANGROUP:tlfn_path   ; /B /S: the whole path
+        call    tlfn_puts_z
+        mov     di, offset TRANGROUP:tlfn_path
+        call    tlfn_end_di
+        mov     al, '\'
+        cmp     [di - 1], al
+        je      te_bare_name
+        call    tlfn_putc
+te_bare_name:
+        mov     si, offset TRANGROUP:tlfn_lname
+te_bare:
+        call    tlfn_puts_z
+        jmp     dir_crlf
+
+te_wide:
+        test    byte ptr [tlfn_sw], SW_W
+        jnz     te_w
+        mov     si, offset TRANGROUP:tlfn_dent
+        call    dir_line
+        mov     al, ' '
+        call    tlfn_putc
+        mov     si, offset TRANGROUP:tlfn_lname
+        call    tlfn_puts_z
+        jmp     dir_crlf
+
+te_w:
+        ; /W: 5 columns of 16 characters; a longer name takes as many
         ; columns as it needs, directories in brackets
         mov     di, si
-        xor     al, al
-        mov     cx, -1
-        repne   scasb
-        not     cx                      ; name length + 1
-        test    byte ptr [tlfn_wfd + 0], 10h
-        jz      tpe_w_cols
+        call    tlfn_end_di
+        mov     cx, di
+        sub     cx, si
+        inc     cx                      ; name length + 1
+        test    byte ptr [tlfn_dent + 11], 10h
+        jz      tw_cols
         inc     cx
         inc     cx
-tpe_w_cols:
+tw_cols:
         mov     bx, cx                  ; BX = characters incl. a blank
         add     cx, 15
         shr     cx, 1
@@ -1140,263 +1537,309 @@ tpe_w_cols:
         mov     al, [tlfn_wcol]
         add     al, cl
         cmp     al, 5
-        jbe     tpe_w_fit
+        jbe     tw_fit
         cmp     byte ptr [tlfn_wcol], 0
-        je      tpe_w_fit
+        je      tw_fit
         push    cx
         push    bx
-        call    tdir_crlf               ; start the name on a new row
+        call    dir_crlf                ; start the name on a new row
         pop     bx
         pop     cx
         mov     al, cl
-tpe_w_fit:
+tw_fit:
         mov     [tlfn_wcol], al
         push    cx
-        push    bx
-        mov     si, offset TRANGROUP:tlfn_wfd + 2Ch
-        test    byte ptr [tlfn_wfd + 0], 10h
-        jz      tpe_w_name
+        mov     si, offset TRANGROUP:tlfn_lname
+        test    byte ptr [tlfn_dent + 11], 10h
+        jz      tw_name
         mov     al, '['
         call    tlfn_putc
         call    tlfn_puts_z
         mov     al, ']'
         call    tlfn_putc
-        jmp     short tpe_w_named
-tpe_w_name:
+        jmp     short tw_named
+tw_name:
         call    tlfn_puts_z
-tpe_w_named:
-        pop     bx
+tw_named:
         pop     cx
         cmp     byte ptr [tlfn_wcol], 5
-        jae     tpe_w_row
+        jae     tw_row
         shl     cx, 1
         shl     cx, 1
         shl     cx, 1
         shl     cx, 1
         sub     cx, bx
         inc     cx                      ; blanks up to the next column
-tpe_w_sp:
+tw_sp:
         mov     al, ' '
         call    tlfn_putc
-        loop    tpe_w_sp
-tpe_w_ret:
+        loop    tw_sp
         ret
-tpe_w_row:
+tw_row:
         mov     byte ptr [tlfn_wcol], 0
-        jmp     tdir_crlf
+        jmp     dir_crlf
+tdir_entry      endp
 
-tpe_full:
-        ; Standard DOS 7.1 / Win95 DIR line:
-        ; "FILENAME EXT  <DIR> / 12345678  MM-DD-YY  HH:MMa Long Filename"
-        ; 1) 8.3 short name (cAlternateFileName at +130h, or cFileName if empty)
-        mov     si, offset TRANGROUP:tlfn_wfd + 130h
-        cmp     byte ptr [si], 0
-        jne     tpe_sfn_pr
-        mov     si, offset TRANGROUP:tlfn_wfd + 2Ch
-tpe_sfn_pr:
-        ; Handle "." and ".." directly (12-char left-aligned field)
-        cmp     byte ptr [si], '.'
-        jne     tpe_std_sfn
-        mov     cx, 12
-tpe_dot_lp:
+; Lower-case A-Z of the string at SI, CX characters or up to its NUL
+tlfn_lower      proc    near
+tlo_lp:
         mov     al, [si]
         or      al, al
-        jz      tpe_dot_pad
-        call    tlfn_putc
+        jz      tlo_ret
+        cmp     al, 'A'
+        jb      tlo_next
+        cmp     al, 'Z'
+        ja      tlo_next
+        or      byte ptr [si], 20h
+tlo_next:
         inc     si
-        loop    tpe_dot_lp
-        jmp     short tpe_size
-tpe_dot_pad:
-        mov     al, ' '
-        call    tlfn_putc
-        loop    tpe_dot_pad
-        jmp     short tpe_size
+        loop    tlo_lp
+tlo_ret:
+        ret
+tlfn_lower      endp
 
-tpe_std_sfn:
-        ; Print 8-char base + ' ' + 3-char ext
-        mov     cx, 8
-tpe_base:
-        mov     al, [si]
+;------------------------------------------------------------------------------
+; DIR /O: the entries of a directory are kept in COMMAND's buffer below the
+; transient (TPA, BYTCNT bytes, as COPY uses it), each as tlfn_dent and its
+; long name, with a sorted index of their offsets growing down from the top.
+; An entry that does not fit lists what is sorted so far and starts again.
+;------------------------------------------------------------------------------
+tdir_store      proc    near
+        mov     di, offset TRANGROUP:tlfn_lname
+        call    tlfn_end_di
+        inc     di
+        sub     di, offset TRANGROUP:tlfn_dent
+        mov     bx, di                  ; BX = bytes of the entry
+        call    tdir_room
+        jae     ts_room
+        call    tdir_flush
+        call    tdir_room
+        jae     ts_room
+        jmp     tdir_entry              ; not even alone: list it now
+ts_room:
+        mov     es, [tpa]
+        mov     dx, [tlfn_idx]          ; binary search in [DX, CX)
+        mov     cx, [bytcnt]
+        and     cl, 0FEh
+ts_search:
+        cmp     dx, cx
+        jae     ts_insert
+        mov     ax, cx
+        sub     ax, dx
+        shr     ax, 1
+        and     al, 0FEh
+        add     ax, dx
+        mov     di, ax
+        mov     di, es:[di]
+        push    ax
+        call    tdir_cmp
         or      al, al
-        jz      tpe_b_pad
+        pop     ax
+        js      ts_lower
+        inc     ax
+        inc     ax
+        mov     dx, ax                  ; after equal entries: stable
+        jmp     short ts_search
+ts_lower:
+        mov     cx, ax
+        jmp     short ts_search
+ts_insert:
+        mov     si, [tlfn_idx]          ; move the index below DX down
+        mov     di, si
+        dec     di
+        dec     di
+        mov     [tlfn_idx], di
+        mov     cx, dx
+        sub     cx, si
+        shr     cx, 1
+        mov     ax, [tlfn_recs]
+        push    ds
+        push    es
+        pop     ds
+        rep     movsw
+        stosw                           ; the new entry's offset
+        pop     ds
+        mov     di, ax
+        mov     si, offset TRANGROUP:tlfn_dent
+        mov     cx, bx
+        rep     movsb
+        mov     [tlfn_recs], di
+        push    ds
+        pop     es
+        ret
+tdir_store      endp
+
+; CF=0 if BX bytes and an index word fit between entries and index
+tdir_room       proc    near
+        mov     ax, [tlfn_idx]
+        sub     ax, [tlfn_recs]
+        sub     ax, 2
+        jb      tr_ret
+        cmp     ax, bx
+tr_ret:
+        ret
+tdir_room       endp
+
+; List the stored entries in index order and empty the buffer
+tdir_flush      proc    near
+        mov     si, [tlfn_idx]
+tf_lp:
+        mov     ax, [bytcnt]
+        and     al, 0FEh
+        cmp     si, ax
+        jae     tdir_sort_init
+        push    si
+        push    ds
+        mov     ds, [tpa]
+        mov     si, [si]
+        mov     di, offset TRANGROUP:tlfn_dent
+        mov     cx, 32
+        rep     movsb
+tf_name:
+        lodsb
+        stosb
+        or      al, al
+        jnz     tf_name
+        pop     ds
+        call    tdir_entry
+        pop     si
+        inc     si
+        inc     si
+        jmp     short tf_lp
+tdir_flush      endp
+
+tdir_sort_init  proc    near
+        mov     [tlfn_recs], 0
+        mov     ax, [bytcnt]
+        and     al, 0FEh
+        mov     [tlfn_idx], ax
+        ret
+tdir_sort_init  endp
+
+
+; Compare the new entry (tlfn_dent) with the stored one at ES:DI by the /O
+; keys: AL = -1 if the new one goes first, 1 if after, 0 if equal
+tdir_cmp        proc    near
+        push    bx
+        mov     bx, offset TRANGROUP:tlfn_order
+tc_key:
+        mov     al, [bx]
+        or      al, al
+        jz      tc_ret
+        push    bx
+        push    di
+        and     al, 7Fh
+        cmp     al, 'S'
+        je      tc_size
+        cmp     al, 'D'
+        je      tc_date
+        cmp     al, 'G'
+        je      tc_group
+        mov     si, offset TRANGROUP:tlfn_lname ; N and E: the long names
+        add     di, 32
+        cmp     al, 'E'
+        jne     tc_str
+        call    tc_ext
+tc_str:
+        lodsb
+        call    tlfn_upper
+        mov     ah, al
+        mov     al, es:[di]
+        inc     di
+        call    tlfn_upper
+        cmp     ah, al
+        jne     tc_diff
+        or      al, al
+        jnz     tc_str
+        jmp     short tc_eq
+tc_size:
+        mov     ax, word ptr [tlfn_dent + 30]
+        cmp     ax, es:[di + 30]
+        jne     tc_diff
+        mov     ax, word ptr [tlfn_dent + 28]
+        cmp     ax, es:[di + 28]
+        jmp     short tc_last
+tc_date:
+        mov     ax, word ptr [tlfn_dent + 24]
+        cmp     ax, es:[di + 24]
+        jne     tc_diff
+        mov     ax, word ptr [tlfn_dent + 22]
+        cmp     ax, es:[di + 22]
+        jmp     short tc_last
+tc_group:
+        mov     al, es:[di + 11]        ; directories first
+        mov     ah, [tlfn_dent + 11]
+        and     ax, 1010h
+        cmp     al, ah
+tc_last:
+        je      tc_eq
+tc_diff:
+        mov     al, -1                  ; flags of "new against stored"
+        jb      tc_sign
+        mov     al, 1
+tc_sign:
+        pop     di
+        pop     bx
+        test    byte ptr [bx], 80h
+        jz      tc_ret
+        neg     al
+tc_ret:
+        pop     bx
+        ret
+tc_eq:
+        pop     di
+        pop     bx
+        inc     bx
+        jmp     tc_key
+
+; SI and ES:DI -> past the last '.' of their names, or their NUL
+tc_ext:
+        xor     bx, bx
+tce_new:
+        lodsb
+        or      al, al
+        jz      tce_new_end
         cmp     al, '.'
-        je      tpe_b_pad
-        call    tlfn_putc
-        inc     si
-        loop    tpe_base
-        jmp     short tpe_find_dot
-tpe_b_pad:
-        mov     al, ' '
-        call    tlfn_putc
-        loop    tpe_b_pad
-tpe_find_dot:
-        mov     al, ' '
-        call    tlfn_putc
-        cmp     byte ptr [si], '.'
-        jne     tpe_no_ext
-        inc     si
-        mov     cx, 3
-tpe_ext:
-        mov     al, [si]
+        jne     tce_new
+        mov     bx, si
+        jmp     short tce_new
+tce_new_end:
+        dec     si
+        or      bx, bx
+        jz      tce_old
+        mov     si, bx
+tce_old:
+        xor     bx, bx
+tce_old_lp:
+        mov     al, es:[di]
+        inc     di
         or      al, al
-        jz      tpe_e_pad
-        call    tlfn_putc
-        inc     si
-        loop    tpe_ext
-        jmp     short tpe_size
-tpe_no_ext:
-        mov     cx, 3
-tpe_e_pad:
-        mov     al, ' '
-        call    tlfn_putc
-        loop    tpe_e_pad
-
-tpe_size:
-        test    byte ptr [tlfn_wfd + 0], 10h
-        jz      tpe_pr_sz
-        mov     dx, offset TRANGROUP:tlfn_msg_dtag
-        call    tlfn_puts
-        jmp     short tpe_datetime
-tpe_pr_sz:
-        mov     al, ' '
-        call    tlfn_putc
-        mov     ax, word ptr [tlfn_wfd + 20h]
-        mov     dx, word ptr [tlfn_wfd + 22h]
-        xor     cx, cx
-        mov     bl, 15
-        call    tlfn_print_u48_pad
-        mov     al, ' '
-        call    tlfn_putc
-        mov     al, ' '
-        call    tlfn_putc
-
-tpe_datetime:
-        ; Print DOS date MM-DD-YY from word at +16h
-        mov     bx, word ptr [tlfn_wfd + 16h]
-        mov     ax, bx
-        mov     cl, 5
-        shr     ax, cl
-        and     ax, 0Fh                 ; month
-        call    tlfn_print_2dig_0
-        mov     al, '-'
-        call    tlfn_putc
-        mov     ax, bx
-        and     ax, 1Fh                 ; day
-        call    tlfn_print_2dig_0
-        mov     al, '-'
-        call    tlfn_putc
-        mov     ax, bx
-        mov     cl, 9
-        shr     ax, cl
-        add     ax, 80                  ; year - 1900
-tpe_yr_mod:
-        cmp     ax, 100
-        jb      tpe_yr_ok
-        sub     ax, 100
-        jmp     short tpe_yr_mod
-tpe_yr_ok:
-        call    tlfn_print_2dig_0
-        mov     al, ' '
-        call    tlfn_putc
-        mov     al, ' '
-        call    tlfn_putc
-
-        ; Print DOS time HH:MMa/p from word at +14h
-        mov     bx, word ptr [tlfn_wfd + 14h]
-        mov     ax, bx
-        mov     cl, 11
-        shr     ax, cl                  ; hour 0..23
-        mov     dl, 'a'
-        cmp     ax, 12
-        jb      tpe_hr_am
-        mov     dl, 'p'
-        je      tpe_hr_ok
-        sub     ax, 12
-        jmp     short tpe_hr_ok
-tpe_hr_am:
-        or      ax, ax
-        jnz     tpe_hr_ok
-        mov     ax, 12
-tpe_hr_ok:
-        push    dx
-        call    tlfn_print_2dig_sp
-        mov     al, ':'
-        call    tlfn_putc
-        mov     ax, bx
-        mov     cl, 5
-        shr     ax, cl
-        and     ax, 3Fh                 ; minute
-        call    tlfn_print_2dig_0
-        pop     dx
-        mov     al, dl
-        call    tlfn_putc
-        mov     al, ' '
-        call    tlfn_putc
-
-        ; Print full Long Filename (cFileName at +2Ch) + CRLF!
-        mov     si, offset TRANGROUP:tlfn_wfd + 2Ch
-        call    tlfn_puts_z
-        jmp     tdir_crlf
-tdir_print_entry endp
-
-; Print exact 48-bit free space via INT 21h AX=7303h (with AH=36h fallback)
-tdir_print_free proc    near
-        ; Determine drive root "X:\" from tlfn_tmp[0] (or current drive)
-        mov     al, byte ptr [tlfn_tmp]
-        cmp     byte ptr [tlfn_tmp + 1], ':'
-        je      tpf_drv_ok
-        mov     ah, 19h
-        int     21h
-        add     al, 'A'
-tpf_drv_ok:
-        mov     byte ptr [tlfn_arg1], al
-        mov     byte ptr [tlfn_arg1 + 1], ':'
-        mov     byte ptr [tlfn_arg1 + 2], '\'
-        mov     byte ptr [tlfn_arg1 + 3], 0
-
-        mov     word ptr [tlfn_free_pkt + 0], 44
-        mov     word ptr [tlfn_free_pkt + 2], 0
-        mov     ax, 7303h
-        mov     dx, offset TRANGROUP:tlfn_arg1
-        mov     di, offset TRANGROUP:tlfn_free_pkt
-        mov     cx, 44
-        int     21h
-        jc      tpf_legacy
-        ; Bytes free = AvailableClusters (+0Ch, 32-bit) * (SPC (+04h) * BPS (+08h))
-        mov     ax, word ptr [tlfn_free_pkt + 04h]
-        mul     word ptr [tlfn_free_pkt + 08h]
-        mov     bx, ax                  ; BX = bytes_per_cluster
-        mov     ax, word ptr [tlfn_free_pkt + 0Ch]
-        mov     dx, word ptr [tlfn_free_pkt + 0Eh]
-        call    tlfn_mul32_16           ; CX:DX:AX = 48-bit free bytes
-        mov     bl, 14
-        call    tlfn_print_u48_pad
+        jz      tce_old_end
+        cmp     al, '.'
+        jne     tce_old_lp
+        mov     bx, di
+        jmp     short tce_old_lp
+tce_old_end:
+        dec     di
+        or      bx, bx
+        jz      tce_ret
+        mov     di, bx
+tce_ret:
         ret
+tdir_cmp        endp
 
-tpf_legacy:
-        mov     dl, byte ptr [tlfn_arg1]
-        sub     dl, 'A' - 1
-        mov     ah, 36h
-        int     21h
-        cmp     ax, 0FFFFh
-        je      tpf_zero
-        mul     cx                      ; AX = bytes per cluster
-        mul     bx                      ; DX:AX = bytes free
-        xor     cx, cx
-        mov     bl, 14
-        call    tlfn_print_u48_pad
+tlfn_upper      proc    near
+        cmp     al, 'a'
+        jb      tup_ret
+        cmp     al, 'z'
+        ja      tup_ret
+        sub     al, 20h
+tup_ret:
         ret
-tpf_zero:
-        xor     ax, ax
-        xor     dx, dx
-        xor     cx, cx
-        mov     bl, 14
-        call    tlfn_print_u48_pad
-        ret
-tdir_print_free endp
+tlfn_upper      endp
 
 ;==============================================================================
-; Utility Helpers (Strings, Output, 48-bit Decimal Formatting)
+; Utility Helpers
 ;==============================================================================
 ; Return SI pointing to basename (after last '\' or ':') of SI
 tlfn_basename_ptr proc  near
@@ -1441,12 +1884,6 @@ tsc_lp:
         ret
 tlfn_strcpy     endp
 
-tlfn_puts       proc    near
-        mov     ah, 09h
-        int     21h
-        ret
-tlfn_puts       endp
-
 tlfn_puts_z     proc    near
         push    si
 tpz_lp:
@@ -1470,113 +1907,6 @@ tlfn_putc       proc    near
         pop     ax
         ret
 tlfn_putc       endp
-
-; Print 2-digit decimal AX (0..99) with leading '0' or ' '
-tlfn_print_2dig_0 proc  near
-        push    dx
-        xor     dx, dx
-        mov     cx, 10
-        div     cx
-        add     al, '0'
-        call    tlfn_putc
-        mov     al, dl
-        add     al, '0'
-        call    tlfn_putc
-        pop     dx
-        ret
-tlfn_print_2dig_0 endp
-
-tlfn_print_2dig_sp proc near
-        push    dx
-        xor     dx, dx
-        mov     cx, 10
-        div     cx
-        or      al, al
-        jnz     tp2s_d1
-        mov     al, ' '
-        jmp     short tp2s_p1
-tp2s_d1:
-        add     al, '0'
-tp2s_p1:
-        call    tlfn_putc
-        mov     al, dl
-        add     al, '0'
-        call    tlfn_putc
-        pop     dx
-        ret
-tlfn_print_2dig_sp endp
-
-; DX:AX * BX -> CX:DX:AX (48-bit unsigned)
-tlfn_mul32_16   proc    near
-        push    si
-        push    di
-        mov     si, dx
-        mul     bx
-        mov     di, ax
-        mov     cx, dx
-        mov     ax, si
-        mul     bx
-        add     ax, cx
-        adc     dx, 0
-        mov     cx, dx
-        mov     dx, ax
-        mov     ax, di
-        pop     di
-        pop     si
-        ret
-tlfn_mul32_16   endp
-
-; Print 48-bit unsigned CX:DX:AX right-aligned to BL width
-tlfn_print_u48_pad proc near
-        push    bx
-        push    si
-        push    di
-        mov     [tlfn_u48_w0], ax
-        mov     [tlfn_u48_w1], dx
-        mov     [tlfn_u48_w2], cx
-        mov     di, offset TRANGROUP:tlfn_num_buf + 22
-        mov     byte ptr [di], 0
-        xor     cx, cx                  ; digit count
-        push    bx                      ; save desired width in BL
-        mov     bx, 10
-tpu_lp:
-        xor     dx, dx
-        mov     ax, [tlfn_u48_w2]
-        div     bx
-        mov     [tlfn_u48_w2], ax
-        mov     ax, [tlfn_u48_w1]
-        div     bx
-        mov     [tlfn_u48_w1], ax
-        mov     ax, [tlfn_u48_w0]
-        div     bx
-        mov     [tlfn_u48_w0], ax
-        add     dl, '0'
-        dec     di
-        mov     [di], dl
-        inc     cx
-        mov     ax, [tlfn_u48_w0]
-        or      ax, [tlfn_u48_w1]
-        or      ax, [tlfn_u48_w2]
-        jnz     tpu_lp
-
-        pop     bx
-        xor     bh, bh
-        cmp     cx, bx
-        jae     tpu_pr
-        sub     bx, cx
-tpu_sp:
-        mov     al, ' '
-        call    tlfn_putc
-        dec     bx
-        jnz     tpu_sp
-tpu_pr:
-        mov     si, di
-        call    tlfn_puts_z
-        pop     di
-        pop     si
-        pop     bx
-        ret
-tlfn_print_u48_pad endp
 
 TRANCODE        ENDS
         END

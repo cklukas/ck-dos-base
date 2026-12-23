@@ -24,6 +24,7 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	BadCD_ptr:word
 	EXTRN	bits:word
 	EXTRN	Bytmes_ptr:word
+	EXTRN	Bytmes48_ptr:word
 	EXTRN	comsw:word
 	EXTRN	dir_w_syn:word		;AC000;
 	EXTRN	dirdat_mo_day:word	;AC000;
@@ -89,6 +90,10 @@ TRANSPACE	ENDS
 
 
 	PUBLIC	catalog
+	PUBLIC	dir_crlf
+	PUBLIC	dir_line
+	PUBLIC	dir_pause_init
+	PUBLIC	dir_trailer
 
 
 	break	Catalog - Directory command
@@ -214,23 +219,7 @@ set_dir_pause:
 	jmp	badparm 			;AN018; exit
 
 ok_set_pause:
-	or	bits,switchp			;AC000; indicate /p was selected
-	push	cx				;AN000; save necessary registers
-	push	si				;AN000;
-	mov	ax,(IOCTL SHL 8) + generic_ioctl_handle ;AN000; get lines per page on display
-	mov	bx,stdout			;AN000; lines for stdout
-	mov	ch,ioc_sc			;AN000; type is display
-	mov	cl,get_generic			;AN000; get information
-	mov	dx,offset trangroup:display_ioctl ;AN000;
-	int	int_command			;AN000;
-
-lines_set:
-	dec	linperpag			;AN000; lines per actual page should
-	dec	linperpag			;AN000;     two less than the max
-	mov	ax,linperpag			;AN000; get number of lines into
-	mov	[fullscr],ax			;AC000;    screen line counter
-	pop	si				;AN000; restore registers
-	pop	cx				;AN000;
+	call	dir_pause_init
 	jmp	dirscan 			;AC000; keep parsing
 
 ;
@@ -410,89 +399,18 @@ DIRSTART:
 Display:
 	inc	[filecnt]			; Keep track of how many we find
 	mov	si,offset trangroup:dirbuf+8	; SI -> information returned by sys call
-	call	shoname
 ;
 ; If we are displaying in wide mode, do not output the file info
 ;
 	test	byte ptr[bits],SwitchW		; W switch set?
-	jz	DirTest
-	jmp	nexent				; If so, no size, date, or time
+	jz	DirLine
+	call	shoname
+	jmp	short nexent			; If so, no size, date, or time
+DirLine:
+	call	dir_line
+	call	dir_crlf
+	jmp	short scroll
 
-;
-; Test for directory.
-;
-DirTest:
-	test	[dirbuf+8].dir_attr,attr_directory
-	jz	fileent
-;
-; We have a directory.	Display the <DIR> field in place of the file size
-;
-	mov	dx,offset trangroup:Dmes_ptr
-	call	std_printf
-	jmp	short nofsiz
-;
-; We have a file.  Display the file size
-;
-fileent:
-	mov	dx,[DirBuf+8].dir_size_l
-	mov	file_size_low,dx
-	mov	dx,[DirBuf+8].dir_size_h
-	mov	file_size_high,dx
-	mov	dx,offset trangroup:disp_file_size_ptr
-	call	std_printf
-;
-; Display time and date of last modification
-;
-nofsiz:
-	mov	ax,[DirBuf+8].dir_date		; Get date
-;
-; If the date is 0, then we have found a 1.x level diskette.  We skip the
-; date/time fields as 1.x did not have them.
-;
-	or	ax,ax
-	jz	nexent				; Skip if no date
-	mov	bx,ax
-	and	ax,1FH				; get day
-	mov	dl,al
-	mov	ax,bx
-	mov	cl,5
-	shr	ax,cl				; Align month
-	and	al,0FH				; Get month
-	mov	dh,al
-	mov	cl,bh
-	shr	cl,1				; Align year
-	xor	ch,ch
-	add	cx,80				; Relative 1980
-	cmp	cl,100
-	jb	millenium
-	sub	cl,100
-
-millenium:
-	xchg	dh,dl				;AN000; switch month & day
-	mov	DirDat_yr,cx			;AC000; put year into message control block
-	mov	DirDat_mo_day,dx		;AC000; put month and day into message control block
-	mov	cx,[DirBuf+8].dir_time		; Get time
-	jcxz	prbuf				; Time field present?
-	shr	cx,1
-	shr	cx,1
-	shr	cx,1
-	shr	cl,1
-	shr	cl,1				; Hours in CH, minutes in CL
-	xchg	ch,cl				;AN000; switch hours & minutes
-	mov	DirTim_hr_min,cx		;AC000; put hours and minutes into message subst block
-
-prbuf:
-	mov	dx,offset trangroup:DirDatTim_ptr
-	call	std_printf
-	invoke	crlf2				;AC066;end the line
-	dec	byte ptr [fullscr]		;AC066;count the line
-	jnz	endif04 			;AN066;IF the last on the screen THEN
-	   call    check_for_P			;AN066;   pause if /P requested
-	endif04:				;AN066;
-	jmp	scroll				; If not, just continue
-;AD061; mov	DirDat_yr,0			;AC000; reset year, month and day
-;AD061; mov	DirDat_mo_day,0 		;AC000;     in control block
-;AD061; mov	DirTim_hr_min,0 		;AC000; reset hour & minute in control block
 ;
 ; We are done displaying an entry.  The code between "noexent:" and "scroll:"
 ; is only for /W case.
@@ -553,138 +471,171 @@ Trailer:
 	endif06:				;AN066;   displays
 
 mmessage:
-	mov	dx,offset trangroup:Dirmes_ptr
-	mov	si,[filecnt]
-	mov	dir_num,si
-	call	std_printf
-
-	; CK-DOS 5: Probe INT 21h AX=7303h for accurate >2 GB / FAT32 free space
+	mov	ax,[filecnt]
 	mov	dl,byte ptr DS:[FCB]
-	push	bp
-	push	ds
-	push	es
-	sub	sp,52			; [BP+0..43] = 7303h struct, [BP+44..47] = "X:\",0
-	mov	bp,sp
+						; fall into dir_trailer
+;
+; "%1 File(s) " for AX entries, then the bytes free on drive DL (0: the
+; default drive).  INT 21h AX=7303h counts past 4 GB (FAT32); AH=36h is the
+; fallback.
+;
+dir_trailer proc near
+	mov	dir_num,ax
+	push	dx
+	mov	dx,offset trangroup:Dirmes_ptr
+	call	std_printf
+	pop	dx
+	mov	al,dl
+	add	al,'@'
 	or	dl,dl
-	jnz	dir73_have_drv
+	jnz	dt_drive
 	mov	ah,19h
 	int	int_command
 	add	al,'A'
-	jmp	short dir73_mkpath
-dir73_have_drv:
-	mov	al,dl
-	add	al,'A'-1
-dir73_mkpath:
+dt_drive:
+	push	bp
+	push	ds
+	push	es
+	sub	sp,48			; [BP+0..43] = 7303h buffer, [BP+44..47] = "X:\",0
+	mov	bp,sp
 	push	ss
 	pop	ds
 	push	ss
 	pop	es
-	mov	byte ptr [bp+44],al
-	mov	byte ptr [bp+45],':'
-	mov	byte ptr [bp+46],'\'
-	mov	byte ptr [bp+47],0
-	mov	word ptr [bp+2],0	; Level = 0
+	mov	ah,':'
+	mov	[bp+44],ax
+	mov	word ptr [bp+46],'\'
+	mov	word ptr [bp+2],0
 	lea	dx,[bp+44]
 	mov	di,bp
 	mov	cx,44
 	mov	ax,7303h
+	stc
 	int	int_command
-	jnc	dir73_ok
-	jmp	dir73_fallback
-dir73_ok:
-
-	; Compute 48-bit bytes_free = AvailPhysSectors ([BP+14h]) * BytesPerSector ([BP+08h])
-	mov	bx,[bp+08h]		; BytesPerSector
-	mov	ax,[bp+14h]		; AvailPhysSec low
-	mul	bx			; DX:AX = low * bps
-	mov	si,ax			; b0
-	mov	cx,dx			; carry
-	mov	ax,[bp+16h]		; AvailPhysSec high
-	mul	bx			; DX:AX = high * bps
-	add	ax,cx			; b1
-	adc	dx,0			; b2 (bits 32..47)
-	or	dx,dx
-	jnz	dir73_print48
-	; Fits in 32 bits (< 4 GiB) -> use standard BYTMES_ptr formatter!
-	add	sp,52
+	mov	ax,[bp+14h]		; available sectors
+	mov	dx,[bp+16h]
+	mov	bx,[bp+08h]		; bytes per sector
+	mov	cl,[bp+44]
+	lea	sp,[bp+48]
 	pop	es
 	pop	ds
 	pop	bp
-	mov	bytes_free,si
-	mov	bytes_free+2,ax
-	jmp	dir_print_bytmes
+	jc	dt_legacy
+	call	u32_mul16		; CX:DX:AX = bytes free
+	jcxz	dt_32
+	call	u48_print		; ten digits or more: no padding
+	mov	dx,offset trangroup:Bytmes48_ptr
+	jmp	std_printf
 
-dir73_print48:
-	; Format 48-bit DX:AX:SI (b2:b1:b0) as right-aligned decimal + " bytes free\r\n"
-	; Store result ending at [BP+32], then append suffix at [BP+32..44]
-	mov	[bp+48],si		; b0
-	mov	[bp+50],ax		; b1
-	mov	bx,dx			; b2
-	lea	di,[bp+32]
-	mov	byte ptr [di+0],' '
-	mov	byte ptr [di+1],'b'
-	mov	byte ptr [di+2],'y'
-	mov	byte ptr [di+3],'t'
-	mov	byte ptr [di+4],'e'
-	mov	byte ptr [di+5],'s'
-	mov	byte ptr [di+6],' '
-	mov	byte ptr [di+7],'f'
-	mov	byte ptr [di+8],'r'
-	mov	byte ptr [di+9],'e'
-	mov	byte ptr [di+10],'e'
-	mov	byte ptr [di+11],13
-	mov	byte ptr [di+12],10
-	mov	cx,10			; divisor = 10
-dir73_divlp:
-	xor	dx,dx
-	mov	ax,bx			; b2
-	div	cx
-	mov	bx,ax			; q2
-	mov	ax,[bp+50]		; b1 (DX = r2)
-	div	cx
-	mov	[bp+50],ax		; q1
-	mov	ax,[bp+48]		; b0 (DX = r1)
-	div	cx
-	mov	[bp+48],ax		; q0, DX = r0 (0..9)
-	dec	di
-	add	dl,'0'
-	mov	[di],dl
-	mov	ax,bx
-	or	ax,[bp+50]
-	or	ax,[bp+48]
-	jnz	dir73_divlp
-	; Add leading space for readability (matches DIR "%10lu bytes free" style)
-	dec	di
-	mov	byte ptr [di],' '
-	lea	cx,[bp+45]
-	sub	cx,di			; byte count to write
-	mov	dx,di
-	mov	bx,1			; stdout
-	mov	ah,40h
-	int	int_command
-	add	sp,52
-	pop	es
-	pop	ds
-	pop	bp
-	return
-
-dir73_fallback:
-	add	sp,52
-	pop	es
-	pop	ds
-	pop	bp
+dt_legacy:
+	mov	dl,cl
+	sub	dl,'@'
 	mov	ah,Get_Drive_Freespace
-	mov	dl,byte ptr DS:[FCB]
 	int	int_command
 	cmp	ax,-1
 	retz
 	mul	cx				; AX is bytes per cluster
 	mul	bx
+dt_32:
 	mov	bytes_free,ax			;AC000;
 	mov	bytes_free+2,dx 		;AC000;
-dir_print_bytmes:
-	MOV	DX,OFFSET TRANGROUP:BYTMES_ptr
+	mov	dx,offset trangroup:Bytmes_ptr
 	jmp	std_printf
+dir_trailer endp
+
+;
+; Print the entry at SI as a DIR line without its end: name, size or <DIR>,
+; and date and time unless the date is 0 (a 1.x diskette)
+;
+dir_line proc near
+	push	si
+	call	shoname
+	pop	si
+	test	[si].dir_attr,attr_directory
+	jz	fileent
+	mov	dx,offset trangroup:Dmes_ptr
+	call	std_printf
+	jmp	short nofsiz
+
+fileent:
+	mov	dx,[si].dir_size_l
+	mov	file_size_low,dx
+	mov	dx,[si].dir_size_h
+	mov	file_size_high,dx
+	mov	dx,offset trangroup:disp_file_size_ptr
+	call	std_printf
+
+nofsiz:
+	mov	ax,[si].dir_date		; Get date
+	or	ax,ax
+	jz	dl_ret				; Skip if no date
+	mov	bx,ax
+	and	ax,1FH				; get day
+	mov	dl,al
+	mov	ax,bx
+	mov	cl,5
+	shr	ax,cl				; Align month
+	and	al,0FH				; Get month
+	mov	dh,al
+	mov	cl,bh
+	shr	cl,1				; Align year
+	xor	ch,ch
+	add	cx,80				; Relative 1980
+	cmp	cl,100
+	jb	millenium
+	sub	cl,100
+
+millenium:
+	xchg	dh,dl				;AN000; switch month & day
+	mov	DirDat_yr,cx			;AC000; put year into message control block
+	mov	DirDat_mo_day,dx		;AC000; put month and day into message control block
+	mov	cx,[si].dir_time		; Get time
+	jcxz	prbuf				; Time field present?
+	shr	cx,1
+	shr	cx,1
+	shr	cx,1
+	shr	cl,1
+	shr	cl,1				; Hours in CH, minutes in CL
+	xchg	ch,cl				;AN000; switch hours & minutes
+	mov	DirTim_hr_min,cx		;AC000; put hours and minutes into message subst block
+
+prbuf:
+	mov	dx,offset trangroup:DirDatTim_ptr
+	call	std_printf
+dl_ret:
+	ret
+dir_line endp
+
+; End a DIR line and count it; with /P, pause when the screen is full
+dir_crlf proc near
+	invoke	crlf2
+	dec	byte ptr [fullscr]
+	jnz	dc_ret
+	call	check_for_P
+dc_ret:
+	ret
+dir_crlf endp
+
+; /P: lines per page from the display, less two
+dir_pause_init proc near
+	or	bits,switchp
+	push	cx
+	push	si
+	mov	ax,(IOCTL SHL 8) + generic_ioctl_handle ;AN000; get lines per page on display
+	mov	bx,stdout			;AN000; lines for stdout
+	mov	ch,ioc_sc			;AN000; type is display
+	mov	cl,get_generic			;AN000; get information
+	mov	dx,offset trangroup:display_ioctl ;AN000;
+	int	int_command			;AN000;
+	dec	linperpag			;AN000; lines per actual page should
+	dec	linperpag			;AN000;     two less than the max
+	mov	ax,linperpag			;AN000; get number of lines into
+	mov	[fullscr],ax			;AC000;    screen line counter
+	pop	si
+	pop	cx
+	ret
+dir_pause_init endp
+
 
 shoname:
 	mov	di,offset trangroup:charbuf
@@ -715,6 +666,8 @@ endif05:
 ret						;AN066;
 
 check_for_P    ENDP				;AN066;
+
+	include ..\..\inc\u48math.inc
 
 trancode    ends
 	    end
