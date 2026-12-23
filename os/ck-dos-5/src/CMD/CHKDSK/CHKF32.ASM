@@ -7,15 +7,16 @@
 ; INT 21h AX=7302h; if the target drive is FAT32, validates VBR and FSInfo,
 ; scans FAT1 vs FAT2, walks the full 28-bit FAT32 directory tree (skipping
 ; and validating VFAT 0x0F LFN entries), checks file cluster chains against
-; directory sizes, reports cross-linked files and lost chains as MS-DOS 5
-; CHKDSK does (converting lost chains to FILEnnnn.CHK or freeing them under
+; directory sizes, reports wrong sizes, lost chains and cross-linked files
+; as MS-DOS 5 CHKDSK does, in its order and with full paths (adjusting the
+; sizes and converting lost chains to FILEnnnn.CHK or freeing them under
 ; /F), repairs FSInfo / FAT2 mismatches under /F, and prints a
 ; 48-bit-accurate CK-DOS CHKDSK summary.
 ;
 ; A map of 2 bits per cluster, above DG + 64 KB like the FAT16 CHKDSK's
-; FAT map, records which clusters a file or directory owns (1), and which
-; are lost (2) or the head of a lost chain (3); the pending-directory stack
-; lies above it.
+; FAT map, records which clusters a file or directory owns (1), which are
+; cross-linked or lost (2), and the head of a lost chain (3).  A chain that
+; is cross-linked is the second to reach that cluster, so it is never lost.
 
         TITLE   CHKF32 - Clean-room FAT32 CHKDSK handler
         NAME    CHKF32
@@ -28,7 +29,7 @@ data    segment public para 'DATA'
         extrn   DoFix:byte
         extrn   ExitStatus:byte
         extrn   mem_size:word
-        extrn   FREEMES:byte, CREATMES:byte, no_mem_arg:word
+        extrn   FREEMES:byte, CREATMES:byte, no_mem_arg:word, BADCLUS:byte
 
 ; Drive & DPB parameters
 chk_drv_num     db      0
@@ -37,11 +38,11 @@ chk_spc         db      0
 chk_cshift      db      0
 chk_locked      db      0
 chk_fsi_valid   db      0
-chk_is_root     db      0
 chk_lfn_active  db      0
 chk_lfn_expect  db      0
 chk_lfn_cksum   db      0
-chk_dir_done    db      0
+chk_pass2       db      0               ; second pass: name the cross-links
+chk_cross       db      0               ; a cross-linked cluster was found
 
 chk_bpc         dw      0
 chk_first_fat   dw      0
@@ -108,17 +109,12 @@ chk_tally_end   label   word
 ; Error counters
 chk_err_fsi     db      0
 chk_err_lfn     dw      0
-chk_err_size    dw      0
 chk_err_chain   dw      0
 chk_any_err     db      0
-chk_trunc       db      0               ; the directory stack overflowed
+chk_trunc       db      0               ; a path was too deep to walk
 
-; Cluster map, directory stack, FAT cache state
+; Cluster map, FAT cache state
 chk_map_seg     dw      0
-chk_stk_seg     dw      0
-chk_stk_end     dw      0               ; stack bytes
-chk_xrep        db      0               ; current chain's cross-link reported
-chk_xname       dw      0               ; its 8.3 entry, 0 = root directory
 chk_fdirty      db      0               ; chk_fcache_buf changed (/F)
 chk_lfix        db      0               ; /F and the walk was complete
 chk_head_lo     dw      0               ; lost chain being recovered
@@ -139,11 +135,17 @@ chk_d_cls_lo    dw      0
 chk_d_cls_hi    dw      0
 chk_d_sec_lo    dw      0
 chk_d_sec_hi    dw      0
-chk_d_si        dw      0
+chk_d_si        dw      0               ; the entry in chk_sec_buf
+chk_d_secn      dw      0               ; its sector in the cluster chk_d_cls
+chk_walk_sp     dw      0               ; SP below the walk's frames
 chk_fcache_lo   dw      0FFFFh
 chk_fcache_hi   dw      0FFFFh
 
-chk_sp_idx      dw      0               ; directory stack depth in bytes
+
+; The path of the directory being walked, up to chk_pend
+CHK_PATHMAX     equ     260
+chk_pend        dw      0
+chk_path        db      'C:\', CHK_PATHMAX - 3 + 15 dup (0)
 
 ; DOS API packets
 chk_extdpb      db      64 dup (0)
@@ -167,7 +169,7 @@ chk_fat2_buf    db      2048 dup (0)    ; 4-sector FAT2 compare buffer
 
 ; Messages
 chk_msg_crlf    db      13,10,'$'
-chk_msg_vol     db      'Volume $'
+chk_msg_vol     db      13,10,'Volume $'
 chk_msg_ser     db      'Volume Serial Number is $'
 chk_msg_ioerr   db      'Error reading FAT32 disk structures.',13,10,'$'
 chk_msg_badvbr  db      'Invalid FAT32 boot sector.',13,10,'$'
@@ -176,9 +178,7 @@ chk_msg_fatfix  db      'FAT2 synchronized with FAT1.',13,10,'$'
 chk_msg_fsierr  db      'FSInfo free cluster count mismatch (run CHKDSK /F to fix).',13,10,'$'
 chk_msg_fsifix  db      'FSInfo free cluster count updated.',13,10,'$'
 chk_msg_cherr   db      'Invalid cluster chain(s) detected.',13,10,'$'
-chk_msg_szerr   db      'Allocation size mismatch(es) detected.',13,10,'$'
 chk_msg_lfnerr  db      'Malformed VFAT long filename entry(s) detected.',13,10,'$'
-chk_msg_nofix   db      'Errors found, F parameter not specified.',13,10,'$'
 
 chk_msg_tot     db      ' bytes total disk space',13,10,'$'
 chk_msg_in      db      ' bytes in $'
@@ -191,13 +191,12 @@ chk_msg_bpc     db      ' bytes in each allocation unit',13,10,'$'
 chk_msg_totc    db      ' total allocation units on disk',13,10,'$'
 chk_msg_frec    db      ' available allocation units on disk',13,10,'$'
 chk_msg_lfnok   db      ' VFAT long filename entries verified',13,10,'$'
-chk_msg_cross   db      13,10,'   Is cross linked on allocation unit $'
-chk_msg_ind     db      '   $'
-chk_msg_lost    db      ' lost allocation units found in $'
+chk_msg_cross   db      '   Is cross linked on allocation unit $'
+chk_msg_lost    db      '   $'
+chk_msg_lost2   db      ' lost allocation units found in $'
 chk_msg_chains  db      ' chains.',13,10,'$'
 chk_msg_freed   db      ' bytes disk space freed',13,10,'$'
 chk_msg_wfreed  db      ' bytes disk space would be freed',13,10,'$'
-chk_msg_win     db      ' bytes would be in $'
 chk_msg_rec     db      ' recovered files',13,10,'$'
 chk_volfcb      db      0FFh, 5 dup (0), 08h, 0, 11 dup ('?'), 25 dup (0)
 chk_orph_name   db      'C:\FILE0000.CHK', 0
@@ -206,7 +205,7 @@ data    ends
 
 code    segment public para 'CODE'
 
-        extrn   PROMPTYN:near, PRINTF_CRLF:near
+        extrn   PROMPTYN:near, PRINTF_CRLF:near, DOCRLF:near, CHECKNOFMES:near
         public  CHKF32_TRY
         public  CHKF32_IS_FAT32
 
@@ -299,11 +298,10 @@ cf32_is_fat32:
         mov     byte ptr [chk_err_fsi], 0
         mov     byte ptr [chk_any_err], 0
         mov     word ptr [chk_err_lfn], 0
-        mov     word ptr [chk_err_size], 0
         mov     word ptr [chk_err_chain], 0
         mov     word ptr [chk_fcache_lo], 0FFFFh
         mov     word ptr [chk_fcache_hi], 0FFFFh
-        mov     word ptr [chk_sp_idx], 0
+        mov     word ptr [chk_pass2], 0         ; and chk_cross
 
         ; Zero all 32-bit tallies (chk_free_lo .. chk_tally_end)
         cld
@@ -465,8 +463,12 @@ cf32_fat_ok:
         rep     movsb
 cf32_no_label:
         call    chk_print_header
+        mov     al, chk_drv_num
+        add     al, 'A' - 1
+        mov     chk_path, al
+        mov     chk_orph_name, al
 
-        ; 4. Walk full directory tree from RootClus
+        ; 4. Walk the directory tree: sizes, the clusters each chain owns
         call    chk_walk_tree
         jnc     cf32_tree_ok
         jmp     cf32_io_fatal
@@ -509,9 +511,7 @@ cf32_chk_fix:
         cmp     byte ptr [DoFix], 0
         jne     cf32_fix_fat2
         mov     dx, offset chk_msg_fatdiff
-        mov     ah, 09h
-        int     21h
-        mov     byte ptr [chk_any_err], 1
+        call    chk_err_msg
         jmp     short cf32_chk_lost
 cf32_fix_fat2:
         call    chk_sync_fat2
@@ -524,20 +524,22 @@ cf32_fat2_fail:
         mov     byte ptr [chk_any_err], 1
 
 cf32_chk_lost:
-        ; "   n lost allocation units found in m chains.", then MS-DOS's
-        ; question: convert them to files, or free them
+        ; "   n lost allocation units found in m chains." after a blank
+        ; line, then under /F MS-DOS 5's question: convert them to files,
+        ; or free them
         mov     ax, chk_err_lost_lo
         or      ax, chk_err_lost_hi
         jz      cf32_chk_fsi_rep
-        mov     byte ptr [chk_any_err], 1
-        mov     dx, offset chk_msg_ind
+        call    chk_err
+        call    DOCRLF
+        mov     dx, offset chk_msg_lost
         mov     ah, 09h
         int     21h
         mov     ax, chk_err_lost_lo
         mov     dx, chk_err_lost_hi
         xor     cx, cx
         call    u48_print
-        mov     dx, offset chk_msg_lost
+        mov     dx, offset chk_msg_lost2
         mov     ah, 09h
         int     21h
         mov     ax, chk_chains_lo
@@ -547,6 +549,8 @@ cf32_chk_lost:
         mov     dx, offset chk_msg_chains
         mov     ah, 09h
         int     21h
+        cmp     byte ptr [chk_lfix], 0
+        je      cf32_free_lost
         mov     dx, offset FREEMES
         call    PROMPTYN                ; ZF = yes
         jnz     cf32_free_lost
@@ -568,9 +572,7 @@ cf32_chk_fsi_rep:
         cmp     byte ptr [DoFix], 0
         jne     cf32_fix_fsi
         mov     dx, offset chk_msg_fsierr
-        mov     ah, 09h
-        int     21h
-        mov     byte ptr [chk_any_err], 1
+        call    chk_err_msg
         jmp     short cf32_chk_other_errs
 cf32_fix_fsi:
         call    chk_repair_fsinfo
@@ -584,36 +586,28 @@ cf32_fsi_fail:
 
 cf32_chk_other_errs:
         cmp     word ptr [chk_err_chain], 0
-        je      cf32_chk_sz
-        mov     dx, offset chk_msg_cherr
-        mov     ah, 09h
-        int     21h
-        mov     byte ptr [chk_any_err], 1
-cf32_chk_sz:
-        cmp     word ptr [chk_err_size], 0
         je      cf32_chk_lfn
-        mov     dx, offset chk_msg_szerr
-        mov     ah, 09h
-        int     21h
-        mov     byte ptr [chk_any_err], 1
+        mov     dx, offset chk_msg_cherr
+        call    chk_err_msg
 cf32_chk_lfn:
         cmp     word ptr [chk_err_lfn], 0
-        je      cf32_chk_nofix_msg
+        je      cf32_chk_cross
         mov     dx, offset chk_msg_lfnerr
-        mov     ah, 09h
-        int     21h
-        mov     byte ptr [chk_any_err], 1
+        call    chk_err_msg
 
-cf32_chk_nofix_msg:
-        cmp     byte ptr [chk_any_err], 0
+cf32_chk_cross:
+        ; Cross-links: a second pass names every file or directory whose
+        ; chain has a cross-linked cluster, after a blank line
+        cmp     byte ptr [chk_cross], 0
         je      cf32_print_summary
-        cmp     byte ptr [DoFix], 0
-        jne     cf32_print_summary
-        mov     dx, offset chk_msg_nofix
-        mov     ah, 09h
-        int     21h
+        call    DOCRLF
+        inc     byte ptr [chk_pass2]
+        call    chk_walk_tree
+        jnc     cf32_print_summary
+        jmp     cf32_io_fatal
 
 cf32_print_summary:
+        call    DOCRLF
         call    chk_print_report
 
         cmp     byte ptr [chk_any_err], 0
@@ -818,354 +812,427 @@ csf_err:
 chk_scan_fats   endp
 
 ;------------------------------------------------------------------------------
-; chk_walk_tree: Iterative walk of FAT32 directory tree starting at RootClus
+; chk_walk_tree: walk the tree from the root depth first in directory
+; order, as MS-DOS CHKDSK's DIRPROC does, with the path of the directory
+; being read in chk_path; chk_entry takes every entry.  A frame on the
+; stack holds the place in each directory above.  A directory is read along
+; its chain up to a cross-linked cluster, which begins another chain's
+; part.  CF=1: I/O error.
 ;------------------------------------------------------------------------------
 chk_walk_tree   proc    near
-        ; Mark the root directory's chain, push RootClus onto subdir stack
+        cld
+        mov     chk_walk_sp, sp
+        mov     word ptr [chk_pend], offset chk_path + 3
+        mov     byte ptr [chk_lfn_active], 0
         mov     ax, chk_root_lo
         mov     dx, chk_root_hi
-        mov     word ptr [chk_xname], 0
+        xor     si, si                  ; the root directory has no entry
         push    ax
         push    dx
-        call    chk_walk_file_chain
+        call    chk_chain
         pop     dx
         pop     ax
-        call    chk_push_dir
-        mov     byte ptr [chk_is_root], 1
-
-cwt_pop_lp:
-        call    chk_pop_dir             ; DX:AX = dir start cluster
-        jnc     cwt_have_dir
-        clc
-        ret                             ; stack empty -> finished!
-
-cwt_have_dir:
+cwt_dir:
         mov     chk_d_cls_lo, ax
         mov     chk_d_cls_hi, dx
+cwt_first:
+        xor     cx, cx
+cwt_sec:
+        mov     chk_d_secn, cx
+        call    chk_dir_read
+        jc      cwt_err
+cwt_ent:
+        cmp     byte ptr [si], 0
+        jne     cwt_entry
+        jmp     cwt_up                  ; the end of the directory
+cwt_entry:
+        mov     chk_d_si, si
+        call    chk_entry
+        jnc     cwt_next
+        ; Walk the directory DX:AX next, its name added to the path
+        mov     di, chk_pend
+        cmp     di, offset chk_path + CHK_PATHMAX - 13
+        jbe     cwt_down
+        mov     byte ptr [chk_trunc], 1 ; too deep: the walk is incomplete
+        jmp     short cwt_next
+cwt_down:
+        push    chk_d_cls_lo
+        push    chk_d_cls_hi
+        push    chk_d_secn
+        push    chk_d_si
+        push    di
+        mov     chk_d_cls_lo, ax
+        mov     chk_d_cls_hi, dx
+        mov     si, chk_d_si
+        call    chk_name
+        mov     al, '\'
+        stosb
+        mov     chk_pend, di
         mov     byte ptr [chk_lfn_active], 0
-        mov     byte ptr [chk_dir_done], 0
-        mov     cx, 0                   ; safety hop count
-
-cwt_clus_lp:
-        ; Validate current directory cluster (2 <= clus <= max_clus)
-        mov     ax, chk_d_cls_lo
-        mov     dx, chk_d_cls_hi
-        call    chk_is_valid_clus
-        jnc     cwt_clus_valid
-        inc     word ptr [chk_err_chain]
-        jmp     cwt_dir_finished
-
-cwt_clus_valid:
-        inc     cx
-        cmp     cx, 16384               ; loop guard
-        jbe     cwt_count_clus
-        inc     word ptr [chk_err_chain]
-        jmp     cwt_dir_finished
-
-cwt_count_clus:
-        cmp     byte ptr [chk_is_root], 0
-        jne     cwt_skip_dir_tally
-        add     chk_dir_cls_lo, 1
-        adc     chk_dir_cls_hi, 0
-cwt_skip_dir_tally:
-
-        ; If we already hit 00h end-of-dir, still walk remaining clusters to tally them
-        cmp     byte ptr [chk_dir_done], 0
-        jne     cwt_next_clus
-
-        ; Convert cluster DX:AX to starting sector
-        push    cx
-        call    chk_clus_to_sec         ; DX:AX = start sector
-        mov     chk_d_sec_lo, ax
-        mov     chk_d_sec_hi, dx
-        xor     ch, ch
-        mov     cl, chk_spc
-
-cwt_sec_lp:
-        push    cx
-        mov     ax, chk_d_sec_lo
-        mov     dx, chk_d_sec_hi
-        mov     si, offset chk_sec_buf
-        mov     cx, 1
-        call    chk_read_secs
-        pop     cx
-        jnc     cwt_scan_sec
-        pop     cx
+        jmp     cwt_first
+cwt_err:
+        mov     sp, chk_walk_sp
         stc
         ret
-
-cwt_scan_sec:
-        push    cx
-        call    chk_scan_dir_sector
-        pop     cx
-        cmp     byte ptr [chk_dir_done], 0
-        jne     cwt_sec_break
-        add     chk_d_sec_lo, 1
-        adc     chk_d_sec_hi, 0
-        loop    cwt_sec_lp
-cwt_sec_break:
-        pop     cx
-
-cwt_next_clus:
-        ; Follow FAT32 chain to next cluster of this directory
-        push    cx
+cwt_next:
+        mov     si, chk_d_si
+        add     si, 32
+        cmp     si, offset chk_sec_buf + 512
+        jb      cwt_ent
+        mov     cx, chk_d_secn
+        inc     cx
+        cmp     cl, chk_spc
+        jb      cwt_sec
         mov     ax, chk_d_cls_lo
         mov     dx, chk_d_cls_hi
-        call    chk_read_fat_entry      ; DX:AX = next cluster
-        pop     cx
-        jc      cwt_io_err
-        ; Check EOC (>= 0FFFFFF8h)
-        cmp     dx, 0FFFh
-        jne     cwt_cont_dir
-        cmp     ax, 0FFF8h
-        jae     cwt_dir_finished
-cwt_cont_dir:
-        mov     chk_d_cls_lo, ax
-        mov     chk_d_cls_hi, dx
-        jmp     cwt_clus_lp
-
-cwt_dir_finished:
-        mov     byte ptr [chk_is_root], 0
-        jmp     cwt_pop_lp
-
-cwt_io_err:
-        stc
+        call    chk_read_fat_entry
+        jc      cwt_err
+        call    chk_is_valid_clus
+        jc      cwt_up                  ; its end (or a bad link, counted)
+        call    chk_map_get
+        cmp     bl, 2
+        je      cwt_up
+        jmp     cwt_dir
+cwt_up:
+        mov     byte ptr [chk_lfn_active], 0
+        cmp     sp, chk_walk_sp
+        je      cwt_ret                 ; CF=0: the root is done
+        pop     chk_pend
+        pop     chk_d_si
+        pop     chk_d_secn
+        pop     chk_d_cls_hi
+        pop     chk_d_cls_lo
+        call    chk_dir_read
+        jnc     cwt_next
+        jmp     cwt_err
+cwt_ret:
         ret
 chk_walk_tree   endp
 
-;------------------------------------------------------------------------------
-; chk_scan_dir_sector: Inspect 16 x 32-byte entries in chk_sec_buf
-;------------------------------------------------------------------------------
-chk_scan_dir_sector proc near
+; Sector chk_d_secn of the directory cluster chk_d_cls -> chk_sec_buf, and
+; SI -> it.  CF=1: I/O error.
+chk_dir_read    proc    near
+        mov     ax, chk_d_cls_lo
+        mov     dx, chk_d_cls_hi
+        call    chk_clus_to_sec
+        add     ax, chk_d_secn
+        adc     dx, 0
+        mov     chk_d_sec_lo, ax
+        mov     chk_d_sec_hi, dx
         mov     si, offset chk_sec_buf
-        mov     cx, 16
+        mov     cx, 1
+        call    chk_read_secs
+        mov     si, offset chk_sec_buf
+        ret
+chk_dir_read    endp
 
-csds_lp:
-        mov     chk_d_si, si
-        mov     al, byte ptr [si]
-        or      al, al
-        jnz     csds_not_end
-        mov     byte ptr [chk_dir_done], 1
+;------------------------------------------------------------------------------
+; chk_entry: the directory entry at SI (= chk_d_si).  The first pass checks
+; its long name and size, marks its chain and tallies it; the second names
+; it if it is cross-linked.  CF=1: walk the directory DX:AX next, once:
+; when the first pass found it unowned, and the second owned by it alone.
+;------------------------------------------------------------------------------
+chk_entry       proc    near
+        mov     al, [si]
+        cmp     al, 0E5h
+        je      ce_plain
+        mov     ah, [si + 11]
+        cmp     ah, 0Fh                 ; VFAT LFN entry?
+        je      ce_lfn
+        test    ah, 08h                 ; volume label
+        jnz     ce_plain
+        cmp     al, '.'
+        jne     ce_83
+ce_plain:
+        mov     byte ptr [chk_lfn_active], 0
+        clc
+ce_ret:
         ret
 
-csds_not_end:
-        cmp     al, 0E5h
-        jne     csds_not_del
-        mov     byte ptr [chk_lfn_active], 0
-        jmp     csds_next
-
-csds_not_del:
-        mov     ah, byte ptr [si + 11]  ; attribute byte
-        cmp     ah, 0Fh                 ; VFAT LFN entry?
-        jne     csds_not_lfn
-
-        ; Validate VFAT LFN entry (ord, checksum, sequence)
+ce_lfn:
+        ; Validate a VFAT LFN entry (ord, checksum, sequence)
+        cmp     byte ptr [chk_pass2], 0
+        jne     ce_ret                  ; CF=0
         test    al, 40h                 ; last (first on disk) LFN entry?
-        jz      csds_lfn_cont
+        jz      ce_lfn_cont
         and     al, 3Fh
         cmp     al, 1
-        jb      csds_lfn_bad
+        jb      ce_lfn_bad
         cmp     al, 20
-        ja      csds_lfn_bad
+        ja      ce_lfn_bad
         dec     al
         mov     chk_lfn_expect, al
         mov     al, byte ptr [si + 13]
         mov     chk_lfn_cksum, al
         mov     byte ptr [chk_lfn_active], 1
-        add     chk_lfn_cnt_lo, 1
-        adc     chk_lfn_cnt_hi, 0
-        jmp     csds_next
-
-csds_lfn_cont:
+        jmp     short ce_lfn_ok
+ce_lfn_cont:
         cmp     byte ptr [chk_lfn_active], 0
-        je      csds_lfn_bad
+        je      ce_lfn_bad
         cmp     al, chk_lfn_expect
-        jne     csds_lfn_bad
+        jne     ce_lfn_bad
         mov     bl, byte ptr [si + 13]
         cmp     bl, chk_lfn_cksum
-        jne     csds_lfn_bad
+        jne     ce_lfn_bad
         dec     byte ptr [chk_lfn_expect]
+ce_lfn_ok:
         add     chk_lfn_cnt_lo, 1
         adc     chk_lfn_cnt_hi, 0
-        jmp     csds_next
-
-csds_lfn_bad:
+        clc
+        ret
+ce_lfn_bad:
         inc     word ptr [chk_err_lfn]
-        mov     byte ptr [chk_lfn_active], 0
-        jmp     csds_next
+        jmp     short ce_plain
 
-csds_not_lfn:
-        ; Volume label (attr & 08h)?
-        test    ah, 08h
-        jz      csds_normal
-        mov     byte ptr [chk_lfn_active], 0
-        jmp     csds_next
-
-csds_normal:
-        ; Skip '.' and '..' entries
-        cmp     byte ptr [si], '.'
-        jne     csds_chk_lfn_pair
-        mov     byte ptr [chk_lfn_active], 0
-        jmp     csds_next
-
-csds_chk_lfn_pair:
-        ; If LFN run preceded this 8.3 entry, verify expect==0 and checksum matches
+ce_83:
+        ; An LFN run before this 8.3 entry ends here, with its checksum
         cmp     byte ptr [chk_lfn_active], 0
-        je      csds_lfn_paired_ok
+        je      ce_named
         mov     byte ptr [chk_lfn_active], 0
         cmp     byte ptr [chk_lfn_expect], 0
-        jne     csds_lfn_pair_bad
+        jne     ce_lfn_pair_bad
         call    chk_vfat_cksum          ; AL = checksum of DS:SI[0..10]
         cmp     al, chk_lfn_cksum
-        je      csds_lfn_paired_ok
-csds_lfn_pair_bad:
+        je      ce_named
+ce_lfn_pair_bad:
         inc     word ptr [chk_err_lfn]
 
-csds_lfn_paired_ok:
-        ; Extract 28-bit start cluster
-        mov     ax, word ptr [si + 26]  ; lo
-        mov     dx, word ptr [si + 20]  ; hi
+ce_named:
+        mov     ax, [si + 26]
+        mov     dx, [si + 20]
         and     dh, 0Fh
-
-        ; Subdirectory or file?
         test    byte ptr [si + 11], 10h
-        jz      csds_is_file
-
-        ; Subdirectory: count it, mark its chain and push it, unless its
-        ; first cluster is already marked (a cross-link or a loop)
+        jz      ce_file
+        cmp     byte ptr [chk_pass2], 0
+        jne     ce_dir
         add     chk_dir_cnt_lo, 1
         adc     chk_dir_cnt_hi, 0
+ce_dir:
         mov     bx, ax
         or      bx, dx
-        jz      csds_next
+        jz      ce_dir_ret              ; CF=0
         call    chk_map_get
         push    bx
         push    ax
         push    dx
-        call    csds_walk
+        call    chk_chain
+        add     chk_dir_cls_lo, ax
+        adc     chk_dir_cls_hi, dx
         pop     dx
         pop     ax
         pop     bx
-        or      bl, bl
-        jnz     csds_next
-        call    chk_push_dir
-        jmp     short csds_next
+        cmp     bl, chk_pass2
+        clc
+        jne     ce_dir_ret
+        stc
+ce_dir_ret:
+        ret
 
-csds_is_file:
-        ; Walk file's 28-bit cluster chain -> DX:AX = chain clusters
-        call    csds_walk
-
-        ; Verify file_size vs cluster count: expected = (size + bpc - 1) / bpc
-        push    ax
+ce_file:
+        call    chk_chain               ; DX:AX = its clusters
         push    dx
-        mov     ax, word ptr [si + 28]
-        mov     dx, word ptr [si + 30]
-        mov     bx, ax
-        or      bx, dx
-        jz      csds_exp_zero
+        push    ax
+        jc      ce_tally
+        cmp     byte ptr [chk_pass2], 0
+        jne     ce_tally
+        ; As in MS-DOS, the size ends in the last allocation unit
         mov     bx, chk_bpc
-        add     ax, bx
-        adc     dx, 0
-        sub     ax, 1
-        sbb     dx, 0
-        push    cx
-        call    u32_div16            ; DX:AX = expected clusters
-        pop     cx
-        jmp     short csds_cmp_sz
-csds_exp_zero:
-        xor     ax, ax
-        xor     dx, dx
-csds_cmp_sz:
-        pop     bx                      ; actual_hi
-        pop     di                      ; actual_lo
-        cmp     ax, di
-        jne     csds_sz_bad
-        cmp     dx, bx
-        je      csds_tally_file
-csds_sz_bad:
-        inc     word ptr [chk_err_size]
-
-csds_tally_file:
-        ; Hidden/System (attr & 06h) vs normal user file
-        test    byte ptr [si + 11], 06h
-        jz      csds_user_file
+        call    u32_mul16               ; CX:DX:AX = bytes allocated
+        sub     ax, [si + 28]
+        sbb     dx, [si + 30]
+        sbb     cx, 0
+        jb      ce_badsize
+        or      cx, dx
+        jnz     ce_badsize
+        cmp     ax, chk_bpc
+        jb      ce_tally
+ce_badsize:
+        call    chk_err
+        call    chk_say_name
+        mov     dx, offset BADCLUS      ; "   Allocation error, size adjusted"
+        call    PRINTF_CRLF
+        mov     si, chk_d_si
+        cmp     byte ptr [DoFix], 0
+        je      ce_tally
+        pop     ax
+        pop     dx
+        push    dx
+        push    ax
+        mov     bx, chk_bpc
+        call    u32_mul16
+        jcxz    ce_newsize
+        mov     ax, 0FFFFh
+        mov     dx, ax
+ce_newsize:
+        mov     [si + 28], ax
+        mov     [si + 30], dx
+        call    chk_lock
+        mov     ax, chk_d_sec_lo
+        mov     dx, chk_d_sec_hi
+        mov     si, offset chk_sec_buf
+        mov     cx, 1
+        call    chk_write_secs
+        call    chk_unlock
+        mov     si, chk_d_si
+ce_tally:
+        pop     ax
+        pop     dx
+        cmp     byte ptr [chk_pass2], 0
+        jne     ce_done
+        test    byte ptr [si + 11], 06h ; hidden or system
+        jz      ce_user
         add     chk_hid_cnt_lo, 1
         adc     chk_hid_cnt_hi, 0
-        add     chk_hid_cls_lo, di
-        adc     chk_hid_cls_hi, bx
-        jmp     short csds_next
-csds_user_file:
+        add     chk_hid_cls_lo, ax
+        adc     chk_hid_cls_hi, dx
+        jmp     short ce_done
+ce_user:
         add     chk_fil_cnt_lo, 1
         adc     chk_fil_cnt_hi, 0
-        add     chk_fil_cls_lo, di
-        adc     chk_fil_cls_hi, bx
-
-csds_next:
-        mov     si, chk_d_si
-        add     si, 32
-        dec     cx
-        jz      csds_ret
-        jmp     csds_lp
-csds_ret:
+        add     chk_fil_cls_lo, ax
+        adc     chk_fil_cls_hi, dx
+ce_done:
+        clc
         ret
-
-; Walk the chain DX:AX of the entry at SI -> DX:AX = its clusters
-csds_walk:
-        mov     chk_xname, si
-        push    cx
-        push    si
-        call    chk_walk_file_chain
-        pop     si
-        pop     cx
-        ret
-chk_scan_dir_sector endp
+chk_entry       endp
 
 ;------------------------------------------------------------------------------
-; chk_walk_file_chain: Input DX:AX = start cluster; Output DX:AX = cluster count
+; chk_chain: the chain from cluster DX:AX of the entry at SI (SI = 0: the
+; root directory).  The first pass marks each cluster owned; the first one
+; owned already is cross-linked, and the chain ends before it, as in MS-DOS
+; CHKDSK's MARKFAT -> DX:AX = the clusters marked, CF=1 when the chain is
+; cross-linked or invalid (so its size is not checked).  The second pass
+; names the entry if a cluster of its chain is cross-linked (DX:AX = 0,
+; CF=0).  Preserves SI.
 ;------------------------------------------------------------------------------
-chk_walk_file_chain proc near
+chk_chain       proc    near
+        push    bp
+        xor     di, di                  ; BP:DI = clusters marked
+        xor     bp, bp
         mov     bx, ax
         or      bx, dx
-        jnz     cwfc_start
-        xor     ax, ax
-        xor     dx, dx
-        ret
-cwfc_start:
-        xor     si, si                  ; count_lo
-        xor     di, di                  ; count_hi
-        mov     byte ptr [chk_xrep], 0
-cwfc_lp:
+        jz      cc_ret                  ; CF=0: none
+cc_lp:
         call    chk_is_valid_clus
-        jc      cwfc_bad
-        call    chk_mark
-        add     si, 1
-        adc     di, 0
-        ; Guard against cycles (> total clusters)
-        cmp     di, chk_totc_hi
-        ja      cwfc_bad
-        jb      cwfc_next
-        cmp     si, chk_totc_lo
-        ja      cwfc_bad
-cwfc_next:
+        jc      cc_bad
+        call    chk_map_get
+        cmp     byte ptr [chk_pass2], 0
+        jne     cc_look
+        or      bl, bl
+        jnz     cc_cross
+        inc     bx
+        call    chk_map_set
+        add     di, 1
+        adc     bp, 0
+cc_next:
+        call    chk_read_fat_entry
+        jc      cc_bad
+        cmp     dx, 0FFFh
+        jne     cc_lp
+        cmp     ax, 0FFF8h
+        jae     cc_ret                  ; CF=0: its end
+cc_bad:                                 ; (or 0FFFFFF0h..0FFFFFF7h in it)
+        cmp     byte ptr [chk_pass2], 0
+        jne     cc_ret                  ; CF=0
+        inc     word ptr [chk_err_chain]
+        stc
+        jmp     short cc_ret
+cc_cross:
+        mov     bl, 2
+        call    chk_map_set
+        mov     byte ptr [chk_cross], 1
+        mov     byte ptr [chk_any_err], 1
+        stc
+        jmp     short cc_ret
+cc_look:
+        cmp     bl, 2
+        jne     cc_next
+        call    chk_say_name
+        push    ax
+        push    dx
+        mov     dx, offset chk_msg_cross
+        mov     ah, 09h
+        int     21h
+        pop     dx
+        pop     ax
+        xor     cx, cx
+        call    u48_print
+        mov     dx, offset chk_msg_crlf
+        mov     ah, 09h
+        int     21h
+        clc
+cc_ret:
+        mov     ax, di
+        mov     dx, bp
+        pop     bp
+        ret
+chk_chain       endp
+
+; The 8.3 name of the entry at SI -> DI, as "NAME.EXT" without blanks.
+chk_name        proc    near
+        mov     cx, 8
+        call    cn_copy
+        cmp     byte ptr [si], ' '
+        je      cn_ret
+        mov     al, '.'
+        stosb
+        mov     cx, 3
+cn_copy:
+        rep     movsb
+cn_trim:
+        cmp     byte ptr [di - 1], ' '
+        jne     cn_ret
+        dec     di
+        jmp     cn_trim
+cn_ret:
+        ret
+chk_name        endp
+
+; "<chk_path><name of the entry at SI>" and CR LF on standard output, as
+; MS-DOS CHKDSK names a file (SI = 0: the root directory).  Preserves all
+; registers.
+chk_say_name    proc    near
+        push    ax
+        push    bx
+        push    cx
+        push    dx
         push    si
         push    di
-        call    chk_read_fat_entry
+        mov     di, chk_pend
+        or      si, si
+        jz      csn_say
+        call    chk_name
+csn_say:
+        mov     ax, 0A0Dh
+        stosw
+        mov     dx, offset chk_path
+        mov     cx, di
+        sub     cx, dx
+        mov     bx, 1
+        mov     ah, 40h
+        int     21h
         pop     di
         pop     si
-        jc      cwfc_bad
-        cmp     dx, 0FFFh
-        jne     cwfc_lp
-        cmp     ax, 0FFF8h
-        jb      cwfc_bad                ; 0FFF0h..0FFF7h (reserved/bad) inside chain!
-        mov     ax, si
-        mov     dx, di
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
         ret
-cwfc_bad:
-        inc     word ptr [chk_err_chain]
-        mov     ax, si
-        mov     dx, di
+chk_say_name    endp
+
+; An error, then the message DX.  Before the first one without /F, MS-DOS
+; CHKDSK's CHECKNOFMES says "Errors found, F parameter not specified".
+chk_err_msg     proc    near
+        push    dx
+        call    chk_err
+        pop     dx
+        mov     ah, 09h
+        int     21h
         ret
-chk_walk_file_chain endp
+chk_err:
+        mov     byte ptr [chk_any_err], 1
+        jmp     CHECKNOFMES
+chk_err_msg     endp
 
 ;------------------------------------------------------------------------------
 ; chk_vfat_cksum: Compute VFAT 8.3 checksum of 11 bytes at DS:SI -> AL
@@ -1552,51 +1619,12 @@ cff_ret:
         ret
 chk_flush_fat   endp
 
-; Pending-directory stack above the cluster map; overflow leaves the walk
-; incomplete (chk_trunc), so no lost chain is repaired.
-chk_push_dir    proc    near
-        push    bx
-        push    es
-        mov     bx, chk_sp_idx
-        cmp     bx, chk_stk_end
-        jae     cpd_full
-        mov     es, chk_stk_seg
-        mov     es:[bx], ax
-        mov     es:[bx + 2], dx
-        add     bx, 4
-        mov     chk_sp_idx, bx
-        jmp     short cpd_ret
-cpd_full:
-        mov     byte ptr [chk_trunc], 1
-cpd_ret:
-        pop     es
-        pop     bx
-        ret
-chk_push_dir    endp
-
-; -> DX:AX, CF=1 when empty
-chk_pop_dir     proc    near
-        push    bx
-        push    es
-        mov     bx, chk_sp_idx
-        sub     bx, 4
-        jb      cpo_ret
-        mov     chk_sp_idx, bx
-        mov     es, chk_stk_seg
-        mov     ax, es:[bx]
-        mov     dx, es:[bx + 2]
-cpo_ret:
-        pop     es
-        pop     bx
-        ret
-chk_pop_dir     endp
-
 ;------------------------------------------------------------------------------
 ; Cluster map: 2 bits per cluster, 64 clusters per paragraph
 ;------------------------------------------------------------------------------
 
-; chk_alloc_map: the map (zeroed) and the directory stack above it, in the
-; memory past DG + 64 KB.  CF=1: not enough memory.
+; chk_alloc_map: the map (zeroed), in the memory past DG + 64 KB.  CF=1:
+; not enough memory.
 chk_alloc_map   proc    near
         mov     ax, chk_maxc_lo
         mov     dx, chk_maxc_hi
@@ -1615,19 +1643,8 @@ cam_shr:
         mov     chk_map_seg, bx
         add     ax, bx
         jc      cam_nomem
-        mov     chk_stk_seg, ax
-        mov     dx, mem_size
-        sub     dx, ax
-        jbe     cam_nomem
-        cmp     dx, 0FFFh
-        jb      cam_stk
-        mov     dx, 0FFFh
-cam_stk:
-        shl     dx, 1
-        shl     dx, 1
-        shl     dx, 1
-        shl     dx, 1
-        mov     chk_stk_end, dx
+        cmp     ax, mem_size
+        ja      cam_nomem
         xor     ax, ax
 cam_zero:
         mov     es, bx
@@ -1704,90 +1721,6 @@ chk_map_set     proc    near
         pop     bx
         ret
 chk_map_set     endp
-
-; Mark cluster DX:AX as owned by the chain being walked (chk_xname); the
-; chain's first cluster that is owned already is a cross-link, reported as
-; MS-DOS 5 CHKDSK does, and the rest of the chain is shared with it.
-; Preserves all registers.
-chk_mark        proc    near
-        cmp     byte ptr [chk_xrep], 0
-        jne     cm_ret
-        push    bx
-        call    chk_map_get
-        or      bl, bl
-        jnz     cm_cross
-        mov     bl, 1
-        call    chk_map_set
-        pop     bx
-cm_ret:
-        ret
-cm_cross:
-        mov     byte ptr [chk_xrep], 1
-        mov     byte ptr [chk_any_err], 1
-        push    ax
-        push    cx
-        push    dx
-        push    si
-        push    di
-        mov     si, chk_xname
-        or      si, si
-        jnz     cmc_name
-        mov     dl, '\'
-        mov     ah, 02h
-        int     21h
-        jmp     short cmc_msg
-cmc_name:
-        mov     cx, 8
-        call    chk_put_field
-        cmp     byte ptr [si], ' '
-        je      cmc_msg
-        mov     dl, '.'
-        mov     ah, 02h
-        int     21h
-        mov     cx, 3
-        call    chk_put_field
-cmc_msg:
-        mov     dx, offset chk_msg_cross
-        mov     ah, 09h
-        int     21h
-        pop     di
-        pop     si
-        pop     dx
-        pop     cx
-        pop     ax
-        push    ax
-        push    cx
-        push    dx
-        xor     cx, cx
-        call    u48_print
-        mov     dx, offset chk_msg_crlf
-        mov     ah, 09h
-        int     21h
-        pop     dx
-        pop     cx
-        pop     ax
-        pop     bx
-        ret
-chk_mark        endp
-
-; Print the CX-byte blank-padded field at SI without its trailing blanks;
-; SI -> past the field.
-chk_put_field   proc    near
-        mov     dx, si
-        add     si, cx
-        mov     di, si
-cpf_trim:
-        dec     di
-        cmp     byte ptr [di], ' '
-        loope   cpf_trim
-        jz      cpf_ret                 ; all blank
-        inc     cx
-        mov     bx, 1
-        mov     ah, 40h
-        int     21h
-cpf_ret:
-        ret
-chk_put_field   endp
 
 ;------------------------------------------------------------------------------
 ; Lost chains, found and repaired as the FAT16 CHKDSK does (FINDCHAIN,
@@ -1907,17 +1840,35 @@ chk_free_lost   proc    near
         je      cfr_report
         mov     ax, 2
         xor     dx, dx
+cfr_lp:                                 ; each chain from its head (3) along
+        call    chk_is_valid_clus       ; the FAT: state 2 is cross-linked too
+        jc      cfr_done
+        call    chk_map_get
+        cmp     bl, 3
+        jne     cfr_next
+        push    ax
+        push    dx
+cfr_link:
+        mov     bx, ax
+        mov     cx, dx
+        call    chk_read_fat_entry
+        jc      cfr_pop
+        xchg    ax, bx
+        xchg    dx, cx                  ; DX:AX = this one, CX:BX = the next
+        push    bx
+        push    cx
         xor     bx, bx
         xor     cx, cx
-cfr_lp:
-        call    chk_is_valid_clus
-        jc      cfr_done
-        push    bx
-        call    chk_map_get
-        cmp     bl, 2
-        pop     bx
-        jb      cfr_next
         call    chk_write_fat_entry     ; free
+        pop     dx
+        pop     ax
+        jc      cfr_pop
+        call    chk_is_valid_clus
+        cmc
+        jc      cfr_link
+cfr_pop:
+        pop     dx
+        pop     ax
         jc      cfr_ret
 cfr_next:
         add     ax, 1
@@ -1948,30 +1899,12 @@ cfr_ret:
 chk_free_lost   endp
 
 ; Answer Y: make each lost chain a root-directory file FILEnnnn.CHK (/F);
-; the summary reports the bytes in (that would be in) recovered files.
+; the summary reports the bytes in recovered files.
 chk_recover_lost proc   near
-        push    ds
-        pop     es
-        cld
-        cmp     byte ptr [chk_lfix], 0
-        jne     crl_fix
-        mov     si, offset chk_chains_lo
-        mov     di, offset chk_rec_cnt_lo
-        movsw
-        movsw
-        mov     si, offset chk_err_lost_lo
-        movsw
-        movsw
-        clc
-        ret
-crl_fix:
         call    chk_flush_fat
         jc      crl_ret
         mov     ah, 0Dh                 ; DOS sees the repaired FAT
         int     21h
-        mov     al, chk_drv_num
-        add     al, 'A' - 1
-        mov     chk_orph_name, al
         mov     ax, 2
         xor     dx, dx
 crl_lp:
@@ -2004,6 +1937,8 @@ chk_make_file   proc    near
         xor     si, si                  ; DI:SI = clusters in the chain
         xor     di, di
 cmf_len:
+        mov     bl, 1                   ; a file's now, for the second pass
+        call    chk_map_set
         add     si, 1
         adc     di, 0
         call    chk_read_fat_entry
@@ -2098,6 +2033,15 @@ cse_clus:
         jnc     cse_valid
         ret                             ; CF=1: not found
 cse_valid:
+        call    chk_map_get             ; a cluster DOS has just added to
+        or      bl, bl                  ; the root directory for the file
+        jnz     cse_owned               ; is no longer free, and FSInfo
+        inc     bx                      ; gets the count
+        call    chk_map_set
+        sub     chk_free_lo, 1
+        sbb     chk_free_hi, 0
+        mov     byte ptr [chk_err_fsi], 1
+cse_owned:
         mov     chk_d_cls_lo, ax
         mov     chk_d_cls_hi, dx
         call    chk_clus_to_sec
@@ -2196,9 +2140,6 @@ cph_vl:
         mov     dx, offset chk_msg_crlf
         mov     ah, 09h
         int     21h
-        mov     dx, offset chk_msg_crlf
-        mov     ah, 09h
-        int     21h
         ret
 chk_print_header endp
 
@@ -2235,10 +2176,6 @@ cpr_files:
         mov     ax, chk_rec_cnt_lo
         or      ax, chk_rec_cnt_hi
         jz      cpr_bad
-        cmp     byte ptr [chk_lfix], 0
-        jne     cpr_rec
-        mov     di, offset chk_msg_win
-cpr_rec:
         mov     si, offset chk_rec_cnt_lo
         mov     dx, offset chk_msg_rec
         call    chk_print_tally

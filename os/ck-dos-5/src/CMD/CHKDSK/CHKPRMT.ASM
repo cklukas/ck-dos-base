@@ -58,10 +58,31 @@ Procedure PromptYN				;				;an000;bgb;AN000;
 	push	si				;Save reg			;an000;bgb
 ;	$DO					;				;an000;bgb;AC000;
 $$DO1:
+	   push    dx				;The question, asked again
 	   Call    Display_Interface		;Display the message		;an000;bgb;AC000;
+	   mov	   bx,1 			;As on MS-DOS 5, the answer is
+	   DOS_Call XDup			;echoed and the line ended on
+	   jnc	   PromptDup			;STDERR like the question: STDOUT
+	   mov	   ax,-1			;goes there while it is read
+PromptDup:					;(unless no handle is free)
+	   push    ax
+	   mov	   bx,2
+	   mov	   cx,1
+	   jc	   PromptRead
+	   DOS_Call XDup2
+PromptRead:
 	   MOV	   DX,OFFSET DG:CONBUF		;Point at input buffer		;an000;bgb
 	   DOS_Call Std_Con_String_Input	;Get input			;an000;bgb;AC000;
 	   CALL    DOCRLF			;				;an000;bgb
+	   pop	   bx				;STDOUT back
+	   inc	   bx
+	   jz	   PromptRestored
+	   dec	   bx
+	   mov	   cx,1
+	   DOS_Call XDup2
+	   DOS_Call Close
+PromptRestored:
+	   pop	   dx
 	   MOV	   SI,OFFSET DG:CONBUF+2	;Point at contents of buffer	;an000;bgb
 	   CMP	   BYTE PTR [SI-1],0		;Was there input?		;an000;bgb
 ;	   $IF	   NE				;Yep				;an000;bgb;AC000;

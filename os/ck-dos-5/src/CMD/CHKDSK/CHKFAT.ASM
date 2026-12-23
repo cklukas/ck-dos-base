@@ -607,6 +607,8 @@ RET18:	ret
 ;	-
 ;***************************************************************************
 PromptRecover:
+    cmp     [DOFIX],0			    ;MS-DOS 5 asks only under /F
+    je      NOCHAINREC
     mov     dx,OFFSET DG:FREEMES
     call    PROMPTYN			    ;Ask user
 ;   $IF     Z

@@ -404,7 +404,7 @@ Input           = N_A                           ; AN000;SM                      
         Define_Msg   badidbyt                   ; AN000;SM Probable non_DOS disk;an000;bgb (CRLF) Continue (Y/N)?
 ;----------------------                         ;                               ;an000;bgb
 Message_Number  = 3                             ; AN000;SM                      ;an000;bgb
-Handle          = STDOUT                        ; AN000;SM                      ;an000;bgb
+Handle          = STDERR                        ; MS-DOS 5: the question is not output
 Sublist         = None                          ; AN000;SM                      ;an000;bgb
 Count           = N_A                           ; AN000;SM                      ;an000;bgb
 Class           = UTILITY_MSG_CLASS             ; AN000;SM                      ;an000;bgb
@@ -884,7 +884,7 @@ Input           = N_A                           ;                               
         Define_Msg      Parse_Error_Msg         ;                               ;an000;bgb;AN000;
 ;-----------------------                                                        ;an000;bgb
 Message_Number  = 58                            ; AN000;dms                     ;an000;bgb
-Handle          = STDERR                        ; AN000;dms                     ;an000;bgb
+Handle          = STDOUT                        ; MS-DOS 5 (MS-DOS 4: STDERR)
 Sublist         = dg:Sublist_msg_orphmes           ; AN000;dms                  ;an000;bgb
 Count           = 2                             ; AN000;dms                     ;an000;bgb
 Class           = UTILITY_MSG_CLASS             ; AN000;dms                     ;an000;bgb
@@ -938,7 +938,7 @@ Input           = N_A                           ; AN000;dms                     
         Define_Msg   baddpbdir                  ; AN000;dms "Invalid current dir;an000;bgbectory"
 ;----------------------                         ;                               ;an000;bgb
 Message_Number  = 64                            ; AN000;dms                     ;an000;bgb
-Handle          = STDERR                        ; AN000;dms                     ;an000;bgb
+Handle          = STDOUT                        ; MS-DOS 5 (MS-DOS 4: STDERR)
 Sublist         = dg:Sublist_Msg_File_Arg          ; AN000;dms                  ;an000;bgb
 Count           = 1                             ; AN000;dms                     ;an000;bgb
 Class           = UTILITY_MSG_CLASS             ; AN000;dms                     ;an000;bgb
