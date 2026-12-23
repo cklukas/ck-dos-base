@@ -206,8 +206,7 @@ code	segment public	para	'CODE'
 ; words
 	public	startSector
 	public	fatSpace
-	public	firstHead
-	public	firstCylinder
+	public	firstTrack
 	public	tracksLeft
 	public	tracksPerDisk
 	public	sectorsInRootDirectory
@@ -238,6 +237,8 @@ code	segment public	para	'CODE'
 
 data	segment public	para	'DATA'
 	extrn	msgAssignedDrive:byte
+	extrn	u32_div16:near			; U48MATH.INC (FMTFAT32.ASM)
+	extrn	u32_mul16:near
 	extrn	msgBadDosVersion:byte
 	extrn	msgDirectoryWriteError:byte
 	extrn	msgFormatComplete:byte
@@ -321,10 +322,9 @@ startSector dw	?
 fatSpace dd	?
 fBigFat db	FALSE
 
-firstHead dw	?
-firstCylinder dw ?
-tracksLeft dw	?
-tracksPerDisk dw ?
+firstTrack dd	?			; CK-DOS 5: 32-bit track counts
+tracksLeft dd	?
+tracksPerDisk dd ?
 
 Formatted_Tracks_Low dw 0
 Formatted_Tracks_High dw 0
@@ -619,6 +619,8 @@ GETTRK:
 	JNZ	TRKFND				;No - check error conditions
 	JMP	DRTFAT				;Yes
 TRKFND:
+	cmp	word ptr Relative_Sector_High,0 ;CK-DOS 5: beyond sector 65,535?
+	jne	CLRTEST
 	mov	bx,word ptr Relative_Sector_Low ;get the low word of the sector ;an000; dms;
 	CMP	BX,STARTSECTOR			;Are any sectors in the system area bad?
 	JAE	CLRTEST 			; MZ 2.26 unsigned compare
@@ -644,6 +646,8 @@ CLRTEST:
 	ADD	AX,STARTSECTOR
 	MOV	SYSTRKS,AX			;Space FAT,Dir,and system files require
 CMPTRKS:
+	cmp	word ptr Relative_Sector_High,0 ;CK-DOS 5: beyond sector 65,535?
+	jne	BAD100
 	mov	bx,word ptr Relative_Sector_Low ;get the low word of the sector ;an000; dms;
 	CMP	BX,SYSTRKS
 	JA	BAD100				; MZ 2.26 unsigned compare
@@ -2125,18 +2129,19 @@ SetfBigFat endp
 ;
 Phase2Initialisation proc near
 
-; Calculate first track/head to format (round up - kludge)
+; Calculate first track to format (round up - kludge).  CK-DOS 5: both
+; counts are 32-bit; a volume starting beyond 4,128,768 sectors or holding
+; more than 65,535 tracks overflowed the 16-bit quotients.
+	mov	bx, deviceParameters.DP_BPB.BPB_SectorsPerTrack
 	mov	ax, deviceParameters.DP_BPB.BPB_HiddenSectors
 	mov	dx, deviceParameters.DP_BPB.BPB_HiddenSectors + 2
-	add	ax, deviceParameters.DP_BPB.BPB_SectorsPerTrack
+	add	ax, bx
 	adc	dx, 0
-	dec	ax
+	sub	ax, 1
 	sbb	dx, 0
-	div	deviceParameters.DP_BPB.BPB_SectorsPerTrack
-	xor	dx,dx
-	div	deviceParameters.DP_BPB.BPB_Heads
-	mov	firstCylinder, ax
-	mov	firstHead, dx
+	call	u32_div16
+	mov	word ptr firstTrack, ax
+	mov	word ptr firstTrack+2, dx
 
 ; Calculate the total number of tracks to be formatted (round down - kludge)
 	mov	ax, deviceParameters.DP_BPB.BPB_TotalSectors
@@ -2148,8 +2153,9 @@ Phase2Initialisation proc near
 	mov	dx, deviceParameters.DP_BPB.BPB_BigTotalSectors + 2
 
 NotBigTotalSectors:
-	div	deviceParameters.DP_BPB.BPB_SectorsPerTrack
-	mov	tracksPerDisk, ax
+	call	u32_div16
+	mov	word ptr tracksPerDisk, ax
+	mov	word ptr tracksPerDisk+2, dx
 
 ; Initialise the directory buffer
 ; Clear out the Directory Sector before any information is inserted.
@@ -2346,12 +2352,28 @@ NTSupported:
 StdBPB:
 						;call	 DSKPRM 		 ; prompt user for disk ;; DCL 5/12/86
 	mov	FormatPacket.FP_SpecialFunctions, 0
-	mov	ax, firstHead
-	mov	formatPacket.FP_Head, ax
-	mov	ax, firstCylinder
+	mov	ax, word ptr tracksPerDisk
+	mov	dx, word ptr tracksPerDisk+2
+	mov	word ptr tracksLeft, ax
+	mov	word ptr tracksLeft+2, dx
+; CK-DOS 5: the format packet holds a 16-bit cylinder; the last track's
+; must fit it too.
+	add	ax, word ptr firstTrack
+	adc	dx, word ptr firstTrack+2
+	sub	ax, 1
+	sbb	dx, 0
+	mov	bx, deviceParameters.DP_BPB.BPB_Heads
+	cmp	dx, bx
+	jb	CylindersFit
+	Message msgParametersNotSupported
+	mov	Fatal_Error,Yes
+	jmp	Fexit
+CylindersFit:
+	mov	ax, word ptr firstTrack
+	mov	dx, word ptr firstTrack+2
+	div	bx
+	mov	formatPacket.FP_Head, dx
 	mov	formatPacket.FP_Cylinder, ax
-	mov	cx, tracksPerDisk
-	mov	tracksLeft, cx
 	mov	Format_End,False						;an015; dms;flag not at end of format
 	call	Calc_Max_Tracks_To_Format					;an015; dms;max track count for FormatTrack call
 FormatLoop:
@@ -2537,7 +2559,17 @@ DisplayCurrentTrack proc near
 	mov	cx,100				;Make integer calc for div	;AN000;
 	call	Multiply_32_Bits		; BX:AX = (Cyl * Head *100)	;AN000;
 	mov	dx,bx				;Set up divide			;AN000;
-	div	TracksPerDisk			;% = (Cyl * Head *100)/ # tracks;AN000;
+	mov	bx,word ptr TracksPerDisk	;CK-DOS 5: halve both until the
+	mov	cx,word ptr TracksPerDisk+2	; 32-bit track count fits a word
+DCT_Fit:
+	jcxz	DCT_Div
+	shr	cx,1
+	rcr	bx,1
+	shr	dx,1
+	rcr	ax,1
+	jmp	short DCT_Fit
+DCT_Div:
+	div	bx				;% = (Cyl * Head *100)/ # tracks;AN000;
 	cmp	ax,PercentComplete		;Only print message when change ;AN000;
 ;	$IF	NE				;To avoid excess cursor splat	;AN000;
 	JE $$IF54
@@ -2862,16 +2894,20 @@ CurrentLogicalSector proc near
 
 	push	ax								;an000; dms;save regs
 	push	bx								;an000; dms;
+	push	cx
 	push	dx								;an000; dms;
 
-	mov	ax, tracksPerDisk
-	sub	ax, tracksLeft
-	xor	dx,dx								;an000; dms;clear dx
-	mul	deviceParameters.DP_BPB.BPB_SectorsPerTrack
+	mov	ax, word ptr tracksPerDisk
+	mov	dx, word ptr tracksPerDisk+2
+	sub	ax, word ptr tracksLeft
+	sbb	dx, word ptr tracksLeft+2
+	mov	bx, deviceParameters.DP_BPB.BPB_SectorsPerTrack
+	call	u32_mul16			; CX:DX:AX; a sector fits DX:AX
 	mov	word ptr Relative_Sector_High,dx				;an000; dms;save high word of sector #
 	mov	word ptr Relative_Sector_Low,ax 				;an000; dms;save low word of sector #
 
 	pop	dx								;an000; dms;restore regs
+	pop	cx
 	pop	bx								;an000; dms;
 	pop	ax								;an000; dms;
 
@@ -3687,7 +3723,8 @@ $$DO123:
 		pop	cx							;an000; dms;restore regs
 		pop	bx							;an000; dms;
 		dec	cx							;an000; dms;decrease loop counter
-		inc	Relative_Sector_Low					;an000; dms;next sector
+		add	Relative_Sector_Low,1					;an000; dms;next sector
+		adc	Relative_Sector_High,0
 ;	$enddo									;an000; dms;
 	JMP SHORT $$DO123
 $$EN123:
@@ -4119,7 +4156,8 @@ BadClus_Address_Adjust	endp							;an000; dms;
 Procedure NextTrack								;an015; dms;
 
 
-	cmp	TracksLeft,00							;an015; dms;end of format?
+	mov	ax,word ptr TracksLeft						;an015; dms;end of format?
+	or	ax,word ptr TracksLeft+2
 ;	$if	e								;an015; dms;yes
 	JNE $$IF149
 		stc								;an015; dms;signal end of format
@@ -4130,7 +4168,8 @@ $$IF149:
 		mov	cx,Tracks_To_Format					;an015; dms;get max track count for call
 ;		$do								;an015; dms;while tracks remain
 $$DO151:
-			cmp	TracksLeft,00					;an015; dms;end of format?
+			mov	ax,word ptr TracksLeft				;an015; dms;end of format?
+			or	ax,word ptr TracksLeft+2
 ;			$leave	e						;an015; dms;yes
 			JE $$EN151
 			cmp	cx,00						;an015; dms;end of head/cyl. adjustment?
@@ -4283,10 +4322,12 @@ Procedure Calc_Track_Count							;an015; dms;
 
 	push	ax								;an015; dms;save regs
 	mov	ax,Track_Count							;an015; dms;max bytes to format
-	cmp	ax,TracksLeft							;an015; dms;too many tracks?
+	cmp	word ptr TracksLeft+2,0
+	jne	$$IF166
+	cmp	ax,word ptr TracksLeft						;an015; dms;too many tracks?
 ;	$if	a								;an015; dms;yes
 	JNA $$IF166
-		mov	ax,TracksLeft						;an015; dms;format remaining tracks
+		mov	ax,word ptr TracksLeft					;an015; dms;format remaining tracks
 ;	$endif									;an015; dms;
 $$IF166:
 	mov	Tracks_To_Format,ax						;an015; dms;save track count
@@ -4456,9 +4497,9 @@ Format_Loop	endp								;an015; dms;
 Procedure Adj_Track_Count							;an015; dms;
 
 	push	ax								;an015; dms; save regs
-	mov	ax,TracksLeft							;an015; dms; get tracks remaining
-	sub	ax,Tracks_To_Format						;an015; dms; subtract amount formatted
-	mov	TracksLeft,ax							;an015; dms; save new tracks remaining value
+	mov	ax,Tracks_To_Format						;an015; dms; subtract amount formatted
+	sub	word ptr TracksLeft,ax						;an015; dms; from the tracks remaining
+	sbb	word ptr TracksLeft+2,0
 	pop	ax								;an015; dms; restore regs
 	ret									;an015; dms;
 

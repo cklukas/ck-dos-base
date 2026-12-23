@@ -1377,6 +1377,7 @@ fmt_copy_file   endp
 ;------------------------------------------------------------------------------
 ; Math & Formatting Helpers (pure 8086)
 ;------------------------------------------------------------------------------
+        public  u32_div16, u32_mul16    ; FORMAT.ASM's track counts
         include ..\..\inc\u48math.inc
 
 code    ends
