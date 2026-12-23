@@ -1088,8 +1088,12 @@ vcol_walk:
 vcol_need_prev:
         ; The walk reached the sector's first entry: step back one sector.
         ; The FAT12/16 root is contiguous; elsewhere VCOL_PREV_SECTOR also
-        ; crosses back into the directory's previous cluster.
+        ; crosses back into the directory's previous cluster.  Any sector
+        ; read from here on, FAT sectors included, can take the entry's
+        ; buffer, so it is reloaded at the end even if the step finds none.
         PUSH    AX                      ; AH = checksum
+        MOV     SI,SP
+        MOV     WORD PTR SS:[SI+2],1    ; stepped_back
         MOV     AX,WORD PTR DS:[DI.buf_sector]
         MOV     CX,WORD PTR DS:[DI.buf_sector+2]
         CMP     ES:[BP.dpb_FAT_size],0
@@ -1114,8 +1118,6 @@ vcol_done_j:
 vcol_load_prev:
         ; Switch to previous sector CX:AX via GETBUFFR
         PUSH    DX                      ; DL = expected ordinal
-        MOV     SI,SP
-        MOV     WORD PTR SS:[SI+4],1    ; stepped_back (SP+0 DX, +2 checksum)
         MOV     DX,AX
         Context DS
         MOV     [HIGH_SECTOR],CX

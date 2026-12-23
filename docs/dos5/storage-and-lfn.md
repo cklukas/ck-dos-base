@@ -103,7 +103,7 @@ flowchart LR
 
 1. **Always-On Kernel Safety (`MSDOS.SYS`):**
    - Ignores VFAT `0x0F` directory entries safely during 8.3 directory scans (never misreads an LFN entry as a volume label or garbage filename).
-   - When `CKLFN` is **not** loaded, deleting, renaming, or removing a file/folder by its 8.3 short name automatically clears its associated `0x0F` LFN slots, also where they begin in an earlier cluster of the directory, so no orphan LFN entries are ever left behind.
+   - Whether or not `CKLFN` is loaded, deleting, renaming, or removing a file/folder by its 8.3 short name automatically clears its associated `0x0F` LFN slots, also where they begin in an earlier cluster of the directory, so no orphan LFN entries are left behind.
    - Exposes a signature-gated cached directory/FAT/cluster hook (`INT 2Fh AH=CEh BX='CK'`) so `CKLFN.COM` works through DOS's own sector cache with zero cache incoherency.
 2. **Optional UMB-Loadable Driver (`CKLFN.COM`, 14.1 KB):**
    - Loaded via `LH C:\DOS\CKLFN.COM` in `AUTOEXEC.BAT` -> uses **0 bytes of conventional RAM**!
