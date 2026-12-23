@@ -55,6 +55,8 @@ ASSUME	CS:DG,DS:DG,ES:DG,SS:DG 						;an000;bgb
 ;	ret									;an000;bgb
 ;*****************************************************************************	;an000;bgb
 Procedure PromptYN				;				;an000;bgb;AN000;
+	push	bx				;The callers' BX and CX survive
+	push	cx				;the handle swap below
 	push	si				;Save reg			;an000;bgb
 ;	$DO					;				;an000;bgb;AC000;
 $$DO1:
@@ -105,6 +107,8 @@ $$EN2:
 ;	$ENDDO	NC				;				;an000;bgb;AN000;
 	JC $$DO1
 	pop	si				;				;an000;bgb
+	pop	cx
+	pop	bx
 	ret					;				;an000;bgb
 PromptYN endp					;				;an000;bgb;AN000;
 	pathlabl chkprmt							;an000;bgb

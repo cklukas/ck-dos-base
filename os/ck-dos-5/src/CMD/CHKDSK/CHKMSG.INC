@@ -422,7 +422,7 @@ Input           = N_A                           ; AN000;SM                      
         Define_Msg   ptrandir                   ; AN000;SM Unrecoverable error i;an000;bgbn directory
 ;----------------------                         ;                               ;an000;bgb
 Message_Number  = 5                             ; AN000;SM                      ;an000;bgb
-Handle          = STDOUT                        ; AN000;SM                      ;an000;bgb
+Handle          = STDERR                        ; MS-DOS 5: the question is not output
 Sublist         = None                          ; AN000;SM                      ;an000;bgb
 Count           = N_A                           ; AN000;SM                      ;an000;bgb
 Class           = UTILITY_MSG_CLASS             ; AN000;SM                      ;an000;bgb
@@ -630,7 +630,7 @@ Input           = N_A                           ; AN000;SM                      
         Define_Msg   badchain                   ; AN000;SM Has invalid cluster, ;an000;bgbfile truncated
 ;----------------------                         ;                               ;an000;bgb
 Message_Number  = 31                            ; AN000;SM                      ;an000;bgb
-Handle          = STDERR                        ; AN000;SM                      ;an000;bgb
+Handle          = STDOUT                        ; MS-DOS 5 (MS-DOS 4: STDERR)
 Sublist         = None                          ; AN000;SM                      ;an000;bgb
 Count           = None                          ; AN000;SM                      ;an000;bgb
 Class           = UTILITY_MSG_CLASS             ; AN000;SM                      ;an000;bgb

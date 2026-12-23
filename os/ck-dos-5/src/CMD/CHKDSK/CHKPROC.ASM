@@ -729,10 +729,13 @@ $$IF31:
 ;	$ENDIF
 $$IF33:
 PRINTTRMES:
+	cmp	[DOFIX],0			;MS-DOS 5 asks only under /F
+	je	NoConvDir
 	MOV	DX,OFFSET DG:PTRANDIR2	;either case - "convert dir to file?" ;An027;bgb
 	CALL	PROMPTYN			;Ask user what to do
 ;	$if	nz
 	JZ $$IF35
+NoConvDir:
 	    jmp    ddsizok
 ;;;;;;;;;;; JNZ     DDSIZOK			    ;Leave on second pass
 ;	$endif

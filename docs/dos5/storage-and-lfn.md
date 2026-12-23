@@ -62,7 +62,7 @@ All four core disk tools in `CK-DOS 5.0` understand LBA hard disks (>8.4 GB) and
    CHKDSK C:
    CHKDSK C: /F
    ```
-   Walks 28-bit FAT32 cluster chains, verifies VFAT long-filename entries, detects cross-linked files, lost clusters or out-of-sync FSInfo free-space counters, and repairs them with `/F`. As MS-DOS 5 CHKDSK does, it names each damaged file by its full path (`C:\SUB\B.TXT`), lists cross-linked files after the lost chains, and asks to convert lost chains to `FILEnnnn.CHK` files only under `/F`.
+   Walks 28-bit FAT32 cluster chains, verifies VFAT long-filename entries, detects cross-linked files, lost clusters or out-of-sync FSInfo free-space counters, and repairs them with `/F`. As MS-DOS 5 CHKDSK does, it names each damaged file by its full path (`C:\SUB\B.TXT`), lists cross-linked files after the lost chains, and asks its questions (convert lost chains to `FILEnnnn.CHK` files, convert a damaged directory to a file) on the screen and only under `/F`.
 
 ### Creating Ready-to-Boot FAT32 Disk Images on Your Host Computer (`ckmkimg`)
 You can build a bootable FAT32 hard-disk image directly on macOS, Linux, Windows (or inside DOS with `CKMKIMG.EXE`) — no loopback mounts or root privileges required:
