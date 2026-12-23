@@ -158,21 +158,11 @@ DEV_INTERRUPT   PROC    FAR
         PUSH    ES
         PUSH    DI
         LES     DI,CS:[REQ_PTR]
-        CMP     BYTE PTR ES:[DI+2],03h  ; IOCTL Input (Read) -> GEMMIS!
-        JE      DI_DO_IOCTL
-        CMP     BYTE PTR ES:[DI+2],07h  ; Input Status (ready)
-        JE      DI_STATUS_OK
-        MOV     WORD PTR ES:[DI+3],0100h ; Done
-        POP     DI
-        POP     ES
-        RET
-DI_DO_IOCTL:
+        MOV     WORD PTR ES:[DI+3],0100h ; done, whatever the command
+        CMP     BYTE PTR ES:[DI+2],03h  ; IOCTL input (read)
+        JNE     DI_DONE
         CALL    DEV_IOCTL_READ
-        POP     DI
-        POP     ES
-        RET
-DI_STATUS_OK:
-        MOV     WORD PTR ES:[DI+3],0100h
+DI_DONE:
         POP     DI
         POP     ES
         RET

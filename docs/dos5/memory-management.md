@@ -70,7 +70,7 @@ Before relocating a single byte to high memory, `os/ck-dos-5/` removes major con
 
 ## 4. Clean-Room `EMM386.EXE` (`os/ck-dos-5/src/DEV/EMM386/`)
 
-`EMM386.EXE` (`18,464` bytes) is a clean-room 80386 protected-mode / Virtual-8086 (V86) memory manager loaded right after `HIMEM.SYS` in `CONFIG.SYS`:
+`EMM386.EXE` (`18,416` bytes) is a clean-room 80386 protected-mode / Virtual-8086 (V86) memory manager loaded right after `HIMEM.SYS` in `CONFIG.SYS`:
 
 ```ini
 DEVICE=C:\DOS\HIMEM.SYS
@@ -81,13 +81,13 @@ DOS=HIGH,UMB
 **Windows 3.1 and DOS/4GW:** Windows 3.1 starts over `EMM386.EXE` in 386 Enhanced mode, with its DOS boxes, and in Standard mode (`WIN /S`); DOS returns to the prompt after Windows exits. DOS/4GW programs such as DOOM run under `EMM386.EXE RAM` and `NOEMS` through VCPI. `EMM386.EXE` is CK-DOS 5's only expanded memory manager; the MS-DOS 4 `EMM386.SYS` is no longer on the CK-DOS 5 disk (it stays part of CK-DOS 4).
 
 ### Supported Standards & Features
-- **LIM EMS 4.0 (`INT 67h AH=40h–5Dh`):** Full expanded memory manager with up to 64 handles and 32 MB EMS backed by a locked XMS EMB (its conventional-RAM resident part is 12,976 bytes, `12.7 KB`).
+- **LIM EMS 4.0 (`INT 67h AH=40h–5Dh`):** Full expanded memory manager with up to 64 handles and 32 MB EMS backed by a locked XMS EMB (its conventional-RAM resident part is 12,928 bytes, `12.6 KB`).
 - **Upper Memory Blocks (`RAM` and `NOEMS` modes):** Maps real physical RAM into unused adapter ROM regions (`C800h–EFFFh`) and hooks the XMS `10h`/`11h` UMB calls so `DOS=UMB`, `DEVICEHIGH=`, `LH`, and `*HIGH=` automatically claim all EMM386 UMBs. Use **`NOEMS`** to skip the 64 KB EMS page frame and gain an extra 64 KB of UMB space.
 - **VCPI 1.0 (`INT 67h AX=DE00h–DE0Ch`):** The interface 386 DOS extenders use to run beside a V86 memory manager; DOS/4GW programs such as DOOM run through it.
 - **Virtual DMA Services (`INT 4Bh AX=8102h–810Ch`):** Translates V86 addresses for bus-mastering SCSI/disk DMA controllers, including a 16 KB contiguous DMA bounce buffer.
 - **Windows 3.x Startup (`INT 2Fh AX=1605h` + `EMMXXXX0` IOCTL):** Answers the broadcast with its virtual mode switch, through which Windows turns EMM386 off and on around its own virtual machine manager, and hands over the EMS pages and upper memory as they are mapped in a Global EMM Import structure (version 1.00, laid out as MS-DOS 5's EMM386 does), so Windows 3.1 / WfW 3.11 386 Enhanced Mode starts over `EMM386.EXE RAM` and its DOS boxes keep the UMBs. While Windows has it off, XMS upper memory requests fail rather than reach `HIMEM.SYS`'s own `D000h` block, which lies under the page frame.
 - **A20 and DMA:** A20 through port `92h` and through the 8042 output port (`D1h`/`D0h`) is virtual; VDS locks of regions DMA cannot reach in place (not contiguous, above 16 MB, across a 64/128 KB boundary) go through a 16 KB DMA buffer. All RAM is identity-mapped, also above 64 MB.
-- **`EMMXXXX0` IOCTL read (`INT 21h AX=4402h`), as MS-DOS 5's EMM386 4.20:** subfunction `0` (6 bytes) returns `0025h` and the far address of the EMM386 API entry, `1` (6 bytes) the physical address and version 1.00 of the import structure, `2` (2 bytes) the version 4.20; another subfunction or byte count transfers nothing and is no error. The API entry reports `ON` (`AH=00h`), takes `ON` and `AUTO` but refuses `OFF` (`AH=01h`) as Microsoft's does while it provides upper memory, and reports no Weitek coprocessor (`AH=02h`); Microsoft's own command-line functions (`AH=03h`–`05h`) are not provided.
+- **`EMMXXXX0` IOCTL read (`INT 21h AX=4402h`), as MS-DOS 5's EMM386 4.20:** subfunction `0` (6 bytes) returns `0025h` and the far address of the EMM386 API entry, `1` (6 bytes) the physical address and version 1.00 of the import structure, `2` (2 bytes) the version 4.20; another subfunction or byte count transfers nothing and is no error. The API entry reports `ON` (`AH=00h`), takes `ON` and `AUTO` but refuses `OFF` (`AH=01h`), as Microsoft's does while it provides upper memory or EMS is in use (this one cannot be switched off, so it always refuses), and reports no Weitek coprocessor (`AH=02h`); Microsoft's own command-line functions (`AH=03h`–`05h`) are not provided.
 - **Ring-0 Idle `HLT` (`GP_HLT`):** When a V86 program (such as `CON` or `ANSI.SYS`) executes `STI; HLT`, `EMM386.EXE` halts in Ring 0 until the next hardware IRQ and reflects that IRQ back to V86 rather than busy-spinning.
 - **Command-Line Switches & Status:** Supports `RAM`, `NOEMS`, `NOVCPI`, `FRAME=xxxx`, `I=xxxx-yyyy`, `X=xxxx-yyyy`, and `<size_kb>`. Running `EMM386` at the DOS prompt displays active mode, EMS pool, page frame, UMB, and VCPI status.
 

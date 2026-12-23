@@ -232,8 +232,9 @@ PBI_PTES_FULL:
 PM_BUILD_IMPORT ENDP
 
 ; ---------------------------------------------------------------------------
-; DEV_IOCTL_READ: EMMXXXX0 IOCTL read (INT 21h AX=4402h), ES:DI -> request,
-; as MS-DOS 5's EMM386 4.20 answers it.  The first buffer byte selects:
+; DEV_IOCTL_READ: EMMXXXX0 IOCTL read (INT 21h AX=4402h), ES:DI -> request
+; already marked done, as MS-DOS 5's EMM386 4.20 answers it.  The first
+; buffer byte selects:
 ;   0 (6 bytes): WORD 0025h, DWORD far address of EMM_API
 ;   1 (6 bytes): DWORD physical address of the import structure, BYTE major,
 ;                BYTE minor version (1.00)
@@ -245,32 +246,30 @@ DEV_IOCTL_READ  PROC    NEAR
         PUSH    SI
         PUSH    EAX
         LDS     SI,ES:[DI+0Eh]
-        MOV     AX,ES:[DI+12h]
-        MOV     WORD PTR ES:[DI+12h],0
-        MOV     WORD PTR ES:[DI+3],0100h        ; done
+        XOR     AX,AX
+        XCHG    AX,ES:[DI+12h]                  ; AX = count; none yet
         CMP     BYTE PTR DS:[SI],2
-        JA      DIR_EXIT
-        JE      DIR_VER
+        JA      SHORT DIR_EXIT
+        JE      SHORT DIR_VER
         CMP     AX,6
-        JNE     DIR_EXIT
+        JNE     SHORT DIR_EXIT
+        MOV     ES:[DI+12h],AX
         CMP     BYTE PTR DS:[SI],1
-        JE      DIR_IMPORT
+        JE      SHORT DIR_IMPORT
         MOV     WORD PTR DS:[SI],0025h
         MOV     WORD PTR DS:[SI+2],OFFSET EMM_API
         MOV     DS:[SI+4],CS
-        JMP     SHORT DIR_COUNT
+        JMP     SHORT DIR_EXIT
+DIR_VER:
+        CMP     AX,2
+        JNE     SHORT DIR_EXIT
+        MOV     ES:[DI+12h],AX
+        MOV     WORD PTR DS:[SI],1404h          ; 4.20
+        JMP     SHORT DIR_EXIT
 DIR_IMPORT:
         MOV     EAX,CS:[GEMMIS_PHYS]
         MOV     DS:[SI],EAX
         MOV     WORD PTR DS:[SI+4],0001h        ; import version 1.00
-        MOV     AX,6
-        JMP     SHORT DIR_COUNT
-DIR_VER:
-        CMP     AX,2
-        JNE     DIR_EXIT
-        MOV     WORD PTR DS:[SI],1404h          ; 4.20
-DIR_COUNT:
-        MOV     ES:[DI+12h],AX
 DIR_EXIT:
         POP     EAX
         POP     SI
@@ -280,39 +279,37 @@ DEV_IOCTL_READ  ENDP
 
 ; ---------------------------------------------------------------------------
 ; EMM_API: the entry IOCTL subfunction 0 names, called far from virtual-8086
-; mode, answering as MS-DOS 5's EMM386 does while it provides upper memory,
-; which keeps it on.  AH = 0: AH = 0 (ON) or 2 (AUTO), CF = 1 outside AUTO
-; as the Microsoft one leaves it.  AH = 1: AL = 0 (ON) or 2 (AUTO) sets the
+; mode, answering as MS-DOS 5's EMM386 does.  That one refuses OFF while it
+; provides upper memory or EMS is in use; this one cannot be switched off, so
+; it always does.  AH = 0: AH = 0 (ON) or 2 (AUTO), CF = 1 outside AUTO as
+; the Microsoft one leaves it.  AH = 1: AL = 0 (ON) or 2 (AUTO) sets the
 ; mode, AL = 1 (OFF) is refused with CF = 1.  AH = 2: AL = 0 reads AL = 0
 ; (no Weitek coprocessor), AL = 1 or 2 fails with AH = 2.  Else AH = 1, CF.
 ; ---------------------------------------------------------------------------
 EMM_API         PROC    FAR
         CMP     AH,1
-        JA      EA_WEITEK
-        JE      EA_MODE
+        JA      SHORT EA_WEITEK
+        JE      SHORT EA_MODE
         MOV     AH,CS:[API_MODE]
         CMP     AH,2
         RET
 EA_MODE:
-        CMP     AL,1
-        JE      EA_FAIL
-        CMP     AL,2
-        JA      EA_FAIL
+        TEST    AL,0FDh                 ; 0 or 2, CF = 0
+        JNZ     SHORT EA_FAIL
         MOV     CS:[API_MODE],AL
-        CLC
         RET
 EA_WEITEK:
         CMP     AH,2
-        JNE     EA_BAD
-        OR      AL,AL
-        JZ      EA_RET
+        JNE     SHORT EA_BAD
         CMP     AL,2
-        MOV     AH,2
-        JBE     EA_FAIL
+        JA      SHORT EA_BAD
+        CMP     AL,1                    ; CF = 0 only for AL = 0
+        CMC
+        RET
 EA_BAD: MOV     AH,1
 EA_FAIL:
         STC
-EA_RET: RET
+        RET
 EMM_API         ENDP
 
 ; ---------------------------------------------------------------------------
