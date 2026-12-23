@@ -50,7 +50,7 @@ The full-stack EMS pool is `EMM386.EXE`'s default: 1,888 KB with 4 MB of extende
 
 Before relocating a single byte to high memory, `os/ck-dos-5/` removes major conventional-RAM overhead inherited from DOS 4.00:
 
-1. **No Mandatory `SHARE.EXE` on >32 MB Partitions (~13.5 KB saved):** 16-bit FCB safety checks live directly inside `DOS/FCBIO.ASM` (`SHARE.EXE` remains available when explicit network/file locking is desired).
+1. **No Mandatory `SHARE.EXE` on >32 MB Partitions (~13.5 KB saved):** 16-bit FCB safety checks live directly inside `DOS/FCBIO.ASM` (`SHARE.EXE` remains available when explicit network/file locking is desired, on FAT16 and FAT32 drives alike).
 2. **Dead DOS 4 Subsystems Stripped (-14,295 lines):** Removes `DOS/IFS.ASM`, `DOS/EXTATTR.ASM`, `CMD/IFSFUNC/`, `CMD/FILESYS/`, and EMS `BUFFERS /X`, while preserving the standard `INT 2Fh AX=11xxh` redirector ABI for `MSCDEX` and network drives.
 3. **Shared `STACKS` Handler (+1,440 B saved):** `BIOS/MSSTACK.INC` shares one compact interrupt handler body across all hardware stack slots.
 4. **Idle `HLT` Power Efficiency:** `CON`, `ANSI.SYS`, and clean-room `EMM386.EXE` halt the CPU while waiting at the DOS prompt instead of busy-spinning.

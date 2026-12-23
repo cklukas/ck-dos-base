@@ -1553,6 +1553,10 @@ $$LL19:
 					;---------------------------------------
 		       mov  [si].sf_cluspos,0 ; retrace from start
 		       mov  [si].sf_lstclus,bx ; ditto
+		       mov  ax,es:[di].sf_firclus_hi ; FAT32 first cluster
+		       and  ax,0FFFh	; bits 16-27, position bits 16-23 = 0
+		       mov  [si].sf_firclus_hi,ax
+		       mov  [si].sf_lstclus_hi,ax
 
 ;		   $endif		; endif - set lstclus and cluspos      ;AC000;
 $$IF19:
@@ -1568,7 +1572,7 @@ $$EN13:
 	   lds	si,[si].sf_chain
 
 ;      $endloop 			;				       ;AC000;
-       JMP SHORT $$DO5
+       JMP $$DO5
 $$EN5:
 
 ;      $endsrch 			;				       ;AC000;
@@ -1658,6 +1662,10 @@ $$IF26:
        mov  es:[di].sf_firclus,bx
        mov  es:[di].sf_cluspos,0	; retrace from start
        mov  es:[di].sf_lstclus,bx	; ditto
+       mov  bx,[si].sf_firclus_hi	; FAT32 first cluster bits 16-27,
+       and  bx,0FFFh			;  position bits 16-23 = 0
+       mov  es:[di].sf_firclus_hi,bx
+       mov  es:[di].sf_lstclus_hi,bx
 
 ;  $endif				; endif  FAT			       ;AN000;
 $$EN26:
@@ -2190,7 +2198,7 @@ $$IF50:
 					;---------------------------------------
    CLI
    MOV	SI,OFFSET JTable
-   MOV	DI,OFFSET JShare
+   MOV	DI,OFFSET DOSGROUP:JShare	; the group's offset, not CONSTANTS'
    MOV	CX,JTableLen/2
    REP	MOVSW
 					;---------------------------------------
