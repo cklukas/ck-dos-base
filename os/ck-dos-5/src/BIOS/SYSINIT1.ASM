@@ -63,7 +63,9 @@ NOEXEC	EQU	TRUE
 NOEXEC	EQU	FALSE
 	ENDIF
 
-DOSSIZE EQU	0C000H		; CK-DOS 5: raised from 0A000H for native FAT32 kernel
+DOSSIZE EQU	0C000H		; CK-DOS 5: bytes of the DOS image moved to
+				; FINAL_DOS_LOCATION below; MSDOS.SYS has outgrown
+				; MS-DOS 4's 0A000H (40 KB)
 ;dossize equ	 0C000H 	;J.K. for the debugging version of IBMDOS.
 
 .xlist

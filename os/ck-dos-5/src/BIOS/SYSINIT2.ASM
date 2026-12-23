@@ -48,7 +48,8 @@ NOEXEC	EQU	TRUE
 NOEXEC	EQU	FALSE
 	ENDIF
 
-DOSSIZE EQU	0C000H		; CK-DOS 5: raised from 0A000H for native FAT32 kernel
+DOSSIZE EQU	0C000H		; CK-DOS 5: as in SYSINIT1, which moves the DOS
+				; image with it; not used here
 
 .xlist
 ;	INCLUDE dossym.INC

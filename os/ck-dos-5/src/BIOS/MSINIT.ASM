@@ -234,6 +234,7 @@ Mini_LBA_Flag	dw	0		;FLBA_SUPPORTED or 0 for current physical disk
 Part_End_L	dw	0		;End LBA of partition being inspected
 Part_End_H	dw	0
 Mini_EbrLeft	db	0		;EBRs still to visit (bounds cyclic chains)
+Mini_DiskBDS	dw	0		;First BDSM of this disk's logical drives
 Mini_ExtType	db	0		;05h or 0Fh while a logical drive is set up
 Cur_Part_Type	db	0		;Current partition ID byte
 Boot_ResSec	dw	1		;CK-DOS 5: Boot drive reserved sectors
@@ -2901,6 +2902,7 @@ FmpOuterSizeOK:
 	mov	Mini_CurEBR_H, dx
 	mov	Mini_EbrLeft, 255	; bounds a cyclic chain; only DOS drives
 					;   count against Max_mini_dsk_num
+	mov	Mini_DiskBDS, di
 FmpEbrLoop:
 	cmp	num_mini_dsk, Max_mini_dsk_num
 	jae	FmpRet_Near
@@ -2931,6 +2933,22 @@ FmpEbrLoop:
 	jc	FmpRet_Near
 	cmp	word ptr ES:[BootBias+1FEh], 0AA55h
 	jne	FmpRet_Near
+	; An EBR that already gave this disk a drive closes a cycle: the walk
+	; has seen every EBR of it.  (A cycle with no DOS drive in it ends at
+	; Mini_EbrLeft, having installed nothing.)
+	mov	si, Mini_DiskBDS
+FmpSeenLoop:
+	cmp	si, di
+	jae	FmpNewEbr
+	mov	ax, [si].EBR_L
+	mov	dx, [si].EBR_H
+	add	si, type BDSM_type
+	cmp	ax, Mini_CurEBR_L
+	jne	FmpSeenLoop
+	cmp	dx, Mini_CurEBR_H
+	jne	FmpSeenLoop
+	jmp	FmpRet
+FmpNewEbr:
 
 	; Inspect logical partition entry inside EBR using SET1/SET2
 	mov	bx, 1C2h+BootBias

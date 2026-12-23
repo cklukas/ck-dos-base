@@ -394,6 +394,21 @@ Determine_FAT_Size:
 	cmp	cs:Number_Of_FAT_Sectors, 0	;CK-DOS 5: FAT32 has FATSz16 == 0
 	jne	Det_FAT12_16
 	mov	cs:FAT_Size, FAT32_Bit
+	; With mirroring off (BPB_ExtFlags bit 7) the FAT read is the active
+	; one, ExtFlags bits 0-3: add active * BPB_FATSz32 to the FAT start.
+	mov	al, byte ptr Boot_Sector+28h	; BPB_ExtFlags
+	cbw					; AH = FFh: mirroring is off
+	and	al, ah
+	and	ax, 0Fh
+	xchg	cx, ax
+	jcxz	FAT32_Set
+FAT32_Active:
+	mov	ax, word ptr Boot_Sector+24h	; BPB_FATSz32
+	add	cs:Hidden_Sectors_L, ax
+	mov	ax, word ptr Boot_Sector+26h
+	adc	cs:Hidden_Sectors_H, ax
+	loop	FAT32_Active
+FAT32_Set:
 	jmp	Read_First_FAT32
 Det_FAT12_16:
 	mov	cs:FAT_Size,FAT12_bit		;AN000;Assume 12 bit fat
@@ -902,41 +917,33 @@ LBA_Cnt_OK:
 	pop	di			; restore buffer offset
 	pop	ds			; restore DS
 	pop	cx			; restore retry count
-	jc	LBA_Read_Err
-	jmp	Read_OK
-LBA_Read_Err:
-	jmp	Read_Retry_Reset
+	jmp	short Read_Done
 
 Try_Read_CHS:
-	MOV	AX,cs:Start_Sector_L	;AC000; Get starting sector
-	mov	dx, cs:Start_Sector_H	;AN000;
-;	 XOR	 DX,DX
-	push	ax			;AN000;
-	mov	ax, dx			;AN000;
+	mov	ax, cs:Start_Sector_H	;AN000; Get starting sector
 	xor	dx, dx			;AN000;
 	DIV	word ptr cs:Sectors_Per_Track
 	mov	cs:Temp_H, ax	      ;AN000;
-	pop	ax			;AN000;
+	MOV	AX,cs:Start_Sector_L	;AC000;
 	div	word ptr cs:Sectors_Per_Track  ;AN000;[temp_h];AX = track, DX = sector number
-	MOV	bx,cs:Sectors_Per_Track ;Get number of sectors we can read in
-	sub	bx,dx			;this track
-	mov	si,bx
+	mov	si,cs:Sectors_Per_Track ;Get number of sectors we can read in
+	sub	si,dx			;this track
 	cmp	cs:Sector_Count,si    ;Is possible sectors in track more
 	jae	Got_Length		;than what we need to read?
 	mov	si,cs:Sector_Count    ;Yes, only read what we need to
 Got_Length:
 	INC	DL			; sector numbers are 1-based
 	MOV	bl,dl			;Start sector in DL
-	mov	dx, cs:Temp_H	      ;AN000;now, dx;ax = track
-;	 XOR	 DX, DX
-	push	ax			;AN000;
-	mov	ax, dx			;AN000;
+	push	ax			;AN000; [temp_h];AX = track
+	mov	ax, cs:Temp_H		;AN000;
 	xor	dx, dx			;AN000;
 	DIV	word ptr cs:Number_Of_Heads  ;Start cyl in ax,head in DL
-	mov	cs:Temp_h, ax	      ;AN000;
+	or	ax, ax			;CK-DOS 5: a cylinder CHS cannot
+	jnz	Read_Error		; reach (64K and above) is an error
 	pop	ax			;AN000;
-	div	word ptr cs:Number_of_Heads ;AN000;now [temp_h];AX = cyliner, dx = head
-;J.K. At this moment, we assume that Temp_h = 0, AX <= 1024, DX <= 255
+	div	word ptr cs:Number_of_Heads ;AN000;AX = cylinder, dx = head
+	cmp	ax, 1024		;CK-DOS 5: and so is one above 1023,
+	jae	Read_Error		; which the CHS fields cannot hold
 	MOV	DH,DL
 ;
 ; Issue one read request.  ES:BX have the transfer address, AL is the number
@@ -960,9 +967,8 @@ Got_Length:
 	pop	di
 	pop	ax
 	pop	cx			;Get retry count back
+Read_Done:
 	jnc	Read_OK
-Read_Retry_Reset:
-	mov	bx,di			;Get offset
 	xor	ah,ah
 	push	cx
 	mov	dl,cs:Drive_Number
@@ -1255,6 +1261,9 @@ include MSbio.cl1	       ;AN001;
 Relocate_Length   equ  $ - start
 Total_Length label byte
 LoadBIO_Size	equ	$ - Start
+IF LoadBIO_Size GT IBMLOADSIZE * 512
+	.ERR			; MSLOAD beyond the sectors the boot sector loads
+ENDIF
 
 cseg	ends
 	end	start
