@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT
 ;
 ; U48MATH.INC - 32/48-bit helpers shared by the FAT32 FORMAT and CHKDSK
-; handlers (pure 8086).  Include inside the code segment.
+; handlers and COMMAND's DIR (pure 8086).  Include inside the code segment.
 
 ; DX:AX / BX -> DX:AX quotient, CX remainder
 u32_div16       proc    near

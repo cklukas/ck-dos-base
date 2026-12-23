@@ -13,13 +13,14 @@
 ; reaches the MS-DOS 5 code untouched.
 ;
 ; Only what has no 8.3 alias yet goes through the 71xxh calls directly: MD of
-; a long name, REN to a long name, COPY to a new long name (created empty
-; first, then filled by the MS-DOS 5 COPY), DEL of a long wildcard, and DIR,
-; which lists through 714Eh/714Fh with each entry's long name.  As in Windows
-; 95, a new name keeps its case: one that is an 8.3 name but holds a lower-case
-; letter (MD notes, REN A.TXT ReadMe.txt, COPY X readme.txt) is created with
-; that long name beside its upper-case 8.3 alias.  Without the LFN API, DOS
-; upper-cases it as MS-DOS 5 does.
+; a long name, REN of one name (to the new name as typed), COPY to a new long
+; name (created empty first, then filled by the MS-DOS 5 COPY), DEL of a long
+; wildcard, and DIR, which lists through 714Eh/714Fh with each entry's long
+; name.  As in Windows 95, a new name keeps its case: one that is an 8.3 name
+; but holds a lower-case letter (MD notes, REN A.TXT ReadMe.txt, COPY X
+; readme.txt) is created with that long name beside its upper-case 8.3 alias,
+; and REN readme.txt README.TXT drops the long name again.  Without the LFN
+; API, DOS upper-cases it as MS-DOS 5 does.
 
         TITLE   TLFN - Clean-room COMMAND.COM LFN handlers
         NAME    TLFN
@@ -694,26 +695,28 @@ tdel_end:
         ret
 TLFN_DEL        endp
 
-; REN to a long name: AX=7156h in the source's directory; otherwise the
-; MS-DOS 5 REN on the 8.3 tail
+; REN of one file or directory to a new name: AX=7156h in the source's
+; directory, which gives the new name exactly as typed (README.TXT for
+; readme.txt too); with a wildcard or a path for the new name, the MS-DOS 5
+; REN on the 8.3 tail
 TLFN_REN        proc    near
         call    tlfn_is_active
         jc      tren_ret
-        mov     dx, offset TRANGROUP:renerr_ptr
         mov     si, 81h
         call    tlfn_arg_one
         jc      tren_legacy
         mov     di, offset TRANGROUP:tlfn_arg2
         call    tlfn_next_token
         jc      tren_legacy
+        mov     si, offset TRANGROUP:tlfn_arg1
+        call    tlfn_has_wild
+        je      tren_legacy
         mov     si, offset TRANGROUP:tlfn_arg2
         call    tlfn_has_wild
         je      tren_legacy
-        call    tlfn_needs_case
-        jnc     tren_legacy
         call    tlfn_basename_ptr
         cmp     si, offset TRANGROUP:tlfn_arg2
-        jne     tren_err                ; REN gives a name, not a path
+        jne     tren_legacy             ; REN gives a name, not a path
 
         mov     si, offset TRANGROUP:tlfn_arg1
         mov     di, offset TRANGROUP:tlfn_tmp
