@@ -189,7 +189,8 @@
       ],
       "details": [
         "Enables Windows 95/98-compatible VFAT Long Filenames (up to 255 chars with spaces and mixed case) on FAT12, FAT16, and FAT32 drives via INT 21h AH=71h.",
-        "Load in AUTOEXEC.BAT with LH C:\\DOS\\CKLFN.COM (0 B low RAM). Enables quoted names in DIR, MD, RD, CD, COPY, TYPE, REN, DEL. CKLFN /U unloads; auto-suspends in Win 3.x."
+        "Load in AUTOEXEC.BAT with LH C:\\DOS\\CKLFN.COM (0 B low RAM). Enables quoted names in DIR, MD, RD, CD, COPY, TYPE, REN, DEL. CKLFN /U unloads; auto-suspends in Win 3.x.",
+        "Long names are kept in Unicode on disk and shown in the active code page (CHCP): 437, 850, 852, 860, 862, 863 or 865; a character it lacks shows as _."
       ],
       "see_also": [
         "AUTOEXEC",

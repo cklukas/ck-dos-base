@@ -175,14 +175,128 @@ wfd_buf         db      320 dup (0)
 fsname_fat32    db      'FAT32',0
 fsname_fat      db      'FAT',0
 
-; Clean-room CP437 high-byte (80h..FFh) -> UCS-2 LE table (128 words)
-cp437_to_ucs2   label   word
+; OEM code pages (INT 21h AX=6601h): characters 80h..FFh as UCS-2, from the
+; Unicode mapping tables: the single-byte pages of COUNTRY.SYS and EGA.CPI,
+; and 852 of MS-DOS 5.  Others (864, whose 25h is not '%', and the DBCS
+; pages) are read as 437.
+cp_tables       dw      437, offset cp437_ucs2
+                dw      850, offset cp850_ucs2
+                dw      852, offset cp852_ucs2
+                dw      860, offset cp860_ucs2
+                dw      862, offset cp862_ucs2
+                dw      863, offset cp863_ucs2
+                dw      865, offset cp865_ucs2
+                dw      0
+oem_ucs2        dw      offset cp437_ucs2   ; the active code page's table
+cp437_ucs2      label   word
         dw 00C7h,00FCh,00E9h,00E2h,00E4h,00E0h,00E5h,00E7h ; 80..87
         dw 00EAh,00EBh,00E8h,00EFh,00EEh,00ECh,00C4h,00C5h ; 88..8F
         dw 00C9h,00E6h,00C6h,00F4h,00F6h,00F2h,00FBh,00F9h ; 90..97
         dw 00FFh,00D6h,00DCh,00A2h,00A3h,00A5h,20A7h,0192h ; 98..9F
         dw 00E1h,00EDh,00F3h,00FAh,00F1h,00D1h,00AAh,00BAh ; A0..A7
         dw 00BFh,2310h,00ACh,00BDh,00BCh,00A1h,00ABh,00BBh ; A8..AF
+        dw 2591h,2592h,2593h,2502h,2524h,2561h,2562h,2556h ; B0..B7
+        dw 2555h,2563h,2551h,2557h,255Dh,255Ch,255Bh,2510h ; B8..BF
+        dw 2514h,2534h,252Ch,251Ch,2500h,253Ch,255Eh,255Fh ; C0..C7
+        dw 255Ah,2554h,2569h,2566h,2560h,2550h,256Ch,2567h ; C8..CF
+        dw 2568h,2564h,2565h,2559h,2558h,2552h,2553h,256Bh ; D0..D7
+        dw 256Ah,2518h,250Ch,2588h,2584h,258Ch,2590h,2580h ; D8..DF
+        dw 03B1h,00DFh,0393h,03C0h,03A3h,03C3h,00B5h,03C4h ; E0..E7
+        dw 03A6h,0398h,03A9h,03B4h,221Eh,03C6h,03B5h,2229h ; E8..EF
+        dw 2261h,00B1h,2265h,2264h,2320h,2321h,00F7h,2248h ; F0..F7
+        dw 00B0h,2219h,00B7h,221Ah,207Fh,00B2h,25A0h,00A0h ; F8..FF
+cp850_ucs2      label   word
+        dw 00C7h,00FCh,00E9h,00E2h,00E4h,00E0h,00E5h,00E7h ; 80..87
+        dw 00EAh,00EBh,00E8h,00EFh,00EEh,00ECh,00C4h,00C5h ; 88..8F
+        dw 00C9h,00E6h,00C6h,00F4h,00F6h,00F2h,00FBh,00F9h ; 90..97
+        dw 00FFh,00D6h,00DCh,00F8h,00A3h,00D8h,00D7h,0192h ; 98..9F
+        dw 00E1h,00EDh,00F3h,00FAh,00F1h,00D1h,00AAh,00BAh ; A0..A7
+        dw 00BFh,00AEh,00ACh,00BDh,00BCh,00A1h,00ABh,00BBh ; A8..AF
+        dw 2591h,2592h,2593h,2502h,2524h,00C1h,00C2h,00C0h ; B0..B7
+        dw 00A9h,2563h,2551h,2557h,255Dh,00A2h,00A5h,2510h ; B8..BF
+        dw 2514h,2534h,252Ch,251Ch,2500h,253Ch,00E3h,00C3h ; C0..C7
+        dw 255Ah,2554h,2569h,2566h,2560h,2550h,256Ch,00A4h ; C8..CF
+        dw 00F0h,00D0h,00CAh,00CBh,00C8h,0131h,00CDh,00CEh ; D0..D7
+        dw 00CFh,2518h,250Ch,2588h,2584h,00A6h,00CCh,2580h ; D8..DF
+        dw 00D3h,00DFh,00D4h,00D2h,00F5h,00D5h,00B5h,00FEh ; E0..E7
+        dw 00DEh,00DAh,00DBh,00D9h,00FDh,00DDh,00AFh,00B4h ; E8..EF
+        dw 00ADh,00B1h,2017h,00BEh,00B6h,00A7h,00F7h,00B8h ; F0..F7
+        dw 00B0h,00A8h,00B7h,00B9h,00B3h,00B2h,25A0h,00A0h ; F8..FF
+cp852_ucs2      label   word
+        dw 00C7h,00FCh,00E9h,00E2h,00E4h,016Fh,0107h,00E7h ; 80..87
+        dw 0142h,00EBh,0150h,0151h,00EEh,0179h,00C4h,0106h ; 88..8F
+        dw 00C9h,0139h,013Ah,00F4h,00F6h,013Dh,013Eh,015Ah ; 90..97
+        dw 015Bh,00D6h,00DCh,0164h,0165h,0141h,00D7h,010Dh ; 98..9F
+        dw 00E1h,00EDh,00F3h,00FAh,0104h,0105h,017Dh,017Eh ; A0..A7
+        dw 0118h,0119h,00ACh,017Ah,010Ch,015Fh,00ABh,00BBh ; A8..AF
+        dw 2591h,2592h,2593h,2502h,2524h,00C1h,00C2h,011Ah ; B0..B7
+        dw 015Eh,2563h,2551h,2557h,255Dh,017Bh,017Ch,2510h ; B8..BF
+        dw 2514h,2534h,252Ch,251Ch,2500h,253Ch,0102h,0103h ; C0..C7
+        dw 255Ah,2554h,2569h,2566h,2560h,2550h,256Ch,00A4h ; C8..CF
+        dw 0111h,0110h,010Eh,00CBh,010Fh,0147h,00CDh,00CEh ; D0..D7
+        dw 011Bh,2518h,250Ch,2588h,2584h,0162h,016Eh,2580h ; D8..DF
+        dw 00D3h,00DFh,00D4h,0143h,0144h,0148h,0160h,0161h ; E0..E7
+        dw 0154h,00DAh,0155h,0170h,00FDh,00DDh,0163h,00B4h ; E8..EF
+        dw 00ADh,02DDh,02DBh,02C7h,02D8h,00A7h,00F7h,00B8h ; F0..F7
+        dw 00B0h,00A8h,02D9h,0171h,0158h,0159h,25A0h,00A0h ; F8..FF
+cp860_ucs2      label   word
+        dw 00C7h,00FCh,00E9h,00E2h,00E3h,00E0h,00C1h,00E7h ; 80..87
+        dw 00EAh,00CAh,00E8h,00CDh,00D4h,00ECh,00C3h,00C2h ; 88..8F
+        dw 00C9h,00C0h,00C8h,00F4h,00F5h,00F2h,00DAh,00F9h ; 90..97
+        dw 00CCh,00D5h,00DCh,00A2h,00A3h,00D9h,20A7h,00D3h ; 98..9F
+        dw 00E1h,00EDh,00F3h,00FAh,00F1h,00D1h,00AAh,00BAh ; A0..A7
+        dw 00BFh,00D2h,00ACh,00BDh,00BCh,00A1h,00ABh,00BBh ; A8..AF
+        dw 2591h,2592h,2593h,2502h,2524h,2561h,2562h,2556h ; B0..B7
+        dw 2555h,2563h,2551h,2557h,255Dh,255Ch,255Bh,2510h ; B8..BF
+        dw 2514h,2534h,252Ch,251Ch,2500h,253Ch,255Eh,255Fh ; C0..C7
+        dw 255Ah,2554h,2569h,2566h,2560h,2550h,256Ch,2567h ; C8..CF
+        dw 2568h,2564h,2565h,2559h,2558h,2552h,2553h,256Bh ; D0..D7
+        dw 256Ah,2518h,250Ch,2588h,2584h,258Ch,2590h,2580h ; D8..DF
+        dw 03B1h,00DFh,0393h,03C0h,03A3h,03C3h,00B5h,03C4h ; E0..E7
+        dw 03A6h,0398h,03A9h,03B4h,221Eh,03C6h,03B5h,2229h ; E8..EF
+        dw 2261h,00B1h,2265h,2264h,2320h,2321h,00F7h,2248h ; F0..F7
+        dw 00B0h,2219h,00B7h,221Ah,207Fh,00B2h,25A0h,00A0h ; F8..FF
+cp862_ucs2      label   word
+        dw 05D0h,05D1h,05D2h,05D3h,05D4h,05D5h,05D6h,05D7h ; 80..87
+        dw 05D8h,05D9h,05DAh,05DBh,05DCh,05DDh,05DEh,05DFh ; 88..8F
+        dw 05E0h,05E1h,05E2h,05E3h,05E4h,05E5h,05E6h,05E7h ; 90..97
+        dw 05E8h,05E9h,05EAh,00A2h,00A3h,00A5h,20A7h,0192h ; 98..9F
+        dw 00E1h,00EDh,00F3h,00FAh,00F1h,00D1h,00AAh,00BAh ; A0..A7
+        dw 00BFh,2310h,00ACh,00BDh,00BCh,00A1h,00ABh,00BBh ; A8..AF
+        dw 2591h,2592h,2593h,2502h,2524h,2561h,2562h,2556h ; B0..B7
+        dw 2555h,2563h,2551h,2557h,255Dh,255Ch,255Bh,2510h ; B8..BF
+        dw 2514h,2534h,252Ch,251Ch,2500h,253Ch,255Eh,255Fh ; C0..C7
+        dw 255Ah,2554h,2569h,2566h,2560h,2550h,256Ch,2567h ; C8..CF
+        dw 2568h,2564h,2565h,2559h,2558h,2552h,2553h,256Bh ; D0..D7
+        dw 256Ah,2518h,250Ch,2588h,2584h,258Ch,2590h,2580h ; D8..DF
+        dw 03B1h,00DFh,0393h,03C0h,03A3h,03C3h,00B5h,03C4h ; E0..E7
+        dw 03A6h,0398h,03A9h,03B4h,221Eh,03C6h,03B5h,2229h ; E8..EF
+        dw 2261h,00B1h,2265h,2264h,2320h,2321h,00F7h,2248h ; F0..F7
+        dw 00B0h,2219h,00B7h,221Ah,207Fh,00B2h,25A0h,00A0h ; F8..FF
+cp863_ucs2      label   word
+        dw 00C7h,00FCh,00E9h,00E2h,00C2h,00E0h,00B6h,00E7h ; 80..87
+        dw 00EAh,00EBh,00E8h,00EFh,00EEh,2017h,00C0h,00A7h ; 88..8F
+        dw 00C9h,00C8h,00CAh,00F4h,00CBh,00CFh,00FBh,00F9h ; 90..97
+        dw 00A4h,00D4h,00DCh,00A2h,00A3h,00D9h,00DBh,0192h ; 98..9F
+        dw 00A6h,00B4h,00F3h,00FAh,00A8h,00B8h,00B3h,00AFh ; A0..A7
+        dw 00CEh,2310h,00ACh,00BDh,00BCh,00BEh,00ABh,00BBh ; A8..AF
+        dw 2591h,2592h,2593h,2502h,2524h,2561h,2562h,2556h ; B0..B7
+        dw 2555h,2563h,2551h,2557h,255Dh,255Ch,255Bh,2510h ; B8..BF
+        dw 2514h,2534h,252Ch,251Ch,2500h,253Ch,255Eh,255Fh ; C0..C7
+        dw 255Ah,2554h,2569h,2566h,2560h,2550h,256Ch,2567h ; C8..CF
+        dw 2568h,2564h,2565h,2559h,2558h,2552h,2553h,256Bh ; D0..D7
+        dw 256Ah,2518h,250Ch,2588h,2584h,258Ch,2590h,2580h ; D8..DF
+        dw 03B1h,00DFh,0393h,03C0h,03A3h,03C3h,00B5h,03C4h ; E0..E7
+        dw 03A6h,0398h,03A9h,03B4h,221Eh,03C6h,03B5h,2229h ; E8..EF
+        dw 2261h,00B1h,2265h,2264h,2320h,2321h,00F7h,2248h ; F0..F7
+        dw 00B0h,2219h,00B7h,221Ah,207Fh,00B2h,25A0h,00A0h ; F8..FF
+cp865_ucs2      label   word
+        dw 00C7h,00FCh,00E9h,00E2h,00E4h,00E0h,00E5h,00E7h ; 80..87
+        dw 00EAh,00EBh,00E8h,00EFh,00EEh,00ECh,00C4h,00C5h ; 88..8F
+        dw 00C9h,00E6h,00C6h,00F4h,00F6h,00F2h,00FBh,00F9h ; 90..97
+        dw 00FFh,00D6h,00DCh,00F8h,00A3h,00D8h,20A7h,0192h ; 98..9F
+        dw 00E1h,00EDh,00F3h,00FAh,00F1h,00D1h,00AAh,00BAh ; A0..A7
+        dw 00BFh,2310h,00ACh,00BDh,00BCh,00A1h,00ABh,00A4h ; A8..AF
         dw 2591h,2592h,2593h,2502h,2524h,2561h,2562h,2556h ; B0..B7
         dw 2555h,2563h,2551h,2557h,255Dh,255Ch,255Bh,2510h ; B8..BF
         dw 2514h,2534h,252Ch,251Ch,2500h,253Ch,255Eh,255Fh ; C0..C7
@@ -355,7 +469,7 @@ kern_2f         endp
 ; AH=71h Subfunction Dispatcher (DS = ES = CS)
 ;==============================================================================
 dispatch_71     proc    near
-        call    load_upcase
+        call    load_nls
         mov     al, byte ptr [r_ax]
         cmp     al, 39h
         jne     d71_3a
@@ -411,8 +525,9 @@ d71_unsup:
         ret
 dispatch_71     endp
 
-; The active country's upper-case table (AX=6502h), for 8.3 names and compares
-load_upcase     proc    near
+; The active country's upper-case table (AX=6502h), for 8.3 names and
+; compares, and the active code page's Unicode table (AX=6601h)
+load_nls        proc    near
         mov     ax, 6502h
         mov     bx, -1
         mov     dx, bx
@@ -426,8 +541,21 @@ load_upcase     proc    near
         mov     ax, word ptr [nls_buf + 3]
         mov     word ptr [upcase_tbl + 2], ax
 lu_ret:
+        mov     ax, 6601h
+        call    dos_call                ; BX = active code page
+        mov     si, offset cp_tables
+        mov     dx, word ptr [si + 2]   ; CP437 unless the page is listed
+        jc      lu_set
+lu_cp:  lodsw
+        or      ax, ax
+        jz      lu_set
+        cmp     ax, bx
+        lodsw
+        jne     lu_cp
+        mov     dx, ax
+lu_set: mov     word ptr [oem_ucs2], dx
         ret
-load_upcase     endp
+load_nls        endp
 
 ;==============================================================================
 ; Error / Success Return Helpers
@@ -911,7 +1039,7 @@ ucto_lp:
         jz      ucto_nul
         cmp     ax, 0FFFFh
         je      ucto_done
-        call    ucs2_to_cp437
+        call    ucs2_to_oem
         stosb
         loop    ucto_lp
         ret
@@ -921,8 +1049,8 @@ ucto_done:
         ret
 ucs2_chunk_to_oem endp
 
-; Convert UCS-2 AX -> CP437 AL
-ucs2_to_cp437   proc    near
+; Convert UCS-2 AX -> OEM AL in the active code page ('_' if it has none)
+ucs2_to_oem     proc    near
         or      ah, ah
         jnz     u2c_tbl
         cmp     al, 80h
@@ -930,7 +1058,7 @@ ucs2_to_cp437   proc    near
 u2c_tbl:
         push    cx
         push    di
-        mov     di, offset cp437_to_ucs2
+        mov     di, cs:[oem_ucs2]
         mov     cx, 128
         repne   scasw
         jne     u2c_unmapped
@@ -946,10 +1074,10 @@ u2c_unmapped:
         mov     al, '_'
 u2c_ret:
         ret
-ucs2_to_cp437   endp
+ucs2_to_oem     endp
 
-; Convert CP437 AL -> UCS-2 AX
-cp437_to_ucs2_ch proc   near
+; Convert OEM AL in the active code page -> UCS-2 AX
+oem_to_ucs2     proc    near
         cmp     al, 80h
         jae     c2u_hi
         xor     ah, ah
@@ -960,10 +1088,11 @@ c2u_hi:
         mov     bl, al
         sub     bl, 80h
         shl     bx, 1
-        mov     ax, word ptr [cp437_to_ucs2 + bx]
+        add     bx, cs:[oem_ucs2]
+        mov     ax, word ptr cs:[bx]
         pop     bx
         ret
-cp437_to_ucs2_ch endp
+oem_to_ucs2     endp
 
 ;==============================================================================
 ; String, Case, Checksum, SFN, and Wildcard Helpers
@@ -2361,7 +2490,7 @@ fluc_ch:
         mov     bx, dx
         mov     al, byte ptr [si + bx]
         pop     bx
-        call    cp437_to_ucs2_ch
+        call    oem_to_ucs2
         mov     word ptr [bx], ax
 fluc_nxt:
         add     bx, 2
@@ -3860,7 +3989,7 @@ ci_no_env:
         int     21h
         push    cs
         pop     es
-        call    load_upcase
+        call    load_nls
 
         ; Print installed banner
         mov     dx, offset msg_installed

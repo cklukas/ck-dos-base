@@ -42,6 +42,8 @@ INCLUDE DEVSYM.INC
         i_need  FAT32_CLUS_HI,WORD
         i_need  CLUSPOS_REQ_HI,WORD
         i_need  FAT32_VAL_HI,WORD
+        i_need  DIRSTART,WORD
+        i_need  DIRSTART_HI,WORD
         i_need  CKLFN_PKT_OFF,WORD
         i_need  CKLFN_PKT_SEG,WORD
 
@@ -1030,6 +1032,7 @@ EndProc IOCTL_FAT32_KERNEL
 ;         DS:DI -> [CURBUF] header (sector data at DI + BUFINSIZ)
 ;         ES:BP -> [THISDPB]
 ;         SS    =  DOSGROUP
+;         [DIRSTART],[DIRSTART_HI] = first cluster of the entry's directory
 ; Output: Matching preceding VFAT 0x0F entries marked 0E5h and buffers marked
 ;         dirty.  Stepping back to the previous sector can move the entry's
 ;         sector to another buffer, so DS:DI and DS:BX return pointing at
@@ -1083,51 +1086,38 @@ vcol_walk:
         SUB     SI,32                   ; so BX-32 would wrap)
         JMP     vcol_check_ent
 vcol_need_prev:
-
-        ; Hit start of current 512-byte sector before seeing 40h (last LFN)!
-        ; Step backward 1 sector if inside same fixed root or cluster (not clus sec 0)
+        ; The walk reached the sector's first entry: step back one sector.
+        ; The FAT12/16 root is contiguous; elsewhere VCOL_PREV_SECTOR also
+        ; crosses back into the directory's previous cluster.  Any sector
+        ; read from here on, FAT sectors included, can take the entry's
+        ; buffer, so it is reloaded at the end even if the step finds none.
         PUSH    AX                      ; AH = checksum
+        MOV     SI,SP
+        MOV     WORD PTR SS:[SI+2],1    ; stepped_back
         MOV     AX,WORD PTR DS:[DI.buf_sector]
         MOV     CX,WORD PTR DS:[DI.buf_sector+2]
         CMP     ES:[BP.dpb_FAT_size],0
-        JZ      vcol_step_fat32
-        ; FAT12/16: check if inside fixed root dir (> dpb_dir_sector and < dpb_first_sector)
-        OR      CX,CX
-        JNZ     vcol_step_clus
+        JZ      vcol_step_clus
+        OR      CX,CX                   ; FAT12/16 root: dpb_dir_sector up
+        JNZ     vcol_step_clus          ; to dpb_first_sector
         CMP     AX,ES:[BP.dpb_first_sector]
         JAE     vcol_step_clus
         CMP     AX,ES:[BP.dpb_dir_sector]
         JBE     vcol_done_j             ; at very first sector of root dir
         DEC     AX
         JMP     SHORT vcol_load_prev
+vcol_step_clus:
+        PUSH    DX                      ; DL = expected ordinal
+        CALL    VCOL_PREV_SECTOR
+        POP     DX
+        JNC     vcol_load_prev
 vcol_done_j:
         POP     AX
         JMP     vcol_done
-vcol_step_clus:
-        ; Subdir sector: check (sec - dpb_first_sector) & cluster_mask != 0
-        PUSH    AX
-        SUB     AX,ES:[BP.dpb_first_sector]
-        TEST    AL,ES:[BP.dpb_cluster_mask]
-        POP     AX
-        JZ      vcol_done_j             ; sector 0 of cluster -> stop safely
-        SUB     AX,1
-        SBB     CX,0
-        JMP     SHORT vcol_load_prev
-vcol_step_fat32:
-        ; FAT32: check (sec - dpb_x_first_sec) & cluster_mask != 0
-        PUSH    AX
-        SUB     AX,WORD PTR ES:[BP.dpb_x_first_sec]
-        TEST    AL,ES:[BP.dpb_cluster_mask]
-        POP     AX
-        JZ      vcol_done_j
-        SUB     AX,1
-        SBB     CX,0
 
 vcol_load_prev:
         ; Switch to previous sector CX:AX via GETBUFFR
         PUSH    DX                      ; DL = expected ordinal
-        MOV     SI,SP
-        MOV     WORD PTR SS:[SI+4],1    ; stepped_back (SP+0 DX, +2 checksum)
         MOV     DX,AX
         Context DS
         MOV     [HIGH_SECTOR],CX
@@ -1215,6 +1205,105 @@ vcol_restore_hsec:
         POP     AX
         return
 EndProc VFAT_CLEANUP_ORPHAN_LFN
+
+;------------------------------------------------------------------------------
+; VCOL_PREV_SECTOR: the directory sector before sector CX:AX, which lies in
+; the cluster area.  Before a cluster's first sector comes the last sector of
+; the cluster that precedes it in the directory's chain, which is followed
+; from [DIRSTART] (0 on FAT32 is the root, as '..' records it).
+; Input:  CX:AX = sector, ES:BP -> DPB, SS = DOSGROUP
+; Output: NC: CX:AX = previous sector; CY: none (the directory's first
+;         sector, or an I/O error).  Preserves BX, DX, SI, DI, DS.
+;------------------------------------------------------------------------------
+VCOL_PREV_SECTOR:
+        PUSH    BX
+        PUSH    DX
+        PUSH    SI
+        PUSH    DI
+        PUSH    DS
+        Context DS
+        PUSH    [FAT32_CLUS_HI]
+        PUSH    [FAT32_VAL_HI]
+        MOV     SI,CX
+        MOV     DX,ES:[BP.dpb_first_sector]
+        XOR     BX,BX
+        CMP     ES:[BP.dpb_FAT_size],0
+        JNZ     vps_rel
+        MOV     DX,WORD PTR ES:[BP.dpb_x_first_sec]
+        MOV     BX,WORD PTR ES:[BP.dpb_x_first_sec+2]
+vps_rel:
+        SUB     AX,DX
+        SBB     SI,BX                   ; SI:AX = sector in the data area
+        TEST    AL,ES:[BP.dpb_cluster_mask]
+        JZ      vps_cluster
+        ADD     AX,DX                   ; not a cluster's first sector
+        SUB     AX,1
+        SBB     CX,0                    ; NC
+        JMP     SHORT vps_ret
+vps_cluster:
+        MOV     CL,ES:[BP.dpb_cluster_shift]
+        XOR     CH,CH
+        JCXZ    vps_clus
+vps_shr:
+        SHR     SI,1
+        RCR     AX,1
+        LOOP    vps_shr
+vps_clus:
+        ADD     AX,2
+        ADC     SI,0                    ; SI:AX = the sector's cluster
+        MOV     BX,[DIRSTART]
+        MOV     DX,[DIRSTART_HI]        ; DX:BX = walk from the first cluster
+        CMP     ES:[BP.dpb_FAT_size],0
+        JNZ     vps_first
+        MOV     CX,BX
+        OR      CX,DX
+        JNZ     vps_first
+        MOV     BX,WORD PTR ES:[BP.dpb_x_root_clus]
+        MOV     DX,WORD PTR ES:[BP.dpb_x_root_clus+2]
+vps_first:
+        XOR     CX,CX                   ; a directory has at most 65536 clusters
+vps_walk:
+        CMP     BX,AX
+        JNE     vps_unpack
+        CMP     DX,SI
+        JE      vps_none                ; the directory's first cluster
+vps_unpack:
+        MOV     [FAT32_CLUS_HI],DX
+        PUSH    SI
+        invoke  UNPACK                  ; DI = next lo, [FAT32_VAL_HI] = hi
+        POP     SI
+        JC      vps_none
+        JZ      vps_none                ; free: not in this chain
+        CMP     DI,AX
+        JNE     vps_next
+        CMP     [FAT32_VAL_HI],SI
+        JE      vps_found
+vps_next:
+        MOV     BX,DI
+        MOV     DX,[FAT32_VAL_HI]
+        MOV     [FAT32_CLUS_HI],DX
+        invoke  IsEOF
+        JAE     vps_none
+        LOOP    vps_walk
+vps_none:
+        STC
+        JMP     SHORT vps_ret
+vps_found:
+        MOV     DX,BX                   ; [FAT32_CLUS_HI] = its high word
+        MOV     BL,ES:[BP.dpb_cluster_mask]
+        invoke  FIGREC                  ; its last sector
+        MOV     AX,DX
+        MOV     CX,[HIGH_SECTOR]
+        CLC
+vps_ret:
+        POP     [FAT32_VAL_HI]
+        POP     [FAT32_CLUS_HI]
+        POP     DS
+        POP     DI
+        POP     SI
+        POP     DX
+        POP     BX
+        RET
 
 ;==============================================================================
 ; CKLFN_KERNEL_DISPATCH

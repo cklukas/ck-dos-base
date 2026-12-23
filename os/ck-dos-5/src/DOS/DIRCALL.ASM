@@ -377,6 +377,9 @@ NOPATH:
 	MOV	AX,error_path_not_found
 	JMP	BadRet
 
+NOTDIRPARENTPOP:
+	POP	AX			; '..' cluster
+	POP	AX
 NOTDIRPATHPOP:
 	POP	AX			  ;F.C. >32mb
 	POP	AX
@@ -413,15 +416,19 @@ ASSUME	DS:NOTHING
 	LODSW
 	CMP	AX,('.' SHL 8) OR '.'   ; Second entry '..'?
 	JNZ	NOTDIRPATHPOP		; Nope
+	; CK-DOS 5: keep the parent's first cluster from '..' for the long-name
+	; cleanup of the entry in the parent
+	PUSH	[SI + dir_first_hi - 2]
+	PUSH	[SI + dir_first - 2]
 	context DS
 	MOV	[LASTENT],2		; Skip . and ..
 	invoke	GETENTRY		; Get next entry
-	JC	NOTDIRPATHPOP		; Screw up
+	JC	NOTDIRPARENTPOP		; Screw up
 	MOV	[ATTRIB],attr_directory+attr_hidden+attr_system
 	invoke	SRCH			; Do a search
-	JNC	NOTDIRPATHPOP		; Found another entry!
+	JNC	NOTDIRPARENTPOP		; Found another entry!
 	CMP	[FAILERR],0
-	JNZ	NOTDIRPATHPOP		; Failure of search due to I 24 FAIL
+	JNZ	NOTDIRPARENTPOP		; Failure of search due to I 24 FAIL
 	LES	BP,[THISDPB]
 	MOV	BX,[DIRSTART]
 	PUSH	[DIRSTART_HI]
@@ -431,8 +438,16 @@ ASSUME	DS:NOTHING
 ;; FastSeek 10/27/86
 	invoke	RELEASE 		; Release data in sub dir
 	JNC	rmd_rel_ok
-	JMP	NOTDIRPATHPOP		; Screw up
+	JMP	NOTDIRPARENTPOP		; Screw up
 rmd_rel_ok:
+	POP	[DIRSTART]		; CK-DOS 5: search the parent from here
+	POP	AX
+	CMP	ES:[BP.dpb_FAT_size],0
+	JZ	rmd_parent_hi
+	XOR	AX,AX			; FAT12/16: no high word
+rmd_parent_hi:
+	AND	AH,0Fh
+	MOV	[DIRSTART_HI],AX
 	POP	DX			; Sector # of entry
 	POP	[HIGH_SECTOR]		; F.C. >32mb
 
