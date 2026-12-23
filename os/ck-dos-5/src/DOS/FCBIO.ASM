@@ -943,6 +943,35 @@ RegenFileNoSharing:
 	MOV	ES:[DI].sf_lstclus_hi,AX
 	MOV	AL,[SI].FCB_nsl_dirpos
 	MOV	ES:[DI].sf_dirpos,AL
+;
+; On FAT32 the FCB holds the low word of the first cluster only.  The rest
+; is in the directory entry, which the close that took the SFT away from
+; this FCB brought up to date.
+;
+	SaveReg <DS,SI>
+	LDS	SI,ES:[DI].sf_devptr
+	CMP	[SI].dpb_FAT_size,0
+	JNZ	RegenFirClusDone	; FAT12/16: the low word is all of it
+	Context DS
+	invoke	DirFromSFT		; ES:DI -> entry, DS:SI -> SFT
+	ASSUME	DS:NOTHING
+	JC	RegenDirDead
+	MOV	AX,ES:[DI].dir_first
+	CMP	AX,[SI].sf_firclus
+	MOV	AX,ES:[DI].dir_first_hi
+	MOV	DI,SI
+	PUSH	DS
+	POP	ES			; ES:DI -> SFT
+	JNZ	RegenDirDead		; not the file the FCB had open
+	AND	AH,0Fh
+	MOV	ES:[DI].sf_firclus_hi,AX
+	MOV	ES:[DI].sf_lstclus_hi,AX
+	JMP	SHORT RegenFirClusDone	; carry is clear
+RegenDirDead:
+	STC
+RegenFirClusDone:
+	RestoreReg <SI,DS>
+	JC	RegenDeadJ
 	INC	ES:[DI].sf_ref_count	; Increment reference count.
 					; Existing FCB entries would be
 					; flushed unnecessarily because of

@@ -82,6 +82,12 @@ You can build a bootable FAT32 hard-disk image directly on macOS, Linux, Windows
 
 Every FAT32 image written by `ckmkimg` and modified by `CK-DOS 5.0` passes host `/sbin/fsck_msdos -n` with zero errors or warnings and mounts directly on macOS, Linux, and Windows.
 
+### File Sharing (`SHARE.EXE`) and FCBs on FAT32
+
+`SHARE.EXE` (from `CONFIG.SYS` with `INSTALL=C:\DOS\SHARE.EXE`, or from `AUTOEXEC.BAT`) works on FAT12, FAT16 and FAT32 drives as in MS-DOS 5: `INT 21h AH=5Ch` byte-range locks, sharing modes that refuse conflicting opens with error `05h` (extended error `20h`/`21h`), and `INT 24h` for compatibility-mode and FCB conflicts. Every handle open on a FAT32 file sees its full 28-bit first cluster, including clusters another handle allocated after the file was opened.
+
+Old programs that use FCBs (`INT 21h AH=0Fh`-`28h`) can read and write FAT32 files too, also when `FCBS=` is exhausted and DOS rebuilds a file's handle from the FCB: the FCB keeps the low 16 bits of the first cluster, as in MS-DOS 5, and DOS takes the high bits from the file's directory entry. As before, a file whose directory entry lies beyond sector 65,535 of the drive cannot be rebuilt that way; such an FCB then reports an error instead of touching another file's clusters.
+
 ---
 
 ## 3. Long Filenames (`CKLFN.COM`) Explained
