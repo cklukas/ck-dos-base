@@ -342,8 +342,8 @@ yesdirty:
 	; CK-DOS 5: clean up orphan VFAT 0x0F entries before freeing old 8.3 entry
 	PUSH	DS
 	PUSH	ES
+	LES	BP,[THISDPB]		; before DS leaves DOSGROUP
 	LDS	DI,[CURBUF]
-	LES	BP,[THISDPB]
 	invoke	VFAT_CLEANUP_ORPHAN_LFN
 	POP	ES
 	POP	DS
@@ -359,8 +359,8 @@ SIMPLE_RENAME:
 	; CK-DOS 5: clean up orphan VFAT 0x0F entries before overwriting 8.3 name
 	PUSH	DS
 	PUSH	ES
+	LES	BP,[THISDPB]		; before DS leaves DOSGROUP
 	LDS	DI,[CURBUF]
-	LES	BP,[THISDPB]
 	invoke	VFAT_CLEANUP_ORPHAN_LFN
 	POP	ES
 	POP	DS
