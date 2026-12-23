@@ -103,11 +103,12 @@ flowchart LR
 
 1. **Always-On Kernel Safety (`MSDOS.SYS`):**
    - Ignores VFAT `0x0F` directory entries safely during 8.3 directory scans (never misreads an LFN entry as a volume label or garbage filename).
-   - When `CKLFN` is **not** loaded, deleting, renaming, or removing a file/folder by its 8.3 short name automatically clears its associated `0x0F` LFN slots so no orphan LFN entries are ever left behind.
+   - When `CKLFN` is **not** loaded, deleting, renaming, or removing a file/folder by its 8.3 short name automatically clears its associated `0x0F` LFN slots, also where they begin in an earlier cluster of the directory, so no orphan LFN entries are ever left behind.
    - Exposes a signature-gated cached directory/FAT/cluster hook (`INT 2Fh AH=CEh BX='CK'`) so `CKLFN.COM` works through DOS's own sector cache with zero cache incoherency.
-2. **Optional UMB-Loadable Driver (`CKLFN.COM`, 12.4 KB):**
+2. **Optional UMB-Loadable Driver (`CKLFN.COM`, 14.1 KB):**
    - Loaded via `LH C:\DOS\CKLFN.COM` in `AUTOEXEC.BAT` -> uses **0 bytes of conventional RAM**!
    - Implements the standard Windows 95 / DOS 7 Long Filename API (`INT 21h AH=71h`: `7139h` MKDIR, `713Ah` RMDIR, `713Bh` CHDIR, `7141h` UNLINK, `7143h` CHMOD/size/timestamps, `7147h` GETCWD, `714Eh`/`714Fh`/`71A1h` FindFirst/Next/Close with LFN wildcards, `7156h` RENAME including case-only renames, `7160h` Short/Long/Canonical TRUENAME, `716Ch` Extended Open/Create, `71A0h` Get Volume Info, `71A6h` Get File Info by Handle, `71A7h` FILETIME conversion, `71A8h` Generate Short Name).
+   - Stores long names on disk in Unicode (UTF-16) and shows them in the active code page (`CHCP`, `COUNTRY=`): 437, 850, 852, 860, 862, 863 and 865; a character the active code page lacks shows as `_`, and other code pages are read as 437. Upper case follows the country table, as for 8.3 names.
    - Automatically generates unique Windows-compatible 8.3 short aliases (`MYVERY~1.TXT`, `MYVERY~2.TXT`, ...) so older 8.3 programs can still open every file you create!
    - Unloads cleanly anytime via `CKLFN /U` and suspends automatically while Windows 3.x Enhanced Mode runs (`INT 2Fh 1605h/1606h`).
 

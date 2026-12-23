@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 71 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`e2b9e5b328e2`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`ad634e0ea258`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.
 
@@ -219,6 +219,8 @@ CKLFN /U
 Enables Windows 95/98-compatible VFAT Long Filenames (up to 255 chars with spaces and mixed case) on FAT12, FAT16, and FAT32 drives via INT 21h AH=71h.
 
 Load in AUTOEXEC.BAT with LH C:\DOS\CKLFN.COM (0 B low RAM). Enables quoted names in DIR, MD, RD, CD, COPY, TYPE, REN, DEL. CKLFN /U unloads; auto-suspends in Win 3.x.
+
+Long names are kept in Unicode on disk and shown in the active code page (CHCP): 437, 850, 852, 860, 862, 863 or 865; a character it lacks shows as _.
 
 **See also:** [`AUTOEXEC`](#autoexec) · [`CONFIG`](#config) · [`DIR`](#dir) · [`LH`](#lh) · [`VERSION`](#version)
 
