@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 71 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`ad634e0ea258`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`9b6f74e2341f`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.
 
@@ -201,7 +201,7 @@ CHKDSK [drive:][[path]file] [/F] [/V]
 
 Scans FAT12, FAT16, and native FAT32 drives for errors and reports total, used, and free space (including volumes over 2 GB). Walks 28-bit FAT32 chains and checks VFAT entries.
 
-/F repairs problems on disk, including lost clusters and out-of-sync FAT32 FSInfo counts. Without /F, CHKDSK changes nothing. /V lists every file checked.
+/F repairs problems on disk, including lost clusters and out-of-sync FAT32 FSInfo counts; it asks whether to convert lost chains to FILEnnnn.CHK files or free them. Without /F, CHKDSK changes nothing. As in MS-DOS 5, a damaged file is named by its full path. /V lists every file checked.
 
 **See also:** [`FDISK`](#fdisk) · [`FORMAT`](#format) · [`MEM`](#mem) · [`RECOVER`](#recover)
 

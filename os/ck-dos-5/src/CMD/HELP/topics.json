@@ -166,7 +166,7 @@
       ],
       "details": [
         "Scans FAT12, FAT16, and native FAT32 drives for errors and reports total, used, and free space (including volumes over 2 GB). Walks 28-bit FAT32 chains and checks VFAT entries.",
-        "/F repairs problems on disk, including lost clusters and out-of-sync FAT32 FSInfo counts. Without /F, CHKDSK changes nothing. /V lists every file checked."
+        "/F repairs problems on disk, including lost clusters and out-of-sync FAT32 FSInfo counts; it asks whether to convert lost chains to FILEnnnn.CHK files or free them. Without /F, CHKDSK changes nothing. As in MS-DOS 5, a damaged file is named by its full path. /V lists every file checked."
       ],
       "see_also": [
         "FDISK",
