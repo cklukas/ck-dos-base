@@ -122,7 +122,8 @@ ctotsec_L dw	  0			;AN000; 32 bit version of NUMBER OF SECTORS
 ctotsec_H dw	  0			;AN000; (when 16 bit version is zero)
 ;
 Phydrv	  db	 80h			;AN004;
-Curhd	  db	  0h			;AN004; Current Head
+EddFlag   db	  0h			;AN004; (Current Head) CK-DOS 5: bit 0 =
+					; EDD packet access, set at boot
 Ext_Boot_Sig	db    41		;AN000;
 Boot_Serial	dd    0 		;AN000;
 Boot_Vol_Label	db    'NO NAME    '     ;AN000;
@@ -202,12 +203,28 @@ endif
 ;	 JC	 RERROR
 	jc	CKErr			;AN000;
 ;
+; CK-DOS 5: read by EDD (AH=42h) only where AH=41h reports packet access for
+; the drive (BX=AA55h, CX bit 0), else by CHS.
+;
+	mov	ah,41h
+	mov	bx,55AAh
+	mov	dl,PhyDrv
+	int	13h
+	jc	NoEdd
+	cmp	bx,0AA55h
+	je	HaveEdd
+NoEdd:
+	xor	cx,cx
+HaveEdd:
+	mov	EddFlag,cl
+;
 ; The system is now prepared for us to begin reading.  First, determine
 ; logical sector numbers of the start of the directory and the start of the
 ; data area.
 
 Dir_Cont:				;AN000;
 	MOV	AL,cFat 		;Determine sector dir starts on
+	cbw				; (AH=30h, say, from AH=41h)
 	MUL	cSecFat 		;DX;AX
 	ADD	AX,cSecHid_L
 	adc	DX,cSecHid_H		;AN000;
@@ -284,16 +301,8 @@ DoLoad:
 	mov	AX, [BIOS$_L]		;Sector number to read.
 	mov	DX, [BIOS$_H]		;AN000;
 Do_While:				;AN000;
-	push	AX			;AN000;
-	push	DX			;AN000;
-	push	CX			;AN000;
-	call	READSEC 		;Read 1 sector (LBA or CHS)
-	pop	CX			;AN000;
-	pop	DX			;AN000;
-	pop	AX			;AN000;
+	call	READSEC 		;Read 1 sector, DX:AX = the next
 	jc	CkErr			;AN000; Read error?
-	add	AX,1			;AN000; Next sector number.
-	adc	DX,0			;AN000;
 	add	BX,ByteSec		;AN000; adjust buffer address.
 	loop	Do_While		;AN000;
 
@@ -392,14 +401,15 @@ WRITE:	LODSB				;GET NEXT CHARACTER
 	INT	10H			;PRINT THE CHARACTER
 	JMP	WRITE
 
-; Read 1 sector at LBA DX:AX into ES:BX (ES=DS=SS=0).
-; On fixed disks (PhyDrv >= 80h), attempt INT 13h EDD AH=42h first and fall
-; back to CHS AH=02h if the BIOS does not support EDD.
-; Preserves BX, ES, DS. Carry set on error.
+ENDWR:	ret
+
+; Read 1 sector at LBA DX:AX into ES:BX (ES=DS=SS=0) by INT 13h EDD AH=42h
+; if EddFlag says so, else by CHS AH=02h, and advance DX:AX to the next
+; sector.  Preserves BX, CX, ES, DS.  Carry set on error, or for a sector
+; beyond CHS reach.
 
 READSEC:
-	test	byte ptr [PhyDrv], 80h
-	jz	ReadCHS
+	push	cx
 	xor	si, si			; build 16-byte EDD DAP on stack (8086)
 	push	si			; +0Eh: LBA[48..63] = 0
 	push	si			; +0Ch: LBA[32..47] = 0
@@ -412,40 +422,46 @@ READSEC:
 	mov	si, 10h
 	push	si			; +00h: size = 16, reserved = 0
 	mov	si, sp			; DS:SI -> DAP (DS=SS=0)
+	test	byte ptr [EddFlag], 1
+	jz	ReadCHS
 	mov	ah, 42h
-	mov	dl, [PhyDrv]
-	int	13h
-	pop	si			; discard +00h (POP preserves CF)
-	pop	si			; discard +02h
-	pop	bx			; restore BX
-	pop	es			; restore ES
-	pop	ax			; restore LBA low
-	pop	dx			; restore LBA high
-	pop	si			; discard +0Ch
-	pop	si			; discard +0Eh
-	jnc	EndWR			; LBA read succeeded
+	jmp	short ReadInt
 ReadCHS:
 	cmp	dx, Seclim		; prevent divide overflow
-	jae	DivOverFlow
+	cmc
+	jc	ReadDone
 	div	Seclim			; AX = total tracks, DX = 0-based sector
-	inc	dl
-	mov	cl, dl			; CL = 1-based sector (1..63)
+	mov	cl, dl
+	inc	cx			; CL = 1-based sector (1..63)
 	xor	dx, dx
 	div	Hdlim			; AX = cylinder, DX = head
 	cmp	ah, 4			; cylinder >= 1024?
-	jae	DivOverFlow
+	cmc
+	jc	ReadDone
 	mov	dh, dl			; DH = head
 	mov	ch, al			; CH = cylinder low 8 bits
 	ror	ah, 1
 	ror	ah, 1
 	or	cl, ah			; CL = cyl[9..8] | sector
-	mov	dl, [PhyDrv]
 	mov	ax, 0201h		; INT 13h read 1 sector
+ReadInt:
+	mov	dl, [PhyDrv]
 	int	13h
-	ret
-DivOverFlow:
-	stc
-EndWR:
+ReadDone:
+	pop	si			; discard the DAP (POP preserves CF)
+	pop	si
+	pop	bx			; restore BX
+	pop	es			; restore ES
+	pop	ax			; restore LBA low
+	pop	dx			; restore LBA high
+	pop	si
+	pop	si
+	jc	ReadRet
+	inc	ax			; the next sector
+	jnz	ReadRet
+	inc	dx
+ReadRet:
+	pop	cx
 	ret
 
 ;	 include ibmbtmes.inc
@@ -463,7 +479,7 @@ DOS	DB	"MSDOS   SYS"
 Free	EQU (cbSec - 4) - ($-$start)		;AC000;
 ;Free	 EQU (cbSec - 5) - ($-$start)
 if Free LT 0
-    %out FATAL PROBLEM:boot sector is too large
+	.ERR			; FATAL PROBLEM: boot sector is too large
 endif
 
 	org	origin + (cbSec - 2)		;AN004;

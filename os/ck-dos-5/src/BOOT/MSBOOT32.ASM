@@ -4,12 +4,16 @@
 ; MSBOOT32.ASM — Clean-room pure-8086 FAT32 Volume Boot Record (512 bytes)
 ;                for CK-DOS 5.0.
 ;
-; Standard 90-byte FAT32 Extended BPB (00h..59h), EDD LBA (AH=42h) + CHS
-; (AH=02h) fallback, full FAT32 root-directory cluster-chain scan skipping
-; VFAT LFN entries to locate "IO      SYS" (copied to 0000:0500h), loads
-; first IBMLOADSIZE (3) sectors of IO.SYS to 0070:0000h (following FAT32
-; cluster chain if BPB_SecPerClus < 3), and jumps to 0070:0000h with:
-;   CH=BPB_Media, DL=BS_DrvNum, AX:BX=32-bit DATA_START, DS:SI=IVT[1Eh].
+; Standard 90-byte FAT32 Extended BPB (00h..59h).  Reads by EDD (AH=42h)
+; when AH=41h reports packet access for the drive, else by CHS (AH=02h)
+; within its reach.  The FAT read is the active one BPB_ExtFlags names when
+; mirroring is off, else FAT 0.  Scans the FAT32 root-directory cluster
+; chain, skipping VFAT LFN, volume and directory entries, for "IO      SYS",
+; stores its first cluster at 0000:0514h (high) and 0000:051Ah (low), where
+; MSLOAD reads it, loads the first IBMLOADSIZE (3) sectors of IO.SYS to
+; 0070:0000h (following the cluster chain if BPB_SecPerClus < 3), and jumps
+; there with CH=BPB_Media, DL=BS_DrvNum, AX:BX=32-bit DATA_START,
+; DS:SI=IVT[1Eh].
 
 ORIGIN          EQU     7C00h
 BIOSEG          EQU     0070h
@@ -26,7 +30,7 @@ FAT0_L          EQU     WORD PTR [BP-0Ch]
 FAT0_H          EQU     WORD PTR [BP-0Ah]
 CURCL_L         EQU     WORD PTR [BP-08h]
 CURCL_H         EQU     WORD PTR [BP-06h]
-REM_SECS        EQU     BYTE PTR [BP-04h]
+EDD_FLAG        EQU     BYTE PTR [BP-04h]   ; bit 0: EDD packet access
 
 SEGBIOS         SEGMENT AT BIOSEG
 BIOS_ENTRY      LABEL   FAR
@@ -91,18 +95,41 @@ START:
 
                 MOV     [BP+40h],DL             ; BS_DrvNum
 
-                ; FAT0 = HiddSec + RsvdSecCnt
+                ; EDD packet access: AH=41h answers BX=AA55h, CX bit 0
+                MOV     AH,41h
+                MOV     BX,55AAh
+                INT     13h
+                JC      NO_EDD
+                CMP     BX,0AA55h
+                JE      HAVE_EDD
+NO_EDD:
+                XOR     CX,CX
+HAVE_EDD:
+                MOV     EDD_FLAG,CL
+
+                ; BL = the active FAT: ExtFlags bits 0-3 if bit 7 (no
+                ; mirroring) is set, else FAT 0
+                MOV     AL,[BP+28h]
+                CBW
+                AND     AL,AH
+                AND     AL,0Fh
+                XCHG    AX,BX
+
+                ; FAT0 = HiddSec + RsvdSecCnt + active * FATSz32
+                ; DATA_START = HiddSec + RsvdSecCnt + NumFATs * FATSz32
                 MOV     AX,[BP+1Ch]
                 MOV     DX,[BP+1Eh]
                 ADD     AX,[BP+0Eh]
                 ADC     DX,0
-                MOV     FAT0_L,AX
-                MOV     FAT0_H,DX
-
-                ; DATA_START = FAT0 + NumFATs * FATSz32
                 XOR     CX,CX
                 MOV     CL,[BP+10h]
 ADD_FAT_LP:
+                OR      BL,BL
+                JS      FAT_PAST
+                MOV     FAT0_L,AX
+                MOV     FAT0_H,DX
+FAT_PAST:
+                DEC     BX
                 ADD     AX,[BP+24h]
                 ADC     DX,[BP+26h]
                 LOOP    ADD_FAT_LP
@@ -116,8 +143,7 @@ ROOT_CL_LP:
                 CALL    CLUS_TO_LBA             ; DX:AX = LBA, CX = SecPerClus
 ROOT_SEC_LP:
                 MOV     BX,DIRBUF
-                CALL    READSEC
-                JC      BOOT_ERR
+                CALL    READSEC                 ; DX:AX = the next sector
 SCAN_ENT:
                 CMP     BYTE PTR [BX],0
                 JE      BOOT_ERR
@@ -134,24 +160,50 @@ NEXT_ENT:
                 ADD     BX,32
                 CMP     BH,12h                  ; DIRBUF+512 = 1200h
                 JB      SCAN_ENT
-
-                INC     AX
-                JNZ     RS_NOC
-                INC     DX
-RS_NOC:
                 LOOP    ROOT_SEC_LP
 
                 CALL    NEXT_FAT32
-                JNC     ROOT_CL_LP
+                JC      ROOT_CL_LP
+                JMP     SHORT BOOT_ERR
 
+JUMP_MSLOAD:
+                MOV     CH,[BP+15h]             ; BPB_Media
+                MOV     DL,[BP+40h]             ; BS_DrvNum
+                MOV     BX,DATA_L
+                MOV     AX,DATA_H
+                LDS     SI,DWORD PTR DS:[1Eh*4]
+                JMP     FAR PTR BIOS_ENTRY
+
+; ---------------------------------------------------------------------------
+; Store IO.SYS's first cluster for MSLOAD, load the first IBMLOADSIZE (3)
+; sectors of IO.SYS to 0070:0000h (0000:0700h), and jump to MSLOAD.
+; ---------------------------------------------------------------------------
+FOUND_IO:
+                MOV     AX,[BX+1Ah]             ; IO.SYS dir_first
+                MOV     DX,[BX+14h]             ; IO.SYS dir_first_hi
+                MOV     DS:[DIROFF+1Ah],AX
+                MOV     DS:[DIROFF+14h],DX
+                MOV     BX,BIOOFF
+
+LOAD_IO_CL:
+                CALL    CLUS_TO_LBA
+LOAD_IO_SEC:
+                CALL    READSEC
+                ADD     BH,2                    ; BX += 512
+                CMP     BH,(BIOOFF + IBMLOADSIZE * 512) SHR 8
+                JE      JUMP_MSLOAD
+                LOOP    LOAD_IO_SEC
+
+                CALL    NEXT_FAT32
+                JC      LOAD_IO_CL
 BOOT_ERR:
                 MOV     SI,OFFSET ERR_MSG
+                XOR     BX,BX                   ; page 0
 ERR_LP:
                 LODSB
                 OR      AL,AL
                 JZ      ERR_KEY
                 MOV     AH,0Eh
-                MOV     BL,7
                 INT     10h
                 JMP     SHORT ERR_LP
 ERR_KEY:
@@ -160,118 +212,13 @@ ERR_KEY:
                 INT     19h
 
 ; ---------------------------------------------------------------------------
-; Copy IO.SYS directory entry -> 0000:0500h, load first IBMLOADSIZE (3)
-; sectors of IO.SYS to 0070:0000h (0000:0700h), and jump to MSLOAD.
-; ---------------------------------------------------------------------------
-FOUND_IO:
-                MOV     SI,BX
-                MOV     DI,DIROFF
-                MOV     CX,16
-                REP     MOVSW
-                MOV     AX,[BX+1Ah]             ; IO.SYS dir_first
-                MOV     DX,[BX+14h]             ; IO.SYS dir_first_hi
-                MOV     REM_SECS,IBMLOADSIZE
-                MOV     BX,BIOOFF
-
-LOAD_IO_CL:
-                CALL    CLUS_TO_LBA
-LOAD_IO_SEC:
-                CALL    READSEC
-                JC      BOOT_ERR
-                ADD     BH,2                    ; BX += 512
-                DEC     REM_SECS
-                JZ      JUMP_MSLOAD
-                INC     AX
-                JNZ     LI_NOC
-                INC     DX
-LI_NOC:
-                LOOP    LOAD_IO_SEC
-
-                CALL    NEXT_FAT32
-                JNC     LOAD_IO_CL
-                JMP     SHORT BOOT_ERR
-
-JUMP_MSLOAD:
-                MOV     CH,[BP+15h]             ; BPB_Media
-                MOV     DL,[BP+40h]             ; BS_DrvNum
-                MOV     BX,DATA_L
-                MOV     AX,DATA_H
-                MOV     SI,1Eh*4
-                LDS     SI,DWORD PTR [SI]
-                JMP     FAR PTR BIOS_ENTRY
-
-; ---------------------------------------------------------------------------
-; CLUS_TO_LBA: Mask DX:AX to 28b, save in CURCL, return DX:AX=LBA, CX=SecPerClus
-; ---------------------------------------------------------------------------
-CLUS_TO_LBA     PROC    NEAR
-                AND     DH,0Fh
-                MOV     CURCL_L,AX
-                MOV     CURCL_H,DX
-                SUB     AX,2
-                SBB     DX,0
-                XOR     CX,CX
-                MOV     CL,[BP+0Dh]
-                PUSH    CX
-CTL_SH:
-                SHR     CL,1
-                JZ      CTL_ADD
-                SHL     AX,1
-                RCL     DX,1
-                JMP     SHORT CTL_SH
-CTL_ADD:
-                POP     CX
-                ADD     AX,DATA_L
-                ADC     DX,DATA_H
-                RET
-CLUS_TO_LBA     ENDP
-
-; ---------------------------------------------------------------------------
-; NEXT_FAT32: Read next 28-bit FAT32 cluster for CURCL -> DX:AX (CF=1 on EOC/err)
-; ---------------------------------------------------------------------------
-NEXT_FAT32      PROC    NEAR
-                PUSH    BX
-                MOV     AX,CURCL_L
-                MOV     DX,CURCL_H
-                MOV     BX,AX
-                AND     BX,7Fh
-                SHL     BX,1
-                SHL     BX,1
-                SHL     AX,1
-                RCL     DX,1
-                MOV     AL,AH
-                MOV     AH,DL
-                MOV     DL,DH
-                XOR     DH,DH
-                ADD     AX,FAT0_L
-                ADC     DX,FAT0_H
-                PUSH    BX
-                MOV     BX,FATBUF
-                CALL    READSEC
-                POP     BX
-                JC      NF_RET
-                MOV     AX,[BX+FATBUF]
-                MOV     DX,[BX+FATBUF+2]
-                AND     DH,0Fh
-                CMP     DX,0FFFh
-                JC      NF_OK
-                CMP     AX,0FFF8h
-                CMC                             ; CF=1 iff DX:AX >= 0FFFFFF8h (EOC)
-                JMP     SHORT NF_RET
-NF_OK:
-                CLC
-NF_RET:
-                POP     BX
-                RET
-NEXT_FAT32      ENDP
-
-; ---------------------------------------------------------------------------
-; READSEC: Read 1 sector at LBA DX:AX into ES:BX (EDD AH=42h + CHS fallback)
-; Preserves AX, BX, CX, DX, ES, DS. CF=1 on error.
+; READSEC: Read 1 sector at LBA DX:AX into ES:BX, by EDD (AH=42h) if
+; EDD_FLAG says so, else by CHS (AH=02h), and advance DX:AX to the next
+; sector.  Preserves BX, CX, ES, DS.  An error, or a sector CHS cannot
+; reach, ends in BOOT_ERR.
 ; ---------------------------------------------------------------------------
 READSEC         PROC    NEAR
-                PUSH    AX
                 PUSH    CX
-                PUSH    DX
                 XOR     SI,SI
                 PUSH    SI
                 PUSH    SI
@@ -284,7 +231,27 @@ READSEC         PROC    NEAR
                 MOV     SI,10h
                 PUSH    SI
                 MOV     SI,SP
+                TEST    EDD_FLAG,1
+                JZ      RS_CHS
                 MOV     AH,42h
+                JMP     SHORT RS_INT
+RS_CHS:
+                CMP     DX,[BP+18h]
+                JAE     BOOT_ERR                ; beyond CHS reach
+                DIV     WORD PTR [BP+18h]
+                MOV     CL,DL
+                INC     CX                      ; CL = sector 1..63
+                XOR     DX,DX
+                DIV     WORD PTR [BP+1Ah]
+                CMP     AH,4                    ; cylinder above 1023?
+                JAE     BOOT_ERR
+                MOV     DH,DL
+                MOV     CH,AL
+                ROR     AH,1
+                ROR     AH,1
+                OR      CL,AH
+                MOV     AX,0201h
+RS_INT:
                 MOV     DL,[BP+40h]
                 INT     13h
                 POP     SI
@@ -295,40 +262,75 @@ READSEC         PROC    NEAR
                 POP     DX
                 POP     SI
                 POP     SI
-                JNC     RS_DONE
-                CMP     DX,[BP+18h]
-                JAE     RS_ERR                  ; beyond CHS reach
-                DIV     WORD PTR [BP+18h]
-                INC     DL
-                MOV     CL,DL
-                XOR     DX,DX
-                DIV     WORD PTR [BP+1Ah]
-                CMP     AH,3                    ; cylinder above 1023?
-                JA      RS_ERR
-                MOV     DH,DL
-                MOV     CH,AL
-                ROR     AH,1
-                ROR     AH,1
-                OR      CL,AH
-                MOV     DL,[BP+40h]
-                MOV     AX,0201h
-                INT     13h
-                JMP     SHORT RS_DONE
-RS_ERR:
-                STC
-RS_DONE:
-                POP     DX
+                JC      BOOT_ERR
+                INC     AX
+                JNZ     RS_NOC
+                INC     DX
+RS_NOC:
                 POP     CX
-                POP     AX
                 RET
 READSEC         ENDP
+
+; ---------------------------------------------------------------------------
+; CLUS_TO_LBA: Mask DX:AX to 28b, save in CURCL, return DX:AX=LBA, CX=SecPerClus
+; ---------------------------------------------------------------------------
+CLUS_TO_LBA     PROC    NEAR
+                AND     DH,0Fh
+                MOV     CURCL_L,AX
+                MOV     CURCL_H,DX
+                SUB     AX,2
+                SBB     DX,0
+                MOV     CL,[BP+0Dh]
+                MOV     CH,CL
+CTL_SH:
+                SHR     CH,1
+                JZ      CTL_ADD                 ; CH = 0, CX = SecPerClus
+                SHL     AX,1
+                RCL     DX,1
+                JMP     SHORT CTL_SH
+CTL_ADD:
+                ADD     AX,DATA_L
+                ADC     DX,DATA_H
+                RET
+CLUS_TO_LBA     ENDP
+
+; ---------------------------------------------------------------------------
+; NEXT_FAT32: The FAT32 entry of CURCL, masked to 28 bits -> DX:AX; CF=0 at
+; the end of the chain (0FFFFFF8h and above).  CX and DI are lost.
+; ---------------------------------------------------------------------------
+NEXT_FAT32      PROC    NEAR
+                PUSH    BX
+                MOV     AX,CURCL_L
+                MOV     DX,CURCL_H
+                MOV     DI,AX
+                AND     DI,7Fh
+                SHL     DI,1
+                SHL     DI,1                    ; DI = entry offset in sector
+                MOV     CX,7
+NF_SH:
+                SHR     DX,1
+                RCR     AX,1
+                LOOP    NF_SH                   ; DX:AX = FAT sector index
+                ADD     AX,FAT0_L
+                ADC     DX,FAT0_H
+                MOV     BX,FATBUF
+                CALL    READSEC
+                MOV     AX,[BX+DI]
+                MOV     DX,[BX+DI+2]
+                AND     DH,0Fh
+                CMP     AX,0FFF8h
+                MOV     CX,DX
+                SBB     CX,0FFFh                ; CF=0 iff DX:AX >= 0FFFFFF8h
+                POP     BX
+                RET
+NEXT_FAT32      ENDP
 
 NAME_IO         DB      'IO      SYS'
 ERR_MSG         DB      'No OS',0
 
 FREE32          EQU     (512 - 2) - ($ - $START)
 IF FREE32 LT 0
-                %OUT FATAL: MSBOOT32.BIN exceeds 510 bytes!
+                .ERR                            ; boot code beyond 510 bytes
 ENDIF
                 ORG     ORIGIN + 510
                 DB      55h, 0AAh
