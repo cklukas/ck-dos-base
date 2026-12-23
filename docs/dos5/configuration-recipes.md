@@ -41,7 +41,7 @@ Free conventional RAM is the largest executable program `MEM /C` reports (1 KB =
 | Many drivers (CD-ROM, mouse, network, LFN) without EMS | **[#4 Maximum Upper Memory (`EMM386 NOEMS`)](#4-maximum-upper-memory-emm386exe-noems)** | **610.2 KB** (`624,848 B`) + extra 64 KB UMBs |
 | Running Windows 3.1 or Windows for Workgroups 3.11 | **[#5 Windows 3.1 and WfW 3.11 Safe Setup](#5-windows-31-and-wfw-311-safe-setup)** | **622.8 KB** (`637,792 B`) |
 | Squeezing out the last 1.5 KB for pure DOS only | **[#6 Pure-DOS Maximum RAM (`FILESHIGH=`)](#6-pure-dos-maximum-conventional-ram-fileshigh)** | **624.9 KB** (`639,888 B`) |
-| Original 8086 / 8088 / PC-XT (no RAM above 640 KB) | **[#7 Vintage 8086, 8088, and PC-XT](#7-vintage-8086-8088-and-pc-xt)** | **570.4 KB** (`584,096 B`; FAT32 & LBA still work!) |
+| Original 8086 / 8088 / PC-XT (no RAM above 640 KB) | **[#7 Vintage 8086, 8088, and PC-XT](#7-vintage-8086-8088-and-pc-xt)** | **570.2 KB** (`583,856 B`; FAT32 & LBA still work!) |
 
 > [!TIP]
 > **Why does QEMU show ~1,024 bytes less free RAM than CK-DOS/VM?**

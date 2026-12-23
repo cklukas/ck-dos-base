@@ -4,7 +4,7 @@ description: Plain-English and technical guide to CK-DOS 5.0's memory architectu
 ---
 # Memory Management, HMA, UMBs & `EMM386.EXE`
 
-The hallmark of `CK-DOS 5.0` is **maximum conventional RAM without compromising compatibility**. With `HIMEM.SYS` and `DOS=HIGH,UMB`, `CK-DOS 5.0` leaves **`635,792` bytes (`620.9 KB`)** for the largest executable program. Measured on a fresh 32 MB disk with an `i386dx` CPU, 4 MB of extended memory and this `CONFIG.SYS`: `FILES=30`, `BUFFERS=20`, `DEVICE=HIMEM.SYS`, `DOS=HIGH,UMB` (`DEVICEHIGH=ANSI.SYS` and `LH DOSKEY` take nothing low, so the figure is the same with them). Adding `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` gives `638,384` bytes (`623.4 KB`); with `DOS` low (`FILES=30 BUFFERS=20` alone, no `HIMEM.SYS`) it is `578,992` bytes (`565.4 KB`).
+The hallmark of `CK-DOS 5.0` is **maximum conventional RAM without compromising compatibility**. With `HIMEM.SYS` and `DOS=HIGH,UMB`, `CK-DOS 5.0` leaves **`635,792` bytes (`620.9 KB`)** for the largest executable program. Measured on a fresh 32 MB disk with an `i386dx` CPU, 4 MB of extended memory and this `CONFIG.SYS`: `FILES=30`, `BUFFERS=20`, `DEVICE=HIMEM.SYS`, `DOS=HIGH,UMB` (`DEVICEHIGH=ANSI.SYS` and `LH DOSKEY` take nothing low, so the figure is the same with them). Adding `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` gives `638,384` bytes (`623.4 KB`); with `DOS` low (`FILES=30 BUFFERS=20` alone, no `HIMEM.SYS`) it is `578,752` bytes (`565.2 KB`).
 
 > [!TIP]
 > **Looking for copy-and-paste `CONFIG.SYS` / `AUTOEXEC.BAT` examples?** Jump straight to **[Configuration Recipes](configuration-recipes.md)** for 7 measured, plain-English setups (everyday work, gaming, Windows 3.1, FAT32+LFN, and 8086/XT).
@@ -37,7 +37,7 @@ Largest executable program, as `MEM /C` reports it (1 KB = 1,024 bytes):
 
 | Configuration | `CK-DOS/VM` (640 KB) | `QEMU` (639 KB, 1 KB EBDA; older build) |
 |---|---:|---:|
-| `DOS` low (no `HIMEM.SYS`) | `578,992` B (`565.4 KB`) | `578,352` B |
+| `DOS` low (no `HIMEM.SYS`) | `578,752` B (`565.2 KB`) | `578,352` B |
 | `HIMEM.SYS` + `DOS=HIGH,UMB` | **`635,792` B** (`620.9 KB`) | `634,848` B (`620.0 KB`) |
 | + `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` | **`638,384` B** (`623.4 KB`) | `637,440` B (`622.5 KB`) |
 | Full stack: FAT32 + `VERSION=7.10` + `EMM386.EXE RAM` + `*HIGH=` + `DEVICEHIGH=ANSI.SYS` + `LH DOSKEY` + `LH CKLFN` (older build) | `625,760` B (`611.1 KB`) | `624,768` B |
