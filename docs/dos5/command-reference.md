@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 71 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`e2b9e5b328e2`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`68da4be012be`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.
 
@@ -294,7 +294,7 @@ COPY copies a file to a new name or folder. Joining sources with plus signs (+) 
 
 /A treats files as text (stopping at Ctrl+Z), /B copies exact raw bytes (recommended for binary files), and /V verifies writes.
 
-When CKLFN is loaded, wrap names containing spaces in quotes: COPY C:\CONFIG.SYS "My Backup Config.txt".
+When CKLFN is loaded, wrap names containing spaces in quotes: COPY C:\CONFIG.SYS "My Backup Config.txt". A long or lower-case destination (also of A+B) keeps its exact spelling beside an upper-case 8.3 alias, as in Windows 95.
 
 **See also:** [`CKLFN`](#cklfn) · [`DEL`](#del) · [`DIR`](#dir) · [`REN`](#ren) · [`TYPE`](#type)
 
@@ -352,7 +352,7 @@ DEL [drive:][path]file [/P]
 
 DEL removes matching files (wildcards like *.BAK are supported). Folders are not deleted; use RD to remove an empty folder.
 
-/P prompts for confirmation before each deletion. When CKLFN is loaded, quoted Long Filenames and LFN wildcards work directly.
+/P prompts for confirmation before each deletion. When CKLFN is loaded, quoted Long Filenames and LFN wildcards work directly; /P then asks with each full long path. Read-only files are skipped, and if nothing could be deleted DEL reports Access denied.
 
 Even without CKLFN loaded, deleting a file by its 8.3 short name automatically cleans up its VFAT long-filename entries so no orphan entries remain.
 
@@ -363,12 +363,12 @@ Even without CKLFN loaded, deleting a file by its 8.3 short name automatically c
 **Directory listing** — Lists files and folders; supports /P, /W, FAT32, LFN.
 
 ```text
-DIR [drive:][path][file] [/P] [/W]
+DIR [drive:][path][file] [/P] [/W] [/A[[:]attr]] [/O[[:]order]] [/S] [/B] [/L]
 ```
 
 Lists files, folders, sizes, dates, times, and free disk space (including volumes larger than 2 GB on FAT32). /P pauses per screen and /W uses wide columns.
 
-When CKLFN is loaded, DIR shows both the 8.3 short alias and the full Long Filename, accepts quoted names with spaces such as DIR "My Notes", and /B prints bare names.
+When CKLFN is loaded, DIR shows both the 8.3 short alias and the full Long Filename, accepts quoted names with spaces such as DIR "My Notes", and adds the MS-DOS 5 switches: /A[:]HSDRA (- negates) selects by attribute, /O[:]NESDG (- reverses) sorts, /S includes subfolders, /B prints bare names (full paths with /S), /L lower case. Preset switches in SET DIRCMD=; /-x turns one off.
 
 **See also:** [`ATTRIB`](#attrib) · [`CD`](#cd) · [`CKLFN`](#cklfn) · [`TREE`](#tree)
 
@@ -729,7 +729,7 @@ MD [drive:]path
 
 MD creates one new folder; its parent folder must already exist.
 
-When CKLFN is loaded, you can create folders with long names and spaces using quotes, such as MD "Project Notes".
+When CKLFN is loaded, you can create folders with long names and spaces using quotes, such as MD "Project Notes". A lower-case name such as MD notes keeps its case.
 
 **See also:** [`CD`](#cd) · [`CKLFN`](#cklfn) · [`DIR`](#dir) · [`RD`](#rd)
 
@@ -872,7 +872,7 @@ REN [drive:][path]source destination
 
 REN gives a file or folder a new name in the same directory. Wildcards may be used for batch renames on 8.3 names.
 
-When CKLFN is loaded, quoted Long Filenames (including case-only renames such as REN "notes.txt" "Notes.txt") are supported. Without CKLFN, renaming an 8.3 name cleans up stale VFAT LFN entries automatically.
+When CKLFN is loaded, quoted Long Filenames (including case-only renames such as REN "notes.txt" "Notes.txt") are supported, and a lower-case new name keeps its case. Without CKLFN, renaming an 8.3 name cleans up stale VFAT LFN entries automatically.
 
 **See also:** [`CKLFN`](#cklfn) · [`COPY`](#copy) · [`DEL`](#del) · [`DIR`](#dir)
 
