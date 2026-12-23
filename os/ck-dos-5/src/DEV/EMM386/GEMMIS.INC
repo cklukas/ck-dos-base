@@ -232,51 +232,88 @@ PBI_PTES_FULL:
 PM_BUILD_IMPORT ENDP
 
 ; ---------------------------------------------------------------------------
-; DEV_IOCTL_READ: EMMXXXX0 IOCTL read (INT 21h AX=4402h), ES:DI -> request.
-; Subfunction 1 (first buffer byte, 6 bytes): DWORD physical address of the
-; import structure, BYTE major, BYTE minor version.  Others are refused.
+; DEV_IOCTL_READ: EMMXXXX0 IOCTL read (INT 21h AX=4402h), ES:DI -> request,
+; as MS-DOS 5's EMM386 4.20 answers it.  The first buffer byte selects:
+;   0 (6 bytes): WORD 0025h, DWORD far address of EMM_API
+;   1 (6 bytes): DWORD physical address of the import structure, BYTE major,
+;                BYTE minor version (1.00)
+;   2 (2 bytes): BYTE major, BYTE minor version of EMM386 (4.20)
+; Any other subfunction or byte count transfers nothing and is no error.
 ; ---------------------------------------------------------------------------
 DEV_IOCTL_READ  PROC    NEAR
         PUSH    DS
         PUSH    SI
         PUSH    EAX
         LDS     SI,ES:[DI+0Eh]
-        MOV     AL,DS:[SI]
-        CMP     AL,2
+        MOV     AX,ES:[DI+12h]
+        MOV     WORD PTR ES:[DI+12h],0
+        MOV     WORD PTR ES:[DI+3],0100h        ; done
+        CMP     BYTE PTR DS:[SI],2
+        JA      DIR_EXIT
         JE      DIR_VER
-        CMP     WORD PTR ES:[DI+12h],6
-        JB      DIR_FAIL
-        CMP     AL,1
-        JA      DIR_FAIL
+        CMP     AX,6
+        JNE     DIR_EXIT
+        CMP     BYTE PTR DS:[SI],1
         JE      DIR_IMPORT
-        MOV     WORD PTR DS:[SI],0023h          ; EMM386 id, no private API
-        XOR     EAX,EAX
-        MOV     DS:[SI+2],EAX
-        JMP     SHORT DIR_SIX
+        MOV     WORD PTR DS:[SI],0025h
+        MOV     WORD PTR DS:[SI+2],OFFSET EMM_API
+        MOV     DS:[SI+4],CS
+        JMP     SHORT DIR_COUNT
 DIR_IMPORT:
         MOV     EAX,CS:[GEMMIS_PHYS]
         MOV     DS:[SI],EAX
         MOV     WORD PTR DS:[SI+4],0001h        ; import version 1.00
-DIR_SIX:
-        MOV     WORD PTR ES:[DI+12h],6
-        JMP     SHORT DIR_OK
+        MOV     AX,6
+        JMP     SHORT DIR_COUNT
 DIR_VER:
-        CMP     WORD PTR ES:[DI+12h],2
-        JB      DIR_FAIL
-        MOV     WORD PTR DS:[SI],0004h          ; EMM version 4.00
-        MOV     WORD PTR ES:[DI+12h],2
-DIR_OK:
-        MOV     WORD PTR ES:[DI+3],0100h        ; done
-        JMP     SHORT DIR_EXIT
-DIR_FAIL:
-        MOV     WORD PTR ES:[DI+12h],0
-        MOV     WORD PTR ES:[DI+3],8103h        ; error: unknown command
+        CMP     AX,2
+        JNE     DIR_EXIT
+        MOV     WORD PTR DS:[SI],1404h          ; 4.20
+DIR_COUNT:
+        MOV     ES:[DI+12h],AX
 DIR_EXIT:
         POP     EAX
         POP     SI
         POP     DS
         RET
 DEV_IOCTL_READ  ENDP
+
+; ---------------------------------------------------------------------------
+; EMM_API: the entry IOCTL subfunction 0 names, called far from virtual-8086
+; mode, answering as MS-DOS 5's EMM386 does while it provides upper memory,
+; which keeps it on.  AH = 0: AH = 0 (ON) or 2 (AUTO), CF = 1 outside AUTO
+; as the Microsoft one leaves it.  AH = 1: AL = 0 (ON) or 2 (AUTO) sets the
+; mode, AL = 1 (OFF) is refused with CF = 1.  AH = 2: AL = 0 reads AL = 0
+; (no Weitek coprocessor), AL = 1 or 2 fails with AH = 2.  Else AH = 1, CF.
+; ---------------------------------------------------------------------------
+EMM_API         PROC    FAR
+        CMP     AH,1
+        JA      EA_WEITEK
+        JE      EA_MODE
+        MOV     AH,CS:[API_MODE]
+        CMP     AH,2
+        RET
+EA_MODE:
+        CMP     AL,1
+        JE      EA_FAIL
+        CMP     AL,2
+        JA      EA_FAIL
+        MOV     CS:[API_MODE],AL
+        CLC
+        RET
+EA_WEITEK:
+        CMP     AH,2
+        JNE     EA_BAD
+        OR      AL,AL
+        JZ      EA_RET
+        CMP     AL,2
+        MOV     AH,2
+        JBE     EA_FAIL
+EA_BAD: MOV     AH,1
+EA_FAIL:
+        STC
+EA_RET: RET
+EMM_API         ENDP
 
 ; ---------------------------------------------------------------------------
 ; WIN_SWITCH: the virtual mode switch the 1605h broadcast hands Windows,

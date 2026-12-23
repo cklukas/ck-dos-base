@@ -12,7 +12,10 @@
 ;   AH=07h     Query A20 State           -> virtual A20 state
 ;   AH=10h     Request UMB               -> EMM386 paged UMB table
 ;   AH=11h     Release UMB               -> EMM386 paged UMB table
-; Chains all other XMS functions (00h..02h, 08h..0Fh, 88h/89h) to HIMEM.SYS!
+; Chains all other XMS functions (00h..02h, 08h..0Fh, 88h/89h) to HIMEM.SYS,
+; and A20 too while Windows has EMM386 off.  Upper memory never chains:
+; HIMEM's own UMBs (D000h..DFFFh) are in the upper memory EMM386 manages
+; (the page frame defaults there), so while it is off there is none.
 ; ---------------------------------------------------------------------------
 XMS_HOOK_ENTRY  PROC    FAR
         JMP     SHORT XMS_HK_DISP
@@ -20,12 +23,12 @@ XMS_HOOK_ENTRY  PROC    FAR
         NOP
         NOP
 XMS_HK_DISP:
-        CMP     BYTE PTR CS:[IN_V86_MODE],0
-        JE      XMS_HK_CHAIN
         CMP     AH,10h
         JE      XMS_HK_REQ_UMB
         CMP     AH,11h
         JE      XMS_HK_REL_UMB
+        CMP     BYTE PTR CS:[IN_V86_MODE],0
+        JE      XMS_HK_CHAIN
         CMP     AH,03h
         JB      XMS_HK_CHAIN
         CMP     AH,07h
@@ -84,6 +87,8 @@ XMS_A20_QUERY:
 ; Output: AX=1, BX=seg, DX=actual paras; or AX=0, BL=B0h/B1h, DX=largest
 XMS_HK_REQ_UMB:
         CMP     BYTE PTR CS:[OPT_UMB_EN],0
+        JE      UMB_NONE
+        CMP     BYTE PTR CS:[IN_V86_MODE],0
         JE      UMB_NONE
         PUSH    SI
         PUSH    CX
