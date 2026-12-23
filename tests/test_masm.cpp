@@ -1320,3 +1320,99 @@ DOSBASE_TEST(masm_reports_blocks_left_open_at_end_like_masm) {
         }
     }
 }
+
+DOSBASE_TEST(masm_evaluates_operators_with_masm_precedence_and_grouping) {
+    // Every immediate below is MASM 5.10's own (PREC.ASM assembled by the
+    // real MASM under the dos-program-runner harness, 2026-12-23). A
+    // same-segment OFFSET difference is an absolute constant that keeps its
+    // parentheses -- `(offset tend-offset tbeg)/2` is 32, not
+    // `offset tend-(offset tbeg/2)` -- also as a second operand, also under
+    // MOD/SHR and unary minus, and stays a word immediate (81, never 83)
+    // when pass 1 saw it as a forward reference. AND binds tighter than
+    // OR/XOR; unary minus, * / MOD SHL SHR, binary + - and EQ nest as MASM's
+    // precedence table says.
+    const auto object = assemble(
+        "prec.asm",
+        std::string(kPrologue) +
+            "        mov cx,(offset tend - offset tbeg) / 2\n"        // b92000
+            "        mov cx,((offset tend - offset tbeg) + 15) / 16\n" // b90400
+            "        mov ax,1 OR 2 AND 0\n"                           // b80100
+            "        mov ax,6 XOR 3 AND 1\n"                          // b80700
+            "        mov ax,2 + 3 * 4\n"                              // b80e00
+            "        mov ax,(2 + 3) * 4\n"                            // b81400
+            "        mov ax,-2 * 3\n"                                 // b8faff
+            "        mov ax,10 - -3\n"                                // b80d00
+            "        mov ax,17 MOD 5 + 1\n"                           // b80300
+            "        mov ax,1 SHL 3 + 1\n"                            // b80900
+            "        mov ax,40h SHR 2 * 2\n"                          // b82000
+            "        mov ax,100 / 7 * 7\n"                            // b86200
+            "        mov ax,NOT 1 AND 0Fh\n"                          // b80e00
+            "        mov ax,3 EQ 3 AND 5\n"                           // b80500
+            "        mov ax,offset tend - offset tbeg - 2\n"          // b83e00
+            "        mov ax,(offset tend - offset tbeg) MOD 7\n"      // b80100
+            "        mov ax,(offset tend - offset tbeg) SHR 1\n"      // b82000
+            "        mov ax,-(offset tend - offset tbeg)\n"           // b8c0ff
+            "        add cx,(offset tend - offset tbeg) / 2\n"        // 81c12000
+            "        mov cx,(offset fend - offset fbeg) / 2\n"        // b90500
+            // RAMDRIVE.ASM's form (its pinned MS-DOS 4 object is 81 FB):
+            "        cmp bx,((offset tend - offset tbeg) + 15) / 16\n" // 81fb0400
+            "        ret\n"
+            "tbeg    dw 0\n"
+            "        db 62 dup (0)\n"
+            "tend    db 0\n"
+            "fbeg    db 10 dup (0)\n"
+            "fend    db 0\n" +
+            kEpilogue);
+    DOSBASE_TEST_EXPECT_EQ(
+        hex(code_bytes(object)).substr(0, 2 * 66),
+        std::string{"b92000b90400b80100b80700b80e00b81400b8faffb80d00b80300"
+                    "b80900b82000b86200b80e00b80500b83e00b80100b82000b8c0ff"
+                    "81c12000b9050081fb0400cb"});
+}
+
+DOSBASE_TEST(masm_keeps_an_offset_difference_grouped_beside_a_relocation) {
+    // Real MASM 5.10 (dos-program-runner, 2026-12-23): a grouped OFFSET
+    // difference added to a relocatable OFFSET keeps its grouping on either
+    // side and rides the fixup displacement (0113 = 0103 + 20h/2); only a
+    // lone `(OFFSET x)` is decoration. A forward grouped difference stays a
+    // word immediate under CMP BX (81 FB), as pass 2 emits it.
+    const auto object = assemble(
+        "grp.asm",
+        "code    segment\n"
+        "        assume cs:code, ds:code\n"
+        "        org     100h\n"
+        "start:  jmp     go\n"
+        "bbeg    dw      0\n"
+        "        db      30 dup (0)\n"
+        "bend    db      0\n"
+        "go:\n"
+        "        mov     dx, offset bbeg + (offset bend - offset bbeg) / 2\n"
+        "        mov     dx, (offset bend - offset bbeg) / 2 + offset bbeg\n"
+        "        mov     dx, offset fbeg + (offset fend - offset fbeg) / 2\n"
+        "        mov     dx, (offset fend - offset fbeg) / 2 + offset fbeg\n"
+        "        mov     dx, 4 + (offset bbeg)\n"
+        "        mov     ax, (offset fend - offset fbeg) * 2\n"
+        "        mov     ax, ((offset fend - offset fbeg) + 1) * 2\n"
+        "        mov     ax, -(offset fend - offset fbeg)\n"
+        "        cmp     bx, ((offset fend - offset fbeg) + 15) / 16\n"
+        "        cmp     bl, ((offset fend - offset fbeg) + 15) / 16\n"
+        "        ret\n"
+        "fbeg    db      10 dup (0)\n"
+        "fend    db      0\n"
+        "code    ends\n"
+        "        end     start\n");
+    std::string code;
+    std::string fixupp;
+    for (const auto& record : parse_omf_records(object, 0, true)) {
+        if (record.type == 0xA0 && hex(record.body).starts_with("012301")) {
+            code = hex(record.body);
+        }
+        if (record.type == 0x9C) fixupp = hex(record.body);
+    }
+    DOSBASE_TEST_EXPECT_EQ(
+        code, std::string{"01230100ba0000ba0000ba0000ba0000ba0000b81400b81600"
+                          "b8f6ff81fb010080fb01c3"});
+    DOSBASE_TEST_EXPECT_EQ(
+        fixupp, std::string{"c4020001011301c4050001011301c4080001014901"
+                            "c40b0001014901c40e0001010701"});
+}

@@ -308,9 +308,7 @@ cf32_is_fat32:
         ; Zero all 32-bit tallies (chk_free_lo .. chk_tally_end)
         cld
         mov     di, offset chk_free_lo
-        mov     cx, offset chk_tally_end
-        sub     cx, di
-        shr     cx, 1
+        mov     cx, (offset chk_tally_end - offset chk_free_lo) / 2
         xor     ax, ax
         rep     stosw
 
