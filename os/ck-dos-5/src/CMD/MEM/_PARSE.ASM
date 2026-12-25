@@ -18,7 +18,7 @@ title	       C to PARSER interface
 ;	extrn	sysparse:far
 
 	public	_parse
-	public	_query_xms_free_kb
+	public	_xms_call
 
 ;-------------------------------------------------------------------
 ;FarSW	 equ	 0	 ; make sysparse be a NEAR proc
@@ -162,35 +162,38 @@ _parse	proc	near
 
 _parse	endp
 
-; Returns unsigned int: total free XMS KB (AH=08h DX), or 0FFFFh if no XMS
-_query_xms_free_kb proc near
-	push	bx
-	push	cx
-	push	dx
+; unsigned xms_call(union REGS *): calls the XMS driver with its AX, BX and DX
+; and gives them back; 0 if there is no driver
+_xms_call proc near
+	push	bp
+	mov	bp, sp
+	push	si
 	push	es
 	mov	ax, 4300h
 	int	2Fh
 	cmp	al, 80h
-	jne	qx_none
+	mov	ax, 0
+	jne	xms_done
 	mov	ax, 4310h
 	int	2Fh
-	mov	word ptr cs:[qx_vec], bx
-	mov	word ptr cs:[qx_vec+2], es
-	mov	ah, 08h
-	xor	bl, bl
-	call	dword ptr cs:[qx_vec]
-	mov	ax, dx
-	jmp	short qx_done
-qx_none:
-	mov	ax, 0FFFFh
-qx_done:
+	mov	word ptr cs:[xms_vec], bx
+	mov	word ptr cs:[xms_vec+2], es
+	mov	si, [bp+4]
+	mov	ax, [si]
+	mov	bx, [si+2]
+	mov	dx, [si+6]
+	call	dword ptr cs:[xms_vec]
+	mov	[si], ax
+	mov	[si+2], bx
+	mov	[si+6], dx
+	mov	ax, 1
+xms_done:
 	pop	es
-	pop	dx
-	pop	cx
-	pop	bx
+	pop	si
+	pop	bp
 	ret
-qx_vec	dd	0
-_query_xms_free_kb endp
+xms_vec	dd	0
+_xms_call endp
 
 _TEXT	ends			; end code segment
 	end

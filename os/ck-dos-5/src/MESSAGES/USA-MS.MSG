@@ -530,7 +530,8 @@ SYS      5223 0008
 0012 U 0000 "Write failure, diskette unusable",CR,LF
 0014 U 0000 "Insert system disk in drive %1",CR,LF
 0016 U 0000 "Not able to SYS to %1 file system",CR,LF
-SHARE    53e3 0000
+SHARE    53e3 0001
+0001 U 0000 "SHARE installed",CR,LF
 NLSFUNC  53f7 0000
 ANSI     540b 0001
 0010 U 0000 "Invalid parameter - %1",CR,LF
@@ -702,7 +703,7 @@ MODE     6d11 0068
 0033 U 0002 CR,LF,"Current code page settings:",CR,LF
 0034 U 0002 "   %1 - %2 code page",CR,LF
 0035 U 0002 "  code page not prepared",CR,LF
-0036 U 0002 "Code page operation not supported on this device",CR,LF
+0036 U 0002 CR,LF,"Code page operation not supported on this device",CR,LF
 0037 U 0002 "No code page has been selected",cr,lf
 0038 U 0002 "Device error during %1",CR,LF
 0039 U 0002 "Code page not prepared",CR,LF
@@ -714,16 +715,16 @@ MODE     6d11 0068
 0045 U 0002 "------------------"
 0046 U 0002 "----",CR,LF
 0047 U 0002 "-----",CR,LF
-0048 U 0002 "LINES=%1",CR,LF
-0049 U 0002 "COLUMNS=%1",CR,LF
-0050 U 0002 CR,LF,"RATE and DELAY must be specified together",CR,LF
+0048 U 0002 "Lines=%1",CR,LF
+0049 U 0002 "Columns=%1",CR,LF
+0050 U 0002 CR,LF,"Rate and delay must be specified together",CR,LF
 0051 U 0002 "RATE=%1",CR,LF
 0052 U 0002 "DELAY=%1",CR,LF
 0053 U 0002 CR,LF,"Function not supported on this computer - %1",CR,LF
 0054 U 0002 CR,LF,"Required font not loaded",CR,LF
 0055 U 0002 CR,LF,"ANSI.SYS must be installed to perform requested function",CR,LF
 0056 U 0002 CR,LF,"Baud rate required",CR,LF
-0057 U 0002 "RETRY=%1",CR,LF
+0057 U 0002 "Retry=%1",CR,LF
 0059 U 0002 "rightmost 9",0
 0060 U 0002 "leftmost 0",0
 0061 U 0002 "No",0
@@ -875,7 +876,7 @@ FASTOPEN 9000 0016
 0009 U 0000 CR,LF,"Invalid parameter",CR,LF
 0010 U 0000 CR,LF,"Invalid switch type",CR,LF
 0011 U 0000 CR,LF,"Invalid extent entry",CR,LF
-0012 U 0001 CR,LF,"Invalid file/directory entry",CR,LF
+0012 U 0001 CR,LF,"Invalid number of file/directory entries",CR,LF
 0013 U 0000 CR,LF,"Cannot setup expanded memory",CR,LF
 0014 U 0000 CR,LF,"Expanded memory not available",CR,LF
 0015 U 0000 CR,LF,"Invalid drive specification %1",CR,LF
@@ -931,7 +932,7 @@ KEYB     994d 0016
 0016 U 0001 "Keyboard ID specified is inconsistent with the selected keyboard layout",CR,LF
 0017 U 0000 "Unable to create KEYB table in resident memory",CR,LF
 REDIRSYS 9d28 0000
-MEM      9d3c 0053
+MEM      9d3c 0056
 0010 U 0000  CR,LF
 0011 U 0000  "  Address     Name          Size       Type ",CR,LF
 0012 U 0000  "  -------     --------     ------     ------",CR,LF
@@ -940,12 +941,12 @@ MEM      9d3c 0053
 0015 U 0000  "  %1      %2     %3     %4",CR,LF
 0016 U 0000  "                %1   %2      %3 ",CR,LF
 0017 U 0000  "                  %1              %2 ",CR,LF
-0018 U 0000  "%1 bytes total memory",CR,LF
-0019 U 0000  "%1 bytes available",CR,LF
+0018 U 0000  "%1 bytes total conventional memory",CR,LF
+0019 U 0000  "%1 bytes available to CK-DOS",CR,LF
 0020 U 0000  "%1 largest executable program size",CR,LF
 0021 U 0000  "%1 bytes total EMS memory",CR,LF
 0022 U 0000  "%1 bytes free EMS memory",CR,LF
-0023 U 0000  "%1 bytes total extended memory",CR,LF
+0023 U 0000  "%1 bytes total contiguous extended memory",CR,LF
 0024 U 0000  "Interrupt Vector",0
 0025 U 0000  "ROM Communication Area",0
 0026 U 0000  "DOS Communication Area",0
@@ -968,7 +969,7 @@ MEM      9d3c 0053
 0043 U 0000  " ",0
 0044 U 0000  "     %1      %2     %3",CR,LF
 0045 U 0001  "INSTALL=",0
-0046 U 0001  "%1 bytes available extended memory",CR,LF
+0046 U 0001  "%1 bytes available contiguous extended memory",CR,LF
 0047 U 0000  "System Stacks",0
 0048 U 0000  "-- Free --",0
 0049 U 0000  "Program",0
@@ -985,6 +986,9 @@ MEM      9d3c 0053
 0067 U 0000  "Largest available upper memory block :                    %1  %2",CR,LF
 0069 U 0000  "SYSTEM",0
 0070 U 0000  "Total bytes available to programs :                       %1  %2",CR,LF
+0071 U 0000  "%1 bytes available XMS memory",CR,LF
+0072 U 0000  "           CK-DOS resident in High Memory Area",CR,LF
+0073 U 0000  "           64Kb High Memory Area available",CR,LF
 REDIR    a37a 0029
 0004 U 0000 "Network has not been started",CR,LF
 0050 U 0000 "NET809: Network request not supported",CR,LF,0

@@ -37,7 +37,7 @@ gshare.obj: gshare.asm $(inc)\dossym.inc $(inc)\mft.inc \
 gshare2.obj: gshare2.asm $(inc)\dossym.inc $(inc)\dosseg.asm $(inc)\mft.inc \
              $(inc)\bugtyp.asm
 
-sharesr.obj: sharesr.asm $(inc)\parse.asm $(inc)\psdata.inc
+sharesr.obj: sharesr.asm share.ctl $(inc)\parse.asm $(inc)\psdata.inc
 
 sharelnk.obj: sharelnk.asm
 

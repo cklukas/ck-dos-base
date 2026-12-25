@@ -10,9 +10,8 @@
 ;      live kernel and persistent session profile with zero resident memory.
 ;   2. Boot / Standalone DOS Mode (CONFIG.SYS DEVICE=SETVER.EXE & disk table):
 ;      Character device 'SETVERXX' ('CKSV') installs CS:EMB_TABLE into DOS 5+
-;      SysInitVars+34h (SYSI_SETVER_TAB); CLI updates live SYSI_SETVER_TAB and
-;      persists changes to SETVER.EXE on disk, failing cleanly (exit 6) if
-;      neither the CK-DOS service nor a valid SETVER.EXE table is present.
+;      SysInitVars+34h (SYSI_SETVER_TAB); the CLI changes the table in
+;      SETVER.EXE on disk, which counts from the next start, as MS-DOS 5's.
 
 .8086
 
@@ -33,7 +32,31 @@ EMB_CAPACITY    DW      1024
 
 EMB_TABLE       LABEL   BYTE
                 DB      10,'WIN200.BIN',3,40
+                DB      10,'WIN100.BIN',3,40
+                DB      11,'WINWORD.EXE',4,10
+                DB      9,'EXCEL.EXE',4,10
+                DB      11,'HITACHI.SYS',4,0
+                DB      10,'MSCDEX.EXE',4,0
+                DB      10,'REDIR4.EXE',4,0
+                DB      7,'NET.EXE',4,0
+                DB      7,'NET.COM',3,30
+                DB      12,'NETWKSTA.EXE',4,0
+                DB      12,'DXMA0MOD.SYS',3,30
+                DB      7,'BAN.EXE',4,0
+                DB      7,'BAN.COM',4,0
+                DB      11,'MSREDIR.EXE',4,0
+                DB      9,'METRO.EXE',3,31
                 DB      12,'IBMCACHE.SYS',3,40
+                DB      11,'REDIR40.EXE',4,0
+                DB      6,'DD.EXE',4,1
+                DB      6,'DD.BIN',4,1
+                DB      7,'LL3.EXE',4,1
+                DB      9,'REDIR.EXE',4,0
+                DB      9,'SYQ55.SYS',4,0
+                DB      12,'SSTDRIVE.SYS',4,0
+                DB      8,'ZDRV.SYS',4,1
+                DB      8,'ZFMT.SYS',4,1
+                DB      11,'TOPSRDR.EXE',4,0
                 DB      0
                 DB      (1024 - ($ - EMB_TABLE)) DUP (0)
 
@@ -106,466 +129,244 @@ EXE_START:
         CLD
         MOV     AX,CODE
         MOV     ES,AX
-        MOV     WORD PTR ES:[PSP_SEG],DS
 
-        ; Copy command tail DS:0081h..0081h+[80h] to ES:CMD_LINE
-        MOV     SI,80h
-        LODSB
-        XOR     CH,CH
-        MOV     CL,AL
+        ; The command tail in capitals to CMD_LINE
+        MOV     SI,81h
         MOV     DI,OFFSET CMD_LINE
-        JCXZ    TAIL_DONE
 TAIL_COPY:
         LODSB
+        CALL    TO_UPPER
+        STOSB
         CMP     AL,0Dh
-        JE      TAIL_DONE
+        JNE     TAIL_COPY
+        MOV     BYTE PTR ES:[DI-1],0
+
+        ; This program's own file, behind the environment, to FILE_PATH
+        MOV     DS,DS:[2Ch]
+        XOR     SI,SI
+FIND_ENV_END:
+        LODSB
+        OR      AL,[SI]
+        JNZ     FIND_ENV_END
+        ADD     SI,3
+        MOV     DI,OFFSET FILE_PATH
+OWN_PATH:
+        LODSB
         STOSB
-        LOOP    TAIL_COPY
-TAIL_DONE:
-        XOR     AL,AL
-        STOSB
+        OR      AL,AL
+        JNZ     OWN_PATH
 
         PUSH    ES
         POP     DS                      ; DS = ES = CODE
 
-        CALL    PARSE_TAIL
-        JNC     CHECK_HELP
-        JMP     ERR_BAD_SWITCH
-
-CHECK_HELP:
-        CMP     BYTE PTR [OPT_HELP],0
-        JE      CHECK_QUIET_RULE
-        MOV     SI,OFFSET MSG_HELP
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C00h
-        INT     21h
-
-CHECK_QUIET_RULE:
-        ; /QUIET is only permitted with /DELETE
-        CMP     BYTE PTR [OPT_QUIET],0
-        JE      DETECT_HOSTED
-        CMP     BYTE PTR [OPT_DELETE],0
-        JNE     DETECT_HOSTED
-        CMP     BYTE PTR [POS_COUNT],0
-        JNE     ERR_TOO_MANY_JMP
-        JMP     ERR_BAD_NAME
-ERR_TOO_MANY_JMP:
-        JMP     ERR_TOO_MANY
-
-DETECT_HOSTED:
         ; Probe CK-DOS Extension API (INT 2Fh AX=D700h BX=434Bh)
-        MOV     BYTE PTR [IS_HOSTED_API],0
         MOV     AX,0D700h
         MOV     BX,434Bh
         INT     2Fh
-        JC      PROBE_LIVE_TAB
+        JC      CHECK_DEVICE
         CMP     AX,0D7FFh
-        JNE     PROBE_LIVE_TAB
+        JNE     CHECK_DEVICE
         CMP     CX,434Bh
-        JNE     PROBE_LIVE_TAB
+        JNE     CHECK_DEVICE
         MOV     BYTE PTR [IS_HOSTED_API],1
 
-PROBE_LIVE_TAB:
-        PUSH    CS
-        POP     ES
-        MOV     WORD PTR [LIVE_TAB],0
-        MOV     WORD PTR [LIVE_TAB+2],0
-        MOV     WORD PTR [LIVE_CAP],0
-        CMP     BYTE PTR [IS_HOSTED_API],0
-        JNE     DISPATCH_CMD
-
-        ; Locate DOS 5+ SETVER table pointer (+34h on CK-DOS 5.0, +37h on retail MS-DOS 5.00)
-        MOV     AH,30h
-        INT     21h
-        CMP     AL,5
-        JB      DISPATCH_CMD
-        PUSH    ES
+        ; The device is loaded if DOS's pointer (+34h on CK-DOS 5.0, +37h on
+        ; retail MS-DOS 5.00) leads to the table of a SETVER.EXE.
+CHECK_DEVICE:
         MOV     AH,52h
         INT     21h
-        MOV     SI,34h
-        MOV     CX,ES
-        CMP     WORD PTR ES:[BX+36h],CX
-        JE      READ_LOL_PTR
-        CMP     WORD PTR ES:[BX+34h],OFFSET EMB_TABLE
-        JNE     TRY_LOL_37
-        MOV     DX,ES:[BX+36h]
-        OR      DX,DX
-        JZ      TRY_LOL_37
-        PUSH    ES
-        MOV     ES,DX
-        CMP     WORD PTR ES:[SIG_MAGIC],4B43h
-        POP     ES
-        JE      READ_LOL_PTR
-TRY_LOL_37:
-        MOV     SI,37h
-READ_LOL_PTR:
-        MOV     AX,ES:[BX+SI]
-        MOV     DX,ES:[BX+SI+2]
-        MOV     WORD PTR [LIVE_TAB],AX
-        MOV     WORD PTR [LIVE_TAB+2],DX
-        MOV     WORD PTR [LIVE_CAP],256
-        CMP     AX,OFFSET EMB_TABLE
-        JNE     GOT_LIVE_CAP
-        OR      DX,DX
-        JZ      GOT_LIVE_CAP
-        MOV     ES,DX
-        CMP     WORD PTR ES:[SIG_MAGIC],4B43h   ; 'CK'
-        JNE     GOT_LIVE_CAP
-        CMP     WORD PTR ES:[SIG_MAGIC+2],5653h ; 'SV'
-        JNE     GOT_LIVE_CAP
-        MOV     CX,ES:[EMB_CAPACITY]
-        MOV     WORD PTR [LIVE_CAP],CX
-GOT_LIVE_CAP:
-        POP     ES
-
-DISPATCH_CMD:
-        MOV     AL,[POS_COUNT]
-        CMP     BYTE PTR [OPT_DELETE],0
-        JE      NOT_DEL_CMD
-        JMP     DO_DELETE_CMD
-
-NOT_DEL_CMD:
-        OR      AL,AL
-        JZ      DO_LIST_0
-        CMP     AL,1
-        JNE     NDC_CHK2
-        JMP     DO_LIST_1
-NDC_CHK2:
-        CMP     AL,2
-        JNE     NDC_CHK3
-        JMP     DO_ADD_2
-NDC_CHK3:
-        CMP     AL,3
-        JNE     NDC_TOO_MANY
-        JMP     DO_ADD_3
-NDC_TOO_MANY:
-        JMP     ERR_TOO_MANY
+        LES     DI,ES:[BX+34h]
+        CALL    IS_OUR_TABLE
+        JE      DEVICE_LOADED
+        MOV     AH,52h
+        INT     21h
+        LES     DI,ES:[BX+37h]
+        CALL    IS_OUR_TABLE
+        JNE     PARSE
+DEVICE_LOADED:
+        MOV     BYTE PTR [IS_LOADED],1
 
 ; ---------------------------------------------------------------------------
-; LIST version table
+; SETVER [drive:path] [filename n.nn | filename /DELETE [/QUIET]]
+; Each part is checked before the next one is looked for, as MS-DOS 5 does.
 ; ---------------------------------------------------------------------------
-DO_LIST_0:
-        CMP     BYTE PTR [IS_HOSTED_API],0
-        JE      LIST_BOOT_0
-        CALL    HOSTED_LIST
-        JC      ERR_NO_FILE_JMP
-        PUSH    CS
+PARSE:
+        PUSH    DS
         POP     ES
-        MOV     DI,OFFSET DISK_TAB_BUF
-        CALL    PRINT_TABLE
-        MOV     AX,4C00h
+        MOV     SI,OFFSET CMD_LINE
+        CALL    NEXT_TOKEN
+        JC      LIST_JMP
+        CMP     WORD PTR [TOKEN],'?/'
+        JNE     PARSE_PATH
+        MOV     DX,OFFSET MSG_HELP
+        MOV     AL,0
+        JMP     EXIT_MSG
+
+PARSE_PATH:
+        CMP     BYTE PTR [TOKEN+1],':'
+        JNE     PARSE_NAME
+        MOV     BL,[TOKEN]
+        SUB     BL,'A'-1
+        MOV     AX,4409h                ; does the drive exist?
         INT     21h
-
-LIST_BOOT_0:
-        MOV     AX,WORD PTR [LIVE_TAB]
-        OR      AX,WORD PTR [LIVE_TAB+2]
-        JZ      LIST_BOOT_DISK_DEF
-        LES     DI,[LIVE_TAB]
-        CALL    PRINT_TABLE
-        PUSH    CS
-        POP     ES
-        MOV     AX,4C00h
-        INT     21h
-
-LIST_BOOT_DISK_DEF:
-        MOV     BYTE PTR [HAS_EXPLICIT_PATH],0
-        CALL    RESOLVE_DEFAULT_PATH
-        CALL    LOAD_DISK_TABLE
-        JC      ERR_NO_FILE_JMP
-        PUSH    CS
-        POP     ES
-        MOV     DI,OFFSET DISK_TAB_BUF
-        CALL    PRINT_TABLE
-        MOV     SI,OFFSET MSG_DEV_NOTE
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C00h
-        INT     21h
-
-ERR_NO_FILE_JMP:
-        JMP     ERR_NO_FILE
-
-DO_LIST_1:
-        MOV     SI,OFFSET POS1
+        MOV     AL,7
+        MOV     DX,OFFSET MSG_BAD_DRIVE
+        JC      EXIT_ERROR_JMP
         CALL    BUILD_SETVER_PATH
         CMP     BYTE PTR [IS_HOSTED_API],0
-        JE      LIST_BOOT_1
-        ; Validate explicit SETVER.EXE path exists before querying Hosted API
+        JE      PATH_OK                 ; the file is read later
         CALL    CHECK_FILE_EXISTS
-        JC      ERR_NO_FILE_JMP
-        CALL    HOSTED_LIST
-        JC      ERR_NO_FILE_JMP
-        PUSH    CS
-        POP     ES
-        MOV     DI,OFFSET DISK_TAB_BUF
-        CALL    PRINT_TABLE
-        MOV     AX,4C00h
-        INT     21h
+        JNC     PATH_OK
+        JMP     NO_FILE
+PATH_OK:
+        CALL    NEXT_TOKEN
+        JNC     PARSE_NAME
+LIST_JMP:
+        JMP     LIST
 
-LIST_BOOT_1:
-        CALL    LOAD_DISK_TABLE
-        JC      ERR_NO_FILE_JMP
-        PUSH    CS
-        POP     ES
-        MOV     DI,OFFSET DISK_TAB_BUF
-        CALL    PRINT_TABLE
-        MOV     AX,WORD PTR [LIVE_TAB]
-        OR      AX,WORD PTR [LIVE_TAB+2]
-        JNZ     LIST_1_EXIT
-        MOV     SI,OFFSET MSG_DEV_NOTE
+PARSE_NAME:
+        CALL    VALID_PROG_NAME
+        MOV     AL,2
+        MOV     DX,OFFSET MSG_BAD_NAME
+        JC      EXIT_ERROR_JMP
+        CALL    NEXT_TOKEN
+        MOV     AL,9
+        MOV     DX,OFFSET MSG_MISSING
+        JC      EXIT_ERROR_JMP
+        CMP     BYTE PTR [TOKEN],'/'
+        JE      PARSE_SWITCH
+        CALL    PARSE_VER_STR
+        MOV     AL,4
+        MOV     DX,OFFSET MSG_BAD_VER
+        JC      EXIT_ERROR_JMP
+        CALL    NEXT_TOKEN
+        JC      ADD_ENTRY
+TOO_MANY:
+        MOV     AL,8
+        MOV     DX,OFFSET MSG_TOO_MANY
+EXIT_ERROR_JMP:
+        JMP     EXIT_ERROR
+
+PARSE_SWITCH:
+        CALL    SET_SWITCH
+        JC      BAD_SWITCH
+SWITCH_LOOP:
+        CALL    NEXT_TOKEN
+        JC      SWITCH_END
+        CALL    SET_SWITCH
+        JNC     SWITCH_LOOP
+        JMP     TOO_MANY
+SWITCH_END:
+        CMP     BYTE PTR [OPT_DELETE],0 ; /QUIET is for /DELETE only
+        JNE     DELETE_ENTRY
+BAD_SWITCH:
+        MOV     AL,1
+        MOV     DX,OFFSET MSG_BAD_SW
+        JMP     EXIT_ERROR
+
+; ---------------------------------------------------------------------------
+ADD_ENTRY:
+        MOV     DX,OFFSET MSG_WARNING
         CALL    WRITE_STDOUT_Z
-LIST_1_EXIT:
-        MOV     AX,4C00h
-        INT     21h
-
-; ---------------------------------------------------------------------------
-; ADD / UPDATE entry
-; ---------------------------------------------------------------------------
-DO_ADD_2:
-        ; If POS1 is an existing directory (e.g. SETVER C:\DOS FOO.EXE), version is missing!
-        MOV     SI,OFFSET POS1
-        CALL    CHECK_IS_DIR_SIMPLE
-        OR      AL,AL
-        JZ      ADD_2_PARSE
-        JMP     ERR_MISSING_PARAM
-
-ADD_2_PARSE:
-        MOV     SI,OFFSET POS1
-        MOV     DI,OFFSET TARGET_NAME
-        CALL    VALID_PROG_NAME
-        JNC     ADD_2_VER
-        JMP     ERR_BAD_NAME
-ADD_2_VER:
-        MOV     SI,OFFSET POS2
-        CALL    PARSE_VER_STR
-        JNC     ADD_2_GO
-        JMP     ERR_BAD_VER
-ADD_2_GO:
-        MOV     BYTE PTR [HAS_EXPLICIT_PATH],0
-        JMP     SHORT APPLY_ADD
-
-DO_ADD_3:
-        MOV     SI,OFFSET POS1
-        CALL    BUILD_SETVER_PATH
-        MOV     BYTE PTR [HAS_EXPLICIT_PATH],1
-        MOV     SI,OFFSET POS2
-        MOV     DI,OFFSET TARGET_NAME
-        CALL    VALID_PROG_NAME
-        JNC     ADD_3_VER
-        JMP     ERR_BAD_NAME
-ADD_3_VER:
-        MOV     SI,OFFSET POS3
-        CALL    PARSE_VER_STR
-        JNC     APPLY_ADD
-        JMP     ERR_BAD_VER
-
-APPLY_ADD:
         CMP     BYTE PTR [IS_HOSTED_API],0
-        JE      APPLY_ADD_BOOT
-        CMP     BYTE PTR [HAS_EXPLICIT_PATH],0
-        JE      APPLY_ADD_HOSTED
-        CALL    CHECK_FILE_EXISTS
-        JNC     APPLY_ADD_HOSTED
-        JMP     ERR_NO_FILE
-
-APPLY_ADD_HOSTED:
-        CALL    HOSTED_SET
-        JC      ERR_NO_FILE_JMP2
-        CMP     DL,0
-        JE      HOSTED_ADD_OK
-        CMP     DL,14
-        JE      ERR_TABLE_FULL_JMP
-        CMP     DL,2
-        JE      ERR_BAD_NAME_JMP
-        JMP     ERR_BAD_VER
-HOSTED_ADD_OK:
-        MOV     SI,OFFSET MSG_UPDATED
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C00h
-        INT     21h
-
-ERR_NO_FILE_JMP2:
-        JMP     ERR_NO_FILE
-ERR_TABLE_FULL_JMP:
-        JMP     ERR_TABLE_FULL
-ERR_BAD_NAME_JMP:
-        JMP     ERR_BAD_NAME
-
-APPLY_ADD_BOOT:
-        MOV     BYTE PTR [TOUCHED_ANY],0
-        CMP     BYTE PTR [HAS_EXPLICIT_PATH],0
-        JE      ADD_BOOT_LIVE
-        CALL    LOAD_DISK_TABLE
-        JC      ERR_NO_FILE_JMP2
-
-ADD_BOOT_LIVE:
-        MOV     AX,WORD PTR [LIVE_TAB]
-        OR      AX,WORD PTR [LIVE_TAB+2]
-        JZ      ADD_BOOT_DISK
-        LES     DI,[LIVE_TAB]
-        MOV     CX,[LIVE_CAP]
+        JNE     ADD_HOSTED
+        CALL    LOAD_TABLE
+        JC      NO_FILE
+        MOV     DI,OFFSET DISK_TAB_BUF
+        MOV     CX,1024
         CALL    TABLE_SET_ENTRY
-        PUSH    CS
-        POP     ES
-        JNC     ADD_BOOT_LIVE_OK
-        JMP     ERR_TABLE_FULL
-ADD_BOOT_LIVE_OK:
-        MOV     BYTE PTR [TOUCHED_ANY],1
+        JC      TABLE_FULL
+        JMP     SHORT STORE_TABLE
 
-ADD_BOOT_DISK:
-        CALL    SYNC_DISK_ADD
-        CMP     BYTE PTR [TOUCHED_ANY],0
-        JNE     ADD_BOOT_MSG
-        JMP     ERR_NO_FILE
-ADD_BOOT_MSG:
-        MOV     SI,OFFSET MSG_UPDATED
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,WORD PTR [LIVE_TAB]
-        OR      AX,WORD PTR [LIVE_TAB+2]
-        JNZ     ADD_BOOT_DONE
-        MOV     SI,OFFSET MSG_DEV_NOTE
-        CALL    WRITE_STDOUT_Z
-ADD_BOOT_DONE:
-        MOV     AX,4C00h
-        INT     21h
+ADD_HOSTED:
+        MOV     AL,01h
+        CALL    HOSTED_CHANGE
+        JC      NO_FILE
+        OR      DL,DL
+        JZ      UPDATED
+TABLE_FULL:
+        MOV     AL,14
+        MOV     DX,OFFSET MSG_FULL
+        JMP     SHORT EXIT_ERROR
 
-; ---------------------------------------------------------------------------
-; DELETE entry
-; ---------------------------------------------------------------------------
-DO_DELETE_CMD:
-        OR      AL,AL
-        JNZ     DDC_CHK1
-        JMP     ERR_BAD_NAME
-DDC_CHK1:
-        CMP     AL,1
-        JE      DEL_1
-        CMP     AL,2
-        JE      DEL_2
-        JMP     ERR_TOO_MANY
-
-DEL_1:
-        MOV     BYTE PTR [HAS_EXPLICIT_PATH],0
-        MOV     SI,OFFSET POS1
-        JMP     SHORT DEL_COMMON
-DEL_2:
-        MOV     SI,OFFSET POS1
-        CALL    BUILD_SETVER_PATH
-        MOV     BYTE PTR [HAS_EXPLICIT_PATH],1
-        MOV     SI,OFFSET POS2
-DEL_COMMON:
-        MOV     DI,OFFSET TARGET_NAME
-        CALL    VALID_PROG_NAME
-        JNC     DEL_CHK_HOSTED
-        JMP     ERR_BAD_NAME
-
-DEL_CHK_HOSTED:
+DELETE_ENTRY:
         CMP     BYTE PTR [IS_HOSTED_API],0
-        JE      DEL_BOOT
-        CMP     BYTE PTR [HAS_EXPLICIT_PATH],0
-        JE      DEL_HOSTED_CALL
-        CALL    CHECK_FILE_EXISTS
-        JNC     DEL_HOSTED_CALL
-        JMP     ERR_NO_FILE
-
-DEL_HOSTED_CALL:
-        CALL    HOSTED_DELETE
-        JNC     DEL_HOSTED_RC
-        JMP     ERR_NO_FILE
-DEL_HOSTED_RC:
-        CMP     DL,0
-        JE      DEL_REPORT_OK
-        JMP     ERR_NOT_FOUND
-
-DEL_BOOT:
-        MOV     BYTE PTR [FOUND_ANY],0
-        MOV     BYTE PTR [HAVE_STORE],0
-        CMP     BYTE PTR [HAS_EXPLICIT_PATH],0
-        JE      DEL_BOOT_LIVE
-        CALL    LOAD_DISK_TABLE
-        JNC     DEL_BOOT_LIVE
-        JMP     ERR_NO_FILE
-
-DEL_BOOT_LIVE:
-        MOV     AX,WORD PTR [LIVE_TAB]
-        OR      AX,WORD PTR [LIVE_TAB+2]
-        JZ      DEL_BOOT_DISK
-        MOV     BYTE PTR [HAVE_STORE],1
-        LES     DI,[LIVE_TAB]
-        MOV     CX,[LIVE_CAP]
+        JNE     DELETE_HOSTED
+        CALL    LOAD_TABLE
+        JC      NO_FILE
+        MOV     DI,OFFSET DISK_TAB_BUF
+        MOV     CX,1024
         CALL    TABLE_DEL_ENTRY
-        PUSH    CS
-        POP     ES
-        JC      DEL_BOOT_DISK
-        MOV     BYTE PTR [FOUND_ANY],1
-
-DEL_BOOT_DISK:
-        CALL    SYNC_DISK_DEL
-        CMP     BYTE PTR [HAVE_STORE],0
-        JNE     DEL_BOOT_CHK_FOUND
-        JMP     ERR_NO_FILE
-DEL_BOOT_CHK_FOUND:
-        CMP     BYTE PTR [FOUND_ANY],0
-        JNE     DEL_REPORT_OK
-        JMP     ERR_NOT_FOUND
-
-DEL_REPORT_OK:
+        JC      NOT_FOUND
+STORE_TABLE:
+        CALL    WRITE_DISK_TABLE
+        JC      NO_FILE
+UPDATED:
         CMP     BYTE PTR [OPT_QUIET],0
-        JNE     DEL_EXIT_OK
-        MOV     SI,OFFSET MSG_DELETED
+        JNE     EXIT_OK
+        MOV     DX,OFFSET MSG_UPDATED
         CALL    WRITE_STDOUT_Z
-DEL_EXIT_OK:
+        CMP     BYTE PTR [IS_HOSTED_API],0
+        JNE     EXIT_OK                 ; it counts at once
+        MOV     DX,OFFSET MSG_RESTART
+        CMP     BYTE PTR [IS_LOADED],0
+        JNE     UPDATED_NOTE
+DEVICE_NOTE:
+        MOV     DX,OFFSET MSG_DEV_NOTE
+UPDATED_NOTE:
+        CMP     BYTE PTR [IS_HOSTED_API],0
+        JNE     EXIT_OK
+        CALL    WRITE_STDOUT_Z
+EXIT_OK:
         MOV     AX,4C00h
         INT     21h
 
-; ---------------------------------------------------------------------------
-; Error Exits (matching MS-DOS 5.00 SETVER errorlevels)
-; ---------------------------------------------------------------------------
-ERR_BAD_SWITCH:
-        MOV     SI,OFFSET MSG_BAD_SW
+NO_FILE:
+        MOV     AL,6
+        MOV     DX,OFFSET MSG_NO_FILE
+        JMP     EXIT_ERROR
+
+LIST:
+        CALL    LOAD_TABLE
+        JC      NO_FILE
+        CALL    PRINT_TABLE
+        CMP     BYTE PTR [IS_LOADED],0
+        JNE     EXIT_OK
+        JMP     SHORT DEVICE_NOTE
+
+DELETE_HOSTED:
+        MOV     AL,02h
+        CALL    HOSTED_CHANGE
+        JC      NO_FILE
+        OR      DL,DL
+        JZ      UPDATED
+NOT_FOUND:
+        MOV     AL,5
+        MOV     DX,OFFSET MSG_NOT_FOUND
+
+; DX -> message, AL = errorlevel
+EXIT_ERROR:
+        PUSH    DX
+        MOV     DX,OFFSET MSG_ERROR
         CALL    WRITE_STDOUT_Z
-        MOV     AX,4C01h
+        POP     DX
+        CALL    WRITE_STDOUT_Z
+        MOV     DX,OFFSET MSG_USE_HELP
+EXIT_MSG:
+        CALL    WRITE_STDOUT_Z
+        MOV     AH,4Ch
         INT     21h
 
-ERR_BAD_NAME:
-        MOV     SI,OFFSET MSG_BAD_NAME
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C02h
-        INT     21h
-
-ERR_BAD_VER:
-        MOV     SI,OFFSET MSG_BAD_VER
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C04h
-        INT     21h
-
-ERR_NOT_FOUND:
-        MOV     SI,OFFSET MSG_NOT_FOUND
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C05h
-        INT     21h
-
-ERR_NO_FILE:
-        MOV     SI,OFFSET MSG_NO_FILE
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C06h
-        INT     21h
-
-ERR_TOO_MANY:
-        MOV     SI,OFFSET MSG_TOO_MANY
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C08h
-        INT     21h
-
-ERR_MISSING_PARAM:
-        MOV     SI,OFFSET MSG_MISSING
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C09h
-        INT     21h
-
-ERR_TABLE_FULL:
-        MOV     SI,OFFSET MSG_FULL
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C0Eh
-        INT     21h
+; ZF = 1 if ES:DI -> the table of a SETVER.EXE
+IS_OUR_TABLE    PROC    NEAR
+        CMP     DI,OFFSET EMB_TABLE
+        JNE     IOT_RET
+        CMP     WORD PTR ES:[SIG_MAGIC],4B43h   ; 'CK'
+        JNE     IOT_RET
+        CMP     WORD PTR ES:[SIG_MAGIC+2],5653h ; 'SV'
+IOT_RET:
+        RET
+IS_OUR_TABLE    ENDP
 
 ; ---------------------------------------------------------------------------
 ; Hosted CK-DOS Extension API Service 0005h Helpers
@@ -584,11 +385,9 @@ HOSTED_LIST     PROC    NEAR
         RET
 HOSTED_LIST     ENDP
 
-HOSTED_SET      PROC    NEAR
-        PUSH    CS
-        POP     ES
+; AL = 1: set, 2: delete TARGET_NAME. CF = 1: no service; else DL = 0 if done
+HOSTED_CHANGE   PROC    NEAR
         MOV     DI,OFFSET EXT_REQ
-        MOV     AL,01h
         STOSB
         MOV     AL,[TARGET_LEN]
         STOSB
@@ -596,10 +395,11 @@ HOSTED_SET      PROC    NEAR
         MOV     CL,AL
         MOV     SI,OFFSET TARGET_NAME
         REP     MOVSB
-        MOV     AL,[TARGET_MAJ]
-        STOSB
-        MOV     AL,[TARGET_MIN]
-        STOSB
+        CMP     BYTE PTR [EXT_REQ],2
+        JE      HC_CALL
+        MOV     AX,WORD PTR [TARGET_MAJ]
+        STOSW
+HC_CALL:
         MOV     CX,DI
         SUB     CX,OFFSET EXT_REQ
         MOV     AX,0D701h
@@ -609,41 +409,19 @@ HOSTED_SET      PROC    NEAR
         MOV     DI,OFFSET EXT_RESP
         INT     2Fh
         RET
-HOSTED_SET      ENDP
-
-HOSTED_DELETE   PROC    NEAR
-        PUSH    CS
-        POP     ES
-        MOV     DI,OFFSET EXT_REQ
-        MOV     AL,02h
-        STOSB
-        MOV     AL,[TARGET_LEN]
-        STOSB
-        XOR     CH,CH
-        MOV     CL,AL
-        MOV     SI,OFFSET TARGET_NAME
-        REP     MOVSB
-        MOV     CX,DI
-        SUB     CX,OFFSET EXT_REQ
-        MOV     AX,0D701h
-        MOV     BX,0005h
-        MOV     DX,OFFSET EXT_REQ
-        MOV     SI,16
-        MOV     DI,OFFSET EXT_RESP
-        INT     2Fh
-        RET
-HOSTED_DELETE   ENDP
+HOSTED_CHANGE   ENDP
 
 ; ---------------------------------------------------------------------------
-; Print all entries in ES:DI
+; Print all entries of DISK_TAB_BUF
 ; ---------------------------------------------------------------------------
 PRINT_TABLE     PROC    NEAR
-        MOV     AL,ES:[DI]
-        OR      AL,AL
-        JNZ     PT_LOOP
-        MOV     SI,OFFSET MSG_EMPTY
+        MOV     DX,OFFSET MSG_CRLF
         CALL    WRITE_STDOUT_Z
-        RET
+        MOV     DI,OFFSET DISK_TAB_BUF
+        CMP     BYTE PTR [DI],0
+        JNE     PT_LOOP
+        MOV     DX,OFFSET MSG_EMPTY
+        JMP     WRITE_STDOUT_Z
 PT_LOOP:
         MOV     AL,ES:[DI]
         OR      AL,AL
@@ -685,7 +463,7 @@ PT_VER:
         MOV     AL,AH
         ADD     AL,'0'
         CALL    WRITE_CHAR_STDOUT
-        MOV     SI,OFFSET MSG_CRLF
+        MOV     DX,OFFSET MSG_CRLF
         CALL    WRITE_STDOUT_Z
         JMP     SHORT PT_LOOP
 PT_DONE:
@@ -838,113 +616,17 @@ CFE_NO:
         RET
 CHECK_FILE_EXISTS ENDP
 
-CHECK_IS_DIR_SIMPLE PROC NEAR
-        PUSH    CX
-        PUSH    DX
-        PUSH    SI
-        PUSH    DI
-        PUSH    CS
-        POP     ES
-        MOV     DI,OFFSET TMP_PATH
-        XOR     CX,CX
-CIDS_CP:
-        LODSB
-        STOSB
-        OR      AL,AL
-        JZ      CIDS_END
-        INC     CX
-        CMP     CX,76
-        JB      CIDS_CP
-        MOV     BYTE PTR [DI],0
-CIDS_END:
-        JCXZ    CIDS_NO
-        CMP     CX,1
-        JNE     CIDS_DRV
-        MOV     AL,[TMP_PATH]
-        CMP     AL,'\'
-        JE      CIDS_YES
-        CMP     AL,'/'
-        JE      CIDS_YES
-CIDS_DRV:
-        CMP     BYTE PTR [TMP_PATH+1],':'
-        JNE     CIDS_STRIP
-        CMP     CX,2
-        JE      CIDS_CHK_DRV
-        CMP     CX,3
-        JNE     CIDS_STRIP
-        MOV     AL,[TMP_PATH+2]
-        CMP     AL,'\'
-        JE      CIDS_CHK_DRV
-        CMP     AL,'/'
-        JNE     CIDS_STRIP
-CIDS_CHK_DRV:
-        MOV     AL,[TMP_PATH]
-        SUB     AL,'A'-1
-        MOV     DL,AL
-        MOV     AH,36h
-        INT     21h
-        CMP     AX,0FFFFh
-        JE      CIDS_NO
-        JMP     SHORT CIDS_YES
-CIDS_STRIP:
-        MOV     BX,CX
-        DEC     BX
-        MOV     AL,[TMP_PATH+BX]
-        CMP     AL,'\'
-        JE      CIDS_ZERO_TAIL
-        CMP     AL,'/'
-        JNE     CIDS_ATTR
-CIDS_ZERO_TAIL:
-        MOV     BYTE PTR [TMP_PATH+BX],0
-CIDS_ATTR:
-        MOV     DX,OFFSET TMP_PATH
-        MOV     AX,4300h
-        INT     21h
-        JC      CIDS_NO
-        TEST    CX,10h
-        JNZ     CIDS_YES
-CIDS_NO:
-        XOR     AL,AL
-        JMP     SHORT CIDS_RET
-CIDS_YES:
-        MOV     AL,1
-CIDS_RET:
-        POP     DI
-        POP     SI
-        POP     DX
-        POP     CX
-        RET
-CHECK_IS_DIR_SIMPLE ENDP
-
-RESOLVE_DEFAULT_PATH PROC NEAR
-        CMP     BYTE PTR [HAS_EXPLICIT_PATH],0
-        JNE     RDP_OK
-        PUSH    CS
-        POP     ES
-        MOV     SI,OFFSET DEF_SETVER_PATH
-        MOV     DI,OFFSET FILE_PATH
-RDP_CP:
-        LODSB
-        STOSB
-        OR      AL,AL
-        JNZ     RDP_CP
-RDP_OK:
-        RET
-RESOLVE_DEFAULT_PATH ENDP
-
+; [drive:path] in TOKEN to FILE_PATH, with SETVER.EXE behind it
 BUILD_SETVER_PATH PROC NEAR
-        PUSH    CS
-        POP     ES
+        PUSH    SI
+        MOV     SI,OFFSET TOKEN
         MOV     DI,OFFSET FILE_PATH
 BSP_CP:
         LODSB
-        OR      AL,AL
-        JZ      BSP_APPEND
         STOSB
-        JMP     SHORT BSP_CP
-BSP_APPEND:
-        CMP     DI,OFFSET FILE_PATH
-        JE      BSP_NAME
+        OR      AL,AL
+        JNZ     BSP_CP
+        DEC     DI
         MOV     AL,[DI-1]
         CMP     AL,'\'
         JE      BSP_NAME
@@ -956,19 +638,22 @@ BSP_APPEND:
         STOSB
 BSP_NAME:
         MOV     SI,OFFSET STR_SETVER_EXE
-BSP_N2:
-        LODSB
-        STOSB
-        OR      AL,AL
-        JNZ     BSP_N2
+        MOV     CX,STR_SETVER_EXE_LEN
+        REP     MOVSB
+        POP     SI
         RET
 BUILD_SETVER_PATH ENDP
 
-LOAD_DISK_TABLE PROC    NEAR
+; The table to DISK_TAB_BUF
+LOAD_TABLE      PROC    NEAR
+        CMP     BYTE PTR [IS_HOSTED_API],0
+        JE      LDT_DISK
+        JMP     HOSTED_LIST
+LDT_DISK:
         MOV     AX,3D00h
         MOV     DX,OFFSET FILE_PATH
         INT     21h
-        JC      LDT_FAIL
+        JC      LDT_RET
         MOV     BX,AX
         MOV     AH,3Fh
         MOV     CX,4096
@@ -980,20 +665,16 @@ LOAD_DISK_TABLE PROC    NEAR
         INT     21h
         POP     CX
         POPF
-        JC      LDT_FAIL
+        JC      LDT_RET
         CALL    FIND_CKSV_IN_IOBUF
-        JC      LDT_FAIL
-        PUSH    CS
-        POP     ES
+        JC      LDT_RET
         MOV     DI,OFFSET DISK_TAB_BUF
         MOV     CX,1024
         REP     MOVSB
         CLC
+LDT_RET:
         RET
-LDT_FAIL:
-        STC
-        RET
-LOAD_DISK_TABLE ENDP
+LOAD_TABLE      ENDP
 
 FIND_CKSV_IN_IOBUF PROC NEAR
         CMP     CX,1060
@@ -1023,55 +704,23 @@ FCI_OK:
         RET
 FIND_CKSV_IN_IOBUF ENDP
 
-SYNC_DISK_ADD   PROC    NEAR
-        CALL    RESOLVE_DEFAULT_PATH
-        CALL    LOAD_DISK_TABLE
-        JNC     SDA_HAVE
-        CMP     BYTE PTR [HAS_EXPLICIT_PATH],0
-        JNE     SDA_ERR
-        RET
-SDA_HAVE:
-        PUSH    CS
-        POP     ES
-        MOV     DI,OFFSET DISK_TAB_BUF
-        MOV     CX,1024
-        CALL    TABLE_SET_ENTRY
-        JC      SDA_FULL
-        CALL    WRITE_DISK_TABLE
-        JC      SDA_RET
-        MOV     BYTE PTR [TOUCHED_ANY],1
-SDA_RET:
-        RET
-SDA_ERR:
-        POP     AX
-        JMP     ERR_NO_FILE
-SDA_FULL:
-        POP     AX
-        JMP     ERR_TABLE_FULL
-SYNC_DISK_ADD   ENDP
-
-SYNC_DISK_DEL   PROC    NEAR
-        CALL    RESOLVE_DEFAULT_PATH
-        CALL    LOAD_DISK_TABLE
-        JNC     SDD_HAVE
-        CMP     BYTE PTR [HAS_EXPLICIT_PATH],0
-        JNE     SDA_ERR
-        RET
-SDD_HAVE:
-        MOV     BYTE PTR [HAVE_STORE],1
-        PUSH    CS
-        POP     ES
-        MOV     DI,OFFSET DISK_TAB_BUF
-        MOV     CX,1024
-        CALL    TABLE_DEL_ENTRY
-        JC      SDD_RET
-        MOV     BYTE PTR [FOUND_ANY],1
-        CALL    WRITE_DISK_TABLE
-SDD_RET:
-        RET
-SYNC_DISK_DEL   ENDP
-
+; DISK_TAB_BUF to the file, which may be read-only
 WRITE_DISK_TABLE PROC   NEAR
+        MOV     AX,4300h
+        MOV     DX,OFFSET FILE_PATH
+        INT     21h
+        JC      WDT_FAIL
+        PUSH    CX
+        AND     CL,NOT 1
+        CALL    SET_ATTRIBUTES
+        CALL    WDT_WRITE
+        POP     CX
+        PUSHF
+        CALL    SET_ATTRIBUTES
+        POPF
+        RET
+
+WDT_WRITE:
         MOV     AX,3D02h
         MOV     DX,OFFSET FILE_PATH
         INT     21h
@@ -1099,121 +748,68 @@ WDT_CLOSE_ERR:
 WDT_FAIL:
         STC
         RET
+
+SET_ATTRIBUTES:
+        MOV     AX,4301h
+        MOV     DX,OFFSET FILE_PATH
+        INT     21h
+        RET
 WRITE_DISK_TABLE ENDP
 
 ; ---------------------------------------------------------------------------
 ; Argument parsing & validation helpers
 ; ---------------------------------------------------------------------------
-PARSE_TAIL      PROC    NEAR
-        MOV     SI,OFFSET CMD_LINE
-        MOV     BYTE PTR [POS_COUNT],0
-        MOV     BYTE PTR [OPT_HELP],0
-        MOV     BYTE PTR [OPT_DELETE],0
-        MOV     BYTE PTR [OPT_QUIET],0
-PTL_NEXT:
-        CALL    SKIP_WS
-        CMP     BYTE PTR [SI],0
-        JNE     PTL_CHK_SW
-        JMP     PTL_OK
-PTL_CHK_SW:
-        CMP     BYTE PTR [SI],'/'
-        JE      PTL_SWITCH
-        MOV     AL,[POS_COUNT]
-        CMP     AL,4
-        JB      PTL_STORE_POS
-        INC     BYTE PTR [POS_COUNT]
-        JMP     SHORT PTL_SKIP_EXTRA
-PTL_STORE_POS:
-        MOV     DI,OFFSET POS1
-        CMP     AL,0
-        JE      PTL_COPY_POS
-        MOV     DI,OFFSET POS2
-        CMP     AL,1
-        JE      PTL_COPY_POS
-        MOV     DI,OFFSET POS3
-        CMP     AL,2
-        JE      PTL_COPY_POS
-        MOV     DI,OFFSET POS4
-PTL_COPY_POS:
-        INC     BYTE PTR [POS_COUNT]
-        MOV     CX,63
-PTL_CP_LP:
-        MOV     AL,[SI]
-        OR      AL,AL
-        JZ      PTL_CP_END
+; The next word at SI to TOKEN, ended by a 0; CF = 1: there is none
+NEXT_TOKEN      PROC    NEAR
+        LODSB
         CMP     AL,' '
-        JBE     PTL_CP_END
-        CMP     AL,'/'
-        JE      PTL_CP_END
-        CALL    TO_UPPER
+        JE      NEXT_TOKEN
+        CMP     AL,9
+        JE      NEXT_TOKEN
+        MOV     DI,OFFSET TOKEN
+        CMP     AL,1                    ; CF = 1 at the end of the line
+        JC      NT_END
+NT_COPY:
         STOSB
-        INC     SI
-        LOOP    PTL_CP_LP
-PTL_CP_END:
+        LODSB
+        CMP     AL,' '
+        JA      NT_COPY
+        CLC
+NT_END:
         MOV     BYTE PTR [DI],0
-PTL_BACK:
-        JMP     PTL_NEXT
+        DEC     SI                      ; keeps CF
+        RET
+NEXT_TOKEN      ENDP
 
-PTL_SKIP_EXTRA:
-        MOV     AL,[SI]
-        OR      AL,AL
-        JZ      PTL_BACK
-        CMP     AL,' '
-        JBE     PTL_BACK
-        CMP     AL,'/'
-        JE      PTL_BACK
-        INC     SI
-        JMP     SHORT PTL_SKIP_EXTRA
-
-PTL_SWITCH:
-        INC     SI
-        MOV     AL,[SI]
-        CALL    TO_UPPER
-        CMP     AL,'?'
-        JNE     PTL_SW_D
-        INC     SI
-        MOV     BYTE PTR [OPT_HELP],1
-        JMP     SHORT PTL_BACK
-PTL_SW_D:
-        CMP     AL,'D'
-        JNE     PTL_SW_Q
-        MOV     BYTE PTR [OPT_DELETE],1
-PTL_EAT_SW:
-        MOV     AL,[SI]
-        OR      AL,AL
-        JZ      PTL_BACK
-        CMP     AL,' '
-        JBE     PTL_BACK
-        CMP     AL,'/'
-        JE      PTL_BACK
-        INC     SI
-        JMP     SHORT PTL_EAT_SW
-PTL_SW_Q:
-        CMP     AL,'Q'
-        JNE     PTL_ERR
-        MOV     BYTE PTR [OPT_QUIET],1
-        JMP     SHORT PTL_EAT_SW
-
-PTL_OK:
+; The switch in TOKEN, which may be shortened; CF = 1: unknown
+SET_SWITCH      PROC    NEAR
+        PUSH    SI
+        CMP     BYTE PTR [TOKEN],'/'
+        JNE     SS_BAD
+        MOV     BX,OFFSET OPT_DELETE
+        MOV     DI,OFFSET STR_DELETE
+        CMP     BYTE PTR [TOKEN+1],'D'
+        JE      SS_COMPARE
+        MOV     BX,OFFSET OPT_QUIET
+        MOV     DI,OFFSET STR_QUIET
+SS_COMPARE:
+        MOV     SI,OFFSET TOKEN+1
+SS_NEXT:
+        CMPSB
+        JE      SS_NEXT                 ; the texts end differently
+        CMP     BYTE PTR [SI-1],0
+        JNE     SS_BAD
+        CMP     SI,OFFSET TOKEN+2       ; a / alone
+        JE      SS_BAD
+        MOV     BYTE PTR [BX],1
+        POP     SI
         CLC
         RET
-PTL_ERR:
+SS_BAD:
+        POP     SI
         STC
         RET
-PARSE_TAIL      ENDP
-
-SKIP_WS         PROC    NEAR
-SW_LP:
-        MOV     AL,[SI]
-        OR      AL,AL
-        JZ      SW_RET
-        CMP     AL,' '
-        JA      SW_RET
-        INC     SI
-        JMP     SHORT SW_LP
-SW_RET:
-        RET
-SKIP_WS         ENDP
+SET_SWITCH      ENDP
 
 TO_UPPER        PROC    NEAR
         CMP     AL,'a'
@@ -1225,8 +821,11 @@ TU_RET:
         RET
 TO_UPPER        ENDP
 
-; Validates strict 8.3 DOS filename (1..8 stem, optional '.' + 1..3 ext, no wildcards/separators)
+; TOKEN to TARGET_NAME: validates strict 8.3 DOS filename (1..8 stem, optional '.' + 1..3 ext, no wildcards/separators)
 VALID_PROG_NAME PROC    NEAR
+        PUSH    SI
+        MOV     SI,OFFSET TOKEN
+        MOV     DI,OFFSET TARGET_NAME
         XOR     CL,CL                   ; total length
         XOR     CH,CH                   ; stem/ext counter
         MOV     BYTE PTR [SEEN_DOT],0
@@ -1241,7 +840,7 @@ VPN_LP:
         PUSH    DI
         PUSH    CX
         MOV     DI,OFFSET BAD_CHARS
-        MOV     CX,15
+        MOV     CX,BAD_CHARS_LEN
         REPNE   SCASB
         POP     CX
         POP     DI
@@ -1276,60 +875,51 @@ VPN_DOT:
 VPN_END:
         OR      CL,CL
         JZ      VPN_BAD
-        CMP     BYTE PTR [SEEN_DOT],0
-        JE      VPN_OK
-        OR      CH,CH
-        JZ      VPN_BAD
-VPN_OK:
+        CMP     BYTE PTR [DI-1],'.'     ; NAME. is NAME
+        JNE     VPN_LEN
+        DEC     CL
+VPN_LEN:
         MOV     [TARGET_LEN],CL
+        POP     SI
         CLC
         RET
 VPN_BAD:
+        POP     SI
         STC
         RET
 VALID_PROG_NAME ENDP
 
-BAD_CHARS       DB      '\/:*?"<>|;,+=[]'
+BAD_CHARS       DB      '\/:*?"<>|;+=[]'
+BAD_CHARS_LEN   EQU     $ - BAD_CHARS
 
-; Parses "n.nn" or "n.n" in 2.11 .. 9.99 (matching MS-DOS 5.00 SETVER range)
+; Parses n[.[n[n]]] in 2.11 .. 9.99 (matching MS-DOS 5.00 SETVER range), with
+; zeros before it, from TOKEN
 PARSE_VER_STR   PROC    NEAR
+        PUSH    SI
+        MOV     SI,OFFSET TOKEN
+PVS_ZERO:
         LODSB
-        CMP     AL,'2'
-        JB      PVS_BAD
-        CMP     AL,'9'
-        JA      PVS_BAD
+        CMP     AL,'0'
+        JE      PVS_ZERO
         SUB     AL,'0'
+        CMP     AL,2
+        JB      PVS_BAD
+        CMP     AL,9
+        JA      PVS_BAD
         MOV     [TARGET_MAJ],AL
         LODSB
+        OR      AL,AL                   ; n alone: n.00
+        JZ      PVS_CHK_MIN
         CMP     AL,'.'
         JNE     PVS_BAD
-        LODSB
-        CMP     AL,'0'
-        JB      PVS_BAD
-        CMP     AL,'9'
-        JA      PVS_BAD
-        SUB     AL,'0'
+        CALL    PVS_DIGIT
+        MOV     BL,10
+        MUL     BL
         MOV     BL,AL
-        LODSB
-        OR      AL,AL
-        JZ      PVS_ONE_MINOR
-        CMP     AL,'0'
-        JB      PVS_BAD
-        CMP     AL,'9'
-        JA      PVS_BAD
-        SUB     AL,'0'
-        MOV     BH,AL
+        CALL    PVS_DIGIT
+        ADD     AL,BL
         CMP     BYTE PTR [SI],0
         JNE     PVS_BAD
-        MOV     AL,BL
-        MOV     CL,10
-        MUL     CL
-        ADD     AL,BH
-        JMP     SHORT PVS_CHK_MIN
-PVS_ONE_MINOR:
-        MOV     AL,BL
-        MOV     CL,10
-        MUL     CL
 PVS_CHK_MIN:
         MOV     [TARGET_MIN],AL
         CMP     BYTE PTR [TARGET_MAJ],2
@@ -1337,20 +927,36 @@ PVS_CHK_MIN:
         CMP     AL,11
         JB      PVS_BAD
 PVS_OK:
+        POP     SI
         CLC
         RET
 PVS_BAD:
+        POP     SI
         STC
+        RET
+
+PVS_DIGIT:                              ; the end of the text counts as 0s
+        MOV     AL,[SI]
+        OR      AL,AL
+        JZ      PVD_RET
+        INC     SI
+        SUB     AL,'0'
+        CMP     AL,10
+        JB      PVD_RET
+        POP     AX                      ; the return address
+        JMP     PVS_BAD
+PVD_RET:
         RET
 PARSE_VER_STR   ENDP
 
+; DX -> text, ended by a 0
 WRITE_STDOUT_Z  PROC    NEAR
         PUSH    AX
         PUSH    BX
         PUSH    CX
         PUSH    DX
         PUSH    SI
-        MOV     DX,SI
+        MOV     SI,DX
         XOR     CX,CX
 WSZ_LP:
         LODSB
@@ -1393,42 +999,43 @@ WRITE_CHAR_STDOUT ENDP
 ; ---------------------------------------------------------------------------
 ; Messages and working buffers
 ; ---------------------------------------------------------------------------
-DEF_SETVER_PATH DB      'C:\DOS\SETVER.EXE',0
 STR_SETVER_EXE  DB      'SETVER.EXE',0
+STR_SETVER_EXE_LEN EQU  $ - STR_SETVER_EXE
+STR_DELETE      DB      'DELETE',0FFh
+STR_QUIET       DB      'QUIET',0FFh
 
 MSG_HELP        DB      'Sets the version number that CK-DOS reports to a program.',13,10,13,10
                 DB      'Display current version table:  SETVER [drive:path]',13,10
                 DB      'Add entry:                      SETVER [drive:path] filename n.nn',13,10
                 DB      'Delete entry:                   SETVER [drive:path] filename /DELETE [/QUIET]',13,10,0
 
-MSG_BAD_SW      DB      13,10,'ERROR: Invalid switch.',13,10,'       Use "SETVER /?" for help',13,10,0
-MSG_BAD_NAME    DB      13,10,'ERROR: Invalid filename.',13,10,'       Use "SETVER /?" for help',13,10,0
-MSG_BAD_VER     DB      13,10,'ERROR: Invalid version number, format must be 2.11 - 9.99.',13,10,'       Use "SETVER /?" for help',13,10,0
-MSG_NOT_FOUND   DB      13,10,'ERROR: Specified entry was not found in the version table.',13,10,'       Use "SETVER /?" for help',13,10,0
-MSG_NO_FILE     DB      13,10,'ERROR: Could not find the file SETVER.EXE.',13,10,'       Use "SETVER /?" for help',13,10,0
-MSG_TOO_MANY    DB      13,10,'ERROR: Too many command line parameters.',13,10,'       Use "SETVER /?" for help',13,10,0
-MSG_MISSING     DB      13,10,'ERROR: Missing parameter.',13,10,'       Use "SETVER /?" for help',13,10,0
-MSG_FULL        DB      13,10,'ERROR: Insufficient space in version table for new entry.',13,10,0
-MSG_EMPTY       DB      'No entries found in version table.',13,10,0
-MSG_UPDATED     DB      'Version table successfully updated.',13,10,0
-MSG_DELETED     DB      'Version table entry successfully deleted.',13,10,0
-MSG_DEV_NOTE    DB      13,10,'NOTE: SETVER device not loaded. Add DEVICE=SETVER.EXE to CONFIG.SYS.',13,10,0
+MSG_ERROR       DB      13,10,'ERROR: ',0
+MSG_USE_HELP    DB      13,10,'       Use "SETVER /?" for help',13,10,0
+MSG_BAD_SW      DB      'Invalid switch.',0
+MSG_BAD_NAME    DB      'Invalid filename.',0
+MSG_BAD_VER     DB      'Invalid version number, format must be 2.11 - 9.99.',0
+MSG_NOT_FOUND   DB      'Specified entry was not found in the version table.',0
+MSG_NO_FILE     DB      'Could not find the file SETVER.EXE.',0
+MSG_BAD_DRIVE   DB      'Invalid drive specifier.',0
+MSG_TOO_MANY    DB      'Too many command line parameters.',0
+MSG_MISSING     DB      'Missing parameter.',0
+MSG_FULL        DB      'Insufficient space in version table for new entry.',0
+MSG_EMPTY       DB      13,10,'No entries found in version table',13,10,0
+MSG_WARNING     DB      13,10,'WARNING - A program that is told another version number may not run',13,10
+                DB      'correctly under this version of CK-DOS and could damage data. Ask its',13,10
+                DB      'supplier whether it works with this version.',13,10,0
+MSG_UPDATED     DB      13,10,'Version table successfully updated',13,10,0
+MSG_RESTART     DB      'The version change will take effect the next time you restart your system',13,10,0
+MSG_DEV_NOTE    DB      13,10,'NOTE: SETVER device not loaded. To activate SETVER version reporting',13,10
+                DB      '      you must load the SETVER.EXE device in your CONFIG.SYS.',13,10,0
 MSG_CRLF        DB      13,10,0
 
 CHAR_TMP        DB      0
 IS_HOSTED_API   DB      0
 SEEN_DOT        DB      0
-PSP_SEG         DW      0
-LIVE_TAB        DD      0
-LIVE_CAP        DW      0
-OPT_HELP        DB      0
+IS_LOADED       DB      0
 OPT_DELETE      DB      0
 OPT_QUIET       DB      0
-POS_COUNT       DB      0
-HAS_EXPLICIT_PATH DB    0
-FOUND_ANY       DB      0
-TOUCHED_ANY     DB      0
-HAVE_STORE      DB      0
 TARGET_LEN      DB      0
 TARGET_MAJ      DB      0
 TARGET_MIN      DB      0
@@ -1438,12 +1045,8 @@ DISK_TAB_OFF    DW      0
 EXT_REQ         DB      24 DUP (0)
 EXT_RESP        DB      24 DUP (0)
 CMD_LINE        DB      132 DUP (0)
-POS1            DB      64 DUP (0)
-POS2            DB      64 DUP (0)
-POS3            DB      64 DUP (0)
-POS4            DB      64 DUP (0)
-FILE_PATH       DB      84 DUP (0)
-TMP_PATH        DB      84 DUP (0)
+TOKEN           DB      132 DUP (0)
+FILE_PATH       DB      148 DUP (0)
 DISK_TAB_BUF    DB      1024 DUP (0)
 IO_BUF          DB      4096 DUP (0)
 

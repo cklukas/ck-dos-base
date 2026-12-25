@@ -240,7 +240,6 @@ number_of_printer_status_qualifiers    EQU   4	;;AN000;codepage, prepare, select
 parm_list	     EQU   [BX] 		 ;AN000;
 parms_BX	     EQU   [BX] 		 ;AN000;
 parser_return_code_AX	EQU   AX		 ;AN000;
-PS2		     EQU   44H			;AC002;flag for "type_of_machine"
 result_BP	     EQU   [BP] 		 ;AN000;
 range_item_tag	     EQU   55H	    ;AN000;;marker for checks in memory, otherwise just a holder
 ranges_only	     EQU   1  ;;AN000;See "nrng" in description of "values" block input for generalized parser
@@ -634,7 +633,6 @@ PUBLIC	 LPT3_str	      ;AN000;
 PUBLIC	 mark_item_tag	      ;AN000;used in setcom
 PUBLIC	 max_request_type     ;AN000;
 PUBLIC	 mono_item_tag	      ;AN000;
-PUBLIC	 new_com_initialize		  ;AC002;make available for modecom
 PUBLIC	 nineteentwohundred_item_tag	   ;AN000;used by modecom
 PUBLIC	 nineteentwohundred_str 	   ;AN000;used by modecom
 PUBLIC	 ninetysixhundred_item_tag	   ;AN000;
@@ -709,15 +707,11 @@ EXTRN	CRLF:WORD		       ;displayed before "Invalid parameter - " for consistent 
 EXTRN	DES_STRT_FL_CART:ABS		     ;AN000;;CARTRIDGE prepare
 EXTRN	device:BYTE		       ;AN000;holder for com number, used in setcom
 EXTRN	first_char_in_command_line:BYTE ;AN000;location of the command line parameters
-EXTRN	 function_not_supported:BYTE   ;AN000;see modedefs.inc
-EXTRN	get_machine_type:NEAR		;AN000;get model and sub-model bytes
 EXTRN	invalid_parameter:BYTE		;AN000;CR,LF,"Invalid parameter - '????'"CR,LF,BEEP
 EXTRN	LPTNO:BYTE	      ;AN000;holder of ASCII version of printer number, see first_parm_case and modeprin
-EXTRN	machine_type:BYTE	    ;AN000;see get_machine_type
 EXTRN	modecp:NEAR		    ;AN000;
 EXTRN	move_destination:ABS	    ;AN000;location of res code after it has been moved
 EXTRN	noerror:BYTE	    ;AN000;
-EXTRN	 not_supported_ptr:WORD     ;AN000;holder of address of string that describes what is not supported, see modedefs.inc
 EXTRN	 offending_parameter:BYTE	  ;AC006;the holder of the text string that was wrong.
 EXTRN	offending_parameter_ptr:WORD	   ;AN000;;see MODEMES
 EXTRN	printer_no:BYTE 	       ;AN000;;see modeprin
@@ -763,7 +757,6 @@ device_type		DB    bogus	  ;AN000;
 end_of_seperator_list	DW    bogus	  ;AN000;;loop terminator,word because compared with DI
 match_found		DB    false	  ;AN000;   ;boolean loop terminator
 message 		DW    no_message  ;AN000;
-new_com_initialize	DB    false	  ;AC002;flag for modecom to indicate PS/2 only parm specified
 number_of_keywords	DB    0 	  ;AN000;;input for check_for_keyword
 parms_form		DB    0 	  ;AN000;;holder for indicator of whether the parms were in keyword or positonal form
 ordinal 		DW    0 	  ;AN000;
@@ -775,7 +768,6 @@ search_stop		DB    0 	  ;AN000;;loop stopper for search_item_tags
 status_found		DB    false	  ;AN000;;boolean indicator that /status has been found
 status_request		DB    bogus	  ;AN000;;furthur clarification. possible values are: bogus, true, and false
 terminating_delimeter	DB    bogus	  ;AN000;;save return from sysparse
-type_of_machine 	DB    bogus	  ;AC000;"get_machine_type" determines "machine_type", this byte is general flag for PS/2s
 
 
 ;	PARSER interface data
@@ -904,7 +896,7 @@ start_lpt_keyword_list	 LABEL BYTE  ;AN000;
    DW	    PREPARE_equal_control   ;AN000;
    DW	    SELECT_equal_control    ;AN000;
 
-max_lpt_keywords   EQU	 ($ - start_keyword_list) / 2	;AN000;two bytes per entry
+max_lpt_keywords   EQU	 ($ - start_lpt_keyword_list) / 2	;AN000;two bytes per entry
 
 
 prepare_equal_parmsx LABEL BYTE 				;AN000;
@@ -2271,25 +2263,6 @@ setup_invalid_parameter  ENDP		;AN000;
 
 ;-------------------------------------------------------------------------------
 
-setup_for_not_supported    PROC  NEAR	  ;AC002;prepare replacable parm for "Function not supported on this machine - ????".
-
-MOV   CX,offending_parameter_ptr;AN000;
-MOV   not_supported_ptr,CX	;AN000;point to string describing what is not supported for message
-MOV   BP,command_line		;AN000;BP points to end of current (invalid) parm
-.IF <<BYTE PTR [BP]> NE end_of_line_char_0D> AND    ;AN000;IF a whitespace char or comma in the string
-.IF <<BYTE PTR [BP]> NE end_of_line_char_00> THEN   ;AN000;THEN
-   DEC	 BP				     ;AN000;don't include the delimeter in the display of the invalid parm
-.ENDIF
-MOV   BYTE PTR [BP],0		;AN000;make the string an ASCIIZ
-MOV   message,OFFSET function_not_supported ;AN000;"Function not supported on the computer - mark"
-MOV   noerror,false		;AN000;
-MOV   looking_for,eol
-
-RET
-
-setup_for_not_supported    ENDP 	  ;AC002;
-
-
 ;旼컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�
 ;�
 ;� PARSE_PARAMETERS
@@ -2373,16 +2346,6 @@ setup_for_not_supported    ENDP 	  ;AC002;
 ;읕컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�
 
 parse_parameters PROC		   ;AN000;
-
-;determine if on a PS/2 for checking COMx parameters
-
-.IF <machine_type EQ PS2Model30> OR		       ;AC002;
-.IF <machine_type EQ PS2Model50> OR		       ;AC002;
-.IF <machine_type EQ PS2Model60> OR		       ;AC002;
-.IF <machine_type EQ PS2Model80> THEN  ;AC002;IF the machine is a PS/2 THEN
-   MOV	 type_of_machine,PS2			       ;AC002;set flag
-.ENDIF
-
 
 MOV   looking_for,first_parm	 ;AN000;looking_for:=first_parm
 
@@ -2487,16 +2450,8 @@ PUBLIC	    com_keyword_or_baud_case
 
 		  .IF <parser_return_code_AX EQ no_error> THEN	 ;AN000;IF have a baud rate THEN (none of above, must be baud rate)
 
-	       .IF <parm_list[current_parm_DI].item_tag EQ nineteentwohundred_item_tag> THEN	;AC002;IF PS2 only baud rate AND
-		  MOV	new_com_initialize,true
-		  .IF <type_of_machine NE PS2> THEN						;AC002;not on PS/2
-		     CALL  setup_for_not_supported  ;AC002;set up for "Function not supported on this computer" message
-		  .ENDIF					;AN000;
-	       .ENDIF						;AN008;
-;AD008;        .ELSE
 	       MOV   looking_for,parity_or_null 		;AN000;
 	       MOV   request_type,initialize_com_port		  ;AN000;
-;AD008;        .ENDIF
 	       BREAK 1						;AN000;
 
 		  .ELSE 		  ;AN000;
@@ -2528,39 +2483,6 @@ PUBLIC com_keyword_case
 	 .WHILE <i_CL LE number_of_com_keywords> AND NEAR  ;AN000;one iteration more than number of parms left so will find eol
 	 .WHILE <eol_found EQ false> AND NEAR			      ;AN000;
 	 .WHILE <noerror EQ true> DO NEAR			;AN000;
-
-	    .SELECT		       ;AC002;check for PS/2 specific parms
-	    .WHEN <parm_list[current_parm_DI].keyword_switch_ptr EQ <OFFSET baud_equal>> THEN	;AC002;IF synonym ptr=> BAUD= THEN
-	       .IF <parm_list[current_parm_DI].item_tag EQ nineteentwohundred_item_tag> THEN	;AC002;IF PS2 only baud rate AND
-		  MOV	new_com_initialize,true
-		  .IF <type_of_machine NE PS2> THEN						;AC002;not on PS/2
-		     CALL  setup_for_not_supported  ;AC002;set up for "Function not supported on this computer" message
-		  .ENDIF
-	       .ENDIF
-	    .WHEN <parm_list[current_parm_DI].keyword_switch_ptr EQ <OFFSET parity_equal>> THEN   ;AC002;IF parity= THEN
-	       .IF <parm_list[current_parm_DI].item_tag EQ mark_item_tag> OR	  ;AC002;IF PS2 only parity
-	       .IF <parm_list[current_parm_DI].item_tag EQ space_item_tag> THEN    ;AC002;IF PS2 only parity AND
-		  MOV	new_com_initialize,true
-		  .IF <type_of_machine NE PS2> THEN						;AC002;not on PS/2
-		     CALL  setup_for_not_supported  ;AC002;set up for "Function not supported on this computer" message
-		  .ENDIF
-	       .ENDIF
-	    .WHEN <parm_list[current_parm_DI].keyword_switch_ptr EQ <OFFSET data_equal>> THEN	;AC002;IF data= THEN
-	       .IF <parm_list[current_parm_DI].item_tag EQ five_item_tag> OR	  ;AC002;IF PS2 only data bits
-	       .IF <parm_list[current_parm_DI].item_tag EQ six_item_tag> THEN	 ;AC002;IF PS2 only data bits AND
-		  MOV	new_com_initialize,true
-		  .IF <type_of_machine NE PS2> THEN						;AC002;not on PS/2
-		     CALL  setup_for_not_supported  ;AC002;set up for "Function not supported on this computer" message
-		  .ENDIF
-	       .ENDIF
-	    .WHEN <parm_list[current_parm_DI].keyword_switch_ptr EQ <OFFSET stop_equal>> THEN	;AC002;IF stop= THEN
-	       .IF <parm_list[current_parm_DI].item_tag EQ one_point_five_item_tag> THEN    ;AC002;IF PS2 only stop bits AND
-		  MOV	new_com_initialize,true
-		  .IF <type_of_machine NE PS2> THEN						;AC002;not on PS/2
-		     CALL  setup_for_not_supported  ;AC002;set up for "Function not supported on this computer" message
-		  .ENDIF
-	       .ENDIF
-	    .ENDSELECT
 
 	    PUSH  CX			     ;save the loop index
 	    CALL  parse_parm					;AN000;
@@ -2631,8 +2553,6 @@ PUBLIC com_keyword_case
 PUBLIC	 parity_or_null_case
 
 	 ;the parser control blocks have paritys as strings
-	 ;modify parser control blocks list of valid paritys based on the
-	 ;machine type.
 
 
 	 CALL  parse_parm				;AN000;
@@ -2657,13 +2577,6 @@ PUBLIC	 parity_or_null_case
 		     .IF <parser_return_code_AX EQ no_error> THEN    ;AN000;IF have a parity THEN (none of above, must be parity)
 
 		  MOV	looking_for,databits_or_null			;AN000;
-		  .IF <parm_list[current_parm_DI].item_tag EQ mark_item_tag> OR     ;AN000;
-		  .IF <parm_list[current_parm_DI].item_tag EQ space_item_tag> THEN   ;AN000;
-		     MOV   new_com_initialize,true
-		     .IF <type_of_machine NE PS2> THEN	;AN000;IF not Roundup or later
-			CALL  setup_for_not_supported  ;AC002;set up for "Function not supported on this computer" message
-		     .ENDIF				;AN000; 		    ;AN000;
-		  .ENDIF				;AN000;
 
 		     .ELSE
 
@@ -2688,15 +2601,7 @@ PUBLIC	 parity_or_null_case
 PUBLIC	    databits_or_null_case
 
 	 ;parser control blocks have all databits (as strings).
-	 ;modify parser control blocks to handle list of valid databits
-	 ;based on the machine type.
 
-;AC002;  .IF <type_of_machine NE PS2> THEN  ;AN000;IF not Roundup or later
-;AC002;     MOV   five_str,deleted     ;delete parser value list entry ;AN000;
-;AC002;     MOV   six_str,deleted	   ;delete_parser_value_list_entry ;AN000;
-;AC002;  .ENDIF 							;AN000;
-
-	 ;the parser control blocks have data bits valid for this machine
 	 CALL  parse_parm					;AN000;
 	 .IF <parser_return_code_AX EQ operand_missing> THEN   ;AN000;valid null
 	    MOV   looking_for,stopbits_or_null		  ;can't have databits,,eol
@@ -2720,13 +2625,6 @@ PUBLIC	    databits_or_null_case
 		     .IF <parser_return_code_AX EQ no_error> THEN    ;AN000;IF have a parity THEN (none of above, must be parity)
 
 		  MOV	looking_for,stopbits_or_null			;AN000;
-		  .IF <parm_list[current_parm_DI].item_tag EQ five_item_tag> OR      ;AC002;
-		  .IF <parm_list[current_parm_DI].item_tag EQ six_item_tag> THEN    ;AC002;
-		     MOV   new_com_initialize,true
-		     .IF <type_of_machine NE PS2> THEN	;AC002;IF not Roundup or later
-			CALL  setup_for_not_supported  ;AC002;set up for "Function not supported on this computer" message
-		     .ENDIF				;AC002; 		    ;AN000;
-		  .ENDIF				;AC002;
 ;		  BREAK 6						;AN000;
 
 		     .ELSE					       ;AN000;
@@ -2752,12 +2650,6 @@ PUBLIC	    databits_or_null_case
 PUBLIC	    stopbits_or_null_case
 
 	 ;parser control blocks have all stopbits (as strings).
-	 ;modify parser control blocks to handle list of valid stopbits
-	 ;based on the machine type.
-
-;AC002;  .IF <type_of_machine NE PS2> THEN  ;AN000;IF not Roundup or later
-;AC002;     MOV   one_point_five_str,deleted   ;delete_parser_value_list_entry	;AN000;
-;AC002;  .ENDIF 							;AN000;
 
 
 	 CALL  parse_parm						;AN000;
@@ -2784,12 +2676,6 @@ PUBLIC	    stopbits_or_null_case
 		     .IF <parser_return_code_AX EQ no_error> THEN    ;AN000;IF have a parity THEN (none of above, must be parity)
 
 		  MOV	looking_for,P		  ;AN000;P or eol valid next
-		  .IF <parm_list[current_parm_DI].item_tag EQ one_point_five_item_tag> THEN    ;AC002;
-		     MOV   new_com_initialize,true
-		     .IF <type_of_machine NE PS2> THEN	;AC002;IF not Roundup or later
-			CALL  setup_for_not_supported  ;AC002;set up for "Function not supported on this computer" message
-		     .ENDIF				;AC002; 		    ;AN000;
-		  .ENDIF				;AC002;
 
 		     .ELSE
 
@@ -4193,11 +4079,13 @@ PUBLIC	 dummy4
       eol_case:
 
 	 CALL	parse_parm						;AN000;
-	 .IF <parser_return_code_AX NE end_of_command_line> THEN	;AN000;
+	 .IF <parser_return_code_AX EQ end_of_command_line> THEN NEAR	;AN000;
+	    MOV   eol_found,true				;AN000;
+	 .ELSEIF <request_type EQ initialize_com_port> THEN NEAR
+	    CALL  setup_invalid_parameter
+	 .ELSE NEAR						;AN000;
 	    MOV   message,OFFSET invalid_number_of_parameters		       ;AN000;
 	    MOV   noerror,false 					;AN000;
-	 .ELSE NEAR						;AN000;
-	    MOV   eol_found,true				;AN000;
 	 .ENDIF
 ;	 BREAK
 

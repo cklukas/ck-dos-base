@@ -3,10 +3,12 @@
 ;
 ; LOADFIX.COM — Clean-room CK-DOS 5.0 conventional memory loader above 64 KB.
 ;
-; Ensures a child program is loaded at or above segment 1000h (64 KiB) using
-; standard DOS memory-strategy and MCB allocation calls (no private host API
-; required), restores parent allocation strategy, UMB link state, and all pad
-; blocks after child termination, and propagates the child's exit code.
+; Runs its command line with %COMSPEC% /C, as MS-DOS 5 and 6.22 do, so that
+; internal commands, batch files and the PATH search work as at the prompt.
+; COMMAND.COM and the program it starts load at or above segment 1000h
+; (64 KiB): LOADFIX fills the memory below with standard DOS allocation calls,
+; restores the caller's allocation strategy and UMB link state, and frees the
+; fill when the command ends.  The errorlevel is 0 once a command ran.
 
 .8086
 
@@ -47,17 +49,8 @@ MAIN:
         MOV     AH,4Ah
         INT     21h
 
-        ; Parse command line at PSP:81h (bounded by PSP:[80h])
-        MOV     SI,0080h
-        XOR     CH,CH
-        MOV     CL,[SI]
-        INC     SI
-        MOV     DI,OFFSET CMD_COPY
-        REP     MOVSB
-        XOR     AL,AL
-        STOSB
-
-        MOV     SI,OFFSET CMD_COPY
+        ; The command line: PSP:81h, ended by CR
+        MOV     SI,0081h
 SKIP_WS:
         MOV     AL,[SI]
         CMP     AL,' '
@@ -72,8 +65,6 @@ ADV_WS:
 CHK_ARG:
         CMP     AL,0Dh
         JE      ERR_NO_CMD
-        OR      AL,AL
-        JZ      ERR_NO_CMD
         CMP     AL,'/'
         JNE     GOT_CMD_START
         CMP     BYTE PTR [SI+1],'?'
@@ -86,70 +77,29 @@ CHK_ARG:
 
 ERR_NO_CMD:
         MOV     SI,OFFSET MSG_NO_PROG
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C01h
-        INT     21h
+        JMP     ERR_EXIT
 
 GOT_CMD_START:
-        ; Extract program token into PROG_TOKEN
-        MOV     DI,OFFSET PROG_TOKEN
-        MOV     CX,78
-TOK_LP:
-        MOV     AL,[SI]
-        CMP     AL,0Dh
-        JE      TOK_DONE
-        OR      AL,AL
-        JZ      TOK_DONE
-        CMP     AL,' '
-        JE      TOK_DONE
-        CMP     AL,9
-        JE      TOK_DONE
-        CMP     AL,'/'
-        JE      TOK_DONE
-        INC     SI
-        STOSB
-        LOOP    TOK_LP
-TOK_DONE:
-        XOR     AL,AL
-        STOSB
-
-        ; Copy remainder of command line (starting at SI) into CHILD_TAIL
-        MOV     DI,OFFSET CHILD_TAIL + 1
-        XOR     CX,CX
-TAIL_LP:
-        MOV     AL,[SI]
-        CMP     AL,0Dh
-        JE      TAIL_DONE
-        OR      AL,AL
-        JZ      TAIL_DONE
-        INC     SI
-        STOSB
-        INC     CL
-        CMP     CL,125
-        JB      TAIL_LP
-TAIL_DONE:
+        ; CHILD_TAIL = "/C" and the command line
+        MOV     SI,0080h
+        LODSB
+        CMP     AL,125                  ; the tail an EXEC can pass is 127 long
+        JBE     TAIL_FITS
+        MOV     AL,125
+TAIL_FITS:
+        CBW
+        MOV     CX,AX
+        ADD     AL,2
+        MOV     BYTE PTR [CHILD_TAIL],AL
+        MOV     DI,OFFSET CHILD_TAIL + 3
+        REP     MOVSB
         MOV     AL,0Dh
         STOSB
-        MOV     BYTE PTR [CHILD_TAIL],CL
 
-        ; Build default FCB1 and FCB2 from CHILD_TAIL+1
-        PUSH    SI
-        MOV     SI,OFFSET CHILD_TAIL + 1
-        MOV     DI,OFFSET CHILD_FCB1
-        MOV     AX,2901h
-        INT     21h
-        MOV     DI,OFFSET CHILD_FCB2
-        MOV     AX,2901h
-        INT     21h
-        POP     SI
-
-        ; Resolve PROG_TOKEN -> EXEC_PATH (direct, +.COM/+.EXE, or via PATH=)
-        CALL    RESOLVE_EXECUTABLE
+        CALL    FIND_COMSPEC
+        MOV     SI,OFFSET MSG_NO_COMSPEC
         JNC     ALLOC_PADDING
-        MOV     SI,OFFSET MSG_EXEC_ERR
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C01h
-        INT     21h
+        JMP     ERR_EXIT
 
 ALLOC_PADDING:
         ; Save allocation strategy and UMB link; force low first-fit
@@ -237,7 +187,9 @@ PAD_READY_OK:
         MOV     [SAVED_SS],SS
         MOV     [SAVED_SP],SP
 
-        MOV     DX,OFFSET EXEC_PATH
+        LDS     DX,[COMSPEC]
+        PUSH    CS
+        POP     ES
         MOV     BX,OFFSET EXEC_BLK
         MOV     AX,4B00h
         INT     21h
@@ -268,16 +220,14 @@ FP_LP:
 
 AFTER_FREE:
         CMP     BYTE PTR [EXEC_FAILED],0
-        JE      GET_CHILD_RC
+        JNE     EXEC_ERR
+        MOV     AX,4C00h
+        INT     21h
+EXEC_ERR:
         MOV     SI,OFFSET MSG_EXEC_ERR
+ERR_EXIT:
         CALL    WRITE_STDOUT_Z
         MOV     AX,4C01h
-        INT     21h
-
-GET_CHILD_RC:
-        MOV     AH,4Dh
-        INT     21h
-        MOV     AH,4Ch
         INT     21h
 
 RESTORE_STRAT   PROC    NEAR
@@ -297,192 +247,31 @@ RS_DONE:
         RET
 RESTORE_STRAT   ENDP
 
-; ---------------------------------------------------------------------------
-; RESOLVE_EXECUTABLE: resolves PROG_TOKEN into EXEC_PATH
-; ---------------------------------------------------------------------------
-RESOLVE_EXECUTABLE PROC NEAR
-        MOV     BYTE PTR [HAS_EXT],0
-        MOV     BYTE PTR [HAS_DIR],0
-        MOV     SI,OFFSET PROG_TOKEN
-RE_SCAN:
-        LODSB
-        OR      AL,AL
-        JZ      RE_SCAN_DONE
-        CMP     AL,':'
-        JE      RE_SET_DIR
-        CMP     AL,'\'
-        JE      RE_SET_DIR
-        CMP     AL,'/'
-        JE      RE_SET_DIR
-        CMP     AL,'.'
-        JNE     RE_SCAN
-        MOV     BYTE PTR [HAS_EXT],1
-        JMP     SHORT RE_SCAN
-RE_SET_DIR:
-        MOV     BYTE PTR [HAS_DIR],1
-        MOV     BYTE PTR [HAS_EXT],0
-        JMP     SHORT RE_SCAN
-
-RE_SCAN_DONE:
-        MOV     SI,OFFSET EMPTY_STR
-        CALL    TRY_CANDIDATE_DIR
-        JC      RE_CHK_DIR
-        CLC
-        RET
-RE_CHK_DIR:
-        CMP     BYTE PTR [HAS_DIR],0
-        JE      RE_SEARCH_PATH
-        STC
-        RET
-RE_SEARCH_PATH:
-        MOV     AX,DS:[002Ch]
-        OR      AX,AX
-        JNZ     RE_HAS_ENV
-        STC
-        RET
-RE_HAS_ENV:
-        MOV     ES,AX
+; COMSPEC = the value of COMSPEC= in the environment; CF set if there is none
+FIND_COMSPEC    PROC    NEAR
+        MOV     ES,DS:[002Ch]
         XOR     DI,DI
-RE_ENV_LP:
-        CMP     BYTE PTR ES:[DI],0
-        JE      RE_ENV_END
-        MOV     AL,ES:[DI]
-        AND     AL,0DFh
-        CMP     AL,'P'
-        JNE     RE_NEXT_VAR
-        MOV     AL,ES:[DI+1]
-        AND     AL,0DFh
-        CMP     AL,'A'
-        JNE     RE_NEXT_VAR
-        MOV     AL,ES:[DI+2]
-        AND     AL,0DFh
-        CMP     AL,'T'
-        JNE     RE_NEXT_VAR
-        MOV     AL,ES:[DI+3]
-        AND     AL,0DFh
-        CMP     AL,'H'
-        JNE     RE_NEXT_VAR
-        CMP     BYTE PTR ES:[DI+4],'='
-        JE      RE_GOT_PATH
-RE_NEXT_VAR:
-        CMP     BYTE PTR ES:[DI],0
-        JE      RE_AFTER_NUL
-        INC     DI
-        JMP     SHORT RE_NEXT_VAR
-RE_AFTER_NUL:
-        INC     DI
-        JMP     SHORT RE_ENV_LP
-
-RE_GOT_PATH:
-        ADD     DI,5
-RE_PATH_ENTRY:
-        CMP     BYTE PTR ES:[DI],0
-        JE      RE_ENV_END
-        MOV     BX,OFFSET DIR_BUF
-RE_CP_DIR:
-        MOV     AL,ES:[DI]
-        OR      AL,AL
-        JZ      RE_END_DIR
-        INC     DI
-        CMP     AL,';'
-        JE      RE_END_DIR
-        MOV     [BX],AL
-        INC     BX
-        JMP     SHORT RE_CP_DIR
-RE_END_DIR:
-        MOV     BYTE PTR [BX],0
-        CMP     BX,OFFSET DIR_BUF
-        JE      RE_PATH_ENTRY
-        PUSH    ES
-        PUSH    DI
-        PUSH    CS
-        POP     ES
-        MOV     SI,OFFSET DIR_BUF
-        CALL    TRY_CANDIDATE_DIR
-        POP     DI
-        POP     ES
-        JNC     RE_FOUND_FIX_ES
-        JMP     SHORT RE_PATH_ENTRY
-
-RE_FOUND_FIX_ES:
-        PUSH    CS
-        POP     ES
+        XOR     AL,AL
+FC_VAR:
+        CMP     ES:[DI],AL              ; the empty string ends the environment
+        JE      FC_NONE
+        MOV     SI,OFFSET COMSPEC_NAME
+        MOV     CX,COMSPEC_LEN
+        REPE    CMPSB
+        JE      FC_FOUND
+        DEC     DI                      ; past the end of this variable
+        MOV     CX,0FFFFh
+        REPNE   SCASB
+        JMP     SHORT FC_VAR
+FC_FOUND:
+        MOV     WORD PTR [COMSPEC],DI
+        MOV     WORD PTR [COMSPEC+2],ES
         CLC
         RET
-
-RE_ENV_END:
-        PUSH    CS
-        POP     ES
+FC_NONE:
         STC
         RET
-RESOLVE_EXECUTABLE ENDP
-
-TRY_CANDIDATE_DIR PROC NEAR
-        CMP     BYTE PTR [HAS_EXT],0
-        JE      TCD_TRY_EXTS
-        MOV     BX,OFFSET EMPTY_STR
-        CALL    BUILD_AND_CHECK
-        RET
-TCD_TRY_EXTS:
-        PUSH    SI
-        MOV     BX,OFFSET EXT_COM
-        CALL    BUILD_AND_CHECK
-        POP     SI
-        JNC     TCD_OK
-        MOV     BX,OFFSET EXT_EXE
-        CALL    BUILD_AND_CHECK
-TCD_OK:
-        RET
-TRY_CANDIDATE_DIR ENDP
-
-BUILD_AND_CHECK PROC    NEAR
-        MOV     DI,OFFSET EXEC_PATH
-BC_DIR:
-        LODSB
-        OR      AL,AL
-        JZ      BC_SEP
-        STOSB
-        JMP     SHORT BC_DIR
-BC_SEP:
-        CMP     DI,OFFSET EXEC_PATH
-        JE      BC_NAME
-        MOV     AL,[DI-1]
-        CMP     AL,'\'
-        JE      BC_NAME
-        CMP     AL,'/'
-        JE      BC_NAME
-        CMP     AL,':'
-        JE      BC_NAME
-        MOV     AL,'\'
-        STOSB
-BC_NAME:
-        MOV     SI,OFFSET PROG_TOKEN
-BC_NM_LP:
-        LODSB
-        OR      AL,AL
-        JZ      BC_EXT
-        STOSB
-        JMP     SHORT BC_NM_LP
-BC_EXT:
-        MOV     SI,BX
-BC_EX_LP:
-        LODSB
-        STOSB
-        OR      AL,AL
-        JNZ     BC_EX_LP
-
-        MOV     DX,OFFSET EXEC_PATH
-        MOV     AX,4300h
-        INT     21h
-        JC      BC_MISS
-        TEST    CX,10h
-        JNZ     BC_MISS
-        CLC
-        RET
-BC_MISS:
-        STC
-        RET
-BUILD_AND_CHECK ENDP
+FIND_COMSPEC    ENDP
 
 WRITE_STDOUT_Z  PROC    NEAR
         PUSH    AX
@@ -512,24 +301,19 @@ WS_RET:
         RET
 WRITE_STDOUT_Z  ENDP
 
-EMPTY_STR       DB      0
-EXT_COM         DB      '.COM',0
-EXT_EXE         DB      '.EXE',0
+COMSPEC_NAME    DB      'COMSPEC='
+COMSPEC_LEN     EQU     $ - COMSPEC_NAME
 
 MSG_HELP        DB      'Loads a program above the first 64K of memory, and runs the program.',13,10,13,10
                 DB      'LOADFIX [drive:][path]filename [program-parameters]',13,10,0
-MSG_NO_PROG     DB      'Error: No program name given.',13,10,0
-MSG_EXEC_ERR    DB      'Error executing the given program.',13,10,0
+MSG_NO_PROG     DB      'Error: No program name given',0
+MSG_NO_COMSPEC  DB      'Error: missing COMSPEC',0
+MSG_EXEC_ERR    DB      'Error executing the given program',0
 
-HAS_EXT         DB      0
-HAS_DIR         DB      0
-CMD_COPY        DB      132 DUP (0)
-PROG_TOKEN      DB      80 DUP (0)
-DIR_BUF         DB      80 DUP (0)
-EXEC_PATH       DB      128 DUP (0)
-CHILD_TAIL      DB      130 DUP (0)
-CHILD_FCB1      DB      37 DUP (0)
-CHILD_FCB2      DB      37 DUP (0)
+COMSPEC         DD      0
+CHILD_TAIL      DB      0,'/C',126 DUP (0)
+CHILD_FCB1      DB      16 DUP (0)
+CHILD_FCB2      DB      16 DUP (0)
 
         EVEN
         DW      128 DUP (0)

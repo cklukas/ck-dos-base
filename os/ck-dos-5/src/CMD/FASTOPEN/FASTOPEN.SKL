@@ -5,6 +5,7 @@
 :util	FASTOPEN										   ;AN000;
 :class	A			;System message class						   ;AN000;
 :use 1	COMMON1 		;MSG 1 is always "Incorrect DOS Version"                           ;AN000;
+:use 2	EXTEND8 		;Insufficient memory
 :use 6	PARSE10 		;Invalid parameter message			     ;AN000;
 :use 3	PARSE3			;Invalid Switch
 

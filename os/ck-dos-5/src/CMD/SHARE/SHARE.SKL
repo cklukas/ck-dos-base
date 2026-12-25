@@ -9,7 +9,7 @@
 :use EXTEND8
 
 :class  2
-                                        ;1 - Too many operands
+:use PARSE1                             ;1 - Too many operands
                                         ;2 - Required operand missing
 :use PARSE3                             ;3 - Not in switch list provided
                                         ;4 - Not in keyword list provided
@@ -22,6 +22,7 @@
 
 :use 1  COMMON1                         ; Incorrect DOS version
 :use 2  COMMON2                         ; "%1 already installed"
+:use 3  SHARE1                          ; "SHARE installed"
 
 :end
 

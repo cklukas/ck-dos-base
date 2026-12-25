@@ -107,7 +107,6 @@ EXTRN  machine_type:BYTE	 ;see 'rescode'                                        
 EXTRN  mark_item_tag:ABS	 ;see modepars										   ;AN000;
 EXTRN  MODELOAD:NEAR													   ;AN000;
 EXTRN  MODETO:WORD													   ;AN000;
-EXTRN  new_com_initialize:BYTE		     ;flag indicating that a PS/2 only parm was specified			   ;AC001;
 EXTRN  nineteentwohundred_item_tag:ABS	     ;see modepars.asm								   ;AN000;
 EXTRN  nineteentwohundred_str:BYTE	;see modepars.asm								   ;AN000;
 EXTRN  ninetysixhundred_item_tag:ABS											   ;AC001;
@@ -187,6 +186,7 @@ data_bits_index DW   0	   ;holder of the index into the parm list of the data bi
 parity_index	DW   0	   ;holder of the index into the parm list of the parity					   ;AN000;
 stop_bits_index DW   0	   ;holder of the index into the parm list of the stop bits					   ;AN000;
 retry_index	DW   0													   ;AN000;
+new_com_initialize DB FALSE	   ;TRUE: the parms need INT 14H AH=4, AH=0 cannot set them
 															   ;AN000;
 ;INITMSG    DB	  CR,LF 												   ;AN000;
 ;	    DB	  "COM"                                                                                                    ;AN000;
@@ -450,6 +450,7 @@ MOV    DI,baud_index	    ;DI=index into parm list of the baud rate entry						;A
       MOV   pbaud_ptr,OFFSET ninetysixhundred_str									;AN000;
    .WHEN <parm_list[DI].item_tag EQ nineteentwohundred_item_tag> NEAR THEN   ;handle 19200 case if 19, 19200, 19.2 or 19.2K specified
       MOV   CL,8	      ;value for 19200 baud, no old equivalent							;AC001;
+      MOV   new_com_initialize,true
       MOV   pbaud_ptr,OFFSET nineteentwohundred_str									;AC001;
 
 .ENDSELECT													     ;AC001;
@@ -466,22 +467,32 @@ MOV   DI,parity_index												  ;AN000;
 .ELSEIF <parm_list[DI].item_tag EQ space_item_tag> THEN 							   ;AN000;
    MOV PPARITY,"s"          ;set up message for space PARITY                                                       ;AN000;
    MOV	 BH,4		    ;SPACE not supported in old init							  ;AN000;
+   MOV   new_com_initialize,true
 .ELSEIF <parm_list[DI].item_tag EQ mark_item_tag> THEN								  ;AN000;
    MOV PPARITY,"m"          ;set up message for mark PARITY                                                       ;AN000;
    MOV	 BH,3		    ;MARK parity not supported in old init						  ;AN000;
+   MOV   new_com_initialize,true
 .ELSE			   ;not specified or asked for even							  ;AN000;
    MOV PPARITY,"e"          ;set up message for even PARITY, the default if not specified                        ;AN000;
    OR	 AL,18H 	    ;PUT THE 000XX000 BITS TO AL PARM WHERE XX=11 FOR PARITY=EVEN			 ;AN000
    MOV	 BH,2			 ;even parity for new initialize						 ;AN000;
 .ENDIF														  ;AN000;
 
-MOV   DI,data_bits_index											  ;AN000;
-.IF <parm_list[DI].item_tag EQ five_item_tag> THEN								  ;AN000;
+MOV   DI,data_bits_index
+MOV   SI,stop_bits_index
+.IF <DI EQ not_specified> AND
+.IF <parm_list[SI].item_tag EQ one_point_five_item_tag> THEN
+   MOV	 DI,SI		      ;1.5 stop bits without data bits ask for 5 data bits
+.ENDIF
+.IF <parm_list[DI].item_tag EQ five_item_tag> OR
+.IF <parm_list[DI].item_tag EQ one_point_five_item_tag> THEN
    MOV	 pdata,"5"            ;set up message for 5 bits                                                         ;AN000;
    MOV	 CH,0		      ;not old init for 5 data bits							  ;AN000;
+   MOV   new_com_initialize,true
 .ELSEIF <parm_list[DI].item_tag EQ six_item_tag> THEN								  ;AN000;
    MOV	 pdata,"6"            ;set up message for 6 bits                                                         ;AN000;
    MOV	 CH,1		      ;no old init for 6 data bits							  ;AN000;
+   MOV   new_com_initialize,true
 .ELSEIF <parm_list[DI].item_tag EQ eight_item_tag> THEN 							  ;AN000;
    MOV	 pdata,"8"            ;set up message for 8 bits                                                         ;AN000;
    OR	 AL,03H 	    ;IN THE 000000XX POSITION, SET XX=11 TO MEAN 8 DATA BITS				     ;AN000;
@@ -491,30 +502,24 @@ MOV   DI,data_bits_index											  ;AN000;
    MOV	 CH,2		      ;message already set up for 7 bits						  ;AN000;
 .ENDIF														  ;AN000;
 
-;PUT THE NO. STOP BITS TO AL PARM IN THE 00000X00 POSITION and BL for new init						     ;AN000
-MOV   DI,stop_bits_index											  ;AN000;
-MOV   BL,0		      ;assume stop bits was 1, message already set up				      ;AN000;
-.SELECT
-														  ;AN000;
-   .WHEN <parm_list[DI].item_tag EQ two_item_tag>							;AN000;
-      MOV   pstop,"2"         ;set up message for 2 stop bits                                         ;AN000;
-      MOV   BL,1	      ;value for two or 1.5								    ;AN000;
-
-   .WHEN <parm_list[DI].item_tag EQ one_point_five_item_tag>		     ;AN000;				  ;AN000;
-      MOV   pstop_ptr,OFFSET one_point_five_str 	       ;set up message for 1.5 stop bits		  ;AN000;
-      MOV   BL,1	      ;new init for 1.5 								;AN000;
-
-   .WHEN <stop_bits_index EQ not_specified>		 ;if stop bits not specified			   ;AN000;
-      MOV   DI,baud_index												;AC000;
-      .IF <parm_list[DI].item_tag EQ oneten_item_tag>	  ;BAUD=110 SPECIFIED THEN SET DEFAULT STOP BITS TO TWO 	;AC000;
-	 OR    AL,04H		  ;TURN ON BIT IN 00000X00 POSITION TO REQUEST 2 STOP BITS		 ;AN000;
-	 MOV   pstop,"2"         ;set up message for 2 stop bits                                         ;AN000;
-      .ENDIF			 ;FOR STOPBITS=1, LEAVE THAT BIT OFF, message already set by modecom	;AN000;
-
-;  .OTHERWISE specified 1, everything set up
-
-.ENDSELECT		   ;IF not 1.5 or two, already set up for 1						;AN000;
-														  ;AN000;
+;PUT THE NO. STOP BITS TO AL PARM IN THE 00000X00 POSITION and BL for new init
+MOV   BL,0		      ;assume stop bits was 1, message already set up
+MOV   DI,baud_index
+.IF <SI EQ not_specified> AND ;2 stop bits are the default for 110 baud
+.IF <parm_list[DI].item_tag EQ oneten_item_tag> THEN
+   MOV	 BL,1
+.ELSEIF <parm_list[SI].item_tag EQ two_item_tag> OR
+.IF <parm_list[SI].item_tag EQ one_point_five_item_tag> THEN
+   MOV	 BL,1
+.ENDIF
+.IF <BL EQ 1> THEN	      ;the UART sends 1.5 stop bits with 5 data bits, else 2
+   OR	 AL,04H
+   MOV	 pstop,"2"
+   MOV	 pstop_ptr,OFFSET pstop
+   .IF <CH EQ 0> THEN
+      MOV   pstop_ptr,OFFSET one_point_five_str
+   .ENDIF
+.ENDIF
 .IF <new_com_initialize EQ true> THEN										     ;AC001;
    XOR	 AL,AL		   ;ask for no break									     ;AN000;
    MOV	 AH,4		   ;new set baud BIOS call								     ;AN001;

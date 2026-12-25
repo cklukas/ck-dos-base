@@ -28,10 +28,14 @@ _msgret.obj:    _msgret.asm                     \
                 $(inc)\sysmsg.inc
 
 mem.obj:        mem.c                           \
+                mem.h                           \
                 msgdef.h                        \
                 $(hinc)\copyrigh.h
 
-mem.exe:        mem.obj  _msgret.obj _parse.obj
-                        link mem+_msgret+_parse,,,$(lib)\mem;
+mem6.obj:       mem6.c                          \
+                mem.h
+
+mem.exe:        mem.obj mem6.obj _msgret.obj _parse.obj
+                        link mem+mem6+_msgret+_parse,,,$(lib)\mem;
 
 

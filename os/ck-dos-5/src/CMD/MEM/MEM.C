@@ -51,7 +51,8 @@
 #include "string.h"                                                                                          /* ;an000; */
 #include "stdlib.h"                                                                                          /* ;an000; */
 #include "msgdef.h"                                                                                          /* ;an000; */
-#include "parse.h"                                                                                           /* ;an000; */
+#include "parse.h"
+#include "mem.h"
 
 /* #include "copyrigh.h" */     /* Only need one copyright statement an004 */
                                 /* It is included by the message ret an004 */
@@ -90,18 +91,9 @@ struct p_result_blk  p_result1;                                                 
 struct p_value_blk p_noval;                                                                                                      /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-        struct  DEVICEHEADER {                                                                                                   /* ;an000; */
-                struct DEVICEHEADER far *NextDeviceHeader;                                                                       /* ;an000; */
-                unsigned                Attributes;                                                                              /* ;an000; */
-                unsigned                Strategy;                                                                                /* ;an000; */
-                unsigned                Interrupt;                                                                               /* ;an000; */
-                char                    Name[8];                                                                                 /* ;an000; */
-                };                                                                                                               /* ;an000; */
-                                                                                                                                 /* ;an000; */
 #define DA_TYPE         0x8000;                                                                                                  /* ;an000; */
 #define DA_IOCTL        0x4000;                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-#define a(fp)   ((char) fp)                                                                                                      /* ;an000; */
                                                                                                                                  /* ;an000; */
 /* defines used in EMS support */                                                                                                /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -124,55 +116,7 @@ struct p_value_blk p_noval;                                                     
 
 #define MEMORY_DET      0x12            /* BIOS interrupt used to get total memory size */                                       /* ;an000; */
                                                                                                                                  /* ;an000; */
-        struct  SYSIVAR {                                                                                                        /* ;an000; */
-                char far *DpbChain;                                                                                              /* ;an000; */
-                char far *SftChain;                                                                                              /* ;an000; */
-                char far *Clock;                                                                                                 /* ;an000; */
-                char far *Con;                                                                                                   /* ;an000; */
-                unsigned  MaxSectorSize;                                                                                         /* ;an000; */
-                char far *BufferChain;                                                                                           /* ;an000; */
-                char far *CdsList;                                                                                               /* ;an000; */
-                char far *FcbChain;                                                                                              /* ;an000; */
-                unsigned  FcbKeepCount;                                                                                          /* ;an000; */
-                unsigned char BlockDeviceCount;                                                                                  /* ;an000; */
-                char      CdsCount;                                                                                              /* ;an000; */
-                struct DEVICEHEADER far *DeviceDriverChain;                                                                      /* ;an000; */
-                unsigned  NullDeviceAttributes;                                                                                  /* ;an000; */
-                unsigned  NullDeviceStrategyEntryPoint;                                                                          /* ;an000; */
-                unsigned  NullDeviceInterruptEntryPoint;                                                                         /* ;an000; */
-                char      NullDeviceName[8];                                                                                     /* ;an000; */
-                char far *SetverTable;      /* +34h */
-                unsigned  A20FixupOffset;   /* +38h */
-                unsigned  HmaPsp;           /* +3Ah */
-                unsigned  BufferValues;     /* +3Ch */
-                unsigned  BufferValues2;    /* +3Eh */
-                char      BootDrive;        /* +40h */
-                char      MoveType;         /* +41h */
-                unsigned  ExtendedMemory;   /* +42h */
-                };                                                                                                               /* ;an000; */
-                                                                                                                                 /* ;an000; */
-/*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        struct  ARENA    {                                                                                                       /* ;an000; */
-                char     Signature;                                                                                              /* ;an000; */
-                unsigned Owner;                                                                                                  /* ;an000; */
-                unsigned Paragraphs;                                                                                             /* ;an000; */
-                char     Dummy[3];                                                                                               /* ;an000; */
-                char     OwnerName[8];                                                                                           /* ;an000; */
-                };                                                                                                               /* ;an000; */
-                                                                                                                                 /* ;an000; */
-/*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
-                                                                                                                                 /* ;an000; */
-#define FALSE    (char)(1==0)                                                                                                    /* ;an000; */
-#define TRUE     !(FALSE)                                                                                                        /* ;an000; */
-#define CR       '\x0d'                                                                                                          /* ;an000; */
-#define LF       '\x0a'                                                                                                          /* ;an000; */
-#define NUL      (char) '\0'                                                                                                     /* ;an000; */
-#define TAB      '\x09'                                                                                                          /* ;an000; */
-#define BLANK   ' '                                                                                                              /* ;an000; */
-                                                                                                                                 /* ;an000; */
 #define CLASSIFY (-1)                   /* DataLevel for /CLASSIFY */
-#define IsSystemCode(a) ((a) -> OwnerName[0] == 'S' && (a) -> OwnerName[1] == 'C')
 char    Switches[] = "/CLASSIFY\0/C\0/DEBUG\0/D\0/PROGRAM\0/P";
 
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
@@ -212,13 +156,9 @@ int      strcmp(const char *, const char *);
 int      sscanf();                                                                                                               /* ;an000; */
 void     exit(int);                                                                                                              /* ;an000; */
 int      kbhit();                                                                                                                /* ;an000; */
-char     *OwnerOf(struct ARENA far *);                                                                                           /* ;an000; */
-char     *TypeOf(struct ARENA far *);                                                                                            /* ;an000; */
 unsigned long AddressOf(char far *);                                                                                             /* ;an000; */
                                                                                                                                  /* ;an000; */
-char     EMSInstalled(void);                                                                                                     /* ;an000; */
 void     DisplayEMSSummary(void);                                                                                                /* ;an000; */
-void     DisplayEMSDetail(void);                                                                                                 /* ;an000; */
                                                                                                                                  /* ;an000; */
 void     DisplayBaseSummary(void);                                                                                               /* ;an000; */
 void     DisplayExtendedSummary(void);                                                                                           /* ;an000; */
@@ -227,7 +167,6 @@ void     DisplayExpandedSummary(void);                                          
 void     DisplayBaseDetail(void);                                                                                                /* ;an000; */
                                                                                                                                  /* ;an000; */
 void     DisplayClassification(void);
-unsigned long LargestBlock(char);
 void     SetUmbLink(unsigned);
 void     interrupt far CtrlCHandler(void);
 void     DisplayDeviceDriver(struct   DEVICEHEADER far *,int);                                                                   /* ;an000; */
@@ -264,7 +203,6 @@ extern void sysloadmsg(union REGS *, union REGS *);                             
 extern void sysdispmsg(union REGS *, union REGS *);                                                                              /* ;an000; */
 extern void sysgetmsg(union REGS *, struct SREGS *, union REGS *);                                                               /* ;an000; */
 extern void parse(union REGS *, union REGS *);
-extern unsigned int query_xms_free_kb(void);                                                                                   /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                 /* ;an000; */
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
@@ -273,7 +211,6 @@ void     main(argc,argv)                                                        
 int      argc;                                                                                                                   /* ;an000; */
 char     *argv[];                                                                                                                /* ;an000; */
 {                                                                                                                                /* ;an000; */
-        void     (interrupt far *Handler)() = CtrlCHandler;
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -314,6 +251,22 @@ char     *argv[];                                                               
             }
         }                                                                                                           /* ;an000; */
                                                                                                                                  /* ;an000; */
+        InRegs.h.ah = (unsigned char) 0x52;
+        intdosx(&InRegs,&OutRegs,&SegRegs);
+        FP_SEG(SysVarsPtr) = SegRegs.es;
+        FP_OFF(SysVarsPtr) = OutRegs.x.bx;
+        FP_SEG(ArenaHeadPtr) = FP_SEG(SysVarsPtr);
+        FP_OFF(ArenaHeadPtr) = FP_OFF(SysVarsPtr) - 2;
+        int86(MEMORY_DET,&InRegs,&OutRegs);
+        ConvTop = OutRegs.x.ax * 64;
+
+        InRegs.x.ax = 0x3000;
+        intdos(&InRegs,&OutRegs);
+        if (OutRegs.h.al > 6 || (OutRegs.h.al == 6 && OutRegs.h.ah >= 20))
+                {
+                Mem6(cmd_line);
+                exit(0);
+                }
         parse_init();                                                           /* an000; dms; init for parser          */       /* ;an000; */
         InRegs.x.si = (unsigned)cmd_line;                                       /* an000; dms; initialize to command ln.*/       /* ;an000; */
         InRegs.x.cx = (unsigned)0;                                              /* an000; dms; ordinal of 0             */       /* ;an000; */
@@ -343,32 +296,7 @@ char     *argv[];                                                               
                 }                                                                                                                /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-        InRegs.h.ah = (unsigned char) 0x52;
-        intdosx(&InRegs,&OutRegs,&SegRegs);
-        FP_SEG(SysVarsPtr) = SegRegs.es;
-        FP_OFF(SysVarsPtr) = OutRegs.x.bx;
-        FP_SEG(ArenaHeadPtr) = FP_SEG(SysVarsPtr);
-        FP_OFF(ArenaHeadPtr) = FP_OFF(SysVarsPtr) - 2;
-
-        int86(MEMORY_DET,&InRegs,&OutRegs);
-        ConvTop = OutRegs.x.ax * 64;
-
-        if (DataLevel != 0)                     /* link the UMBs while MEM walks them, */
-                {                               /* as MS-DOS 5's MEM does              */
-                InRegs.x.ax = 0x5802;
-                intdos(&InRegs,&OutRegs);
-                UmbLink = OutRegs.h.al;
-                if (OutRegs.x.cflag == 0)
-                        {
-                        InRegs.x.ax = 0x2523;
-                        InRegs.x.dx = FP_OFF(Handler);
-                        SegRegs.ds = FP_SEG(Handler);
-                        intdosx(&InRegs,&OutRegs,&SegRegs);
-                        SetUmbLink(1);
-                        HaveUmbs = OutRegs.x.cflag == 0;
-                        LinkedUmbs = HaveUmbs && UmbLink == 0;
-                        }
-                }
+        if (DataLevel != 0) LinkUmbs();
         if (DataLevel > 0)
                 DisplayBaseDetail();
         if (DataLevel == CLASSIFY)
@@ -377,8 +305,7 @@ char     *argv[];                                                               
                 Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
                 DisplayBaseSummary();
                 }
-        if (LinkedUmbs)
-                SetUmbLink(0);
+        UnlinkUmbs();
                                                                                                                                  /* ;an000; */
         if (EMSInstalled() && (DataLevel > 1))                                                                                   /* ;an000; */
           DisplayEMSDetail();           /* display EMS memory totals */                                                          /* ;an000; */
@@ -389,7 +316,7 @@ char     *argv[];                                                               
                                                                                                                                  /* ;an000; */
         DisplayExtendedSummary();       /* display extended memory summary */                                                    /* ;an000; */
                                                                                                                                  /* ;an000; */
-        return;                         /* end of MEM main routine */
+        exit(0);
                                                                                                                                  /* ;an000; */
         }                                                                                                                        /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -475,7 +402,7 @@ void    DisplayBaseDetail()                                                     
                      &Out_Var1,
                      IbmbioMsg,
                      &Out_Var2,
-                     SystemProgramMsg);
+                     SystemDataMsg);
 
         BlockDeviceNumber = 0;
         for (ThisDeviceDriver = SysVarsPtr -> DeviceDriverChain;
@@ -496,7 +423,7 @@ void    DisplayBaseDetail()                                                     
                          &Out_Var1,
                          IbmdosMsg,
                          &Out_Var2,
-                         SystemProgramMsg);
+                         SystemDataMsg);
         }
 
         Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
@@ -590,15 +517,13 @@ void    DisplayBaseDetail()                                                     
                                                                                                                                  /* ;an000; */
                                 NextConfigArenaPtr = ThisConfigArenaPtr;                                                         /* ;an000; */
                                 FP_SEG(NextConfigArenaPtr) += NextConfigArenaPtr -> Paragraphs + 1;                              /* ;an000; */
-                                if (ThisConfigArenaPtr -> Signature == (char) 'D')                                               /* ;an000; */
-                                      {                                                                                          /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                                        FP_SEG(ThisDeviceDriver) = FP_SEG(ThisConfigArenaPtr) + 1;                               /* ;an000; */
-                                        FP_OFF(ThisDeviceDriver) = 0;                                                            /* ;an000; */
-                                        while ( (a(ThisDeviceDriver) > a(ThisConfigArenaPtr)) &&                                 /* ;an000; */
-                                                (a(ThisDeviceDriver) < a(NextConfigArenaPtr))    )                               /* ;an000; */
-                                                DisplayDeviceDriver(ThisDeviceDriver,InstalledDeviceDriverMsg);                  /* ;an000; */
-                                        }                                                                                        /* ;an000; */
+                                if (ThisConfigArenaPtr -> Signature == (char) 'D')
+                                        for (ThisDeviceDriver = SysVarsPtr -> DeviceDriverChain;
+                                             FP_OFF(ThisDeviceDriver) != 0xFFFF;
+                                             ThisDeviceDriver = ThisDeviceDriver -> NextDeviceHeader)
+                                                if (AddressOf((char far *)ThisDeviceDriver) > AddressOf((char far *)ThisConfigArenaPtr) &&
+                                                    AddressOf((char far *)ThisDeviceDriver) < AddressOf((char far *)NextConfigArenaPtr))
+                                                        DisplayDeviceDriver(ThisDeviceDriver,InstalledDeviceDriverMsg);
                                                                                                                                  /* ;an000; */
                                 FP_SEG(ThisConfigArenaPtr) += ThisConfigArenaPtr -> Paragraphs + 1;                              /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -634,48 +559,38 @@ void    DisplayBaseDetail()                                                     
                                                                                                                                 /* ;an000; */
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-void     DisplayDeviceDriver(ThisDeviceDriver,DeviceDriverType)                                                                  /* ;an000; */
-struct   DEVICEHEADER far *ThisDeviceDriver;                                                                                     /* ;an000; */
-int      DeviceDriverType;                                                                                                       /* ;an000; */
-{                                                                                                                                /* ;an000; */
-        char     LocalDeviceName[16];                                                                                            /* ;an000; */
-        int      i;                                                                                                              /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        if (DataLevel < 2) return;                                                                                               /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        if ( ((ThisDeviceDriver -> Attributes) & 0x8000 ) != 0 )                                                                 /* ;an000; */
-              { for (i = 0; i < 8; i++) LocalDeviceName[i] = ThisDeviceDriver -> Name[i];                                        /* ;an000; */
-                LocalDeviceName[8] = NUL;                                                                                        /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                Sub2_Message(DeviceLineMsg,                                                                                      /* ;an000; */
-                             STDOUT,                                                                                             /* ;an000; */
-                             Utility_Msg_Class,                                                                                  /* ;an000; */
-                             LocalDeviceName,                                                                                    /* ;an000; */
-                             DeviceDriverType);                                                                                  /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                }                                                                                                                /* ;an000; */
-                                                                                                                                 /* ;an000; */
-         else {                                                                                                                  /* ;an000; */
-                if ((int) ThisDeviceDriver -> Name[0] == 1)                                                                      /* ;an000; */
-                        sprintf(&LocalDeviceName[0],SingleDrive,'A'+BlockDeviceNumber);                                          /* ;an000; */
-                   else sprintf(&LocalDeviceName[0],MultipleDrives,                                                              /* ;an000; */
-                                'A'+BlockDeviceNumber,                                                                           /* ;an000; */
-                                'A'+BlockDeviceNumber + ((int) ThisDeviceDriver -> Name[0]) - 1);                                /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                Sub2_Message(DeviceLineMsg,                                                                                      /* ;an000; */
-                             STDOUT,                                                                                             /* ;an000; */
-                             Utility_Msg_Class,                                                                                  /* ;an000; */
-                             LocalDeviceName,                                                                                    /* ;an000; */
-                             DeviceDriverType);                                                                                  /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                BlockDeviceNumber += (int) (ThisDeviceDriver -> Name[0]);                                                        /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                }                                                                                                                /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        return;                                                                                                                  /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        }                                                                                                                        /* ;an000; */
-                                                                                                                                 /* ;an000; */
+/* A driver's device name, or the drive letters of a block device; the caller
+   passes the drivers in the order in which DOS gave them their drives.    */
+char    *DeviceName(ThisDeviceDriver)
+struct   DEVICEHEADER far *ThisDeviceDriver;
+{
+        static char Name[9];
+        int      i;
+
+        if ( ((ThisDeviceDriver -> Attributes) & 0x8000 ) != 0 )
+                for (i = 0; i < 8; i++) Name[i] = ThisDeviceDriver -> Name[i];
+         else {
+                if ((int) ThisDeviceDriver -> Name[0] == 1)
+                        sprintf(Name,SingleDrive,'A'+BlockDeviceNumber);
+                   else sprintf(Name,MultipleDrives,
+                                'A'+BlockDeviceNumber,
+                                'A'+BlockDeviceNumber + ((int) ThisDeviceDriver -> Name[0]) - 1);
+                BlockDeviceNumber += (int) (ThisDeviceDriver -> Name[0]);
+                }
+        return Name;
+}
+
+void     DisplayDeviceDriver(ThisDeviceDriver,DeviceDriverType)
+struct   DEVICEHEADER far *ThisDeviceDriver;
+int      DeviceDriverType;
+{
+        if (DataLevel < 2) return;
+        Sub2_Message(DeviceLineMsg,
+                     STDOUT,
+                     Utility_Msg_Class,
+                     DeviceName(ThisDeviceDriver),
+                     DeviceDriverType);
+}
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/
 
 void SetUmbLink(Link)
@@ -685,12 +600,34 @@ unsigned Link;
         InRegs.x.bx = Link;
         intdos(&InRegs,&OutRegs);
 }
+/* The UMBs are linked while MEM walks them, as MS-DOS 5's MEM does it. */
+void LinkUmbs()
+{
+        void     (interrupt far *Handler)() = CtrlCHandler;
+
+        InRegs.x.ax = 0x5802;
+        intdos(&InRegs,&OutRegs);
+        UmbLink = OutRegs.h.al;
+        if (OutRegs.x.cflag != 0) return;
+        InRegs.x.ax = 0x2523;
+        InRegs.x.dx = FP_OFF(Handler);
+        SegRegs.ds = FP_SEG(Handler);
+        intdosx(&InRegs,&OutRegs,&SegRegs);
+        SetUmbLink(1);
+        HaveUmbs = OutRegs.x.cflag == 0;
+        LinkedUmbs = HaveUmbs && UmbLink == 0;
+}
+
+void UnlinkUmbs()
+{
+        if (LinkedUmbs)
+                SetUmbLink(0);
+}
 
 /* Ctrl-C ends MEM as it ends MS-DOS 5's: with the UMB link state restored. */
 void interrupt far CtrlCHandler()
 {
-        if (LinkedUmbs)
-                SetUmbLink(0);
+        UnlinkUmbs();
         exit(0);
 }
 
@@ -730,12 +667,15 @@ char Upper;
    name (a driver's sub-block to the driver, other system data to MSDOS, or
    SYSTEM above conventional memory); arena headers count nowhere, except
    between adjacent free blocks, which merge; MEM's own blocks are free.   */
-struct CLASS { char Name[9]; unsigned long Bytes; };
-#define MAXCLASS 16                     /* names per table; the rest are OTHERS */
-struct CLASSTABLE { int Count; unsigned long Free; struct CLASS Entry[MAXCLASS]; } Conv, Upper;
+struct CLASS Class[MAXCLASS];
+int      ClassCount;
+unsigned long FreeBytes[2];
 
-void AddClass(Table,Name,Bytes)
-struct CLASSTABLE *Table;
+/* Each program has a row of its own, also when two have one name; the
+   parts of the system (Owner 0) are told apart by name.                 */
+void AddClass(Column,Owner,Name,Bytes)
+int Column;
+unsigned Owner;
 char *Name;
 unsigned long Bytes;
 {
@@ -745,17 +685,17 @@ unsigned long Bytes;
         for (i = 0; i < 8 && Name[i] != NUL && Name[i] != BLANK; i++) Key[i] = Name[i];
         Key[i] = NUL;
         if (Bytes == 0l) return;
-        for (i = 0; i < Table -> Count && strcmp(Table -> Entry[i].Name,Key) != 0; i++);
-        if (i == Table -> Count)
+        for (i = 0; i < ClassCount &&
+             (Class[i].Owner != Owner || strcmp(Class[i].Name,Key) != 0); i++);
+        if (i == MAXCLASS)
+                strcpy(Class[--i].Name,"OTHERS");
+        else if (i == ClassCount)
                 {
-                if (i == MAXCLASS) strcpy(Table -> Entry[--i].Name,"OTHERS");
-                else    {
-                        strcpy(Table -> Entry[i].Name,Key);
-                        Table -> Entry[i].Bytes = 0l;
-                        Table -> Count++;
-                        }
+                strcpy(Class[i].Name,Key);
+                Class[i].Owner = Owner;
+                ClassCount++;
                 }
-        Table -> Entry[i].Bytes += Bytes;
+        Class[i].Bytes[Column] += Bytes;
 }
 
 char *Kilo(Bytes)
@@ -835,9 +775,9 @@ unsigned long Bytes;
         printf("  %s%16lu     %s%11lX\n",Padded(Name,8),Bytes,Kilo(Bytes),Bytes);
 }
 
-void PrintClassTable(Title,Table)
+void PrintClassTable(Title,Column)
 int Title;
-struct CLASSTABLE *Table;
+int Column;
 {
         int i;
 
@@ -846,18 +786,19 @@ struct CLASSTABLE *Table;
         Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
         Sub0_Message(ClassTitle1Msg,STDOUT,Utility_Msg_Class);
         Sub0_Message(ClassTitle2Msg,STDOUT,Utility_Msg_Class);
-        for (i = 0; i < Table -> Count; i++)
-                PrintClassRow(Table -> Entry[i].Name,Table -> Entry[i].Bytes);
-        PrintClassRow(MsgName(FreeNameMsg),Table -> Free);
+        for (i = 0; i < ClassCount; i++)
+                if (Class[i].Bytes[Column] != 0l)
+                        PrintClassRow(Class[i].Name,Class[i].Bytes[Column]);
+        PrintClassRow(MsgName(FreeNameMsg),FreeBytes[Column]);
         Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
-        PrintTotal(TotalFreeMsg,Table -> Free);
+        PrintTotal(TotalFreeMsg,FreeBytes[Column]);
 }
 
 void DisplayClassification()
 {
         struct ARENA far *Arena;
         struct ARENA far *Sub;
-        struct CLASSTABLE *Table;
+        int Column;
         unsigned End;
         unsigned Low;
         unsigned long Bytes;
@@ -867,16 +808,16 @@ void DisplayClassification()
         FP_SEG(Arena) = *ArenaHeadPtr;
         FP_OFF(Arena) = 0;
         FP_OFF(Sub) = 0;
-        AddClass(&Conv,"MSDOS",(unsigned long) FP_SEG(Arena) * 16l);
+        AddClass(CONV,0,"MSDOS",(unsigned long) FP_SEG(Arena) * 16l);
         for (;;)
                 {
-                Table = FP_SEG(Arena) < ConvTop ? &Conv : &Upper;
+                Column = FP_SEG(Arena) < ConvTop ? CONV : UPPER;
                 Bytes = (unsigned long) Arena -> Paragraphs * 16l;
                 IsFree = Arena -> Owner == 0 || Arena -> Owner == MemPsp;
                 if (IsFree)
                         {
                         if (FreeBefore) Bytes += 16l;
-                        Table -> Free += Bytes;
+                        FreeBytes[Column] += Bytes;
                         }
                 else if (Arena -> Owner == 8 && IsSystemCode(Arena))
                         {
@@ -884,8 +825,8 @@ void DisplayClassification()
                            memory, counting from its header as MS-DOS 5 does. */
                         Low = FP_SEG(Arena) >= ConvTop ? 0 : ConvTop - FP_SEG(Arena);
                         if (Low > Arena -> Paragraphs) Low = Arena -> Paragraphs;
-                        AddClass(&Conv,"MSDOS",(unsigned long) Low * 16l);
-                        AddClass(&Upper,MsgName(SystemMsg),Bytes - (unsigned long) Low * 16l);
+                        AddClass(CONV,0,"MSDOS",(unsigned long) Low * 16l);
+                        AddClass(UPPER,0,MsgName(SystemMsg),Bytes - (unsigned long) Low * 16l);
                         }
                 else if (Arena -> Owner == 8)
                         {
@@ -896,22 +837,22 @@ void DisplayClassification()
                                 Bytes -= 16l;
                                 if (Sub -> Signature == 'D' || Sub -> Signature == 'I')
                                         {
-                                        AddClass(Table,OwnerOf(Sub),(unsigned long) Sub -> Paragraphs * 16l);
+                                        AddClass(Column,0,OwnerOf(Sub),(unsigned long) Sub -> Paragraphs * 16l);
                                         Bytes -= (unsigned long) Sub -> Paragraphs * 16l;
                                         }
                                 }
-                        AddClass(Table,Table == &Conv ? "MSDOS" : MsgName(SystemMsg),Bytes);
+                        AddClass(Column,0,Column == CONV ? "MSDOS" : MsgName(SystemMsg),Bytes);
                         }
-                else AddClass(Table,OwnerOf(Arena),Bytes);
+                else AddClass(Column,Arena -> Owner,OwnerOf(Arena),Bytes);
                 FreeBefore = IsFree;
                 if (Arena -> Signature == (char) 'Z') break;
                 FP_SEG(Arena) += Arena -> Paragraphs + 1;
                 }
 
-        PrintClassTable(ConvMemoryMsg,&Conv);
-        if (HaveUmbs) PrintClassTable(UpperMemoryMsg,&Upper);
+        PrintClassTable(ConvMemoryMsg,CONV);
+        if (HaveUmbs) PrintClassTable(UpperMemoryMsg,UPPER);
         Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
-        PrintTotal(HaveUmbs ? TotalUpperAvailMsg : TotalAvailMsg,Conv.Free + Upper.Free);
+        PrintTotal(HaveUmbs ? TotalUpperAvailMsg : TotalAvailMsg,FreeBytes[CONV] + FreeBytes[UPPER]);
         PrintTotal(LargestProgramMsg,LargestBlock(FALSE));
         if (HaveUmbs) PrintTotal(LargestUmbMsg,LargestBlock(TRUE));
 }
@@ -964,7 +905,7 @@ void DisplayBaseSummary()                                                       
                                                                                                                                 /* ;an000; */
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-void DisplayEMSDetail()                                                                                                          /* ;an000; */
+int DisplayEMSDetail()                  /* the number of lines it gave */
   {                                                                                                                              /* ;an000; */
                                                                                                                                  /* ;an000; */
 #define EMSGetHandleName 0x5300         /* get handle name function */                                                           /* ;an000; */
@@ -975,7 +916,7 @@ void DisplayEMSDetail()                                                         
   int   HandleIndex;                    /* used to step through handles */                                                       /* ;an000; */
   char  HandleName[9];                  /* save area for handle name */                                                          /* ;an000; */
   unsigned long int HandleMem;          /* memory associated w/handle */                                                         /* ;an000; */
-  char  TitlesPrinted = FALSE;          /* flag for printing titles */                                                           /* ;an000; */
+  int   Lines = 1;                      /* lines printed: the empty one, the titles */
                                                                                                                                  /* ;an000; */
   HandleName[0] = NUL;                  /* initialize the array         */                                                       /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -1003,11 +944,11 @@ void DisplayEMSDetail()                                                         
       HandleMem = OutRegs.x.bx;                                                                                                  /* ;an000; */
       HandleMem *= (long) (16l*1024l);                                                                                           /* ;an000; */
                                                                                                                                  /* ;an000; */
-      if (!TitlesPrinted)                                                                                                        /* ;an000; */
+      if (Lines == 1)
         {                                                                                                                        /* ;an000; */
         Sub0_Message(Title3Msg,STDOUT,Utility_Msg_Class);                                                                        /* ;an000; */
         Sub0_Message(Title4Msg,STDOUT,Utility_Msg_Class);                                                                        /* ;an000; */
-        TitlesPrinted = TRUE;                                                                                                    /* ;an000; */
+        Lines = 3;
         }                                                                                                                        /* ;an000; */
                                                                                                                                  /* ;an000; */
       if (HandleName[0] == NUL) strcpy(HandleName,"        ");                                                                   /* ;an000; */
@@ -1017,11 +958,12 @@ void DisplayEMSDetail()                                                         
                &HandleIndex,                                                                                                     /* ;an000; */
                HandleName,                                                                                                       /* ;an000; */
                &HandleMem);                                                                                                      /* ;an000; */
+      Lines++;
       }                                                                                                                          /* ;an000; */
                                                                                                                                  /* ;an000; */
     }                                   /* end   for (HandleIndex = 0; HandleIndex < EMSMaxHandles;HandleIndex++) */             /* ;an000; */
                                                                                                                                  /* ;an000; */
-  return;                                                                                                                        /* ;an000; */
+  return Lines;
                                                                                                                                  /* ;an000; */
   }                                     /* end of DisplayEMSDetail */                                                            /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -1029,70 +971,78 @@ void DisplayEMSDetail()                                                         
                                                                                                                                 /* ;an000; */
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-void DisplayExtendedSummary()
-  {
-  unsigned long int EXTMemoryTot;
-  unsigned int xms_kb;
+/* Extended memory that INT 15h still gives; an XMS driver in use keeps it all. */
+unsigned long ContiguousMemory()
+{
+  InRegs.x.ax = GetExtended;
+  int86(CASSETTE, &InRegs, &OutRegs);
+  return (unsigned long) OutRegs.x.ax * 1024l;
+}
 
-  InRegs.h.ah = (unsigned char) 0x52;
-  intdosx(&InRegs,&OutRegs,&SegRegs);
-
-  FP_SEG(SysVarsPtr) = SegRegs.es;
-  FP_OFF(SysVarsPtr) = OutRegs.x.bx;
-  if ((SysVarsPtr) -> ExtendedMemory != 0)
-  {
-      EXTMemoryTot = (long) (SysVarsPtr) -> ExtendedMemory;
-      EXTMemoryTot *= (long) 1024l;
-      Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
-      Sub1_Message(EXTMemoryMsg,STDOUT,Utility_Msg_Class,&EXTMemoryTot);
-
-      xms_kb = query_xms_free_kb();
-      if (xms_kb != 0xFFFFu) {
-          EXTMemoryTot = (unsigned long int) xms_kb * 1024l;
-          Sub1_Message(EXTMemAvlMsg,STDOUT,Utility_Msg_Class,&EXTMemoryTot);
-      } else {
-          OutRegs.x.cflag = 0;
-          InRegs.x.ax = GetExtended;
-          int86(CASSETTE, &InRegs, &OutRegs);
-          EXTMemoryTot = (long) OutRegs.x.ax;
-          EXTMemoryTot *= (long) 1024l;
-          Sub1_Message(EXTMemAvlMsg,STDOUT,Utility_Msg_Class,&EXTMemoryTot);
-      }
-  }
-
+char DosInHma()
+{
   InRegs.x.ax = 0x3306;
   InRegs.x.dx = 0;
   intdos(&InRegs, &OutRegs);
-  if ((OutRegs.h.dh & 0x10) != 0) {
-      printf("\n   CK-DOS is resident in the High Memory Area.\n");
+  return (OutRegs.h.dh & 0x10) != 0;
+}
+
+/* Only a request tells whether the HMA is there and nobody has it. */
+char HmaAvailable()
+{
+  InRegs.x.ax = 0x0100;
+  InRegs.x.dx = 0xFFFF;
+  if (!xms_call(&InRegs) || InRegs.x.ax != 1) return FALSE;
+  InRegs.x.ax = 0x0200;
+  xms_call(&InRegs);
+  return TRUE;
+}
+
+void DisplayExtendedSummary()
+  {
+  unsigned long int EXTMemoryTot;
+  unsigned long int Bytes;
+
+  EXTMemoryTot = (unsigned long) (SysVarsPtr) -> ExtendedMemory * 1024l;
+  if (EXTMemoryTot == 0l) return;
+  Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
+  Sub1_Message(EXTMemoryMsg,STDOUT,Utility_Msg_Class,&EXTMemoryTot);
+  Bytes = ContiguousMemory();
+  Sub1_Message(EXTMemAvlMsg,STDOUT,Utility_Msg_Class,&Bytes);
+  /* As long as INT 15h gives all of it, no one has used the XMS driver:
+     MS-DOS 5's MEM does not take the memory for it by asking.             */
+  if (Bytes == EXTMemoryTot) return;
+  InRegs.x.ax = 0x0800;
+  if (!xms_call(&InRegs)) return;
+  Bytes = (unsigned long) InRegs.x.dx * 1024l;
+  Sub1_Message(XMSMemAvlMsg,STDOUT,Utility_Msg_Class,&Bytes);
+  if (DosInHma())
+          Sub0_Message(DosInHmaMsg,STDOUT,Utility_Msg_Class);
+  else if (HmaAvailable())
+          Sub0_Message(HmaAvailableMsg,STDOUT,Utility_Msg_Class);
   }
 
-  return;
+/* EMS memory: all of it, and what no handle has. */
+void EMSPages(Total,Free)
+unsigned long *Total;
+unsigned long *Free;
+  {
+  InRegs.x.ax = EMSGetFreePgs;
+  int86x(EMS, &InRegs, &OutRegs, &SegRegs);
+  *Total = (unsigned long) OutRegs.x.dx * (16l*1024l);
+  *Free = (unsigned long) OutRegs.x.bx * (16l*1024l);
   }
 
-void DisplayEMSSummary()                                                                                                         /* ;an000; */
-  {                                                                                                                              /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  unsigned long int       EMSFreeMemoryTot;                                                                                      /* ;an000; */
-  unsigned long int       EMSAvailMemoryTot;                                                                                     /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);                                                                             /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  InRegs.x.ax = EMSGetFreePgs;              /* get total number unallocated pages */                                             /* ;an000; */
-  int86x(EMS, &InRegs, &OutRegs, &SegRegs);                                                                                      /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  EMSFreeMemoryTot = OutRegs.x.bx;          /* total unallocated pages in  BX */                                                 /* ;an000; */
-  EMSFreeMemoryTot *= (long) (16l*1024l);                                                                                        /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  EMSAvailMemoryTot = OutRegs.x.dx;         /* total pages */                                                                    /* ;an000; */
-  EMSAvailMemoryTot *= (long) (16l*1024l);                                                                                       /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  Sub1_Message(EMSTotalMemoryMsg,STDOUT,Utility_Msg_Class,&EMSAvailMemoryTot);                                                   /* ;an000; */
-  Sub1_Message(EMSFreeMemoryMsg,STDOUT,Utility_Msg_Class,&EMSFreeMemoryTot);                                                     /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  return;                                                                                                                        /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  }                                     /* end of DisplayEMSSummary */                                                           /* ;an000; */
+void DisplayEMSSummary()
+  {
+  unsigned long int       EMSFreeMemoryTot;
+  unsigned long int       EMSAvailMemoryTot;
+
+  Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
+  EMSPages(&EMSAvailMemoryTot,&EMSFreeMemoryTot);
+  Sub1_Message(EMSTotalMemoryMsg,STDOUT,Utility_Msg_Class,&EMSAvailMemoryTot);
+  Sub1_Message(EMSFreeMemoryMsg,STDOUT,Utility_Msg_Class,&EMSFreeMemoryTot);
+  }                                     /* end of DisplayEMSSummary */
                                                                                                                                  /* ;an000; */
                                                                                                                                 /* ;an000; */
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
