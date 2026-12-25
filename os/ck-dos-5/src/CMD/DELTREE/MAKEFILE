@@ -1,0 +1,13 @@
+#************************** makefile for cmd\deltree ***************************
+
+inc	=..\..\inc
+hinc	=..\..\h
+
+all: deltree.exe
+
+$(inc)\longname.obj: $(inc)\longname.c $(hinc)\longname.h
+
+deltree.obj: deltree.c $(hinc)\longname.h
+
+deltree.exe: deltree.obj $(inc)\longname.obj
+	link deltree.obj $(inc)\longname.obj,deltree.exe;

@@ -183,7 +183,7 @@ jobs:
             echo
             echo "## CK-DOS 5.0 Bootable & Installable Media"
             echo
-            echo "Includes \`HIMEM.SYS\` + \`DOS=HIGH,UMB\` (615+ KB free conventional RAM), **CK Basic** (\`QBASIC.EXE\`), **CK Edit** (\`EDIT.COM\`), **CK Help** (\`HELP.COM\`), \`DOSKEY.COM\`, \`SETVER.EXE\`, \`LOADFIX.COM\`, and \`EXPAND.EXE\`:"
+            echo "Includes \`HIMEM.SYS\` + \`DOS=HIGH,UMB\` (615+ KB free conventional RAM), **CK Basic** (\`QBASIC.EXE\`), **CK Edit** (\`EDIT.COM\`), **CK Help** (\`HELP.COM\`), \`DOSKEY.COM\`, \`SETVER.EXE\`, \`LOADFIX.COM\`, \`EXPAND.EXE\`, \`MOVE.EXE\`, \`DELTREE.EXE\`, and \`CHOICE.COM\`:"
             echo
             echo "- \`ckdos-5.00-floppy-1440k.img\` — 3.5\" 1.44 MB Boot + Install Diskette (\`CKDOS500\`)"
             echo "- \`ckdos-5.00-floppy-1440k-disk2.img\` — 1.44 MB Disk 2: CK Basic and the CK-DOS Shell"

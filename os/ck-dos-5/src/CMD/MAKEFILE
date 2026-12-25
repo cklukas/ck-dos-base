@@ -77,5 +77,11 @@ all:
 	$(make)
 	cd ..\cklfn
 	$(make)
+	cd ..\choice
+	$(make)
+	cd ..\move
+	$(make)
+	cd ..\deltree
+	$(make)
 	cd ..
 

@@ -1,0 +1,11 @@
+#************************** makefile for cmd\choice ***************************
+
+all: choice.com
+
+choice.obj: choice.asm makefile
+	masm -Mx -t choice.asm,choice.obj;
+
+choice.com: choice.obj
+	link choice;
+	exe2bin choice.exe choice.com
+	del choice.exe
