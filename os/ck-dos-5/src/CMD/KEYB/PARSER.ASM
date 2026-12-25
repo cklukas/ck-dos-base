@@ -95,6 +95,7 @@ EXTRN  BAD_ID:BYTE	       ;; WGR to match old code ;AN000; 			   ;AN000
 EXTRN  FOURTH_PARM:BYTE        ;; WGR to match old code ;AN000; 			   ;AN000
 EXTRN  ONE_PARMID:BYTE	       ;; WGR to match old code ;AN000; 			   ;AN000
 EXTRN  FTH_PARMID:BYTE	       ;; WGR to match old code ;AN000; 			   ;AN000
+EXTRN  IS_ENHANCED:BYTE
 EXTRN  ALPHA:BYTE	       ;; WGR to match old code ;AN000; 			   ;AN000
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -126,7 +127,7 @@ INCLUDE     PARSE.ASM	    ; Parsing code					    ;AN000
 ; PARM control blocks for KEYB
 ; Parsing command line as follows:
 ;
-; KEYB [lang],[cp],[[d:][path]KEYBOARD.SYS][/ID:id]
+; KEYB [lang],[cp],[[d:][path]KEYBOARD.SYS][/E][/ID:id]
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -139,8 +140,9 @@ PARMSX	       LABEL BYTE		   ;AN000;					   ;AN000
 	       DW	LANG		   ;AN000;; pointer to control block		   ;AN000
 	       DW	CP		   ;AN000;; pointer to control block		   ;AN000
 	       DW	FILE_NAME	   ;AN000;; pointer to control block		   ;AN000
-	       DB	1		   ;AN000;; 1 switch				   ;AN000
+	       DB	2		   ;; 2 switches
 	       DW	ID_VALUE	   ;AN000;; pointer to control block		   ;AN000
+	       DW	ENHANCED	   ;; pointer to control block
 	       DB	0		   ;AN000;; no keywords 			   ;AN000
 
 LANG	       LABEL WORD		   ;AN000;					   ;AN000
@@ -171,6 +173,14 @@ ID_VALUE       LABEL WORD		   ;AN000;					   ;AN000
 	       DW	NOVALS		   ;AN000;; no value checking done		   ;AN000
 	       DB	1		   ;AN000;; 1 switch synonym			   ;AN000
 	       DB	"/ID",0            ;AN000;; ID switch                              ;AN000
+
+ENHANCED       LABEL WORD
+	       DW	0		   ;; no value
+	       DW	0		   ;; no functions
+	       DW	RESULT_BUF	   ;; result
+	       DW	NOVALS		   ;; no value checking done
+	       DB	1		   ;; 1 switch synonym
+ENHANCED_SW    DB	"/E",0             ;; enhanced keyboard switch
 
 NOVALS	       LABEL BYTE		   ;AN000;					   ;AN000
 	       DB	0		   ;AN000;; no value checking done		   ;AN000
@@ -244,7 +254,9 @@ PARSE_PARAMETERS       PROC	NEAR						    ;AN000
 
 ;***CNS
 	.ELSE					 ;AN000;;				   ;AN000
-	  .IF <RESULT_SYN_PTR NE 0>		 ;AN000;; was the switch found? 	   ;AN000
+	  .IF <RESULT_SYN_PTR EQ <OFFSET ENHANCED_SW>> ;; enhanced keyboard?
+	    MOV    IS_ENHANCED,1
+	  .ELSEIF <RESULT_SYN_PTR NE 0>		 ;AN000;; was the switch found? 	   ;AN000
 	    MOV    AX,WORD PTR RESULT_VAL+2	 ;AN000;; is it valid?			   ;AN000
 	    OR	   AX,AX			 ;AN000;;				   ;AN000
 	    .IF NZ OR				 ;AN000;;				   ;AN000

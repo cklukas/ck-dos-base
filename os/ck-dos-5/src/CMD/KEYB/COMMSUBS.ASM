@@ -39,6 +39,7 @@
 				       ;;
 	PUBLIC FIND_SYS_TYPE	       ;;
 	PUBLIC FIND_KEYB_TYPE	       ;;
+	PUBLIC IS_ENHANCED	       ;;
 	PUBLIC HW_TYPE		       ;;
 	PUBLIC SECURE_FL	       ;;
 
@@ -225,6 +226,7 @@ FIND_SYS_TYPE	    ENDP	       ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 					       ;;
 HW_TYPE 	DW	0		       ;;
+IS_ENHANCED	DB	0		       ;; /E: an enhanced keyboard on any system
 ;***CNS 				       ;;
 
 SECURE_FL	DB	0
@@ -412,6 +414,12 @@ NEW_SYSTEM:
 	OR	HW_TYPE,P_KB	       ;;    Set the HW_TYPE flag
 				       ;;
 FIND_KEYB_END:			       ;; ELSE
+	CMP   IS_ENHANCED,0	       ;;
+	JE    TYPE_FOUND	       ;;
+	TEST  HW_TYPE,XT_KB+AT_KB      ;;    /E: not one of the older keyboards
+	JZ    TYPE_FOUND	       ;;
+	MOV   HW_TYPE,G_KB	       ;;
+TYPE_FOUND:			       ;;
 	MOV   AX,HW_TYPE	       ;;    Leave default alone
 	MOV   SD.KEYB_TYPE,AX	       ;;
 				       ;;
