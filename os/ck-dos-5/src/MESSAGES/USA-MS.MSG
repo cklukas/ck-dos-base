@@ -874,7 +874,7 @@ FASTOPEN 9000 0016
 0009 U 0000 CR,LF,"Invalid parameter",CR,LF
 0010 U 0000 CR,LF,"Invalid switch type",CR,LF
 0011 U 0000 CR,LF,"Invalid extent entry",CR,LF
-0012 U 0001 CR,LF,"Invalid file/directory entry",CR,LF
+0012 U 0001 CR,LF,"Invalid number of file/directory entries",CR,LF
 0013 U 0000 CR,LF,"Cannot setup expanded memory",CR,LF
 0014 U 0000 CR,LF,"Expanded memory not available",CR,LF
 0015 U 0000 CR,LF,"Invalid drive specification %1",CR,LF
