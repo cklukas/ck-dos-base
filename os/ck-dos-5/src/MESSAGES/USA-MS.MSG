@@ -250,6 +250,7 @@ COMMAND  14c8 0106
 1090 U 0000 "LoadHigh: Invalid argument",CR,LF
 1091 U 0000 "A bad UMB number has been specified",CR,LF
 1092 U 0000 "Cannot open specified country information file",CR,LF
+1093 U 0000 "Invalid COMMAND.COM",CR,LF
 ATTRIB   2290 0016
 0004 U 0000 "Invalid number of parameters",CR,LF
 0005 U 0000 "Invalid path or file not found",CR,LF

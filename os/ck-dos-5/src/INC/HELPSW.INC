@@ -8,6 +8,8 @@
 ;	DB	errorlevel before DOS 6.20, errorlevel from DOS 6.20 on
 ;	DB	text, 0
 ;	DW	minus the length of all this
+;	DB	'/?'
+; A program without the last two bytes has no help.
 ; A line that begins with HELP_NEW or HELP_OLD is only for DOS 6.20 and later,
 ; or only for the versions before.  Behind the text of COMMAND.COM itself are
 ; those of its commands, each preceded by its names, DB length, name, and DB 9.
@@ -78,8 +80,10 @@ HSH_ENV:				; the program's path is behind the
 	push	ss
 	pop	ds
 	sub	sp,HELP_BUF
-	mov	dx,-2
+	mov	dx,-4
 	call	HELP_SEEK
+	cmp	word ptr [si+2],'?/'
+	jne	HSH_END
 	mov	dx,[si]
 	call	HELP_SEEK
 	add	di,si

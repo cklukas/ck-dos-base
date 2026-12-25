@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 86 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`a987185f0cee`, 86 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`9f0f3d1bb468`, 86 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 The summary, the syntax, the parameters and the remarks below them are what the command prints with `/?`. `HELP [topic]` shows the whole topic in the full-screen **CK Help** (`HELP.COM`). Lines marked with a version are shown only when `VERSION=` selects one, see [DOS Versions](dos-versions.md).
 
@@ -25,9 +25,9 @@ The summary, the syntax, the parameters and the remarks below them are what the 
 | [`CHKDSK`](#chkdsk) | Checks a disk and reports its space and the free memory. |
 | [`CHOICE`](#choice) | Waits until one of the given keys is pressed. |
 | [`CKLFN`](#cklfn) (`LFN`) | Lets commands and programs use long file names. |
-| [`CLS`](#cls) | Clears the screen. |
+| [`CLS`](#cls) | Empties the screen and puts the cursor at the top. |
 | [`COMMAND`](#command) | Starts another copy of the command processor. |
-| [`COMP`](#comp) | Compares the contents of two files or sets of files. |
+| [`COMP`](#comp) | Shows the bytes in which files differ. |
 | [`CONFIG`](#config) (`CONFIG.SYS`) | Sets up memory, drivers and DOS itself when the PC starts. |
 | [`COPY`](#copy) | Copies files to another place or name, or joins them. |
 | [`CTTY`](#ctty) | Changes the device that commands are typed on and printed to. |
@@ -48,7 +48,7 @@ The summary, the syntax, the parameters and the remarks below them are what the 
 | [`EXIT`](#exit) | Ends COMMAND.COM and returns to the program that started it. |
 | [`EXPAND`](#expand) | Expands files of installation disks that are stored in compressed form. |
 | [`FASTOPEN`](#fastopen) | Keeps the places of files and directories in memory to open them faster. |
-| [`FC`](#fc) | Compares two files or sets of files and shows the differences. |
+| [`FC`](#fc) | Shows where files differ, as text or byte by byte. |
 | [`FDISK`](#fdisk) | Creates, shows and deletes the partitions of a hard disk. |
 | [`FIND`](#find) | Shows the lines of files that contain a text. |
 | [`FOR`](#for) | Runs a command for each file or word of a list. |
@@ -61,14 +61,14 @@ The summary, the syntax, the parameters and the remarks below them are what the 
 | [`IF`](#if) | Runs a command only if a condition is true. |
 | [`JOIN`](#join) | Makes a drive appear as a directory of another drive. |
 | [`KEYB`](#keyb) | Selects the keyboard layout of a country. |
-| [`LABEL`](#label) | Shows, changes or deletes the volume label of a disk. |
+| [`LABEL`](#label) | Gives a disk a name, or shows or removes it. |
 | [`LH`](#lh) (`LOADHIGH`) | Loads a program into upper memory and leaves more memory to others. |
-| [`LOADFIX`](#loadfix) | Loads a program above the first 64 KB of memory and runs it. |
-| [`MD`](#md) (`MKDIR`) | Creates a directory. |
+| [`LOADFIX`](#loadfix) | Runs a program that does not work in the lowest 64 KB of memory. |
+| [`MD`](#md) (`MKDIR`) | Makes a new, empty directory. |
 | [`MEM`](#mem) | Shows how much memory is used and free. |
 | [`MODE`](#mode) | Sets up printers, serial ports, the screen and the keyboard. |
 | [`MORE`](#more) | Shows text one screen at a time. |
-| [`MOVE`](#move) | Moves files, and renames files and directories. |
+| [`MOVE`](#move) | Puts files into another directory, or gives a file or directory a new name. |
 | [`NLSFUNC`](#nlsfunc) | Loads the country information that CHCP needs. |
 | [`PATH`](#path) | Shows or sets the directories in which DOS looks for programs. |
 | [`PAUSE`](#pause) | Stops a batch file until a key is pressed. |
@@ -154,8 +154,8 @@ ATTRIB [+R|-R] [+A|-A] [+S|-S] [+H|-H]
        [[drive:][path]filename] [/S]
 ```
 
-- `+`: Sets an attribute.
-- `-`: Clears an attribute.
+- `+`: Turns the attribute on.
+- `-`: Turns the attribute off.
 - `R`: Read-only: the file cannot be changed or deleted.
 - `A`: Archive: the file has changed since the last backup.
 - `S`: System file.
@@ -200,7 +200,7 @@ BACKUP source drive: [/S] [/M] [/A] [/F[:size]]
 - `source`: The files, directory or drive to save.
 - `drive:`: The drive that takes the backup.
 - `/S`: Includes subdirectories.
-- `/M`: Saves only files that have changed since the last backup.
+- `/M`: Leaves out files that are already saved and have not changed.
 - `/A`: Adds the files to an existing backup instead of replacing it.
 - `/F[:size]`: Size for disks that have to be formatted: 160, 180, 320, 360, 720, 1200 or 1440 KB.
 - `/D:date`: Saves only files changed on or after this date.
@@ -308,10 +308,10 @@ Errorlevel: 0; with VERSION=6.20 or higher 255 when errors were found and are no
 **Ask for a key in a batch file** — Waits until one of the given keys is pressed.
 
 ```text
-CHOICE [/C[:]keys] [/N] [/S] [/T[:]c,nn] [text]
+CHOICE [/C[:]choices] [/N] [/S] [/T[:]c,nn] [text]
 ```
 
-- `/C[:]keys`: The keys to choose from. Without /C they are Y and N.
+- `/C[:]choices`: The keys to choose from. Without /C they are Y and N.
 - `/N`: Does not show the keys after the text.
 - `/S`: Tells capital and small letters apart.
 - `/T[:]c,nn`: Chooses c after nn seconds, 0 to 99.
@@ -346,7 +346,7 @@ Long names are stored in Unicode and shown in the active code page: 437, 850, 85
 
 ### CLS
 
-**Clear the screen** — Clears the screen.
+**Clear the screen** — Empties the screen and puts the cursor at the top.
 
 ```text
 CLS
@@ -380,7 +380,7 @@ Programs start COMMAND.COM to let you type commands; EXIT takes you back. The li
 
 ### COMP
 
-**Compare files byte by byte** — Compares the contents of two files or sets of files.
+**Compare files byte by byte** — Shows the bytes in which files differ.
 
 ```text
 COMP [file1] [file2] [/D] [/A] [/L] [/N=number] [/C]
@@ -412,7 +412,6 @@ DEVICE=C:\DOS\HIMEM.SYS
 DEVICE=C:\DOS\EMM386.EXE RAM
 DOS=HIGH,UMB
 FILES=30
-VERSION=7.10
 ```
 
 CONFIG.SYS in the root directory runs first at boot. Put HIMEM.SYS first; DOS=HIGH,UMB then moves DOS out of conventional memory. EMM386.EXE RAM adds expanded memory, NOEMS gives more upper memory instead.
@@ -592,7 +591,7 @@ DISKCOPY [drive1: [drive2:]] [/1] [/V]
 
 - `drive1:`: The drive of the diskette to copy.
 - `drive2:`: The drive of the copy. It can be the same: DISKCOPY asks you to change the diskettes.
-- `/1`: Copies only the first side.
+- `/1`: Leaves out the second side.
 - `/V`: Checks the copy.
 - `/M` (from version 6.20 on): Accepted: the diskette is copied in several passes from memory, as always in CK-DOS.
 
@@ -795,7 +794,7 @@ Load it once, in AUTOEXEC.BAT or with INSTALL= in CONFIG.SYS. Do not use it toge
 
 ### FC
 
-**Compare files and show differences** — Compares two files or sets of files and shows the differences.
+**Compare files and show differences** — Shows where files differ, as text or byte by byte.
 
 ```text
 FC [/A] [/C] [/L] [/LBn] [/N] [/T] [/W] [/nnnn]
@@ -809,7 +808,7 @@ FC /B file1 file2
 - `/L`: Compares as text, line by line.
 - `/LBn`: Gives up after n lines that differ, 100 without this switch.
 - `/N`: Shows line numbers.
-- `/T`: Does not expand tabs to spaces.
+- `/T`: Compares tabs as they are, not as the spaces they stand for.
 - `/W`: Treats several blanks and tabs as one.
 - `/nnnn`: This number of lines must match again after a difference, 2 without this switch.
 
@@ -860,7 +859,7 @@ FIND [/V] [/C] [/N] [/I] "text"
 
 Without a file name FIND reads the keyboard or the output of another command: DIR | FIND "TXT".
 
-Errorlevel: 0 done, 2 error. With VERSION=6.20 or higher: 0 found, 1 not found, 2 error.
+Errorlevel: 0 done, also if a file does not exist, 2 wrong command line. With VERSION=6.20 or higher: 0 found, 1 not found, 2 wrong command line or a file does not exist.
 
 **See also:** [`MORE`](#more) · [`SORT`](#sort) · [`TYPE`](#type)
 
@@ -886,9 +885,11 @@ Example: FOR %F IN (*.TXT *.DOC) DO TYPE %F. A FOR cannot run another FOR.
 
 ```text
 FORMAT drive: [/V[:label]] [/Q] [/U] [/F:size]
-       [/T:tracks /N:sectors] [/1] [/4] [/8] [/B|/S]
-       [/FS:FAT32] [/SELECT] [/BACKUP] [/AUTOTEST]
-       [/C]    (from version 6.20 on)
+       [/B|/S] [/FS:FAT32]
+FORMAT drive: /T:tracks /N:sectors [/V[:label]] [/Q]
+       [/U] [/B|/S]
+FORMAT drive: [/1] [/4] [/V[:label]] [/Q] [/U] [/B|/S]
+FORMAT drive: /8 [/1] [/4] [/Q] [/U] [/B|/S]
 ```
 
 - `/V[:label]`: The volume label. Without /V FORMAT asks for it.
@@ -899,14 +900,17 @@ FORMAT drive: [/V[:label]] [/Q] [/U] [/F:size]
 - `/N:sectors`: Sectors per track.
 - `/1`: One side only.
 - `/4`: A 360 KB diskette in a 1.2 MB drive.
-- `/8`: Eight sectors per track.
+- `/8`: Eight sectors per track. Such a disk gets no volume label.
 - `/B`: Leaves room for the system files.
 - `/S`: Copies the system files, so that the disk can start DOS.
-- `/C` (from version 6.20 on): Tests clusters again that are marked as bad.
-- `/FS:FAT32`: Makes the hard disk drive FAT32, from 33 MB on. Drives over 2 GB are always FAT32.
-- `/SELECT, /BACKUP, /AUTOTEST`: For other programs: format without some or all of the questions.
+- `/C` (from version 6.20 on): Tries bad clusters again. Goes with every form.
+- `/FS:FAT32`: Makes the hard disk drive FAT32.
 
-FORMAT erases the files on the disk.
+FORMAT erases the disk. Switches of different forms cannot be combined.
+
+FAT32 is possible from 33 MB on; drives over 2 GB are always FAT32.
+
+/SELECT, /BACKUP and /AUTOTEST are for other programs: they format without some or all of the questions.
 
 Errorlevel: 0 done, 3 ended with Ctrl+C, 4 error, 5 the question was answered with N.
 
@@ -953,7 +957,7 @@ GRAPHICS [type] [[drive:][path]filename] [/R] [/B]
 
 - `type`: The printer: GRAPHICS, GRAPHICSWIDE, THERMAL, COLOR1, COLOR4, COLOR8, or for HP printers HPDEFAULT, LASERJET, LASERJETII, DESKJET, PAINTJET, QUIETJET, QUIETJETPLUS, RUGGEDWRITER, RUGGEDWRITERWIDE, THINKJET.
 - `filename`: A file with printer descriptions. Without it GRAPHICS.PRO is used.
-- `/R`: Prints white on black, as on the screen.
+- `/R`: Keeps the black background instead of printing on white paper.
 - `/B`: Prints the background colour. Only for COLOR4 and COLOR8.
 - `/LCD`: Uses the proportions of an LCD screen.
 - `/PRINTBOX:`: Selects the proportions: STD or LCD. /PB: does the same.
@@ -1063,7 +1067,7 @@ GR is Germany, SP Spain, SV Sweden, SU Finland, SF and SG French and German Swit
 
 ### LABEL
 
-**Volume label** — Shows, changes or deletes the volume label of a disk.
+**Volume label** — Gives a disk a name, or shows or removes it.
 
 ```text
 LABEL [drive:][label]
@@ -1105,7 +1109,7 @@ LH needs HIMEM.SYS or EMM386.EXE and DOS=UMB in CONFIG.SYS. It is meant for prog
 
 ### LOADFIX
 
-**Load a program above 64 KB** — Loads a program above the first 64 KB of memory and runs it.
+**Load a program above 64 KB** — Runs a program that does not work in the lowest 64 KB of memory.
 
 ```text
 LOADFIX [drive:][path]filename [parameters]
@@ -1122,7 +1126,7 @@ With DOS=HIGH programs can be loaded so low that some old packed ones fail. LOAD
 
 ### MD
 
-**Create a directory** — Creates a directory.
+**Create a directory** — Makes a new, empty directory.
 
 - **Spellings:** `MD`, `MKDIR`
 
@@ -1220,7 +1224,7 @@ Press a key for the next screen, Ctrl+C to stop.
 
 ### MOVE
 
-**Move and rename files** — Moves files, and renames files and directories.
+**Move and rename files** — Puts files into another directory, or gives a file or directory a new name.
 
 ```text
 MOVE [/Y|/-Y] [drive:][path]filename[,...] destination
@@ -1302,7 +1306,7 @@ PRINT [/D:device] [/B:size] [/U:ticks] [/M:ticks]
 - `/M:ticks`: How long PRINT may send characters at a time, 1 to 255; 2 without this switch.
 - `/S:ticks`: How long programs run in between, 1 to 255; 10 without this switch.
 - `/Q:number`: Number of files that can wait, 4 to 32; 10 without this switch.
-- `/T`: Removes all files from the queue.
+- `/T`: Stops printing and empties the queue.
 - `filename`: The files to print.
 - `/C`: Removes the file before it and the files after it from the queue.
 - `/P`: Adds the file before it and the files after it to the queue.
@@ -1453,7 +1457,7 @@ REPLACE [drive1:][path1]filename [drive2:][path2]
 - `/R`: Replaces read-only files too.
 - `/S`: Replaces files in all directories below. Not together with /A.
 - `/W`: Waits for a diskette before it starts.
-- `/U`: Replaces only files that are older. Not together with /A.
+- `/U`: Leaves newer files as they are. Not together with /A.
 
 Errorlevel: 0 done, 2 no files found, 3 path not found, 5 access denied, 8 not enough memory, 11 wrong parameter.
 
@@ -1474,12 +1478,12 @@ RESTORE drive1: drive2:[path[filename]] [/S] [/P]
 - `path, filename`: The files to restore, with the directory they were saved from.
 - `/S`: Includes subdirectories.
 - `/P`: Asks before it replaces read-only files and files that have changed since the backup.
-- `/B:date`: Restores only files changed on or before this date.
-- `/A:date`: Restores only files changed on or after this date.
-- `/E:time`: Restores only files changed at or before this time.
-- `/L:time`: Restores only files changed at or after this time.
-- `/M`: Restores only files that have changed since the backup.
-- `/N`: Restores only files that no longer exist.
+- `/B:date`: Leaves out files changed after this date.
+- `/A:date`: Leaves out files changed before this date.
+- `/E:time`: Leaves out files changed later than this time.
+- `/L:time`: Leaves out files changed earlier than this time.
+- `/M`: Leaves out files that are still as they were saved.
+- `/N`: Leaves out every file that is still there.
 - `/D`: Lists the files of the backup and restores nothing.
 
 Errorlevel: 0 done, 1 no files found, 2 some files not restored, 3 ended with Ctrl+C, 4 other error.
@@ -1782,9 +1786,9 @@ XCOPY source [destination] [/A|/M] [/D:date] [/P]
 
 - `source`: The files or the directory to copy.
 - `destination`: Where to copy them, without it the current directory.
-- `/A`: Copies only files that have changed since the last backup.
+- `/A`: Leaves out files that are already saved and have not changed.
 - `/M`: As /A, and marks them as saved.
-- `/D:date`: Copies only files changed on or after this date.
+- `/D:date`: Leaves out files changed before this date.
 - `/P`: Asks before each file.
 - `/S`: Includes the directories below, except empty ones.
 - `/E` (before version 6.20): With /S, creates empty directories too.
@@ -1800,7 +1804,7 @@ XCOPY source [destination] [/A|/M] [/D:date] [/P]
 
 XCOPY does not copy hidden and system files. If the destination does not exist it asks whether it is a file or a directory; end the name with \ for a directory.
 
-Errorlevel: 0 done, 1 no files found, 2 ended with Ctrl+C, 4 wrong parameter or another error.
+Errorlevel: 0 done, 1 no files found, 2 ended with Ctrl+C, 4 wrong parameter or another error. Before 6.20 /E without /S gives 1.
 
 **See also:** [`BACKUP`](#backup) · [`COPY`](#copy) · [`DISKCOPY`](#diskcopy) · [`REPLACE`](#replace)
 

@@ -41,6 +41,7 @@ TAIL		ENDS
 TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	BADDRV_PTR:WORD
 	EXTRN	BADNAM_PTR:WORD
+	EXTRN	BADCOM_PTR:WORD
 	EXTRN	LHBAT_PTR:WORD
 	EXTRN	COMTAB:BYTE		;AC000;
 	EXTRN	extend_buf_ptr:word	;AN000;
@@ -760,7 +761,7 @@ ASSUME	DS:RESGROUP
 	jc	cih_error
 	xchg	bx, ax
 	mov	dx, offset RESGROUP:TRANSTART
-	add	dx, offset TRANGROUP:TRANSPACEEND - 100h
+	add	dx, offset TRANGROUP:TRANSPACEEND + 2 - 100h	; + its errorlevels
 	xor	cx, cx
 	mov	ax, LSEEK shl 8
 	int	int_command
@@ -778,14 +779,14 @@ ASSUME	DS:NOTHING
 	mov	byte ptr [si], 0		; the end, if the file has no help
 	mov	ah, CLOSE
 	int	int_command
-	mov	si, 2				; behind COMMAND's errorlevels
+	xor	si, si
 cih_skip:
 	lodsb
 	cmp	al, 9				; a name begins with its length
 	jae	cih_skip
 	cbw
 	xchg	cx, ax
-	jcxz	cih_error
+	jcxz	cih_none
 	mov	di, offset TRANGROUP:IDLEN
 	dec	si
 	inc	cx
@@ -800,10 +801,16 @@ cih_text:					; 9 is between the names and the text
 	call	HELP_PRINT
 	stc
 	ret
+cih_none:
+	push	cs
+	pop	ds
+	mov	dx, offset TRANGROUP:BadCom_Ptr
+	jmp	short cih_end
 cih_error:
 	push	cs
 	pop	ds
 	invoke	set_ext_error_msg
+cih_end:
 	jmp	cerror
 check_internal_help endp
 

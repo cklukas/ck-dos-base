@@ -158,12 +158,33 @@ DOSBASE_TEST(dos5_help_trailer_format) {
     const auto last = [](const std::string& s, std::size_t back) { return static_cast<unsigned char>(s[s.size() - back]); };
     DOSBASE_TEST_EXPECT_EQ(static_cast<int>(own[0]), 0);
     DOSBASE_TEST_EXPECT_EQ(static_cast<int>(own[1]), 1);
-    DOSBASE_TEST_EXPECT_EQ(static_cast<int>(last(own, 3)), 0);
-    DOSBASE_TEST_EXPECT_EQ(static_cast<std::size_t>(0x10000 - last(own, 2) - 256 * last(own, 1)), own.size());
+    DOSBASE_TEST_EXPECT_EQ(own.substr(own.size() - 2), std::string("/?"));
+    DOSBASE_TEST_EXPECT_EQ(static_cast<int>(last(own, 5)), 0);
+    DOSBASE_TEST_EXPECT_EQ(static_cast<std::size_t>(0x10000 - last(own, 4) - 256 * last(own, 3)), own.size());
     const std::string xcopy = dosbase::devtools::help_trailer(topics, "XCOPY");
     DOSBASE_TEST_EXPECT(xcopy.find("\r\n\x0e  /Y ") != std::string::npos);
     const std::string command = dosbase::devtools::help_trailer(topics, "COMMAND");
     DOSBASE_TEST_EXPECT(command.find("\x02" "CD" "\x05" "CHDIR\tShows") != std::string::npos);
+}
+
+// The error messages of these commands show the syntax too, as those of MS-DOS do.
+DOSBASE_TEST(dos5_error_messages_show_the_syntax_of_the_topics) {
+    const auto topics = help_topics();
+    for (const char* file : {"CHOICE/CHOICE.ASM", "DISKCOMP/DISKCOMP.SKL", "DISKCOPY/DISKCOPY.SKL"}) {
+        const fs::path path = fs::path(DOSBASE_SOURCE_DIR) / "os/ck-dos-5/src/CMD" / file;
+        std::ifstream in(path, std::ios::binary);
+        const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const auto topic = std::find_if(topics.begin(), topics.end(),
+                                        [&](const auto& t) { return t.topic_id == path.stem().string(); });
+        DOSBASE_TEST_EXPECT(topic != topics.end());
+        std::string syntax;                   // for DISKCOPY before 6.20, then with the line for 6.20
+        for (std::string line : topic->syntax) {
+            line.erase(0, line.find("] ") == 6 ? 8 : 0);
+            line.erase(0, line.find_first_not_of(' '));
+            syntax += (syntax.empty() ? "" : " ") + line;
+            DOSBASE_TEST_EXPECT(source.find(syntax + '"') != std::string::npos || source.find(syntax + '\'') != std::string::npos);
+        }
+    }
 }
 
 DOSBASE_TEST(dos5_help_data_expands_to_the_topics) {

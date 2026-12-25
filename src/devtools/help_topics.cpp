@@ -234,10 +234,10 @@ std::string help_trailer(const std::vector<HelpTopic>& topics, std::string_view 
         }
     }
     out.push_back('\0');
-    const auto back = static_cast<std::uint16_t>(-static_cast<int>(out.size() + 2));
+    const auto back = static_cast<std::uint16_t>(-static_cast<int>(out.size() + 4));
     out.push_back(static_cast<char>(back & 0xFF));
     out.push_back(static_cast<char>(back >> 8));
-    return out;
+    return out + "/?";
 }
 
 std::string render_help_data(const std::vector<HelpTopic>& topics) {
