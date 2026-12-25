@@ -119,13 +119,16 @@ SYSINITSEG	SEGMENT PUBLIC 'SYSTEM_INIT'
 
 ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
-; SET= (MS-DOS 6): the environment that the shell inherits.  COMMAND adds no
-; COMSPEC= to an environment that it inherits.  It is first in this segment,
-; so it begins on a paragraph boundary.
-CONFIG_ENV_SIZE equ	512
-Config_Env	db	"COMSPEC="
-Config_Env_Drv	db	"C:\COMMAND.COM"
-	db	CONFIG_ENV_SIZE - ($ - Config_Env) dup (0)
+; SET= (MS-DOS 6): the environment that INSTALL= programs and the shell inherit.
+; It lies behind the copy of CONFIG.SYS, which it cannot outgrow.
+Config_Env_Seg	dw	0
+Config_Env_End	dw	0		; where the next variable goes
+	PUBLIC	Set_Env_Defaults
+; What SYSINIT of MS-DOS 6.22 or its COMMAND adds behind these variables.
+Env_Path	db	"PATH=C:\DOS",0
+Env_Prompt	db	"PROMPT=$P$G",0
+Env_Comspec	db	"COMSPEC=C:\COMMAND.COM",0
+ENV_DEFAULTS_SIZE equ	$ - Env_Path + 2
 
 	EXTRN	BADOPM:BYTE,CRLFM:BYTE,BADCOM:BYTE,BADMEM:BYTE,BADBLOCK:BYTE
 	EXTRN	BADSIZ_PRE:BYTE,BADLD_PRE:BYTE
@@ -328,6 +331,51 @@ On_String	db	"ON",0	;AN000;
 Off_String	db	"OFF",0 ;AN000;
 ;local variable
 P_Ctrl_Break	db	0	;AN000; local variable
+
+;--------------------------------
+
+; DOS = [ HIGH | LOW ] [ , ] [ UMB | NOUMB ]
+
+Dos_Parms	label	byte
+	dw	Dos_Parmsx
+	db	1		; An extra delimiter list
+	db	1		; length is 1
+	db	SEMICOLON
+
+Dos_Parmsx	label	byte
+	db	1,2		; Min 1, Max 2 positionals
+	dw	Dos_Pos
+	dw	Dos_Pos
+	db	0		; no switches
+	db	0		; no keywords
+
+Dos_Pos label	word
+	dw	2000h		; Simple string
+	dw	0		; No functions
+	dw	Result_Val
+	dw	Dos_Words
+	db	0		; no keyword/switch synonyms
+
+DOS_WORD_HIGH	equ	2	; Tag: set for HIGH and LOW, clear for the
+				;  others; bit 0 is the value of the flag
+Dos_Words	label	byte
+	db	3		; signals that there is a string choice
+	db	0		; no range definition
+	db	0		; no numeric values choice
+	db	4		; strings for choice
+	db	DOS_WORD_HIGH + 1
+	dw	Dos_High_Word
+	db	DOS_WORD_HIGH
+	dw	Dos_Low_Word
+	db	5
+	dw	Dos_Umb_Word
+	db	4
+	dw	Dos_Noumb_Word
+
+Dos_High_Word	db	"HIGH",0
+Dos_Low_Word	db	"LOW",0
+Dos_Umb_Word	db	"UMB",0
+Dos_Noumb_Word	db	"NOUMB",0
 
 ;--------------------------------
 
@@ -646,9 +694,6 @@ DOCONF:
 	MOV	AX,(CHAR_OPER SHL 8)	;GET SWITCH CHARACTER
 	INT	21H
 	MOV	[COMMAND_LINE+1],DL	; Set in default command line
-	MOV	AL,[DEFAULT_DRIVE]
-	ADD	AL,'A'-1
-	MOV	[Config_Env_Drv],AL
 
 	MOV	DX,OFFSET CONFIG	;NOW POINTING TO FILE DESCRIPTION
 	MOV	AX,OPEN SHL 8		;OPEN FILE "CONFIG.SYS"
@@ -731,6 +776,9 @@ NOPROB: 				;GET FILE SIZE (NOTE < 64K!!)
 	MOV	AX,[COUNT]
 	mov	[config_size], ax	;save the size of config.sys file.
 	call	ParaRound
+	SUB	DX,AX
+	sub	dx, (ENV_DEFAULTS_SIZE + 15) / 16
+	mov	[Config_Env_Seg], dx	; as large as the file and the defaults
 	SUB	DX,AX
 	SUB	DX,11H			;ROOM FOR HEADER
 	MOV	[CONFBOT],DX		; Config starts here. New CONBOT value.
@@ -1371,16 +1419,6 @@ TRYDJ:
 	JZ	GOTDJ
 	CMP	AH,'U'
 	JZ	GOT_DEVHIGH
-	CMP	AH,'O'
-	JNE	NOT_DOS_PASS1
-	call	Parse_Dos_Cmd
-	jmp	Coff
-NOT_DOS_PASS1:
-	CMP	AH,'V'
-	JNE	NOT_VER_PASS1
-	call	Parse_Version_Cmd
-	jmp	Coff
-NOT_VER_PASS1:
 	JMP	TRYQ
 
 GOT_DEVHIGH:
@@ -2738,22 +2776,21 @@ AU_Echo:
 Ask_User	endp
 
 ; Set_Config_Var: SET NAME=value.  An empty value removes the variable.
-; In:  ES:SI -> NAME=value,CR.  Out: carry set if there is no name or value,
-; or no room.  Destroys AX, BX, CX, DI.
+; In:  ES:SI -> line.  Out: carry set if there is no name or no '='.
+; Destroys AX, BX, CX, DI.
 Set_Config_Var	proc	near
 	push	ds
 	push	es
 	push	si
 	push	es
-	push	cs
-	pop	es
 	pop	ds
 	assume	ds:nothing
+	mov	es, cs:[Config_Env_Seg]
 	mov	bx, si
 SCV_Name:				; the name in upper case
 	mov	al, [bx]
-	cmp	al, ' '
-	jb	SCV_Bad
+	call	End_Of_Line
+	je	SCV_Bad
 	cmp	al, 'a'
 	jb	SCV_Upper
 	cmp	al, 'z'
@@ -2764,68 +2801,36 @@ SCV_Upper:
 	cmp	al, '='
 	jne	SCV_Name
 	sub	bx, si			; BX = length of NAME=
-	mov	di, offset Config_Env
-SCV_Next:				; look for the variable
-	cmp	byte ptr es:[di], 0
-	je	SCV_Add
-	push	si
-	push	di
-	mov	cx, bx
-	repe	cmpsb
-	pop	di
-	pop	si
-	push	di
-	mov	cx, -1
-	mov	al, 0			; (flags stay)
-	je	SCV_Remove
-	repne	scasb
-	pop	ax
-	jmp	short SCV_Next
-SCV_Remove:
-	repne	scasb
-	xchg	si, di			; ES:SI -> next variable
-	mov	cx, offset Config_Env + CONFIG_ENV_SIZE
+	cmp	bx, 1
+	je	SCV_Bad
+	call	Find_Config_Var
+	jc	SCV_Add
+	push	si			; close the gap over the old value
+	mov	si, di
+SCV_Skip:
+	inc	si
+	cmp	byte ptr es:[si-1], 0
+	jne	SCV_Skip
+	mov	cx, cs:[Config_Env_End]
 	sub	cx, si
-	mov	ax, di			; AX = NAME=value
-	pop	di
 	push	ds
 	push	es
 	pop	ds
 	rep	movsb
 	pop	ds
-	mov	si, ax
-	mov	di, offset Config_Env	; (the environment may end there)
-	jmp	short SCV_Next
+	pop	si
+	mov	cs:[Config_Env_End], di
 SCV_Add:
-	cmp	byte ptr [si+bx], ' '
-	jb	SCV_Set 		; no value: removed
-	mov	bx, di
-SCV_Copy:
-	lodsb
-	cmp	al, ' '
-	jb	SCV_Set
-	stosb
-	cmp	di, offset Config_Env + CONFIG_ENV_SIZE - 2
-	jb	SCV_Copy
-	mov	di, bx			; no room
-	xor	ax, ax
-	stosw
+	mov	al, [si+bx]
+	call	End_Of_Line
+	je	SCV_Ok			; no value: removed
+	call	Add_Config_Var
+SCV_Ok:
+	mov	word ptr es:[di], 0
+	clc
+	jmp	short SCV_Ret
 SCV_Bad:
 	stc
-	jmp	short SCV_Ret
-SCV_Set:
-	xor	ax, ax
-	stosw				; ends the variable and the environment
-	mov	ah, 51h 		; it is inherited from SYSINIT's process
-	int	21h
-	mov	es, bx
-	mov	ax, offset Config_Env
-	mov	cl, 4
-	shr	ax, cl
-	mov	cx, cs
-	add	ax, cx
-	mov	es:[PDB_environ], ax
-	clc
 SCV_Ret:
 	pop	si
 	pop	es
@@ -2833,6 +2838,126 @@ SCV_Ret:
 	assume	ds:SYSINITSEG
 	ret
 Set_Config_Var	endp
+
+; End_Of_Line: ZF set if AL ends a line (0: ORGANIZE put it for a CR).
+End_Of_Line proc near
+	cmp	al, CR
+	je	EOL_Ret
+	cmp	al, LF
+	je	EOL_Ret
+	or	al, al
+EOL_Ret:
+	ret
+End_Of_Line endp
+
+; Find_Config_Var: ES:DI -> variable DS:SI (BX = length of NAME=), or carry
+; set and ES:DI -> end of the environment.  Destroys AL, CX.
+Find_Config_Var proc near
+	xor	di, di
+	xor	al, al
+FCV_Next:
+	cmp	di, cs:[Config_Env_End]
+	stc
+	je	FCV_Ret
+	push	si
+	push	di
+	mov	cx, bx
+	repe	cmpsb
+	pop	di
+	pop	si
+	je	FCV_Ret 		; (equal: carry clear)
+	mov	cx, -1
+	repne	scasb
+	jmp	short FCV_Next
+FCV_Ret:
+	ret
+Find_Config_Var endp
+
+; Add_Config_Var: copy the line DS:SI to the end of the environment, ES:DI.
+; The caller ends the environment there.  Destroys AL, SI.
+Add_Config_Var proc near
+	lodsb
+	call	End_Of_Line
+	je	ACV_End
+	stosb
+	jmp	short Add_Config_Var
+ACV_End:
+	xor	al, al
+	stosb
+	mov	cs:[Config_Env_End], di
+	ret
+Add_Config_Var endp
+
+; Set_Env_Defaults: from version 6.20 on, add what SET= did not set of PATH,
+; PROMPT and COMSPEC, and give the environment to SYSINIT's process, from
+; which the programs inherit it.  Out: AX = its segment.
+Set_Env_Defaults proc near
+	push	bx
+	push	cx
+	push	dx
+	push	si
+	push	di
+	push	ds
+	push	es
+	push	cs
+	pop	ds
+	assume	ds:SYSINITSEG
+	mov	word ptr ds:[0], 0	; a null environment, over the JMP at the
+	mov	ax, cs			;  start of this segment
+	call	Dos_620
+	jc	SED_Ret
+
+	mov	al, [DEFAULT_DRIVE]
+	add	al, 'A'-1
+	mov	[Env_Path+5], al
+	mov	[Env_Comspec+8], al
+	mov	dx, offset Env_Path+5
+	mov	ax, CHMOD shl 8 	; is there such a directory?
+	int	21h
+	jc	SED_No_Path
+	test	cl, 10h
+	jnz	SED_Path
+SED_No_Path:
+	mov	[Env_Path+5], 0
+SED_Path:
+	mov	es, [Config_Env_Seg]
+	mov	si, offset Env_Path
+	mov	bx, 5
+	call	Add_Env_Default
+	mov	si, offset Env_Prompt
+	mov	bx, 7
+	call	Add_Env_Default
+	mov	si, offset Env_Comspec
+	mov	bx, 8
+	call	Add_Env_Default
+	mov	byte ptr es:[di], 0
+
+	push	es
+	mov	ah, 51h
+	int	21h
+	mov	es, bx
+	pop	ax
+	mov	es:[PDB_environ], ax
+SED_Ret:
+	pop	es
+	pop	ds
+	assume	ds:nothing
+	pop	di
+	pop	si
+	pop	dx
+	pop	cx
+	pop	bx
+	ret
+Set_Env_Defaults endp
+
+Add_Env_Default proc near
+	call	Find_Config_Var
+	jnc	AED_Ret
+	call	Add_Config_Var
+AED_Ret:
+	mov	di, cs:[Config_Env_End]
+	ret
+Add_Env_Default endp
 
 GETCHR:
 	PUSH	CX
@@ -3079,92 +3204,31 @@ Chk_XMAEM	endp
 HIMEM_File	db	'HIMEM.SYS',0
 
 ; ---------------------------------------------------------------------------
-; Parse_Dos_Cmd: parses ES:SI (uppercase) for HIGH, LOW, UMB, NOUMB
+; Parse_Dos_Cmd: DOS=[HIGH|LOW][,][UMB|NOUMB], ES:SI -> the words.
 ; ---------------------------------------------------------------------------
 Parse_Dos_Cmd	proc	near
-	push	ax
-	push	si
-PDC_Next_Tok:
-	mov	al, es:[si]
-	cmp	al, CR
-	je	PDC_Done
-	cmp	al, LF
-	je	PDC_Done
-	or	al, al
-	jz	PDC_Done
-	cmp	al, ' '
-	je	PDC_Skip1
-	cmp	al, TAB
-	je	PDC_Skip1
-	cmp	al, ','
-	je	PDC_Skip1
-	cmp	al, '='
-	je	PDC_Skip1
-	jmp	short PDC_Chk_High
-
-PDC_Skip1:
-	inc	si
-	jmp	short PDC_Next_Tok
-
-PDC_Done:
-	pop	si
-	pop	ax
+	mov	di, offset Dos_Parms
+	xor	cx, cx
+	mov	dx, cx
+PDC_Next:
+	call	Sysinit_Parse
+	jc	PDC_Bad
+	cmp	ax, $P_RC_EOL
+	je	PDC_Ret
+	mov	al, Result_Val.$P_Item_Tag
+	mov	ah, al
+	and	ah, 1
+	test	al, DOS_WORD_HIGH
+	jz	PDC_Umb
+	mov	[Dos_High_Flag], ah
+	jmp	short PDC_Next
+PDC_Umb:
+	mov	[Dos_Umb_Flag], ah
+	jmp	short PDC_Next
+PDC_Bad:
+	call	Badparm_p
+PDC_Ret:
 	ret
-
-PDC_Chk_High:
-	; Check HIGH
-	cmp	word ptr es:[si], 4948h		; 'HI'
-	jne	PDC_Chk_Low
-	cmp	word ptr es:[si+2], 4847h	; 'GH'
-	jne	PDC_Skip_Word
-	mov	cs:[Dos_High_Flag], 1
-	add	si, 4
-	jmp	short PDC_Next_Tok
-
-PDC_Chk_Low:
-	cmp	word ptr es:[si], 4F4Ch		; 'LO'
-	jne	PDC_Chk_Umb
-	cmp	byte ptr es:[si+2], 'W'
-	jne	PDC_Skip_Word
-	mov	cs:[Dos_High_Flag], 0
-	add	si, 3
-	jmp	short PDC_Next_Tok
-
-PDC_Chk_Umb:
-	cmp	word ptr es:[si], 4D55h		; 'UM'
-	jne	PDC_Chk_NoUmb
-	cmp	byte ptr es:[si+2], 'B'
-	jne	PDC_Skip_Word
-	mov	cs:[Dos_Umb_Flag], 1
-	add	si, 3
-	jmp	short PDC_Next_Tok
-
-PDC_Chk_NoUmb:
-	cmp	word ptr es:[si], 4F4Eh		; 'NO'
-	jne	PDC_Skip_Word
-	cmp	word ptr es:[si+2], 4D55h	; 'UM'
-	jne	PDC_Skip_Word
-	cmp	byte ptr es:[si+4], 'B'
-	jne	PDC_Skip_Word
-	mov	cs:[Dos_Umb_Flag], 0
-	add	si, 5
-PDC_Jmp_Next:
-	jmp	PDC_Next_Tok
-
-PDC_Skip_Word:
-	mov	al, es:[si]
-	cmp	al, CR
-	je	PDC_Done
-	cmp	al, LF
-	je	PDC_Done
-	or	al, al
-	jz	PDC_Done
-	cmp	al, ','
-	je	PDC_Jmp_Next
-	cmp	al, ' '
-	je	PDC_Jmp_Next
-	inc	si
-	jmp	short PDC_Skip_Word
 Parse_Dos_Cmd	endp
 
 ; ---------------------------------------------------------------------------

@@ -159,8 +159,6 @@ INIT	SEGMENT PUBLIC PARA
 	EXTRN	comspstring:byte
 	EXTRN	dswitch:byte		;AN018;
 	EXTRN	args_seen:byte
-	EXTRN	def_env:byte
-	EXTRN	def_env_end:byte
 	EXTRN	ECOMLOC:word
 	EXTRN	EnvMax:WORD
 	EXTRN	EnvSiz:WORD
@@ -189,6 +187,7 @@ INIT	SEGMENT PUBLIC PARA
 	EXTRN	trnsize:word
 	EXTRN	ucasea:byte
 	EXTRN	usedenv:word
+	EXTRN	comspec_len:word
 
 
 ;AD054; EXTRN	SYSPARSE:NEAR
@@ -992,6 +991,7 @@ assume	es:environment
 	call	setup_for_messages		;AN060; set up parse and extended error messages
 	PUSH	CS
 	POP	DS
+	CALL	KEEP_ENV
 	CALL	PLACE_CODE			; decide where the code goes
 	MOV	BX,OFFSET RESGROUP:CODEEND+15	; keep the code until MOVE_CODE
 	MOV	CL,4
@@ -1074,7 +1074,6 @@ Trans_Loaded:
 	MOV	BATCH,AX			;eg save batch segment
 
 NOBATCHSEG:
-	CALL	DEFAULT_ENV
 	MOV	BX, 0FFFFH			; Get size of largest block for env
 	MOV	AH, ALLOC
 	INT	int_command
@@ -1110,6 +1109,7 @@ MAXOK:
 	SHL	BX,1
 	MOV	EnvMax, BX			; Convert EnvMax to bytes
 	DEC	BX				; Dec by one to leave room for double 0
+	SUB	BX,CS:[comspec_len]
 	XOR	DX,DX				; Use DX to indicate that there was
 						; no environment size error.
 Public Nxtstr
@@ -1321,54 +1321,57 @@ DRV0:						; Reset APPEND state
 	JMP	DWORD PTR [ENDINIT_VEC] 	;G Finish initializing
 
 ;
-; MS-DOS 6.22 starts its first COMMAND.COM with PROMPT=$P$G, and with
-; PATH=C:\DOS if that directory exists.  From version 6.20 on insert def_env
-; into the default environment.
+; A directory on the command line replaces COMSPEC= only: the permanent command
+; processor, and one that has no permanent one below it, keep the rest of the
+; environment that they got. The new value goes in at the end, in ENDINIT; the
+; environment of a program has room for the name, in front of its path name.
 ;
-DEFAULT_ENV:
+KEEP_ENV:
 	ASSUME	DS:RESGROUP
-	CMP	WORD PTR DS:[PDB_environ],0	; Is this the first one?
-	JNZ	DEFAULT_RET
-	MOV	AH,GET_VERSION
+	TEST	[args_seen],2			; Was there a directory?
+	JZ	KEEP_RET
+	CMP	WORD PTR DS:[PDB_environ],0	; Did we get an environment?
+	JZ	KEEP_RET
+	PUSH	ES
+	CMP	[PERMCOM],0
+	JNZ	KEEP_IT
+	MOV	AX,(GET_INTERRUPT_VECTOR SHL 8) OR 02EH
 	INT	int_command
-	XCHG	AL,AH
-	CMP	AX,6*256+20
-	JB	DEFAULT_RET
-
-	MOV	SI,OFFSET RESGROUP:def_env
-	MOV	DX,SI
-	MOV	AX,CHMOD SHL 8			; Get the attributes
-	INT	int_command
-	JC	DEFAULT_NOPATH
-	TEST	CL,ATTR_DIRECTORY
-	JNZ	DEFAULT_INSERT
-
-DEFAULT_NOPATH:
-	ADD	SI,6				; No path
-
-DEFAULT_INSERT:
-	MOV	BX,OFFSET RESGROUP:def_env_end	; BX = its length
-	SUB	BX,SI
-	MOV	ES,[ENVIRSEG]
+	CMP	BYTE PTR ES:[BX],0CFH		; The IRET of DOS?
+	JNZ	KEEP_DONE
+KEEP_IT:
+	MOV	AX,DS:[PDB_environ]
+	MOV	[ENVIRSEG],AX
+	MOV	SI,OFFSET RESGROUP:COMSPSTRING
+	CALL	IFIND				; ES:DI -> old variable or the end
 	PUSH	DS
-	PUSH	SI
+	JC	KEEP_NAME
 	PUSH	ES
 	POP	DS
-	MOV	DI,ENVIRONSIZ-1 		; Make room
 	MOV	SI,DI
-	SUB	SI,BX
-	MOV	CX,ENVIRONSIZ-OFFSET ENVIRONMENT:USERPATH
-	SUB	CX,BX
-	STD
-	REP	MOVSB
-	CLD
-	POP	SI
+	CALL	GetStrLen			; DS:SI -> next variable
+KEEP_NEXT:
+	CMP	BYTE PTR [SI],0
+	JZ	KEEP_NAME
+KEEP_BYTE:
+	LODSB
+	STOSB
+	OR	AL,AL
+	JNZ	KEEP_BYTE
+	JMP	SHORT KEEP_NEXT
+KEEP_NAME:
 	POP	DS
-	MOV	DI,OFFSET ENVIRONMENT:USERPATH
-	MOV	CX,BX
-	REP	MOVSB				; The null path's NUL ends it
-
-DEFAULT_RET:
+	MOV	SI,OFFSET RESGROUP:COMSPSTRING
+	MOV	CX,8
+	REP	MOVSB
+	XOR	AX,AX
+	STOSW
+	MOV	AX,[comspec_end]
+	SUB	AX,OFFSET RESGROUP:COMSPEC - 1
+	MOV	[comspec_len],AX
+KEEP_DONE:
+	POP	ES
+KEEP_RET:
 	RET
 
 ;

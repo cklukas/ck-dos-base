@@ -69,6 +69,7 @@ INIT	SEGMENT PUBLIC PARA
 	EXTRN	oldenv:word
 	EXTRN	resetenv:byte
 	EXTRN	usedenv:word
+	EXTRN	comspec_len:word
 INIT	ENDS
 
 TAIL	SEGMENT PUBLIC PARA
@@ -560,12 +561,22 @@ ENDINIT:				; INIT jumps here through ENDINIT_VEC
 
 	ASSUME	ES:NOTHING
 	mov	DS:[PDB_environ],es	;g put new environment in my header	   ;AM067;
+	mov	ax,ds
 	mov	ds,oldenv		;g source environment segment		   ;AM067;
 	ASSUME	DS:NOTHING							   ;AM067;
 	xor	si,si			;g set up offsets to start of segments	   ;AM067;
 	xor	di,di			;g					   ;AM067;
 	cld				;g make sure we move the right way!	   ;AM067;
 	rep	movsb			;g move it				   ;AM067;
+	mov	ds,ax			; KEEP_ENV left COMSPEC= empty: fill it
+	ASSUME	DS:RESGROUP
+	mov	cx,comspec_len
+	jcxz	envmoved
+	dec	di
+	dec	di
+	mov	si,OFFSET RESGROUP:COMSPEC
+	rep	movsb
+envmoved:
 	xor	ax,ax			;g					   ;AM067;
 	stosb				;g make sure there are double 0 at end	   ;AM067;
 

@@ -166,7 +166,7 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	extrn	BadLoad:near
 	extrn	Error_Line:near
 	extrn	Dos_High_Flag:byte
-	extrn	Dos_620:near, NOHMA:byte
+	extrn	Dos_620:near, Set_Env_Defaults:near, NOHMA:byte
 	extrn	Loading_UMB_MCB:word, Saved_Low_Lim:word
 	extrn	Dos_Umb_Flag:byte
 	extrn	Umb_Head_Seg:word
@@ -693,6 +693,8 @@ NODRVSET:
 	call	Multi_Pass		;AN027;
 	inc	cs:Multi_Pass_Id	;AN024;
 	call	Multi_Pass		;AN024;
+	call	Set_Env_Defaults
+	mov	cs:[INSTEXE.EXEC0_ENVIRON], ax
 	call	Claim_XMS_UMBs		;Claim UMBs even if no DEVICEHIGH= ran
 	call	EndFile
 	test	Install_Flag, HAVE_INSTALL_CMD		;AN019;
@@ -1896,9 +1898,7 @@ Done_Installparm:				;AN000;
 	jne	Install_Seg_Set 		;AN015; let the parm area
 	mov	byte ptr cs:[Ldexec_Start],CR	;AN015;   starts with CR.
 Install_Seg_Set:				;AN015;
-	mov	word ptr cs:0, 0		;AN000;  Make a null environment segment
-	mov	ax, cs				;AN000;   by overlap JMP instruction of SYSINITSEG.
-	mov	cs:[INSTEXE.EXEC0_ENVIRON],ax	;AN000; Set the environment seg.
+	mov	ax, cs				;AN000;
 	mov	word ptr cs:[INSTEXE.EXEC0_COM_LINE+2],ax  ;AN000; Set the seg.
 	mov	word ptr cs:[INSTEXE.EXEC0_5C_FCB+2],ax    ;AN000;
 	mov	word ptr cs:[INSTEXE.EXEC0_6C_FCB+2],ax    ;AN000;
@@ -1929,6 +1929,8 @@ SYSINITPTR:					;AN000; returning far address from SYSINIT_BASE
 Exec_Exit_Code:
 	test	cs:Install_Flag, SHARE_INSTALL	;AN021; Called by LoadShare proc?
 	jnz	Install_Exit_Ret		;AN021; Just exit.
+	call	Dos_620 			; MS-DOS 6 accepts every exit
+	jnc	Install_Exit_Ret
 	mov	ah, 4dh 			;AN017;
 	int	21h				;AN017;
 	cmp	ah, 3				;AN017;Only accept "Stay Resident" prog.
@@ -2326,7 +2328,7 @@ Set_Buffer	endp
 
 ; ---------------------------------------------------------------------------
 ; Try_Relocate_DOS_To_HMA: moves DOSGROUP to FFFF:0010h when DOS=HIGH and
-; XMS AH=01h grants the 64 KB High Memory Area.
+; HIMEM gives the 64 KB High Memory Area.
 ; ---------------------------------------------------------------------------
 Try_Relocate_DOS_To_HMA proc near
 	push	ax
@@ -2343,21 +2345,31 @@ Try_Relocate_DOS_To_HMA proc near
 	assume	ds:SYSINITSEG
 
 	cmp	[Dos_In_HMA], 0 	; placed already?
-	jne	TRH_Done
+	jne	TRH_No_HMA
 	cmp	byte ptr [Dos_Low_Placed], 0
-	jne	TRH_Done
+	jne	TRH_No_HMA
 	cmp	[Dos_High_Flag], 0
-	je	TRH_Done
+	je	TRH_No_HMA
 	cmp	word ptr [Xms_Entry_Ptr+2], 0
-	je	TRH_Done
+	je	TRH_No_HMA
 
 	; Request HMA (AH=01h, DX=0FFFFh)
 	mov	ah, 01h
 	mov	dx, 0FFFFh
 	call	dword ptr [Xms_Entry_Ptr]
 	cmp	ax, 1
-	jne	TRH_Done
-
+	je	TRH_Have_HMA
+	; HIMEM /INT15= does not give the HMA: it is the start of the memory
+	; of INT 15h, where DOS may take it.
+	cmp	bl, 90h
+	jne	TRH_No_HMA
+	mov	ah, 88h
+	int	15h
+	cmp	ax, 64
+	jae	TRH_Have_HMA
+TRH_No_HMA:
+	jmp	TRH_Done
+TRH_Have_HMA:
 	; Enable A20 globally (AH=03h) and locally (AH=05h)
 	mov	ah, 03h
 	call	dword ptr [Xms_Entry_Ptr]
