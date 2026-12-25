@@ -618,6 +618,8 @@ GOPROMPT:
 ; Prepare command letter for table lookup
 ; converts the first non-blank (assumed to be the command letter)
 ; to in index in the "comtab" array.
+	CMP	AL,"?"
+	JE	SHOW_COMMANDS
 	SUB	AL,UPPER_A		; Low end range check
 	JB	ERR1
 
@@ -632,6 +634,40 @@ GOPROMPT:
 	JMP	SHORT COMMAND		; Get next command
 ERR1:
 	JMP	PERR
+
+SHOW_COMMANDS:
+	MOV	DX,OFFSET DG:COMMAND_LIST
+	MOV	CX,COMMAND_LIST_END - COMMAND_LIST
+	MOV	BX,1			; standard output
+	MOV	AH,WRITE
+	INT	21H
+	JMP	COMMAND
+
+COMMAND_LIST LABEL BYTE
+	DB	"A [address]                       assemble instructions",CR,LF
+	DB	"C range address                   compare two blocks of memory",CR,LF
+	DB	"D [range]                         display memory",CR,LF
+	DB	"E address [list]                  enter bytes",CR,LF
+	DB	"F range list                      fill memory with a pattern",CR,LF
+	DB	"G [=address] [breakpoints]        run the program",CR,LF
+	DB	"H value value                     add and subtract two hex numbers",CR,LF
+	DB	"I port                            read a byte from a port",CR,LF
+	DB	"L [address] [drive sector count]  load the file, or disk sectors",CR,LF
+	DB	"M range address                   copy a block of memory",CR,LF
+	DB	"N [file] [arguments]              name the file and its arguments",CR,LF
+	DB	"O port byte                       write a byte to a port",CR,LF
+	DB	"P [=address] [count]              step over calls, loops and interrupts",CR,LF
+	DB	"Q                                 quit",CR,LF
+	DB	"R [register]                      show or change registers",CR,LF
+	DB	"S range list                      search memory",CR,LF
+	DB	"T [=address] [count]              trace single instructions",CR,LF
+	DB	"U [range]                         unassemble",CR,LF
+	DB	"W [address] [drive sector count]  write the file, or disk sectors",CR,LF
+	DB	"XA [pages]                        allocate expanded memory",CR,LF
+	DB	"XD [handle]                       release expanded memory",CR,LF
+	DB	"XM [logical] [physical] [handle]  map a page of expanded memory",CR,LF
+	DB	"XS                                show the state of expanded memory",CR,LF
+COMMAND_LIST_END LABEL BYTE
 
 SET_TERMINATE_VECTOR:
 	PUSH	DS

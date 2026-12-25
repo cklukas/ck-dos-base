@@ -36,6 +36,7 @@
 	 "Replace the file (Y/N)?",CR,LF                        ;AN000;
 
 :def 23  "Diskette: %1",CR,LF                                   ;AN000;
+:def 24  CR,LF,"*** Listing files on drive %1: ***",CR,LF
 
 :use 27  COMMON23						;AN000; ;For  "Invalid date
 :use 28  COMMON24						;AN000; ;For  "Invalid time

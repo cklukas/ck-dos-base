@@ -825,24 +825,24 @@ db_error_sb1 label dword		;an000;error message parameter 1
 ;================== writing message parameter sublists ===================
 ;string: "Writing %1%2 bytes",0
 
-db_wrtmes_sb1 label dword		;an000;wrtmes parameter 1
+db_wrtmes_sb1 label dword		;an000;wrtmes parameter 1: high word
 	db	Sublist_Length		;an000;sublist size
 	db	reserved		;an000;reserved
-	dd	dg:wrt_arg1		;an000;point to argument buffer
+	dd	dg:wrt_arg2		;an000;point to argument buffer
 	db	01			;an000;parameter one
 	db	right_align+bin_hex_word
 					;an000;right align/word/hexadecimal
 	db	04			;an000;maximum of 4 bytes
-	db	04			;an000;minimum of 4 bytes
+	db	01			;minimum of 1 byte
 	db	pad_zero		;an000;blank pad
 
-db_wrtmes_sb2 label dword		;an000;wrtmes parameter 2
+db_wrtmes_sb2 label dword		;an000;wrtmes parameter 2: low word
 	db	Sublist_Length		;an000;sublist size
 	db	reserved		;an000;reserved
-	dd	dg:wrt_arg2		;an000;point to argument buffer
+	dd	dg:wrt_arg1		;an000;point to argument buffer
 	db	02			;an000;parameter two
-	db	left_align+bin_hex_word
-					;an000;left align/word/hexadecimal
+	db	right_align+bin_hex_word
+					;an000;right align/word/hexadecimal
 	db	04			;an000;maximum of 4 bytes
 	db	04			;an000;minimum of 4 bytes
 	db	pad_zero		;an000;blank pad
@@ -1209,12 +1209,12 @@ errmes_ptr label word			;an000;"%1 Error",0
 	dw	00			;an000;no keyboard buffer
 
 
-wrtmes_ptr label word			;an000;"Writing %1 bytes",0
+wrtmes_ptr label word			;an000;"Writing %1%2 bytes",0
 	dw	0038			;an000;message number
 	db	UTILITY_MSG_CLASS	   ;an000;utility message
 	dw	stdout			;an000;display handle
 	dw	dg:db_wrtmes_sb1	;an000;sublist
-	dw	01			;an000;1 sub
+	dw	02			;2 subs
 	db	no_input		;an000;no keyboard input
 	dw	00			;an000;no keyboard buffer
 

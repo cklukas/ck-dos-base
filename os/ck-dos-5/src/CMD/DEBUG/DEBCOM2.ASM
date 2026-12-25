@@ -959,11 +959,6 @@ WRTFILE:
 	JC	CHECKREADONLY		; ARR 2.4
 
 	MOV	SI,BXSAVE		; Get high order number of bytes to transfer
-	CMP	SI,000FH
-	JLE	WRTSIZE 		; Is bx less than or equal to FH
-
-	XOR	SI,SI			; Ignore BX if greater than FH - set to zero
-WRTSIZE:
 	MOV	WRT_ARG2,SI
 	MOV	DI,CXSAVE
 	MOV	WRT_ARG1,DI

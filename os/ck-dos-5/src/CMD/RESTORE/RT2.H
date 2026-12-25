@@ -34,6 +34,7 @@
 #define  RESTORE_FILE_FROM_DRIVE       21	/*;AN000;6*/
 #define  FILE_WAS_CHANGED	       22	/*;AN000;6*/
 #define  DISKETTE_NUM		       23	/*;AN000;6*/
+#define  LIST_FILES_ON_DRIVE	       24
 
 #define  INV_DATE		       27	/*;AN000;6*/
 #define  INV_TIME		       28	/*;AN000;6*/

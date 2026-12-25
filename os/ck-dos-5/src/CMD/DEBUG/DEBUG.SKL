@@ -83,7 +83,7 @@
 :def 35 "%1 %2",CR,LF,":"                       ;single_reg_ptr
 :def 36 "%1=%2  "                               ;register_ptr
 :def 37 "%1 Error"                              ;errmes_ptr
-:def 38 "Writing %1 bytes"                      ;wrtmes_ptr
+:def 38 "Writing %1%2 bytes"                    ;wrtmes_ptr
 :def 39 "%1:%2="                                ;loc_ptr
 :def 40 "%1"                                    ;little_ptr
 
