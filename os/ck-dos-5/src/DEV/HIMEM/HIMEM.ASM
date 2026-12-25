@@ -48,19 +48,21 @@ HMA_USED        DB      0
 GLOBAL_A20      DB      0
 INSTALLED_OK    DB      0
 LOCAL_A20_CNT   DW      0
-POOL_BASE_KB    DW      1088            ; 1024 KB + 64 KB HMA = 1088 KB
-POOL_END_KB     DW      1088            ; end of extended memory in KB
+; Extended memory is counted in KB above 1 MB (the BIOS reports up to 65535)
+POOL_BASE_KB    DW      64              ; behind the HMA
+POOL_END_KB     DW      64              ; end of extended memory
 INT15_KB        DW      0               ; /INT15=: KB left to INT 15h
 HMA_MIN         DW      0               ; /HMAMIN=, in bytes
 NUM_HANDLES     DW      32              ; /NUMHANDLES=, up to MAX_HANDLES
 
 MAX_HANDLES     EQU     128
 ; Handle entry (8 bytes):
-;   +0 BYTE  flags (0=unusedslot, 1=allocated, 2=free_hole)
+;   +0 BYTE  flag (0=free handle, 1=allocated)
 ;   +1 BYTE  lock_count
-;   +2 WORD  base_kb
+;   +2 WORD  base_kb (0 for an empty block)
 ;   +4 WORD  size_kb
 ;   +6 WORD  reserved
+; Free memory has no entries: it is what lies between the blocks.
 ; EMB_TABLE is the last part of the resident driver: NUM_HANDLES entries.
 
 MAX_UMBS        EQU     8
@@ -284,26 +286,27 @@ FN_QUERY_A20:
 FN_QUERY_EMB:
         PUSH    CX
         PUSH    SI
-        XOR     AX,AX                   ; AX = max free block (KB)
+        PUSH    DI
+        XOR     DI,DI                   ; DI = max free block (KB)
         XOR     DX,DX                   ; DX = total free (KB)
-        MOV     SI,OFFSET EMB_TABLE
-        MOV     CX,CS:[NUM_HANDLES]
+        XOR     AX,AX
 QEMB_LP:
-        CMP     BYTE PTR CS:[SI],2      ; 2 = free hole
-        JNE     QEMB_NX
-        ADD     DX,CS:[SI+4]
-        CMP     CS:[SI+4],AX
-        JBE     QEMB_NX
-        MOV     AX,CS:[SI+4]
-QEMB_NX:
-        ADD     SI,8
-        LOOP    QEMB_LP
+        CALL    NEXT_GAP
+        JCXZ    QEMB_END
+        ADD     DX,CX
+        ADD     AX,CX
+        CMP     CX,DI
+        JBE     QEMB_LP
+        MOV     DI,CX
+        JMP     SHORT QEMB_LP
+QEMB_END:
+        MOV     AX,DI
+        POP     DI
         XOR     BL,BL
         OR      DX,DX
         JNZ     QEMB_OK
         MOV     BL,0A0h                 ; all extended memory allocated
 QEMB_OK:
-        XOR     CX,CX
         POP     SI
         POP     CX
         RET
@@ -313,34 +316,15 @@ FN_ALLOC_EMB:
         PUSH    CX
         PUSH    SI
         PUSH    DI
-        OR      DX,DX
-        JZ      AEMB_ZERO
-        ; Find first free hole (flag=2) with size_kb >= DX
-        MOV     SI,OFFSET EMB_TABLE
-        MOV     CX,CS:[NUM_HANDLES]
-AEMB_FIND:
-        CMP     BYTE PTR CS:[SI],2
-        JNE     AEMB_FNX
-        CMP     CS:[SI+4],DX
-        JAE     AEMB_GOT_HOLE
-AEMB_FNX:
-        ADD     SI,8
-        LOOP    AEMB_FIND
-        POP     DI
-        POP     SI
-        POP     CX
-        XOR     AX,AX
+        CALL    FIND_GAP
         MOV     BL,0A0h                 ; not enough extended memory
-        RET
-
-AEMB_ZERO:
-        ; Allocate an unused slot (flag=0) with size 0
+        JC      AEMB_FAIL
         CALL    FIND_UNUSED_SLOT
-        JC      AEMB_NO_HANDLES
-        MOV     BYTE PTR CS:[DI],1
-        MOV     BYTE PTR CS:[DI+1],0
-        MOV     WORD PTR CS:[DI+2],0
-        MOV     WORD PTR CS:[DI+4],0
+        MOV     BL,0A1h                 ; all XMS handles allocated
+        JC      AEMB_FAIL
+        MOV     WORD PTR CS:[DI],1      ; allocated, lock_count = 0
+        MOV     CS:[DI+2],AX
+        MOV     CS:[DI+4],DX
         MOV     DX,DI
         SUB     DX,OFFSET EMB_TABLE
         MOV     CL,3
@@ -352,42 +336,11 @@ AEMB_ZERO:
         MOV     AX,1
         XOR     BL,BL
         RET
-
-AEMB_GOT_HOLE:
-        JE      AEMB_EXACT
-        ; Need an unused slot to split off the remainder hole
-        CALL    FIND_UNUSED_SLOT
-        JC      AEMB_NO_HANDLES
-        MOV     AX,CS:[SI+2]
-        ADD     AX,DX                   ; remainder base_kb
-        MOV     CX,CS:[SI+4]
-        SUB     CX,DX                   ; remainder size_kb
-        MOV     BYTE PTR CS:[DI],2      ; free hole
-        MOV     BYTE PTR CS:[DI+1],0
-        MOV     CS:[DI+2],AX
-        MOV     CS:[DI+4],CX
-        MOV     CS:[SI+4],DX
-AEMB_EXACT:
-        MOV     BYTE PTR CS:[SI],1      ; allocated
-        MOV     BYTE PTR CS:[SI+1],0    ; lock_count = 0
-        MOV     DX,SI
-        SUB     DX,OFFSET EMB_TABLE
-        MOV     CL,3
-        SHR     DX,CL
-        INC     DX                      ; 1-based handle
-        POP     DI
-        POP     SI
-        POP     CX
-        MOV     AX,1
-        XOR     BL,BL
-        RET
-
-AEMB_NO_HANDLES:
+AEMB_FAIL:
         POP     DI
         POP     SI
         POP     CX
         XOR     AX,AX
-        MOV     BL,0A1h                 ; all XMS handles allocated
         RET
 
 ; --- AH=0Ah: Free EMB (DX = handle) ---
@@ -397,14 +350,7 @@ FN_FREE_EMB:
         JC      FEMB_BAD
         CMP     BYTE PTR CS:[SI+1],0
         JNE     FEMB_LOCKED
-        CMP     WORD PTR CS:[SI+4],0
-        JE      FEMB_ZERO
-        MOV     BYTE PTR CS:[SI],2      ; convert back to free hole
-        CALL    COALESCE_EMB
-        JMP     SHORT FEMB_OK
-FEMB_ZERO:
         MOV     BYTE PTR CS:[SI],0
-FEMB_OK:
         POP     SI
         MOV     AX,1
         XOR     BL,BL
@@ -423,32 +369,23 @@ FEMB_LOCKED:
 ; --- AH=0Ch: Lock EMB (DX = handle -> DX:BX = 32-bit linear addr) ---
 FN_LOCK_EMB:
         PUSH    SI
-        PUSH    CX
         CALL    LOOKUP_HANDLE
         JC      LK_BAD
         CMP     BYTE PTR CS:[SI+1],0FFh
         JE      LK_OVF
         INC     BYTE PTR CS:[SI+1]
-        MOV     AX,CS:[SI+2]            ; base_kb
-        ; 32-bit addr = base_kb * 1024 -> DX = base_kb >> 6, BX = (base_kb & 3Fh) << 10
+        MOV     AX,CS:[SI+2]
+        CALL    KB_TO_ADDR
         MOV     BX,AX
-        MOV     CL,10
-        SHL     BX,CL
-        MOV     DX,AX
-        MOV     CL,6
-        SHR     DX,CL
-        POP     CX
         POP     SI
         MOV     AX,1
         RET
 LK_BAD:
-        POP     CX
         POP     SI
         XOR     AX,AX
         MOV     BL,0A2h
         RET
 LK_OVF:
-        POP     CX
         POP     SI
         XOR     AX,AX
         MOV     BL,0ACh
@@ -517,21 +454,11 @@ FN_REALLOC_EMB:
         CMP     BYTE PTR CS:[SI+1],0
         JNE     RA_LOCKED
         CMP     BX,CS:[SI+4]
-        JE      RA_OK
         JA      RA_GROW
-        ; Shrink in-place
-        MOV     CX,CS:[SI+4]
-        SUB     CX,BX
-        CALL    FIND_UNUSED_SLOT
-        JC      RA_FAIL_MEM
-        MOV     AX,CS:[SI+2]
-        ADD     AX,BX
-        MOV     BYTE PTR CS:[DI],2
-        MOV     BYTE PTR CS:[DI+1],0
-        MOV     CS:[DI+2],AX
-        MOV     CS:[DI+4],CX
         MOV     CS:[SI+4],BX
-        CALL    COALESCE_EMB
+        OR      BX,BX
+        JNZ     RA_OK
+        MOV     CS:[SI+2],BX
 RA_OK:
         POP     CX
         POP     DI
@@ -561,41 +488,48 @@ RA_FAIL_MEM:
         MOV     BL,0A0h
         RET
 
-; Grow into the free hole behind the block; an empty block takes any hole.
+; Grow into the free memory behind the block, or move it to a larger gap.
 RA_GROW:
         PUSH    DX
-        MOV     DX,BX
-        SUB     DX,CS:[SI+4]            ; KB to add
-        MOV     AX,CS:[SI+2]
+        MOV     DI,CS:[SI+2]
+        MOV     AX,DI
         ADD     AX,CS:[SI+4]            ; end_kb of the block
-        MOV     DI,OFFSET EMB_TABLE
-        MOV     CX,CS:[NUM_HANDLES]
-RG_LP:
-        CMP     BYTE PTR CS:[DI],2
-        JNE     RG_NX
-        CMP     CS:[DI+4],DX
-        JB      RG_NX
-        CMP     WORD PTR CS:[SI+4],0
-        JE      RG_EMPTY
-        CMP     CS:[DI+2],AX
-        JE      RG_TAKE
-RG_NX:
-        ADD     DI,8
-        LOOP    RG_LP
+        ADD     DI,BX                   ; the end it shall have
+        JC      RG_MOVE
+        PUSH    AX
+        CALL    NEXT_GAP
         POP     DX
-        JMP     SHORT RA_FAIL_MEM
-RG_EMPTY:
-        MOV     AX,CS:[DI+2]
-        MOV     CS:[SI+2],AX
-RG_TAKE:
-        ADD     CS:[DI+2],DX
-        SUB     CS:[DI+4],DX
-        JNZ     RG_SET
-        MOV     BYTE PTR CS:[DI],0
+        CMP     AX,DX
+        JNE     RG_MOVE
+        ADD     AX,CX
+        CMP     AX,DI
+        JAE     RG_SET
+RG_MOVE:
+        MOV     DX,BX
+        CALL    FIND_GAP
+        JC      RG_FAIL
+        MOV     DI,AX
+        CALL    KB_TO_ADDR
+        MOV     CS:[MV_DST_LO],AX
+        MOV     CS:[MV_DST_HI],DX
+        MOV     AX,CS:[SI+2]
+        CALL    KB_TO_ADDR
+        MOV     CS:[MV_SRC_LO],AX
+        MOV     CS:[MV_SRC_HI],DX
+        MOV     AX,CS:[SI+4]
+        CALL    KB_TO_BYTES
+        MOV     CS:[MV_REM_LO],AX
+        MOV     CS:[MV_REM_HI],DX
+        CALL    MOVE_MEMORY
+        JC      RG_FAIL
+        MOV     CS:[SI+2],DI
 RG_SET:
         MOV     CS:[SI+4],BX
         POP     DX
         JMP     RA_OK
+RG_FAIL:
+        POP     DX
+        JMP     SHORT RA_FAIL_MEM
 
 ; --- AH=0Bh: Move Extended Memory Block (DS:SI -> XMS_Move) ---
 ;   +0  DWORD Length (even)
@@ -650,81 +584,8 @@ MV_DST_OK:
         MOV     AX,DS:[SI+2]
         MOV     CS:[MV_REM_HI],AX
 
-MV_CHUNK_LP:
-        MOV     AX,CS:[MV_REM_LO]
-        MOV     DX,CS:[MV_REM_HI]
-        MOV     BX,AX
-        OR      BX,DX
-        JNZ     MV_MORE_CHUNKS
-        JMP     MV_FINISH
-MV_MORE_CHUNKS:
-        ; Chunk bytes = min(rem, 8000h)
-        MOV     CX,8000h
-        OR      DX,DX
-        JNZ     MV_GOT_CHUNK
-        CMP     AX,CX
-        JAE     MV_GOT_CHUNK
-        MOV     CX,AX
-MV_GOT_CHUNK:
-        ; Fill 48-byte INT 15h AH=87h GDT at CS:GDT_BUF
-        PUSH    CS
-        POP     ES
-        MOV     DI,OFFSET GDT_BUF
-        PUSH    CX
-        XOR     AX,AX
-        MOV     CX,24
-        CLD
-        REP     STOSW
-        POP     CX
-
-        ; Source descriptor at GDT_BUF+16
-        MOV     AX,CX
-        DEC     AX
-        MOV     WORD PTR CS:[GDT_BUF+16],AX     ; limit
-        MOV     AX,CS:[MV_SRC_LO]
-        MOV     WORD PTR CS:[GDT_BUF+18],AX     ; base 0..15
-        MOV     AX,CS:[MV_SRC_HI]
-        MOV     BYTE PTR CS:[GDT_BUF+20],AL     ; base 16..23
-        MOV     BYTE PTR CS:[GDT_BUF+21],93h    ; present, data R/W
-        MOV     BYTE PTR CS:[GDT_BUF+23],AH     ; base 24..31
-
-        ; Dest descriptor at GDT_BUF+24
-        MOV     AX,CX
-        DEC     AX
-        MOV     WORD PTR CS:[GDT_BUF+24],AX     ; limit
-        MOV     AX,CS:[MV_DST_LO]
-        MOV     WORD PTR CS:[GDT_BUF+26],AX     ; base 0..15
-        MOV     AX,CS:[MV_DST_HI]
-        MOV     BYTE PTR CS:[GDT_BUF+28],AL     ; base 16..23
-        MOV     BYTE PTR CS:[GDT_BUF+29],93h    ; present, data R/W
-        MOV     BYTE PTR CS:[GDT_BUF+31],AH     ; base 24..31
-
-        PUSH    CX
-        SHR     CX,1                    ; words to move
-        MOV     SI,OFFSET GDT_BUF
-        MOV     AH,87h
-        INT     15h
-        POP     CX
+        CALL    MOVE_MEMORY
         JC      MV_BIOS_ERR
-        OR      AH,AH
-        JNZ     MV_BIOS_ERR
-
-        ; Re-assert A20 if it was enabled before BIOS INT 15h AH=87h
-        MOV     AL,CS:[GLOBAL_A20]
-        OR      AX,CS:[LOCAL_A20_CNT]
-        JZ      MV_ADV
-        CALL    ENABLE_A20
-
-MV_ADV:
-        ADD     CS:[MV_SRC_LO],CX
-        ADC     WORD PTR CS:[MV_SRC_HI],0
-        ADD     CS:[MV_DST_LO],CX
-        ADC     WORD PTR CS:[MV_DST_HI],0
-        SUB     CS:[MV_REM_LO],CX
-        SBB     WORD PTR CS:[MV_REM_HI],0
-        JMP     MV_CHUNK_LP
-
-MV_FINISH:
 MV_DONE_OK:
         POP     ES
         POP     BP
@@ -915,49 +776,166 @@ FUS_OK:
         RET
 FIND_UNUSED_SLOT ENDP
 
-; Merge adjacent free EMB holes (flag=2)
-COALESCE_EMB    PROC    NEAR
-        PUSH    AX
-        PUSH    CX
+; First free memory at or behind AX (KB). Output: AX = its start, CX = its
+; size, 0 at the end of the memory.
+NEXT_GAP        PROC    NEAR
+        PUSH    DX
         PUSH    SI
         PUSH    DI
-COAL_RESTART:
+        CMP     AX,CS:[POOL_BASE_KB]
+        JAE     NG_RESTART
+        MOV     AX,CS:[POOL_BASE_KB]
+NG_RESTART:
+        MOV     DI,CS:[POOL_END_KB]
         MOV     SI,OFFSET EMB_TABLE
         MOV     CX,CS:[NUM_HANDLES]
-COAL_OUTER:
-        CMP     BYTE PTR CS:[SI],2
-        JNE     COAL_ONX
-        MOV     AX,CS:[SI+2]
-        ADD     AX,CS:[SI+4]            ; end_kb of hole SI
-        MOV     DI,OFFSET EMB_TABLE
-        PUSH    CX
-        MOV     CX,CS:[NUM_HANDLES]
-COAL_INNER:
-        CMP     DI,SI
-        JE      COAL_INX
-        CMP     BYTE PTR CS:[DI],2
-        JNE     COAL_INX
-        CMP     CS:[DI+2],AX
-        JE      COAL_MERGE
-COAL_INX:
-        ADD     DI,8
-        LOOP    COAL_INNER
-        POP     CX
-COAL_ONX:
+NG_LP:
+        CMP     BYTE PTR CS:[SI],1
+        JNE     NG_NX
+        MOV     DX,CS:[SI+2]
+        CMP     AX,DX
+        JB      NG_ABOVE
+        ADD     DX,CS:[SI+4]
+        CMP     AX,DX
+        JAE     NG_NX
+        MOV     AX,DX                   ; inside this block: go to its end
+        JMP     SHORT NG_RESTART
+NG_ABOVE:
+        CMP     DX,DI
+        JAE     NG_NX
+        MOV     DI,DX
+NG_NX:
         ADD     SI,8
-        LOOP    COAL_OUTER
+        LOOP    NG_LP
+        MOV     CX,DI
+        SUB     CX,AX
         POP     DI
         POP     SI
-        POP     CX
-        POP     AX
+        POP     DX
         RET
-COAL_MERGE:
+NEXT_GAP        ENDP
+
+; Output: AX = start of the first gap of DX KB (0 for none wanted), CF=1 none
+FIND_GAP        PROC    NEAR
+        PUSH    CX
+        XOR     AX,AX
+        OR      DX,DX
+        JZ      FG_DONE
+FG_LP:
+        CALL    NEXT_GAP
+        STC
+        JCXZ    FG_DONE
+        CMP     CX,DX
+        JAE     FG_DONE
+        ADD     AX,CX
+        JMP     SHORT FG_LP
+FG_DONE:
         POP     CX
-        MOV     AX,CS:[DI+4]
-        ADD     CS:[SI+4],AX
-        MOV     BYTE PTR CS:[DI],0
-        JMP     SHORT COAL_RESTART
-COALESCE_EMB    ENDP
+        RET
+FIND_GAP        ENDP
+
+; Input: AX = KB above 1 MB. Output: DX:AX = address
+KB_TO_ADDR      PROC    NEAR
+        CALL    KB_TO_BYTES
+        ADD     DX,10h
+        RET
+KB_TO_ADDR      ENDP
+
+KB_TO_BYTES     PROC    NEAR
+        MOV     DX,1024
+        MUL     DX
+        RET
+KB_TO_BYTES     ENDP
+
+; Move MV_REM bytes from MV_SRC to MV_DST (physical addresses, all advanced).
+; Output: CF=1 error of the BIOS. Preserves BX, SI, DI.
+MOVE_MEMORY     PROC    NEAR
+        PUSH    BX
+        PUSH    SI
+        PUSH    DI
+        PUSH    ES
+MV_CHUNK_LP:
+        MOV     AX,CS:[MV_REM_LO]
+        MOV     DX,CS:[MV_REM_HI]
+        MOV     BX,AX
+        OR      BX,DX
+        JNZ     MV_MORE_CHUNKS
+        JMP     MV_FINISH               ; CF=0
+MV_MORE_CHUNKS:
+        ; Chunk bytes = min(rem, 8000h)
+        MOV     CX,8000h
+        OR      DX,DX
+        JNZ     MV_GOT_CHUNK
+        CMP     AX,CX
+        JAE     MV_GOT_CHUNK
+        MOV     CX,AX
+MV_GOT_CHUNK:
+        ; Fill 48-byte INT 15h AH=87h GDT at CS:GDT_BUF
+        PUSH    CS
+        POP     ES
+        MOV     DI,OFFSET GDT_BUF
+        PUSH    CX
+        XOR     AX,AX
+        MOV     CX,24
+        CLD
+        REP     STOSW
+        POP     CX
+
+        ; Source descriptor at GDT_BUF+16
+        MOV     AX,CX
+        DEC     AX
+        MOV     WORD PTR CS:[GDT_BUF+16],AX     ; limit
+        MOV     AX,CS:[MV_SRC_LO]
+        MOV     WORD PTR CS:[GDT_BUF+18],AX     ; base 0..15
+        MOV     AX,CS:[MV_SRC_HI]
+        MOV     BYTE PTR CS:[GDT_BUF+20],AL     ; base 16..23
+        MOV     BYTE PTR CS:[GDT_BUF+21],93h    ; present, data R/W
+        MOV     BYTE PTR CS:[GDT_BUF+23],AH     ; base 24..31
+
+        ; Dest descriptor at GDT_BUF+24
+        MOV     AX,CX
+        DEC     AX
+        MOV     WORD PTR CS:[GDT_BUF+24],AX     ; limit
+        MOV     AX,CS:[MV_DST_LO]
+        MOV     WORD PTR CS:[GDT_BUF+26],AX     ; base 0..15
+        MOV     AX,CS:[MV_DST_HI]
+        MOV     BYTE PTR CS:[GDT_BUF+28],AL     ; base 16..23
+        MOV     BYTE PTR CS:[GDT_BUF+29],93h    ; present, data R/W
+        MOV     BYTE PTR CS:[GDT_BUF+31],AH     ; base 24..31
+
+        PUSH    CX
+        SHR     CX,1                    ; words to move
+        MOV     SI,OFFSET GDT_BUF
+        MOV     AH,87h
+        INT     15h
+        POP     CX
+        JC      MV_FINISH
+        CMP     AH,1
+        CMC
+        JC      MV_FINISH
+
+        ; Re-assert A20 if it was enabled before BIOS INT 15h AH=87h
+        MOV     AL,CS:[GLOBAL_A20]
+        OR      AX,CS:[LOCAL_A20_CNT]
+        JZ      MV_ADV
+        CALL    ENABLE_A20
+
+MV_ADV:
+        ADD     CS:[MV_SRC_LO],CX
+        ADC     WORD PTR CS:[MV_SRC_HI],0
+        ADD     CS:[MV_DST_LO],CX
+        ADC     WORD PTR CS:[MV_DST_HI],0
+        SUB     CS:[MV_REM_LO],CX
+        SBB     WORD PTR CS:[MV_REM_HI],0
+        JMP     MV_CHUNK_LP
+
+MV_FINISH:
+        POP     ES
+        POP     DI
+        POP     SI
+        POP     BX
+        RET
+MOVE_MEMORY     ENDP
 
 ; Input: AX = handle (0 = real-mode seg:off in BP:BX), BP:BX = offset
 ; Output: BP:BX = 32-bit physical address, CF=0 ok, CF=1 invalid
@@ -985,12 +963,8 @@ RXA_EMB:
         MOV     DX,AX
         CALL    LOOKUP_HANDLE
         JC      RXA_BAD
-        MOV     AX,CS:[SI+2]            ; base_kb
-        MOV     DX,AX
-        MOV     CL,6
-        SHR     DX,CL
-        MOV     CL,10
-        SHL     AX,CL
+        MOV     AX,CS:[SI+2]
+        CALL    KB_TO_ADDR
         ADD     BX,AX
         ADC     BP,DX
         POP     SI
@@ -1203,20 +1177,12 @@ INIT_CHK_64:
 INIT_HAS_EXT:
 
         ; AX = extended memory in KB above 1 MB
-        MOV     BYTE PTR [HMA_EXISTS],1
-        MOV     BYTE PTR [HMA_USED],0
-        ADD     AX,1024                 ; end_kb
         MOV     [POOL_END_KB],AX
         CALL    SCAN_CMD_SWITCHES
-        MOV     AX,[POOL_END_KB]
-        SUB     AX,[POOL_BASE_KB]       ; EMB pool
-        JZ      INIT_SKIP_EMB_HOLE
-        MOV     BYTE PTR [EMB_TABLE],2  ; free hole
-        MOV     BYTE PTR [EMB_TABLE+1],0
-        MOV     WORD PTR [EMB_TABLE+4],AX
-        MOV     AX,[POOL_BASE_KB]
-        MOV     WORD PTR [EMB_TABLE+2],AX
-INIT_SKIP_EMB_HOLE:
+        CMP     WORD PTR [INT15_KB],0
+        JNE     INIT_HMA_SET            ; the HMA is part of that memory
+        MOV     BYTE PTR [HMA_EXISTS],1
+INIT_HMA_SET:
 
         ; Discover safe Upper Memory Blocks in D000h..DFFFh unless /NOUMB
         CMP     BYTE PTR [OPT_NOUMB],0
@@ -1406,12 +1372,9 @@ SCS_CHAR        ENDP
 OPT_INT15       PROC    NEAR
         CMP     CX,64                   ; the HMA is part of it
         JB      OPT_RET
-        MOV     AX,CS:[POOL_END_KB]
-        SUB     AX,1024
-        CMP     AX,CX
+        CMP     CS:[POOL_END_KB],CX
         JB      OPT_RET
         MOV     CS:[INT15_KB],CX
-        ADD     CX,1024
         MOV     CS:[POOL_BASE_KB],CX
         JMP     SHORT OPT_IGNORE
 OPT_NO_UMB:

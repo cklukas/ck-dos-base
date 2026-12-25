@@ -55,8 +55,6 @@ INIT		SEGMENT PUBLIC PARA		;AC000;
 	public	lcasez
 	public	comspstring
 	public	args_seen
-	public	def_env
-	public	def_env_end
 	public	EnvSiz
 	public	EnvMax
 	public	initend
@@ -70,6 +68,7 @@ INIT		SEGMENT PUBLIC PARA		;AC000;
 	PUBLIC	triage_add
 	PUBLIC	oldenv
 	PUBLIC	usedenv
+	PUBLIC	comspec_len
 	PUBLIC	KAUTOBAT			;AN000;  3/3/KK
 	public	eswitch 			;AN018;
 	public	dswitch 			;AN018;
@@ -111,14 +110,12 @@ space		db	" "
 scswitch	db	"C"                             ; Single command
 ucasea		db	"A"
 
-def_env 	DB	"C:\DOS",0			; MS-DOS 6.22: what follows PATH= in
-		DB	"PROMPT=$P$G"			;  the first environment
-def_env_end	LABEL	BYTE
-
 EnvSiz		DW	0				; size user wants to allocate
 EnvMax		DW	0				; maximum size allowed.
 oldenv		DW	0				; envirseg at initialization
 usedenv 	DW	0				; amount of envirseg used
+comspec_len	DW	0				; size of COMSPEC with its NUL if ENDINIT
+							;  has to put it behind that
 PARS_MSG_OFF	DW	0				;AN060;  SAVED PARSE ERROR MESSAGE OFFSET
 PARS_MSG_SEG	DW	0				;AN060;  SAVED PARSE ERROR MESSAGE SEGMENT
 

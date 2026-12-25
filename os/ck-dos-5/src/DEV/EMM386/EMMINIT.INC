@@ -16,8 +16,9 @@ OPT_FRAME_NONE  DB      0               ; 1 if FRAME=NONE or NOEMS
 OPT_HIGHSCAN    DB      0
 OPT_VERBOSE     DB      0
 OPT_BAD         DB      0               ; an unknown parameter was given
-OPT_MIN_KB      DW      256
-OPT_MAX_KB      DW      0               ; 0 = auto (half of free XMS, max 8MB)
+OPT_MIN_KB      DW      256             ; MIN=
+OPT_MAX_KB      DW      0               ; 0 = auto (half of free XMS, max 8MB;
+                                        ;  NOEMS: MIN=)
 
 TOTAL_UMB_4K    DW      0
 UMB_TEMP_IDX    DW      0
@@ -810,19 +811,24 @@ ALLOC_XMS_POOL  PROC    NEAR
         MOV     DX,AX
         JMP     SHORT AXP_CAP_32M
 AXP_AUTO_SIZE:
-        ; Auto: take half of remaining XMS (at least OPT_MIN_KB, up to 8192 KB)
+        ; NOEMS: only what MIN= keeps for VCPI. DOS/4GW takes the page tables
+        ; for the XMS memory it uses from there, one page for 4 MB.
+        XOR     DX,DX
+        CMP     BYTE PTR [OPT_NOEMS],0
+        JNE     AXP_MIN
+        ; RAM: half of remaining XMS (at least MIN=, up to 8192 KB)
         MOV     DX,AX
         SHR     DX,1
+        CMP     DX,8192
+        JBE     AXP_MIN
+        MOV     DX,8192
+AXP_MIN:
         CMP     DX,[OPT_MIN_KB]
-        JAE     AXP_CHK_8M
+        JAE     AXP_CAP_32M
         MOV     DX,[OPT_MIN_KB]
         CMP     DX,AX
-        JBE     AXP_CHK_8M
-        MOV     DX,AX
-AXP_CHK_8M:
-        CMP     DX,8192
         JBE     AXP_CAP_32M
-        MOV     DX,8192
+        MOV     DX,AX
 AXP_CAP_32M:
         ; Cap pool pages at MAX_POOL_4K (8192 * 4KB = 32768 KB)
         MOV     AX,[TOTAL_UMB_4K]
@@ -858,7 +864,6 @@ AXP_ALIGN16:
         MOVZX   EAX,DX
         SHL     EAX,16
         MOV     AX,BX
-        MOV     [EMB_RAW_PHYS],EAX
         ADD     EAX,0FFFh
         AND     EAX,0FFFFF000h
         MOV     [POOL_PHYS_BASE],EAX
@@ -902,13 +907,12 @@ AXP_ALIGN16:
         ADD     EAX,EDX
         MOV     [POOL_FREE_BASE],EAX
 
-        ; Compute usable pool size (after alignment slack and overhead)
+        ; Compute usable pool size (without the page for the alignment)
         MOVZX   ECX,WORD PTR [EMB_SIZE_KB]
         SHL     ECX,10                  ; total EMB bytes
         MOV     [EMB_SIZE_BYTES],ECX
-        ADD     ECX,[EMB_RAW_PHYS]
-        AND     ECX,0FFFFF000h          ; aligned physical end
-        MOV     [POOL_PHYS_END],ECX
+        SUB     ECX,1000h
+        ADD     ECX,[POOL_PHYS_BASE]    ; aligned physical end
         SUB     ECX,[POOL_FREE_BASE]
         SHR     ECX,12                  ; total 4 KB pages in pool
         CMP     ECX,MAX_POOL_4K
@@ -938,23 +942,35 @@ AXP_FAIL:
 ALLOC_XMS_POOL  ENDP
 
 ; ---------------------------------------------------------------------------
-; ID_TABLE_COUNT: [ID_XTRA_TABLES] = identity page tables the RAM above
-; 64 MB needs (INT 15h AX=E801h; without it XMS 2.0's 1 MB + 64 MB)
+; ID_TABLE_COUNT: [RAM_PHYS_END] = end of the RAM (INT 15h AX=E801h; without
+; it XMS 2.0's 1 MB + 64 MB), [ID_XTRA_TABLES] = identity page tables the RAM
+; above 64 MB needs
 ; ---------------------------------------------------------------------------
 ID_TABLE_COUNT  PROC    NEAR
         MOV     AX,0E801h
         INT     15h
-        MOV     AX,MAX_ID_TABLES + 1
+        MOV     ESI,1024 + 65536        ; in KB
         JC      ITC_SET
+        MOV     SI,AX                   ; KB from 1 MB to 16 MB
+        OR      SI,BX
+        JNZ     ITC_AXBX
+        MOV     AX,CX                   ; (some BIOSes answer in CX/DX)
+        MOV     BX,DX
+ITC_AXBX:
+        MOVZX   ESI,AX
+        ADD     ESI,1024
         OR      BX,BX                   ; 64 KB blocks above 16 MB
-        JNZ     ITC_ABOVE
-        MOV     BX,DX                   ; (some BIOSes answer in CX/DX)
-ITC_ABOVE:
-        MOVZX   EAX,BX
-        ADD     EAX,63
-        SHR     EAX,6                   ; 4 MB tables above 16 MB
-        ADD     AX,4
+        JZ      ITC_SET
+        MOVZX   ESI,BX
+        SHL     ESI,6
+        ADD     ESI,16384
 ITC_SET:
+        MOV     EAX,ESI
+        SHL     EAX,10
+        MOV     [RAM_PHYS_END],EAX
+        MOV     EAX,ESI
+        ADD     EAX,4095
+        SHR     EAX,12                  ; 4 MB tables
         SUB     AX,MAX_ID_TABLES
         JA      ITC_STORE
         XOR     AX,AX

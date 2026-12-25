@@ -77,10 +77,6 @@ PAGE	58,132
 ;			    cache size, dynamically
 ;
 ;
-;;		7/24/87 WSH Added 6300 PLUS support.  This code is marked by
-;;			    the use of double semi-colons to make it easy to
-;;			    find.
-;
 ;		8/31/87 SUNILP
 ;			    New extended memory allocation scheme. 386 support.
 ;			    Support for new ps/2 systems. better 286 loadall
@@ -119,7 +115,10 @@ PAGE	58,132
 ;			    kinds of cache can be reduced and increased; the
 ;			    drive code of the PC-AT (LOADALL, INT 15) and the
 ;			    6300 PLUS and OMTI support are gone. Second numeric
-;			    argument.
+;			    argument. Writes always go to the disk at once,
+;			    so the write buffering, its timer, the flushes
+;			    and /t /d /wb /wt /wc /r are gone. IOCTL read
+;			    returns what MS-DOS 5's version 3.13 returns.
 ;
 
 BREAK	MACRO	subtitle
@@ -127,16 +126,9 @@ BREAK	MACRO	subtitle
 	PAGE
 ENDM
 
-DEBUG	EQU	0
 MAX_HARD_FILES	EQU	16	; Max number of hardfiles our data structures support
 
 MIN_CACHE_SIZE_K EQU	128	; Minimum size for cache in K (multiple of 16)
-
-IF1
-    IF DEBUG
-	%out DEBUG VERSION!!!!!!
-    ENDIF
-ENDIF
 
 .xlist
 	include devsym.asm
@@ -205,44 +197,22 @@ BREAK	<Cache control structure>
 ;   contains one complete track of one of the INT 13 hard files (INT 13
 ;   floppy drives are NOT cached). Cache "read ahead" is obtained by
 ;   reading complete tracks into the cache even though the INT 13 user
-;   may have only requested one sector. Write behind is accomplished
-;   (if enabled) by holding tracks for a while allowing user writes
-;   on that track to "accumulate".
+;   may have only requested one sector.
 ;
-; The original INT 13 caching algorithm (Aaronr) is sumarized as follows:
+; The INT 13 caching algorithm (Aaronr) is summarized as follows:
 ;
 ;	If user read is in cache
 ;	    Perform user read from cache
 ;	Else
-;	    If read is full track
-;		Perform write through (if enabled)
-;		Pass Read to old INT 13 handler (no cache operation)
-;	    Else
-;		Read track into cache using old INT 13 handler
-;		Perform user read out of cache
+;	    Read track into cache using old INT 13 handler
+;	    Perform user read out of cache
 ;
-;	If user write is in cache
-;	    If write buffering is enabled
-;		Perform user write into cache
-;	    Else
-;		Discard cache for this track
-;		Pass write through to old INT 13 handler
-;	Else
-;	    If write is full track
-;		Perform write through (if enabled)
-;		Pass Write to old INT 13 handler (no cache operation)
-;	    Else
-;		If write buffering is enabled
-;		    Read track into cache using old INT 13 handler
-;		    Perform user write into cache
-;		Else
-;		    Pass write through to old INT 13 handler
+;	Pass user write to old INT 13 handler, and update the cache
 ;
 ;	SMARTDRV     modifications:
 ;
-;	1. Write through always.
-;	2. Multi track I/O capability support.
-;	3. Direct transfer between cache and user buffer address for
+;	1. Multi track I/O capability support.
+;	2. Direct transfer between cache and user buffer address for
 ;	   full tracks.
 ;
 ;
@@ -278,33 +248,12 @@ CACHE_CONTROL	ENDS
 ; TRACK_FLAGS bits
 ;
 TRACK_FREE	EQU	0000000000000001B	; Track buffer is free
-TRACK_DIRTY	EQU	0000000000000010B	; Track needs to be written
 TRACK_LOCKED	EQU	0000000000000100B	; Track is locked
 
 BREAK	<Device header>
 
 INT13CODE SEGMENT
 ASSUME	CS:INT13CODE,DS:NOTHING,ES:NOTHING,SS:NOTHING
-
-	IF	DEBUG
-	public	strategy,int13$in,cmderr,err$cnt,err$exit,devexit
-	public	INT13$IOCTL_Read,INT13$Read_St,INT13$Write_St,INT13$IOCTL_Write
-	public	int_1C_handler,int_13_handler,POP_NO_PROC,INVALIDATE_CACHE
-	public	CACHE_READ,CACHE_WRITE,FLUSH_PASS,FLUSH_INVALID_PASS
-	public	FLUSH_WHOLE_CACHE_SAV,FLUSH_WHOLE_CACHE,FLUSH_CACHE
-	public	WRITE_FROM_CACHE
-	public	Cache_hit
-	public	blkmov,INT_19,DO_INIT,SETBPB
-	public	PRINT,ITOA,INT13$INIT,DRIVEPARMS,GETNUM
-	public	XMS_INIT,ABOVE_INIT
-	public	process_read_partial,process_block_read,pr_acc_trks
-	public	pr_acc_trks,pr_cur_trk,process_write_partial,process_block_write
-	public	check_parameters,process_regions,bytes_in_trk,sect_in_trk
-	public	not_in_mem,read_disk
-	public		      not_in_memw,rd_partw,rd_part
-	public	region
-	public	SECTRKARRAY
-	ENDIF
 
 ;**
 ;
@@ -317,9 +266,9 @@ ASSUME	CS:INT13CODE,DS:NOTHING,ES:NOTHING,SS:NOTHING
 ;	  Installable Device Drivers
 ;
 
-;; The internal name of the device driver has been changed from SMARTDRV
-;; to SMARTAAR to avoid DOS name conflicts with files named SMARTDRV.*
-;;
+; The name is not SMARTDRV, to avoid DOS name conflicts with files named
+; SMARTDRV.*
+;
 INT13DEV  LABEL   WORD
 	DW	-1,-1
 DEVATS	DW	DEVOPCL + CharDev + DevIOCtl
@@ -369,6 +318,8 @@ BREAK	<Device Control data>
 
 STATISTICS_SIZE EQU	40
 
+VERSION 	EQU	3*256 + 13	; As in HEADERMES
+
 DRIVER_SEL	DB	0	; 0 if /E (TYPE 1), 1 if /A (TYPE 2),
 
 DEV_SIZE	DW	256	; Size in K of the cache
@@ -377,35 +328,14 @@ SECTRACK	DW	?	; Sectors per track
 
 current_dev_size dw	?	; Current size in K of cache
 
-MIN_SIZE	DW	MIN_CACHE_SIZE_K ; Size in K below which the cache is
+MIN_SIZE	DW	0	; Size in K below which the cache is
 				;    not reduced
-
-;
-; 0 if device is valid
-; Non-0 if device install failed (device non-functional)
-;
-;   We need this state because there is no way to "un-install"
-;     a character device as there is with block devices
-;
-NULDEV	DB	0
 
 ;
 ; 0 if caching is off
 ; Non-0 if caching is on
 ;
-ENABLE_13 DB	1  ; 0 for debug
-
-;
-; 0 if no write through
-; Non-0 if write through
-;
-WRITE_THROUGH DB 0
-
-;
-; 0 if no write buffering
-; Non-0 if write buffering enabled
-;
-WRITE_BUFF DB	0
+ENABLE_13 DB	1
 
 ;
 ; 0 if cache is unlocked
@@ -413,50 +343,22 @@ WRITE_BUFF DB	0
 ;
 LOCK_CACHE DB	0
 
-;
-; 0 if full track I/O to tracks not in cache is not cached.
-; Non-0 if ALL I/O is to be cached
-;
-ALL_CACHE DB 1
-
-;
-; 0 if reboot flush is disabled
-; Non-0 if reboot flush is enabled
-;
-REBOOT_FLUSH DB 0
-
-;
-; An exclusion sem so that the INT 13 handler and the timer interact
-;	without re-entrancy problems
-;
-INT_13_BUSY	DB	0		; Exclusion sem
-
 	EVEN				; Force word data to word align
 ;
-; Statistics counters
+; Statistics
 ;
 ;  WARNING!!!! Do not disturb the order of these!!!! See IOCTL_READ code.
 ;
-TOTAL_WRITES	DD	0
-WRITE_HITS	DD	0
-TOTAL_READS	DD	0
-READ_HITS	DD	0
+SECTORS_READ	DW	0		; Sectors that INT 13 was asked for
+CACHE_HITS	DW	0		; ... that were in the cache
+BUFFER_HITS	DW	0		; ... that were in the track buffer
+CACHE_RATE	DB	?		; The last two in per cent
+BUFFER_RATE	DB	?
 TTRACKS 	DW	?	; Total number of track buffers that fit
 				;  in DEV_SIZE K (number of cache elements)
 TOTAL_USED	DW	0
 TOTAL_LOCKED	DW	0
-TOTAL_DIRTY	DW	0
-
-;
-; Tick counters
-;
-TICK_SETTING	DW	1092		; Approx 1 minute
-TICK_CNT	DW	1092
-
-;
-; Non-zero if there are dirty buffers in the cache
-;
-DIRTY_CACHE	DW	0		; 0 if no dirty elements in cache
+		DW	0	; Tracks that wait to be written: none
 
 BREAK	<Common Device code>
 
@@ -658,56 +560,91 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 
 BREAK	<IOCTL Read function (get device control parms)>
 
-SET_ZRJ3:
-	JMP	SET_ZR
+;	Returns STATISTICS_SIZE bytes:
+;
+;	 0  Write through (1), write buffering (0)
+;	 2  Caching is on, 1 for /E or 2 for /A
+;	 4  Ticks between two flushes (not used)
+;	 6  Cache is locked, flush at reboot (0)
+;	 8  Full tracks are cached (1), double buffering (0)
+;	10  DWORD INT 13 vector before cache installed
+;	14  Version, 0
+;	18  SECTORS_READ and what follows it
+;	34  Current, largest and smallest size of the cache in 16K pages
+;
+SET_ZR:
+ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
+	LDS	BX,[PTRSAV]
+ASSUME	DS:NOTHING
+	MOV	[BX.RW_COUNT],0 	; NO bytes transferred
+	JMP	DEVEXIT
+
+;	Per cent of SECTORS_READ in AX, for AX sectors
+
+PERCENT:
+ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
+	OR	AX,AX
+	JZ	PERCENT_RET
+	MOV	CX,100
+	MUL	CX
+	DIV	[SECTORS_READ]
+PERCENT_RET:
+	RET
 
 INT13$IOCTL_Read:
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 	CLD
 	CMP	CX,STATISTICS_SIZE	; Must have room to transfer data.
-	JB	SET_ZRJ3		; Not enough room from user
+	JB	SET_ZR			; Not enough room from user
 	MOV	[TOTAL_USED],0
 	MOV	[TOTAL_LOCKED],0
-	MOV	[TOTAL_DIRTY],0
     ;
-    ; Count all occupied, dirty and locked elements
+    ; Count all occupied and locked elements
     ;
-	MOV	[INT_13_BUSY],1
 	MOV	SI,[CACHE_HEAD]
 	INC	SI
+	JZ	STATCC			; An empty cache
 NEXTCC:
 	DEC	SI
 	TEST	[SI.TRACK_FLAGS],TRACK_FREE
 	JNZ	SKIPCC
 	INC	[TOTAL_USED]
 	TEST	[SI.TRACK_FLAGS],TRACK_LOCKED
-	JZ	TEST_DIRTY
-	INC	[TOTAL_LOCKED]
-TEST_DIRTY:
-	TEST	[SI.TRACK_FLAGS],TRACK_DIRTY
 	JZ	SKIPCC
-	INC	[TOTAL_DIRTY]
+	INC	[TOTAL_LOCKED]
 SKIPCC:
 	MOV	SI,[SI.FWD_LRU_LNK]
 	INC	SI
 	JNZ	NEXTCC
-	MOV	[INT_13_BUSY],0
-	MOV	AL,[WRITE_THROUGH]
-	MOV	AH,[WRITE_BUFF]
+STATCC:
+	MOV	AX,[CACHE_HITS]
+	CALL	PERCENT
+	MOV	[CACHE_RATE],AL
+	MOV	AX,[BUFFER_HITS]
+	CALL	PERCENT
+	MOV	[BUFFER_RATE],AL
+	MOV	AX,1
 	STOSW
 	MOV	AL,[ENABLE_13]
-	MOV	AH,[NULDEV]
+	MOV	AH,[DRIVER_SEL]
+	INC	AH
 	STOSW
-	MOV	AX,[TICK_SETTING]
+	MOV	AX,1092
 	STOSW
 	MOV	AL,[LOCK_CACHE]
-	MOV	AH,[REBOOT_FLUSH]
+	XOR	AH,AH
 	STOSW
-	MOV	AL,[ALL_CACHE]
-	XOR	AH,AH			; Unused currently
+	MOV	AX,1
 	STOSW
-	MOV	SI,OFFSET TOTAL_WRITES
-	MOV	CX,12
+	MOV	SI,OFFSET OLD_13
+	MOVSW
+	MOVSW
+	MOV	AX,VERSION
+	STOSW
+	XOR	AX,AX
+	STOSW
+	MOV	SI,OFFSET SECTORS_READ
+	MOV	CX,8
 	REP	MOVSW
 ;
 ; Transfer sizes of the cache
@@ -727,35 +664,30 @@ ASSUME	DS:NOTHING
 	MOV	[BX.RW_COUNT],STATISTICS_SIZE ; transfer amount
 	JMP	DEVEXIT
 
-BREAK	<IOCTL Write functions (set device control parms and do flushes)>
+BREAK	<IOCTL Write functions (set device control parms)>
 
 ;
 ; Command table for IOCTL Write functions. The first byte of the written
 ;	data contains the "function" code which is dispatched via this
 ;	table. The first byte is the maximum legal function code, then the word
-;	addresses of the handlers for each function.
+;	addresses of the handlers for each function. As writes are never
+;	delayed, the functions that control when they reach the disk (0, 4, 5,
+;	8) have nothing to do; nor has Ah, as full tracks are always cached.
 ;
 IOCTLTBL DB	0Ch
-	DW	IOCTL_FLUSH		  ; Function 0h
-	DW	IOCTL_FLUSH_INVALID	  ; Function 1h
+	DW	DEVEXIT 		  ; Function 0h
+	DW	IOCTL_INVALID		  ; Function 1h
 	DW	IOCTL_DISABLE		  ; Function 2h
 	DW	IOCTL_ENABLE		  ; Function 3h
-	DW	IOCTL_WRITE_MOD 	  ; Function 4h
-	DW	IOCTL_SET_TICK		  ; Function 5h
+	DW	DEVEXIT 		  ; Function 4h
+	DW	DEVEXIT 		  ; Function 5h
 	DW	IOCTL_LOCK		  ; Function 6h
 	DW	IOCTL_UNLOCK		  ; Function 7h
-	DW	IOCTL_REBOOT		  ; Function 8h
+	DW	DEVEXIT 		  ; Function 8h
 	DW	IOCTL_STAT_RESET	  ; Function 9h
-	DW	IOCTL_ALL_CACHE 	  ; Function Ah
+	DW	DEVEXIT 		  ; Function Ah
 	dw	ioctl_reduce_cache_size   ; Function Bh
 	dw	ioctl_increase_cache_size ; Function Ch
-
-SET_ZR:
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	LDS	BX,[PTRSAV]
-ASSUME	DS:NOTHING
-	MOV	[BX.RW_COUNT],0 	; NO bytes transferred
-	JMP	DEVEXIT
 
 SET_ERR_CNT:
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
@@ -764,8 +696,6 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 
 INT13$IOCTL_Write:
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	CMP	[NULDEV],0		; Is the device valid?
-	JNZ	SET_ZR			; No, you get an error
 	MOV	AL,ES:[DI]		; Get command byte
 	MOV	AH,BYTE PTR [IOCTLTBL]	; Valid range
 	CMP	AL,AH			; In range?
@@ -776,7 +706,7 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 	ADD	SI,AX			;  table per command.
 	JMP	WORD PTR [SI]		; GO DO COMMAND
 
-;**	IOCTL_FLUSH -- Flush the cache, but keep the data
+;**	IOCTL_INVALID -- Discard the data of the cache
 ;
 ; ENTRY:
 ;   ES:DI is transfer address
@@ -786,34 +716,14 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 ; USES:
 ;   ALL
 ;
-IOCTL_FLUSH:
+IOCTL_INVALID:
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	MOV	[INT_13_BUSY],1
-	CALL	FLUSH_WHOLE_CACHE
-	MOV	[INT_13_BUSY],0
-	JMP	DEVEXIT
-
-;**	IOCTL_FLUSH_INVALIDATE -- Flush the cache, and discard the data
-;
-; ENTRY:
-;   ES:DI is transfer address
-;   CX is transfer count
-; EXIT:
-;   Through one of the device exit paths
-; USES:
-;   ALL
-;
-IOCTL_FLUSH_INVALID:
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	MOV	[INT_13_BUSY],1
-	CALL	FLUSH_WHOLE_CACHE
 	CALL	INVALIDATE_CACHE
-	MOV	[INT_13_BUSY],0
 	JMP	DEVEXIT
 
-;**	IOCTL_DISABLE -- Disable the caching for both reads and writes
+;**	IOCTL_DISABLE -- Disable the caching
 ;
-;   Also flush and invalidate the cache
+;   Also invalidate the cache
 ;
 ; ENTRY:
 ;   ES:DI is transfer address
@@ -825,14 +735,11 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 ;
 IOCTL_DISABLE:
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	MOV	[INT_13_BUSY],1
-	CALL	FLUSH_WHOLE_CACHE
 	CALL	INVALIDATE_CACHE
 	MOV	[ENABLE_13],0
-	MOV	[INT_13_BUSY],0
 	JMP	DEVEXIT
 
-;**	IOCTL_ENABLE --  Enable the caching for reads (and possibly writes)
+;**	IOCTL_ENABLE --  Enable the caching
 ;
 ; ENTRY:
 ;   ES:DI is transfer address
@@ -847,67 +754,7 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 	MOV	[ENABLE_13],1
 	JMP	DEVEXIT
 
-;**	IOCTL_WRITE_MOD -- En/Disable Write through and write caching
-;
-; ENTRY:
-;   ES:DI is transfer address
-;   CX is transfer count
-;   Second byte of data indicates what to set
-;	0 Turn off Write through
-;	1 Turn on Write through
-;	2 Turn off Write buffering (also flush)
-;	3 Turn on Write buffering (also flush)
-; EXIT:
-;   Through one of the device exit paths
-; USES:
-;   ALL
-;
-IOCTL_WRITE_MOD:
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	CMP	CX,2		; Did user write enough?
-	JB	SET_ZR		; No, error
-	MOV	AL,ES:[DI.1]	; Get second byte
-	CMP	AL,3		; In range?
-	JA	SET_ZR		; No, error
-	CMP	AL,2		; WT or WB?
-	JB	SET_WRITE_TH	; WT
-	DEC	AL
-	DEC	AL			; 2 = 0, 3 = 1
-	MOV	[INT_13_BUSY],1
-	MOV	[WRITE_BUFF],AL
-	CALL	FLUSH_WHOLE_CACHE
-	MOV	[INT_13_BUSY],0
-	JMP	DEVEXIT
-
-SET_WRITE_TH:
-	MOV	[WRITE_THROUGH],AL
-	JMP	DEVEXIT
-
-;**	IOCTL_SET_TICK -- Set tick count for auto flush
-;
-; ENTRY:
-;   ES:DI is transfer address
-;   CX is transfer count
-;   Second byte and third byte of data is value to set
-; EXIT:
-;   Through one of the device exit paths
-; USES:
-;   ALL
-;
-IOCTL_SET_TICK:
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	CMP	CX,3		; Did user write enough?
-	JB	SET_ZRJ 	; No, error
-	MOV	AX,ES:[DI.1]	; Get second byte and third byte as word
-	MOV	[TICK_SETTING],AX
-	JMP	DEVEXIT
-
-SET_ZRJ:
-	JMP	 SET_ZR
-
 ;**	IOCTL_LOCK -- Lock the current cache
-;
-;   Also flush the cache
 ;
 ; ENTRY:
 ;   ES:DI is transfer address
@@ -919,14 +766,13 @@ SET_ZRJ:
 ;
 IOCTL_LOCK:
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	MOV	[INT_13_BUSY],1
-	CALL	FLUSH_WHOLE_CACHE
 	MOV	[LOCK_CACHE],1
     ;
     ; Lock all cache elements that have something in them
     ;
 	MOV	SI,[CACHE_HEAD]
 	INC	SI
+	JZ	LOCKED			; An empty cache
 NEXTCS:
 	DEC	SI
 	TEST	[SI.TRACK_FLAGS],TRACK_FREE
@@ -936,7 +782,7 @@ SKIPCS:
 	MOV	SI,[SI.FWD_LRU_LNK]
 	INC	SI
 	JNZ	NEXTCS
-	MOV	[INT_13_BUSY],0
+LOCKED:
 	JMP	DEVEXIT
 
 ;**	IOCTL_UNLOCK --  Unlock the cache
@@ -951,45 +797,21 @@ SKIPCS:
 ;
 IOCTL_UNLOCK:
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	MOV	[INT_13_BUSY],1
 	MOV	[LOCK_CACHE],0
     ;
     ; UnLock all cache elements
     ;
 	MOV	SI,[CACHE_HEAD]
 	INC	SI
+	JZ	UNLOCKED			; An empty cache
 NEXTCX:
 	DEC	SI
 	AND	[SI.TRACK_FLAGS],NOT TRACK_LOCKED
 	MOV	SI,[SI.FWD_LRU_LNK]
 	INC	SI
 	JNZ	NEXTCX
-	MOV	[INT_13_BUSY],0
+UNLOCKED:
 	JMP	DEVEXIT
-
-;**	IOCTL_REBOOT -- En/Disable Reboot flush
-;
-; ENTRY:
-;   ES:DI is transfer address
-;   CX is transfer count
-;   Second byte of data indicates what to set
-;	0 Turn off reboot flush
-;	1 Turn on reboot flush
-; EXIT:
-;   Through one of the device exit paths
-; USES:
-;   ALL
-;
-IOCTL_REBOOT:
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	CMP	CX,2		; Did user write enough?
-	JB	SET_ZRJ 	; No, error
-	MOV	AL,ES:[DI.1]	; Get second byte
-	CMP	AL,1		; In range?
-	JA	SET_ZRJ 	; No, error
-	MOV	[REBOOT_FLUSH],AL
-	JMP	DEVEXIT
-
 
 ;**	IOCTL_STAT_RESET -- Reset the INT 13 statistics counters
 ;
@@ -1003,42 +825,14 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 ;
 IOCTL_STAT_RESET:
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	XOR	AX,AX
-	MOV	WORD PTR [TOTAL_WRITES],AX
-	MOV	WORD PTR [TOTAL_WRITES + 2],AX
-	MOV	WORD PTR [WRITE_HITS],AX
-	MOV	WORD PTR [WRITE_HITS + 2],AX
-	MOV	WORD PTR [TOTAL_READS],AX
-	MOV	WORD PTR [TOTAL_READS + 2],AX
-	MOV	WORD PTR [READ_HITS],AX
-	MOV	WORD PTR [READ_HITS + 2],AX
+	CALL	RESET_COUNTERS
 	JMP	DEVEXIT
 
-;**	IOCTL_ALL_CACHE -- En/Disable All cache
-;
-; ENTRY:
-;   ES:DI is transfer address
-;   CX is transfer count
-;   Second byte of data indicates what to set
-;	0 Turn off all cache
-;	1 Turn on all cache
-; EXIT:
-;   Through one of the device exit paths
-; USES:
-;   ALL
-;
-IOCTL_ALL_CACHE:
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	CMP	CX,2		; Did user write enough?
-	JB	SET_ZRJ2	; No, error
-	MOV	AL,ES:[DI.1]	; Get second byte
-	CMP	AL,1		; In range?
-	JA	SET_ZRJ2	; No, error
-	MOV	[ALL_CACHE],AL
-	JMP	DEVEXIT
-
-SET_ZRJ2:
-	JMP	SET_ZR
+RESET_COUNTERS:
+	MOV	[SECTORS_READ],0
+	MOV	[CACHE_HITS],0
+	MOV	[BUFFER_HITS],0
+	RET
 
 ;**	ioctl_reduce_cache_size  Dynamically reduce the size of the cache
 ;
@@ -1079,7 +873,6 @@ do_it:	mov	cl,4			; Multiply by 16 to get # of K bytes
 	cmp	bx,[min_size]		; Compare BX with min cache in K bytes
 	jl	error_reduce_exitj
 	mov	word ptr [current_dev_size],bx
-	mov	byte ptr [int_13_busy],1
 ;
 ; Request new size from the memory manager
 ;
@@ -1152,13 +945,11 @@ remove_cache_entries:
 	loop	remove_cache_entries
 
 all_freed:
-	mov	byte ptr [int_13_busy],0
 	jmp	devexit
 
 real_fail:
 	pop	ax
 	mov	[current_dev_size],si	; Restore former dev size
-	mov	byte ptr [int_13_busy],0
 error_reduce_exit:
 	mov	al,0Ch			; General failure
 	jmp	err$cnt
@@ -1198,7 +989,6 @@ ioctl_increase_cache_size:
 	sub	ax, si			; Correct increase
 increase_size_ok:
 	mov	word ptr [current_dev_size],bx
-	mov	[int_13_busy],1
 ;
 ; Request new size from the memory manager
 ;
@@ -1245,92 +1035,29 @@ increase_size_ok:
 add_cache_entries:
 	mov	di,si			; Place element at LRU position
 	xchg	di,[cache_tail]
-	mov	[di].fwd_lru_lnk,si
 	mov	[si].back_lru_lnk,di
+	cmp	di,-1			; First one of an empty cache?
+	je	add_head
+	mov	[di].fwd_lru_lnk,si
+	jmp	short add_linked
+add_head:
+	mov	[cache_head],si
+add_linked:
 	mov	[si].fwd_lru_lnk,-1
 	mov	[si].track_flags,TRACK_FREE
 
 	add	si,SIZE CACHE_CONTROL
 	loop	add_cache_entries
 nothing_to_gain:
-	mov	[int_13_busy],0
 	jmp	devexit
 
 realloc_fail:
 	pop	ax
 	mov	[current_dev_size],si	; Restore to original size
-	mov	[int_13_busy],0
 error_increase_exit:
 	mov	al,0Ch			; General failure
 	jmp	err$cnt
 
-
-;
-; If the device errors out during install, we set the break address here.
-;
-ERROR_END LABEL BYTE
-
-BREAK	<INT 1C (timer) handler>
-
-	EVEN			; Force word align
-;
-; Storage for the INT 1C vector BEFORE cache installed
-;
-OLD_1C	DD	?
-
-;**	INT_1C_HANDLER - Handler for INT 1C timer ticks
-;
-; ENTRY
-;	None
-;
-; EXIT
-;	To next 1C handler, EOI may be sent
-;
-; USES
-;	None
-;
-; SEE ALSO
-;	IBM PC TECH REF MANUAL section on INT 1C
-;	DOS PRINT utility (most of this is stolen from there)
-;
-INT_1C_HANDLER	PROC	FAR
-ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
-	PUSH	AX
-	DEC	[TICK_CNT]
-	JNZ	CHAIN_1C
-	CMP	[INT_13_BUSY],0
-	JZ	TRY_FLSH
-RE_TRIGGER:
-	INC	[TICK_CNT]		; Set it back to 1 so next tick triggers
-CHAIN_1C:
-	POP	AX
-	JMP	[OLD_1C]
-
-TRY_FLSH:
-	mov	al,00001011b		; Select ISR in 8259
-	out	20H,al
-	jmp	short yyyy
-yyyy:
-	jmp	short zzzz
-zzzz:
-	in	al,20H			; Get ISR register
-	and	al,0FEH 		; Mask timer int
-	jnz	RE_TRIGGER		; Another int is in progress
-	INC	[INT_13_BUSY]		; Exclude
-	CMP	[DIRTY_CACHE],0 	; Anything to do?
-	JZ	SKIP_FLSH		; No
-	STI
-	mov	al,20H
-	out	20H,al
-	CALL	FLUSH_WHOLE_CACHE_SAV
-SKIP_FLSH:
-	MOV	AX,[TICK_SETTING]
-	CLI
-	MOV	[TICK_CNT],AX
-	MOV	[INT_13_BUSY],0
-	JMP	CHAIN_1C
-
-INT_1C_HANDLER	ENDP
 
 BREAK	<INT 13 handler>
 
@@ -1411,7 +1138,6 @@ INT13DISPATCH	LABEL	WORD
 max_hd		db	?	;maximum useable head number for curr. drive
 sect_in_trk	db	?	;maximum sector number in trk for curr drive
 bytes_in_trk	dw	?	;numb of bytes in trk for current drive
-int13err	db	?
 ;
 TRUE		=	0ffH
 FALSE		=	NOT TRUE
@@ -1467,14 +1193,12 @@ REGION	db	size REGIONt dup(?)
 ;
 INT_13_HANDLER	PROC	FAR
 ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
-	MOV	[INT_13_BUSY],1 ; Exclude
 	TEST	DL,80H		; Hard file?
 	JNZ	IS_HARD 	; Yes
 NO_PROC:
 	PUSHF
 	CLI
 	CALL	[OLD_13]	; Let old handler do it
-	MOV	[INT_13_BUSY],0 ; Clear sem
 	RET	2		; "IRET" chucking flags
 
 ;
@@ -1529,20 +1253,7 @@ ASSUME	DS:INT13CODE
 	SHL	BX,1			; Times two bytes per table entry
 	JMP	[BX.INT13DISPATCH]	; Dispatch to handler
 
-;**    FLUSH_INVALID_PASS -- Discard cache and pass through
-;
-; ENTRY:
-;   INT 13 regs except for BP,BX and DS
-; EXIT:
-;   To old INT13 handler
-;
-FLUSH_INVALID_PASS:
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	CALL	FLUSH_WHOLE_CACHE
-	CALL	INVALIDATE_CACHE
-	JMP	POP_NO_PROC
-
-;**    INVALID_PASS -- DISCARD CACHE, NO NEED TO FLUSH, PASS THROUGH
+;**    INVALID_PASS -- DISCARD CACHE, PASS THROUGH
 ;
 ;**	SUNIL PAI
 ;
@@ -1554,18 +1265,6 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 INVALID_PASS:
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 	CALL	INVALIDATE_CACHE
-	JMP	POP_NO_PROC
-
-;**    FLUSH_PASS -- Flush cache (but retain data) and pass through
-;
-; ENTRY:
-;   INT 13 regs except for BP,BX and DS
-; EXIT:
-;   To old INT13 handler
-;
-FLUSH_PASS:
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	CALL	FLUSH_WHOLE_CACHE
 	JMP	POP_NO_PROC
 
 BREAK	<CACHE_READ -- Read via cache>
@@ -1589,12 +1288,14 @@ cache_read:
 	call	check_parameters	; check user params
 	jc	pop_no_proc		; if error go to old int 13 handler
 					;
+	add	[sectors_read],ax	; statistics
+	jnc	cr$1
+	call	reset_counters		; start again instead of wrapping
+cr$1:
 	call	process_regions 	; for multi-track business find the
 					; initial partial track, middle block
 					; and final partial track
 					; sets up REGION struct
-;
-;	mov	[int13err],FALSE	; clear int 13 error flag
 ;
 	test	[REGION.FLAG],REG1_P	; is region1 present
 	je	cr$2			; if not present try region2
@@ -1625,13 +1326,10 @@ cr$3:	test	[REGION.FLAG],REG3_P	; is region3 present
 	call	process_read_partial		;
 	jc	error				; just as we were about to fin!
 ;
-;	exit points - suc and error.
-;
 suc:	and	[bp.USER_FL],NOT f_Carry	;
 	mov	byte ptr [bp.USER_AX.1],0	;
 ;
 operation_done:
-	mov	cs:[int_13_busy],0		;clear semaphore
 	pop	bx			;user offset
 ;
 ;	simulate popa
@@ -1651,20 +1349,10 @@ operation_done:
 ;
 error:
 ;
-;	the next two instructions were removed because of the way Compaq
-;	handles bad sectors. they mark sectors bad not tracks. so in a
-;	track there may be good and bad sectors. However our int13 caching
-;	system does i/o from disk in tracks and will not get any track with
-;	bad sectors. to take care of this, we pass the read to the old int13
-;	handler even when there is an int 13 error
+;	a bad sector anywhere in the track, or a full cache. the old int13
+;	handler reads just what the user wants
 ;
-;	test	[int13err],TRUE
-;	jne	er$1			;if not int13 error go to call
-					;int13
 	jmp	pop_no_proc
-;er$1:	or	[bp.USER_FL],f_Carry	;
-;	mov	byte ptr [bp.USER_AX.1],AL	;int13 error code
-;	jmp	operation_done
 ;
 pop_no_procw:
 	call	invalidate_cache
@@ -1783,11 +1471,13 @@ process_read_partial	proc	near
 	cmp	cx,[track_buffer_cyln]	; is it in the track buffer
 	jnz	not_in_mem		; no
 	cmp	dx,[track_buffer_hddr]	;
-	jz	read_bufferj		; yes
+	jz	read_hit		; yes
 ;
 ;	read buffer from cache
 ;
 not_in_mem:
+	add	byte ptr [cache_hits],ah	; words / 256: sectors
+	adc	byte ptr [cache_hits.1],0
 	push	dx
 	xchg	ax,bx		;get number of words in bx and start sect in ax
 	dec	ax		;0 based number
@@ -1816,99 +1506,25 @@ not_in_mem:
 	call	cache_is_mru
 	clc
 	ret
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;
-;	track not in cache. see if free cache available to initiate transfer
-;
-read_disk:
-	cmp	di,-1		;free cache
-	jnz	rd_part 	;if present we can initiate read
-	stc			; else error exit
-	ret
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-read_bufferj:
-	jmp	      short read_buffer
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-;	cache element available. we can start by transferring track from disk
-;	to track buffer.
-;
-rd_part:
-	mov	si,di		;get element in si
-	mov	[track_buffer_cyln],-1	;invalidate present track buffer
-	mov	[track_buffer_hddr],-1
-	mov	[si.track_flags],track_free	;if read fails
-	push	dx
-	push	cx
-	push	bx
-	push	ax
-	or	cl,1
-	or	dl,80h
-	mov	al,[sect_in_trk]
-	mov	ah,2			; read
-	push	cs
-	pop	es
-	mov	bx,[track_buffer_ptr]
-	pushf
-	cli
-	call	[old_13]
-	jnc	rd$1
-	cmp	ah,11h	;the int13 error which is not an error
-	je	rd$1
-	mov	[int13err],TRUE
-	add	sp,8
-	mov	al,ah
-	stc
-	ret
-;
-;	transfer track buffer to cache
-;
-rd$1:
-	mov	di,[track_buffer_ptr]	;es:di is transfer address
-	mov	cx,[bytes_in_trk]
-	shr	cx,1			; cx is number words in track
-	mov	bh,1		;write
-	mov	ax,word ptr [si.base_offset]	;address of cache
-	mov	dx,word ptr [si.base_offset.2]	;
-	push	ds
-	push	si
-	push	bp
-	call	blkmov
-	pop	bp
-	pop	si
-	pop	ds
-	pop	ax
-	pop	bx
-	pop	cx
-	pop	dx
-	jnc	rd$2
-;
-;	error in transferring info to cache. invalidate cache element and
-;	make it lru
+;	cache error: free the cache element and make it lru
 ;
 err_cache:
 	mov	[si.track_flags],track_free
-	call	cache_is_lru		; make cache element lru
+	call	cache_is_lru
 	stc
 	ret
 ;
-;	info transfer to cache successful. fill in track, head and drive
-;	info into cache control element and track buffer control element
-;
-if	debug
-rd_2:
-endif
-rd$2:
-	mov	word ptr [si.track_cyln],cx
-	mov	word ptr [si.track_drive],dx
-	and	[si.track_flags], not track_free
-	mov	word ptr [track_buffer_cyln],cx
-	mov	word ptr [track_buffer_hddr],dx
+read_disk:
+	call	load_track
+	jnc	read_buffer
+	ret
 ;
 ;	perform user i/o from track buffer
 ;
+read_hit:
+	add	byte ptr [buffer_hits],ah	; words / 256: sectors
+	adc	byte ptr [buffer_hits.1],0
 read_buffer:
 	call	cache_is_mru
 ;
@@ -1927,6 +1543,79 @@ rep	movsw
 	ret
 ;
 process_read_partial	endp
+;
+load_track	proc	near
+;
+;	read a track from disk into the track buffer, and from there into
+;	the cache
+;
+;	inputs: dx: head and drive (8th bit stripped)
+;		cx: track
+;		di: cache element, -1 if none is free
+;
+;	outputs:cy set if error
+;		   clear if success, si: cache element
+;
+;	uses: si,di,es
+;
+	cmp	di,-1
+	stc
+	je	lt$3
+	mov	si,di
+	mov	[track_buffer_cyln],-1	;invalidate present track buffer
+	mov	[track_buffer_hddr],-1
+	mov	[si.track_flags],track_free	;if read fails
+	push	dx
+	push	cx
+	push	bx
+	push	ax
+	or	cl,1
+	or	dl,80h
+	mov	al,[sect_in_trk]
+	mov	ah,2			; read
+	push	cs
+	pop	es
+	mov	bx,[track_buffer_ptr]
+	pushf
+	cli
+	call	[old_13]
+	jnc	lt$1
+	cmp	ah,11h	;the int13 error which is not an error
+	stc
+	jne	lt$2
+;
+;	transfer track buffer to cache
+;
+lt$1:	mov	di,[track_buffer_ptr]	;es:di is transfer address
+	mov	cx,[bytes_in_trk]
+	shr	cx,1			; cx is number words in track
+	mov	bh,1		;write
+	mov	ax,word ptr [si.base_offset]	;address of cache
+	mov	dx,word ptr [si.base_offset.2]	;
+	push	ds
+	push	si
+	push	bp
+	call	blkmov
+	pop	bp
+	pop	si
+	pop	ds
+lt$2:	pop	ax
+	pop	bx
+	pop	cx
+	pop	dx
+	jc	lt$3
+;
+;	info transfer to cache successful. fill in track, head and drive
+;	info into cache control element and track buffer control element
+;
+	mov	word ptr [si.track_cyln],cx
+	mov	word ptr [si.track_drive],dx
+	and	[si.track_flags], not track_free
+	mov	word ptr [track_buffer_cyln],cx
+	mov	word ptr [track_buffer_hddr],dx
+lt$3:	ret
+;
+load_track	endp
 ;
 process_block_read	proc	near
 ;
@@ -1956,13 +1645,12 @@ pbr$1:
 ;	since we are going to look ahead and see how many tracks can
 ;	be dealt with together, we have to save start head and track
 ;
-	push	cx		; save start head
-	push	dx		; save start track
+	push	cx		; save start track
+	push	dx		; save start head
 	xor	ah,ah		;number of accumulated tracks
 pbr$2:	call	track_in_cache	;
 	jnc	pbr$4		; if current track in cache start processing
-	inc	dh		; go to next track
-	call	adj_hd_trk	;
+	call	next_track
 	inc	ah		;accumulate the tracks
 	dec	al		;are we done
 	jne	pbr$2		;go to see next track
@@ -1977,15 +1665,14 @@ pbr$4:
 	je	pbr$5
 	call	pr_acc_trks	;process the accumulated tracks
 	jc	pbr$7		;if carry set finish with error
-	add	dh,ah		;adjust track and head
-	call	adj_hd_trk
+pbr$41: call	next_track	;go behind them
+	dec	ah
+	jne	pbr$41
 	jmp	pbr$1
 ;
 pbr$5:	call	pr_cur_trk	;process current track which is in cache
 	jc	pbr$7		;if carry set finish with error
-	inc	dh
-	call	adj_hd_trk
-pbr$6:
+	call	next_track
 	dec	al		;are we done?
 	jne	pbr$1		;
 	clc
@@ -2044,8 +1731,6 @@ pr_acc_trks	proc	near
 	jnc	pat$1		;if okay proceed
 ;
 	add	sp,8		;clear stack
-	mov	al,ah
-	mov	[int13err],TRUE ;
 	stc
 	ret			;error exit
 ;
@@ -2137,8 +1822,7 @@ pat$3:	mov	word ptr [si.track_cyln],cx
 	add	di,[bytes_in_trk]   ;advance pointer in user transfer buffer to
 				    ;next track
 ;
-	inc	dh		    ;advance track
-	call	adj_hd_trk
+	call	next_track
 ;
 pat$4:	dec	ah		    ;have we processed all the accumulated trks
 	jne	pat$2
@@ -2192,12 +1876,12 @@ pr_cur_trk	proc	near
 ;
 	jnc	pct$1
 ;
-	mov	[si.track_flags],track_free
-	call	cache_is_lru
-	stc
-	ret		;error exit
+	jmp	err_cache	;error exit
 ;
-pct$1:	call	cache_is_mru
+pct$1:	mov	bl,[sect_in_trk]
+	xor	bh,bh
+	add	[cache_hits],bx
+	call	cache_is_mru
 	mov	di,[bytes_in_trk]
 	add	[bp.user_off],di
 	clc
@@ -2268,99 +1952,23 @@ not_in_memw:
 	pop	ds
 	pop	si
 	pop	dx
-	jc	err_cw
-	call	cache_is_mru
+	jnc	pwp$1
+	jmp	err_cache
+pwp$1:	call	cache_is_mru
 	clc
 	ret
 ;
-;	cache error
-;
-err_cw: mov	[si.track_flags],track_free
-	call	cache_is_lru
-	stc
-	ret
-;
-;	track not in cache. see if free cache element available
+;	track not in cache. it is on the disk already with the user's data
 ;
 read_diskw:
-	cmp	di,-1		;free cache
-	jnz	rd_partw	;if present we can initiate read
-	stc
-	ret
-;
-;	free cache element available. read track from disk into track buffer
-;
-rd_partw:
-	mov	si,di		;get element in si
-	mov	[track_buffer_cyln],-1
-	mov	[track_buffer_hddr],-1
-	mov	[si.track_flags],track_free
-	push	dx
-	push	cx
-	push	bx
-	push	ax
-	or	cl,1
-	or	dl,80h
-	mov	al,[sect_in_trk]
-	mov	ah,2
-	push	cs
-	pop	es
-	mov	bx,[track_buffer_ptr]
-	pushf
-	cli
-	call	[old_13]
-	jnc	wr$1
-	cmp	ah,11h	;the int13 error which is not an error
-	je	wr$1
-	mov	[int13err],TRUE
-	add	sp,8
-	mov	al,ah
-	stc
-	ret
-;
-;	since we have already updated disk, the track read doesn't need
-;	to be updated from user buffer. transfer track from track buffer
-;	into cache
-;
-wr$1:	mov	di,[track_buffer_ptr]	;es:di is transfer address
-	mov	al,[sect_in_trk]
-	xor	ah,ah
-	mov	cl,8
-	shl	ax,cl
-	mov	cx,ax
-	mov	bh,1		;write
-	mov	ax,word ptr [si.base_offset]
-	mov	dx,word ptr [si.base_offset.2]
-	push	ds
-	push	si
-	push	bp
-	call	blkmov
-	pop	bp
-	pop	si
-	pop	ds
-	pop	ax
-	pop	bx
-	pop	cx
-	pop	dx
-	jnc	wr$2
-	ret
-;
-;	information successfully transferred to cache. fill in cache
-;	control element with the info on head, drive and track
-;
-wr$2:
-	mov	word ptr [si.track_cyln],cx
-	mov	word ptr [si.track_drive],dx
-	and	[si.track_flags], not track_free
-	mov	word ptr [track_buffer_cyln],cx
-	mov	word ptr [track_buffer_hddr],dx
-;
+	call	load_track
+	jc	pwp$2
 	call	cache_is_mru
 ;
 	shl	ax,1
 	add	[bp.user_off],ax
 	clc
-	ret
+pwp$2:	ret
 ;
 process_write_partial	endp
 ;
@@ -2438,13 +2046,12 @@ pbw$21:
 	pop	cx
 ;
 	jnc	pbw$22
-	jmp	err_cw
+	jmp	err_cache
 ;
 pbw$22: and	[si.track_flags],not track_free
 ;
-	inc	dh		;go to next track
-	call	adj_hd_trk
-pbw$3:	add	di,[bytes_in_trk]
+	call	next_track
+	add	di,[bytes_in_trk]
 	call	cache_is_mru
 ;
 	dec	al		; are we done
@@ -2597,8 +2204,7 @@ pr$1:	sub	al,ah		; adjust number of sectors
 	mov	[REGION.REG1.COUNT],ax	; store this count
 	pop	ax		;
 	pop	cx
-	inc	dh
-	call	adj_hd_trk
+	call	next_track
 ;
 ;	process region2
 ;
@@ -2614,8 +2220,9 @@ pr$2:	or	al,al		; are we done
 	mov	[REGION.REG2.START_H],dh
 	mov	[REGION.REG2.START_T],cx; store start track
 	mov	[REGION.REG2.TRACKS],al ; and number of tracks
-	add	dh,al		; adjust track number
-	call	adj_hd_trk
+pr$21:	call	next_track	; go behind them
+	dec	al
+	jne	pr$21
 ;
 ;	process region3
 ;
@@ -2647,6 +2254,7 @@ track_in_cache	proc	near
 				; element, -1 if none
 	mov	si,[cache_head] ; start with mru cache entry
 	inc	si		; to counter next instruction
+	jz	no_track	; an empty cache
 nexte:
 	dec	si		; to counter last instruction in the loop
 	test	[si.track_flags],track_locked ; is the track locked?
@@ -2663,6 +2271,7 @@ skipe:
 	mov	si,[si.fwd_lru_lnk]	; else go to check next cache element
 	inc	si		; if last element was end then si = -1
 	jnz	nexte		; and incrementing it will set zero flag
+no_track:
 	stc
 	ret
 tic$1:	clc
@@ -2678,6 +2287,7 @@ get_cache	proc	near
 ;
 	mov	si,[cache_tail] ;start with lru element
 	inc	si		;to counter next instruction
+	jz	gc$3		;an empty cache
 gc$1:
 	dec	si		; to counter last instruction in loop
 	test	[si.track_flags],track_locked ; is the element locked
@@ -2688,43 +2298,34 @@ gc$1:
 	inc	si		; as before -1 is the end of chain
 	jnz	gc$1		; incrementing it will set zero flag
 ;
-	dec	si		; no element found, si = -1
+gc$3:	dec	si		; no element found, si = -1
 ;
 gc$2:	ret
 ;
 get_cache	endp
 ;
-adj_hd_trk  proc    near
+next_track  proc    near
 ;
 ;	inputs: ch,cl track number
-;		dh changed head number to be checked and adjusted
+;		dh head number
 ;
-;	outputs: cx and dh updated
+;	outputs: cx and dh are those of the track behind it
 ;
-	pushf
-aht$1:	cmp	dh,[max_hd]	    ;is the head number > heads on drive
-	jbe	aht$2
-	sub	dh,[max_hd]	    ;if so decrease head number by number of
-				    ;heads on drive
-	dec	dh		    ;by one more
-	add	ch,1		    ;and step to next track
-	jnc	aht$1
+	cmp	dh,[max_hd]
+	jb	nt$1
+	mov	dh,-1		    ;last head of the cylinder: go to head 0
+	add	ch,1		    ;of the next one
+	jnc	nt$1
 	add	cl,40h
-	jmp	aht$1
-aht$2:	popf
+nt$1:	inc	dh
 	ret
 ;
-adj_hd_trk	endp
-
-CACHE_HIT PROC NEAR
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-CACHE_HIT ENDP
-
+next_track	endp
 
 ;**	INVALIDATE_CACHE -- Discard all cache info
 ;
 ; ENTRY
-;	Cache is flushed (If it is not, all dirty info will simply be chucked)
+;	None
 ; EXIT
 ;	All elements of cache are marked free
 ; USES
@@ -2734,18 +2335,19 @@ INVALIDATE_CACHE PROC NEAR
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 	MOV	BX,[CACHE_HEAD]
 	INC	BX		; Counter next instruction
+	JZ	NO_ELEMENT	; An empty cache
 NEXTC:
 	DEC	BX
 	MOV	[BX.TRACK_FLAGS],TRACK_FREE
 	MOV	BX,[BX.FWD_LRU_LNK]
 	INC	BX
 	JNZ	NEXTC
+NO_ELEMENT:
     ;
     ; Track buffer invalid too
     ;
 	MOV	[TRACK_BUFFER_CYLN],-1
 	MOV	[TRACK_BUFFER_HDDR],-1
-	MOV	[DIRTY_CACHE],0
 	ret
 
 INVALIDATE_CACHE ENDP
@@ -2822,16 +2424,14 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 	JZ	NEW_TAIL		; Yes
 	DEC	BX
 	MOV	[BX.BACK_LRU_LNK],DI	; Next back is my back
-NULL_CACHE:
 	POP	BX
 	RET
 
 NEW_HEAD:
-	MOV	DI,[SI.FWD_LRU_LNK]	; Is head also tail?
-	INC	DI
-	JZ	NULL_CACHE		; Yes
-	DEC	DI
+	MOV	DI,[SI.FWD_LRU_LNK]
 	MOV	[CACHE_HEAD],DI 	; New head
+	CMP	DI,-1			; Is head also tail?
+	JZ	NEW_TAIL		; Yes, the cache is empty
 	MOV	[DI.BACK_LRU_LNK],-1	; New head has no back link
 	POP	BX
 	RET
@@ -2841,202 +2441,6 @@ NEW_TAIL:
 	POP	BX
 	RET
 UNLINK_CACHE ENDP
-
-RETRY_CNT	DB	?
-
-;**	WRITE_FROM_CACHE -- Write out cache element to disk
-;
-; ENTRY
-;	SI -> cache element to write
-; EXIT
-;	Carry Clear
-;		Written OK
-;		Track buffer is set to this track
-;	Carry Set
-;		Error, AL is error code
-;		Track buffer is set to empty
-; USES
-;	AX,BX,CX,DX,ES,DI,FLAGS
-;
-WRITE_FROM_CACHE PROC NEAR
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-    ;
-    ; First transfer track down to track buffer because we can't write
-    ;	direct to extended or expanded mem with INT 13
-    ;
-	PUSH	CS
-	POP	ES
-	MOV	DI,[TRACK_BUFFER_PTR]	; ES:DI is transfer addr for BLKMOV
-	MOV	BX,WORD PTR [SI.TRACK_DRIVE]
-	XOR	BH,BH
-	MOV	AL,[BX.SECTRKARRAY]
-	XOR	AH,AH
-	PUSH	AX
-	MOV	CL,8
-	SHL	AX,CL			; AX is words in track
-	MOV	CX,AX
-	XOR	BH,BH			; Read
-	MOV	AX,WORD PTR [SI.BASE_OFFSET]
-	MOV	DX,WORD PTR [SI.BASE_OFFSET.2]	; DX:AX is address in mem
-	PUSH	DS
-	PUSH	SI
-	PUSH	BP
-	CALL	BLKMOV			; Track buffer contents to track buffer
-	POP	BP
-	POP	SI
-	POP	DS
-	JC	ERR_FLP
-	POP	AX			; AL is sec/trk
-    ;
-    ; Now write it out to drive from the track buffer
-    ;
-	MOV	CX,[SI.TRACK_CYLN]
-	MOV	DX,WORD PTR [SI.TRACK_DRIVE]
-	MOV	[TRACK_BUFFER_CYLN],CX	; Set track buffer currency
-	MOV	[TRACK_BUFFER_HDDR],DX
-	OR	CL,1
-	OR	DL,80H
-	MOV	AH,3
-	PUSH	CS
-	POP	ES
-	MOV	BX,[TRACK_BUFFER_PTR]
-	PUSH	AX
-	MOV	[RETRY_CNT],5
-RETRY_WRITE:
-	PUSHF
-	CALL	[OLD_13]		; Write it out
-	JC	ERR_RETRY
-NO_ERR1:
-	POP	AX
-ERR_FL:
-	ret
-
-ERR_RETRY:
-	CMP	AH,11H			; The error that is not an error?
-	JZ	NO_ERR1 		; Yes, cmp cleared carry
-	PUSH	AX			; Save error in AH
-	MOV	AH,0			; Reset
-	INT	13H
-	POP	AX			; Get error back
-	DEC	[RETRY_CNT]
-	JZ	SET_ERR 		; Return error
-	POP	AX			; Recover correct AX for INT 13
-	PUSH	AX
-	JMP	RETRY_WRITE
-
-SET_ERR:
-	MOV	AL,AH			; INT 13 error to AL
-ERR_FLP:
-	ADD	SP,2
-	STC
-	MOV	[TRACK_BUFFER_CYLN],-1	; Zap the track buffer
-	MOV	[TRACK_BUFFER_HDDR],-1
-	JMP	ERR_FL
-
-WRITE_FROM_CACHE ENDP
-
-;**	FLUSH_CACHE -- Flush specific cache element if it's dirty
-;
-; ENTRY
-;	SI points to element to flush
-; EXIT
-;   Carry Clear
-;	SI is flushed if it was dirty
-;	SI.TRACK_FLAGS dirty bit clear
-;	Track buffer set to this track
-;   Carry Set
-;	SI could not be flushed
-;	SI.TRACK_FLAGS = free
-;	AL is error code
-;	Track buffer set to empty
-; USES
-;	AX,BX,CX,DX,ES,DI,FLAGS
-;
-FLUSH_CACHE PROC NEAR
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	TEST	[SI.TRACK_FLAGS],TRACK_FREE	; Clears carry
-	JNZ	IGNORE_TRK
-	TEST	[SI.TRACK_FLAGS],TRACK_DIRTY	; Clears carry
-	JZ	IGNORE_TRK
-	CALL	WRITE_FROM_CACHE
-	DEC	[DIRTY_CACHE]			; Doesn't effect carry
-	JC	FLUSH_ERRX
-	AND	[SI.TRACK_FLAGS],NOT TRACK_DIRTY ; Clears carry
-IGNORE_TRK:
-	ret
-
-FLUSH_ERRX:
-	MOV	[SI.TRACK_FLAGS],TRACK_FREE	; Track gone, unlocked
-	RET
-
-FLUSH_CACHE ENDP
-
-;**	FLUSH_WHOLE_CACHE_SAV -- Flush all dirty cache elements saving regs
-;
-; ENTRY
-;	None
-; EXIT
-;	Cache flushed
-; USES
-;	FLAGS
-;
-FLUSH_WHOLE_CACHE_SAV PROC NEAR
-ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
-    ; Simulate PUSHA
-	PUSH	AX
-	PUSH	CX
-	PUSH	DX
-	PUSH	BX
-	PUSH	BX		; dummy for push sp
-	PUSH	BP
-	PUSH	SI
-	PUSH	DI
-    ;
-	PUSH	DS
-	PUSH	ES
-	PUSH	CS
-	POP	DS
-ASSUME	DS:INT13CODE
-	CALL	FLUSH_WHOLE_CACHE
-	POP	ES
-	POP	DS
-    ; Simulate POPA
-	POP	DI
-	POP	SI
-	POP	BP
-	POP	BX		; Dummy for pop sp
-	POP	BX
-	POP	DX
-	POP	CX
-	POP	AX
-    ;
-	ret
-FLUSH_WHOLE_CACHE_SAV ENDP
-
-;**	FLUSH_WHOLE_CACHE -- Flush all dirty cache elements
-;
-; ENTRY
-;	None
-; EXIT
-;	Cache flushed
-; USES
-;	AX,BX,CX,DX,ES,SI,DI,FLAGS
-;
-FLUSH_WHOLE_CACHE PROC NEAR
-ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
-	MOV	SI,[CACHE_HEAD]
-	INC	SI		; Counter next instruction
-FLSH_LP:
-	DEC	SI
-	CALL	FLUSH_CACHE
-	MOV	SI,[SI.FWD_LRU_LNK]
-	INC	SI
-	JNZ	FLSH_LP
-FLUSH_DONE:
-	MOV	[DIRTY_CACHE],0 ; No dirty guys in cache
-	ret
-
-FLUSH_WHOLE_CACHE ENDP
 
 BREAK	<Cache memory access>
 
@@ -3713,10 +3117,10 @@ OLD_19	DD	?
 
 ;**	INT 19 Software re-boot handler
 ;
-;	Turns the cache off before the system is loaded again: flushes it if
-;	the reboot flush is enabled, gives its memory back, and replaces the
-;	INT 13 and INT 19 vectors, which INT 19 does not reset. DOS may not
-;	be reliable enough to call, so the vectors are set directly.
+;	Turns the cache off before the system is loaded again: gives its
+;	memory back, and replaces the INT 13 and INT 19 vectors, which INT 19
+;	does not reset. DOS may not be reliable enough to call, so the vectors
+;	are set directly.
 ;
 ;	ENTRY
 ;	    NONE
@@ -3728,11 +3132,6 @@ OLD_19	DD	?
 
 INT_19:
 ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
-	MOV	[INT_13_BUSY],1 	; Exclude
-	CMP	[REBOOT_FLUSH],0
-	JZ	NO_FLUSH
-	CALL	FLUSH_WHOLE_CACHE_SAV	; Flush out the cache
-NO_FLUSH:
 	PUSH	AX
 	PUSH	BX
 	PUSH	DX
@@ -3753,7 +3152,6 @@ NO_FLUSH:
 	POP	DX
 	POP	BX
 	POP	AX
-	MOV	[INT_13_BUSY],0
 	JMP	[OLD_19]
 
 ;
@@ -3886,12 +3284,9 @@ CACHE_TAIL	DW	?
 ; This is the "in the 1Meg address space" track buffer. Its TRUE start
 ; may be adjusted for DMA boundary violation error prevention, and its
 ; Size may be adjusted depending on how many sectors per track there
-; are. WARNING! This buffer must be AT LEAST 1024 bytes for /E driver
-; init code (buffer for 1K EMM control sector).
+; are.
 ;
-TRACK_BUFFER	DB	(512 * 2 + 16) DUP(0)
-				    ; we really don't need those 16 bytes, i
-				    ; am just paranoid
+TRACK_BUFFER	LABEL	BYTE
 ;
 ; The TERM_ADDR for the device will be set somewhere "around" here
 ;    by the init code
@@ -3923,7 +3318,7 @@ NUM_ARG 	DB	1	; Counter for numeric
 ;	USES:
 ;	     AX
 ;
-;	COMMON TO TYPE 1, 2, 3, 4 drivers
+;	COMMON TO TYPE 1, 2 drivers
 ;
 
 PRINT:
@@ -3950,7 +3345,7 @@ ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
 ;	EXIT	NONE
 ;	USES	AX,CX,DX,FLAGS
 ;
-;	COMMON TO TYPE 1, 2, 3, 4 drivers
+;	COMMON TO TYPE 1, 2 drivers
 ;
 
 ITOA:
@@ -3977,7 +3372,7 @@ PRINT_THIS_DIGIT:
 ;	code used by ALL driver TYPEs. Its jobs are to:
 ;
 ;	    1.	Initialize various global values
-;	    2.	Save OLD_13 and OLD_1C, parse the command line and set values
+;	    2.	Save OLD_13, parse the command line and set values
 ;			accordingly
 ;	    3.	Call a TYPE specific INIT routine based on the parse
 ;			to set up a specific driver TYPE, and set up the
@@ -4031,16 +3426,12 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 	MOV	WORD PTR [TERM_ADDR + 2],CS
 	CLD
 ;
-; 2.  Set OLD_13, OLD_1C and Parse the command line and set values accordingly
+; 2.  Set OLD_13 and Parse the command line and set values accordingly
 ;
 	MOV	AX,(Get_Interrupt_Vector SHL 8) OR 13H
 	INT	21H
 	MOV	WORD PTR [OLD_13],BX
 	MOV	WORD PTR [OLD_13 + 2],ES
-	MOV	AX,(Get_Interrupt_Vector SHL 8) OR 1CH
-	INT	21H
-	MOV	WORD PTR [OLD_1C],BX
-	MOV	WORD PTR [OLD_1C + 2],ES
 	LDS	SI,[PTRSAV]
 ASSUME	DS:NOTHING
 	MOV	AX,WORD PTR [SI.INIT_BREAK + 2]
@@ -4116,8 +3507,8 @@ SET_SIZE:
 	JMP	SHORT NUM_DONE
 
 SET_MIN:
-	CMP	BX,MIN_CACHE_SIZE_K
-	JBE	NUM_DONE
+	CMP	BX,8192
+	JA	BAD_PARMJ
 	ADD	BX,15
 	AND	BL,NOT 15
 	MOV	[MIN_SIZE],BX
@@ -4136,9 +3527,6 @@ BAD_PARM:
 DEVABORT:
 	CALL	PRINT
 DEVABORT_NOMES:
-;	INC	[NULDEV]		;Indicate NUL device
-;	MOV	WORD PTR [TERM_ADDR],OFFSET ERROR_END ;Minimul null device
-;	JMP	SETBPB			;and return
 	LDS	BX,[PTRSAV]
 	MOV	WORD PTR [BX].INIT_NUM,0
 	MOV	WORD PTR [BX].INIT_BREAK[0],0
@@ -4214,14 +3602,6 @@ PTYPX:
 	MOV	DX,OFFSET STATMES5
 	CALL	PRINT
 
-IF DEBUG
-	MOV	DX,OFFSET STATMES6
-	CALL	PRINT
-	MOV	AX,CS
-	CALL	ITOA
-	MOV	DX,OFFSET STATMES7
-	CALL	PRINT
-ENDIF
     ;
     ; 5.  Turn on the cache by chaining INT 19 and INT 13
     ;
@@ -4235,9 +3615,6 @@ ENDIF
 	MOV	DX,OFFSET INT_13_HANDLER
 	MOV	AX,(Set_Interrupt_Vector SHL 8) OR 13H
 	INT	21H
-;	MOV	DX,OFFSET INT_1C_HANDLER
-;	MOV	AX,(Set_Interrupt_Vector SHL 8) OR 1CH
-;	INT	21H
 	JMP	DO_INIT
 
 ;**	DRIVEPARMS Initialize drive related cache parameters
@@ -4437,7 +3814,7 @@ Fits:
 ;	USES:
 ;	     AX,BX,DX,SI
 ;
-;	COMMON TO TYPE 1, 2, 3, 4 drivers
+;	COMMON TO TYPE 1, 2 drivers
 ;
 
 GETNUM:
@@ -4716,7 +4093,7 @@ BIGTRACK db	"SMARTDrive: Too many bytes per track on hard drive",13,10,"$"
 ;
 ; This is the Int13 header message.
 ;
-HEADERMES db	13,10,"Microsoft SMARTDrive Disk Cache version 2.11",13,10,"$"
+HEADERMES db	13,10,"Microsoft SMARTDrive Disk Cache version 3.13",13,10,"$"
 
 ;
 ; This is the status message used to display INT13 configuration
@@ -4739,11 +4116,6 @@ STATMES5  db	"K",13,10,13,10,"$"
 ;
 ; END OF DATA SUBJECT TO TRANSLATION
 ;
-
-IF DEBUG
-STATMES6  db	"Device CS = $"
-STATMES7  db	" decimal",13,10,"$"
-ENDIF
 
 	db	"This program is the property of Microsoft Corporation."
 
