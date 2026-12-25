@@ -143,6 +143,8 @@ ENDIF						;/FS: conditional assembly end	;an018;dms;
 ;*****************************************************************************
 ;
 
+	Extrn	Trust_Bad_Marks:Byte
+	Extrn	Sublist_msgNumbers:Byte
 	Extrn	SwitchMap:Word
 	Extrn	ExitStatus:Byte
 	Extrn	Drive:Byte
@@ -291,6 +293,7 @@ ENDIF						;/FS: conditional assembly end	;an018;dms;
 	   cmp	   Fatal_Error,YES		;drive is invalid for format?	;an000;
 ;	   $if	   ne				;no				;an000;
 	   JE $$IF8
+		   call    Set_Version		;What depends on VERSION=
 		   call    Parse_Command_Line ;Parse in command line input	;AN000;
 		   cmp	   Fatal_Error,YES	;Quit?				;AN000;
 ;		   $IF	   NE			;Nope, keep going		;AN000;
@@ -312,6 +315,39 @@ ENDIF						;/FS: conditional assembly end	;an018;dms;
 	ret					;				;AN000;
 
 Init_Input_Output endp				;				;AN000;
+
+;*****************************************************************************
+;Routine name: Set_Version
+;*****************************************************************************
+;
+;Description: From 6.20 on (INT 21h AH=30h, VERSION= in CONFIG.SYS) bad
+;	      clusters stay bad unless /C is given, and the numbers of the
+;	      report have the thousands separator and three more columns.
+;	      Below, there is no /C.
+;
+;*****************************************************************************
+
+Procedure Set_Version				;
+
+	DOS_Call Get_Version			;
+	xchg	al,ah				;
+	cmp	ax,0614h			;
+	jae	SV_622				;
+	dec	Switch_Count			;
+	ret					;
+
+SV_622: mov	Trust_Bad_Marks,YES		;
+	mov	bx,offset Sublist_msgNumbers	;
+	mov	cx,Report_Numbers		;
+SV_Number:					;
+	add	word ptr [bx+8],0303h		;Maximum and minimum width
+	mov	byte ptr [bx+10],","		;Pad character: separators
+	add	bx,11				;Next sublist
+	loop	SV_Number			;
+	ret					;
+
+Set_Version endp				;
+
 
 ;*****************************************************************************
 ;Routine name: Preload_Messages
@@ -679,6 +715,15 @@ Parse_Command_Line endp 			;				;AN000;
 ;	IF /B
 ;	  or	SwitchMap,Switch_B
 ;	ENDIF
+;	IF /Q
+;	  or	SwitchMap,Switch_Q
+;	ENDIF
+;	IF /U
+;	  or	SwitchMap,Switch_U
+;	ENDIF
+;	IF /C
+;	  Trust_Bad_Marks = NO
+;	ENDIF
 ;	IF /T
 ;	  or	SwitchMap,Switch_T
 ;	  TrackCnt = entered value
@@ -782,6 +827,21 @@ $$IF48:
 	   or	   SwitchMap,Switch_B		;				;AN000;
 ;	$ENDIF					;				;AN000;
 $$IF50:
+	cmp	Switch_Buffer.Switch_Pointer,offset Switch_Q_Control.Keyword
+	jne	IP_NotQ
+	mov	Switch_Q_Control.Keyword,20h	;remove switch from table
+	or	SwitchMap,Switch_Q		;
+IP_NotQ:
+	cmp	Switch_Buffer.Switch_Pointer,offset Switch_U_Control.Keyword
+	jne	IP_NotU
+	mov	Switch_U_Control.Keyword,20h	;remove switch from table
+	or	SwitchMap,Switch_U		;
+IP_NotU:
+	cmp	Switch_Buffer.Switch_Pointer,offset Switch_C_Control.Keyword
+	jne	IP_NotC
+	mov	Switch_C_Control.Keyword,20h	;remove switch from table
+	mov	Trust_Bad_Marks,NO		;
+IP_NotC:
 	cmp	Switch_Num_Buffer.Switch_Num_Pointer,offset es:Switch_T_Control.Keyword ;AN000;
 ;	$IF	E				;				;AN000;
 	JNE $$IF52

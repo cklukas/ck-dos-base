@@ -17,7 +17,7 @@
 ;msgCurrentTrack
 ;"Head: %3d Cylinder: %4d", CR, 0
 ;:def 2 "Head: %1 Cylinder: %2",CR
-:def 2 CR,"%1 percent of disk formatted                                        ",CR
+:def 2 CR,"%1 percent completed.                  ",CR
 
 ;msgDataSpace
 ;"%l10d bytes available on disk",CR,LF,0
@@ -25,7 +25,7 @@
 
 ;msgFormatComplete
 ;"Format complete              ",CR,LF,0
-:def 4 CR,"Format complete                                                     ",CR,LF
+:def 4 CR,"Format complete.                       ",CR,LF
 
 ;msgBadSpace
 ;"%l10d bytes in bad sectors", CR, LF, 0
@@ -103,7 +103,7 @@
 ;msgFormatFailure
 ; Note: This message must be long enough to wipe out message msgCurrentTrack
 ;"Format terminated            ",CR,LF,0
-:def 22 CR,"Format terminated                                                  ",CR,LF
+:def 22 CR,"Format terminated.                     ",CR,LF
 
 ;msgNotSystemDisk
 ;"Disk unsuitable for system disk", CR, LF, 0
@@ -137,14 +137,10 @@
 ;"System transferred",CR,LF,0
 :use COMMON30
 
-;msgWhatIsVolumeId?
-;"Enter current Volume Label for drive %c: ", 0
-:def 31 CR,"Enter current Volume Label for drive %1: "
-
 
 ;msgIncompatibleParametersForHardDisk
 ;" with fixed disk", CR,LF,0
-:def 32 CR,"Parameters not compatible",CR,LF,"with fixed disk",CR,LF
+:def 32 CR,"Parameters not compatible",CR,LF,"with fixed disk.",CR,LF
 
 ;msgPartitionTableReadError
 ;"Error reading partition table", CR, LF, 0
@@ -174,7 +170,7 @@
 
 ;msgParametersNotSupportedByDrive
 ;"Parameters not Supported by Drive",CR, LF, 0
-:def 41 CR,"Parameters not Supported by Drive",CR,LF
+:def 41 CR,"Parameters not supported by drive.",CR,LF
 
 ;msgCRLF
 :def 42 CR,LF
@@ -205,13 +201,13 @@
 
 ;msgIncompatibleParametere forproc.sal not compatible", CR,LF
 ;"Parameters not compatible", CR,LF,0
-:def 49 CR,"Parameters not compatible", CR,LF
+:def 49 CR,"Parameters not compatible.",CR,LF
 
 ;msgNumAlloc
-:def 50 "%1 allocation units available on disk",CR,LF
+:def 50 "%1 allocation units available on disk.",CR,LF
 
 ;msgAllocSize
-:def 51 "%1 bytes in each allocation unit",CR,LF
+:def 51 "%1 bytes in each allocation unit.",CR,LF
 
 ;msgPartitionTableWriteError
 ; "Error writing partition table", CR, LF, 0
@@ -221,9 +217,37 @@
 :def 53  CR,"Same parameter entered twice",CR,LF
 
 ;msgBad_T_N
-:def 54  CR,"Must enter both /T and /N parameters",CR,LF                        ;AN009;
+:def 54 CR,"Must enter both /T and /N parameters.",CR,LF
 
 ;MsgVerify
 :def 55  CR,"Attempting to recover allocation unit %1                          ",CR
+
+;msgCheckingFormat
+:def 56 CR,"Checking existing disk format.",CR,LF
+
+;msgVerifying
+:def 57 CR,"Verifying %1",CR,LF
+
+;msgFormatting
+:def 58 CR,"Formatting %1",CR,LF
+
+;msgQuickFormatting
+:def 59 CR,"QuickFormatting %1",CR,LF
+
+;msgQuickFormatAnother?
+:def 60 CR,"QuickFormat another (Y/N)?"
+
+;msgFormatDiffers
+:def 61 CR,"Existing format differs from that specified.",CR,LF
+"This disk cannot be unformatted.",CR,LF
+"Proceed with Format (Y/N)?"
+
+;msgInvalidFormat
+:def 62 CR,"Invalid existing format.",CR,LF
+"This disk cannot be QuickFormatted.",CR,LF
+"Proceed with Unconditional Format (Y/N)?"
+
+;msgNoLabelWith8
+:def 63 CR,"Volume label is not supported with /8 parameter.",CR,LF
 :end
 

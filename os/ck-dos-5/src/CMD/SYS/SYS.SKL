@@ -32,6 +32,8 @@
 :def 10 "No system on default drive",CR,LF                     ; Old
 :def 11 "Can not specify default drive",CR,LF                  ; New
 :def 12 "Write failure, diskette unusable",CR,LF               ; New
+:def 20 CR,LF,"Could not copy COMMAND.COM onto target disk",CR,LF
+:def 21 "Source path and target drive cannot be the same",CR,LF
 
 :class  C
 

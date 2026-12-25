@@ -47,7 +47,7 @@ ASSUME	CS:DG,DS:DG,ES:DG,SS:DG
 	EXTRN	EPRINT:NEAR, makorphnam:near
 	EXTRN	DOINT26:NEAR,PROMPTYN:NEAR,CHECKFILES:NEAR,DIRPROC:NEAR
 	EXTRN	DOCRLF:NEAR, getfilsiz:near, fatal:near, write_disk:near
-	EXTRN	GETENT:NEAR,CHECKNOFMES:NEAR, systime:near
+	EXTRN	GETENT:NEAR,ERRORFOUND:NEAR, systime:near
 	EXTRN	multiply_32_bits:near					     ;an049;bgb
 
 public calc_fatmap_seg, MARKMAP, CHKMAP, CHKMAPLP, ORPHAN, CONTLP, RET18
@@ -608,14 +608,14 @@ RET18:	ret
 ;***************************************************************************
 PromptRecover:
     cmp     [DOFIX],0			    ;MS-DOS 5 asks only under /F
-    je      NOCHAINREC
+    je	    LOSTFOUND
     mov     dx,OFFSET DG:FREEMES
     call    PROMPTYN			    ;Ask user
-;   $IF     Z
-    JNZ $$IF31
-	jmp	CHAINREC
-;   $ENDIF
-$$IF31:
+    jnz     NOCHAINREC			    ;Freed: no error is left
+    call    ERRORFOUND
+    jmp     CHAINREC
+LOSTFOUND:
+    call    ERRORFOUND
 NOCHAINREC:
 	mov	es,[fatmap]			;Free all orphans ;an005;bgb
 	mov	si,2						  ;an005;bgb

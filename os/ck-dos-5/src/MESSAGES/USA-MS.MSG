@@ -321,7 +321,7 @@ CHKDSK   25c7 0063
 0059 U 0000 CR,LF
 0060 U 0000 "   Cannot CHDIR to root",CR,LF
 0061 U 0000 "   Disk error writing FAT %1"
-0062 U 0000 "        %1"
+0062 U 0000 "%1"
 0063 U 0000 "Invalid current directory"
 0064 U 0000 "%1",CR,LF
 0065 U 0000 "   Insufficient room in root directory",CR,LF,"   Move files from root directory and repeat CHKDSK"
@@ -431,9 +431,9 @@ EXE2BIN  3f50 0008
 0012 U 0000 "File name must be specified",CR,LF
 FIND     40ba 0001
 0004 U 0000 "FIND: "
-FORMAT   40e4 0043
-0002 U 0000 CR,"%1 percent of disk formatted                                        ",CR
-0004 U 0003 CR,"Format complete                                                     ",CR,LF
+FORMAT   40e4 0050
+0002 U 0000 CR,"%1 percent completed.                  ",CR
+0004 U 0003 CR,"Format complete.                       ",CR,LF
 0007 U 0000 "Insert new diskette for drive %1:",CR,LF
 0009 U 0000 "Re-insert diskette for drive %1:",CR,LF
 0011 U 0000 CR,"Format not supported on drive %1:", CR,LF
@@ -446,21 +446,20 @@ FORMAT   40e4 0043
 0018 U 0000 CR,"Cannot find System Files",CR,LF
 0019 U 0000 CR,"Cannot FORMAT a network drive",CR,LF
 0021 U 0000 CR,"Parameters not supported",CR,LF
-0022 U 0003 CR,"Format terminated                                                   ",CR,LF
+0022 U 0003 CR,"Format terminated.                     ",CR,LF
 0023 U 0000 CR,"Disk unsuitable for system disk",CR,LF
 0024 U 0000 CR,"Invalid media or Track 0 bad - disk unusable",CR,LF
 0025 U 0000 CR,"Unable to write BOOT                        ",CR,LF
 0026 U 0000 CR,"Error reading directory",CR,LF
 0028 U 0000 CR,"and press ENTER when ready..."
 0029 U 0000 CR,"Invalid Volume ID                           ",CR,LF
-0031 U 0000 CR,"Enter current volume label for drive %1: "
-0032 U 0000 CR,"Parameters not compatible",CR,LF,"with fixed disk",CR,LF
+0032 U 0000 CR,"Parameters not compatible",CR,LF,"with fixed disk.",CR,LF
 0035 U 0000 CR,"Error reading partition table",CR,LF
 0037 U 0000 CR,"Format broken",CR,LF
 0038 U 0000 CR,"Format not available on drive %1",CR,LF
 0039 U 0000 CR,"Non-System disk or disk error",CR,LF
 0040 U 0000 CR,"Bad Partition Table        ",CR,LF
-0041 U 0000 CR,"Parameters not supported by drive",CR,LF
+0041 U 0000 CR,"Parameters not supported by drive.",CR,LF
 0042 U 0000 CR,LF
 0043 U 0000 CR,LF,LF
 0044 U 0000 CR,"Insert DOS disk in drive %1:",CR,LF
@@ -470,13 +469,25 @@ FORMAT   40e4 0043
 0046 U 0000 CR,"Format another (Y/N)?"
 0047 U 0000 CR,"Error reading partition table",CR,LF
 0048 U 0000 CR,"Error writing partition table",CR,LF
-0049 U 0000 CR,"Parameters not compatible", CR,LF
-0050 U 0000 "%1 allocation units available on disk",CR,LF
-0051 U 0000 "%1 bytes in each allocation unit",CR,LF
+0049 U 0000 CR,"Parameters not compatible.",CR,LF
+0050 U 0000 "%1 allocation units available on disk.",CR,LF
+0051 U 0000 "%1 bytes in each allocation unit.",CR,LF
 0052 U 0000 CR, "Error writing partition table",CR,LF
 0053 U 0000 CR,"Same parameter entered twice",CR,LF
-0054 U 0000 CR,"Must enter both /T and /N parameters",CR,LF
+0054 U 0000 CR,"Must enter both /T and /N parameters.",CR,LF
 0055 U 0000 CR,"Attempting to recover allocation unit %1                          ",CR
+0056 U 0000 CR,"Checking existing disk format.",CR,LF
+0057 U 0000 CR,"Verifying %1",CR,LF
+0058 U 0000 CR,"Formatting %1",CR,LF
+0059 U 0000 CR,"QuickFormatting %1",CR,LF
+0060 U 0000 CR,"QuickFormat another (Y/N)?"
+0061 U 0000 CR,"Existing format differs from that specified.",CR,LF
+	"This disk cannot be unformatted.",CR,LF
+	"Proceed with Format (Y/N)?"
+0062 U 0000 CR,"Invalid existing format.",CR,LF
+	"This disk cannot be QuickFormatted.",CR,LF
+	"Proceed with Unconditional Format (Y/N)?"
+0063 U 0000 CR,"Volume label is not supported with /8 parameter.",CR,LF
 JOIN     4ae6 0001
 0002 U 0001 "Directory not empty",CR,LF
 MORE     4b23 0001
@@ -521,7 +532,7 @@ SORT     51b1 0001
 SUBST    51db 0002
 0002 U 0001 "Incorrect number of parameters",CR,LF
 0003 U 0000 "Drive already SUBSTed",CR,LF
-SYS      5223 0008
+SYS      5223 0010
 0004 U 0000 "Invalid drive specification",CR,LF
 0007 U 0000 "No room for system on destination disk",CR,LF
 0008 U 0001 "Invalid path or System files not found",CR,LF
@@ -530,6 +541,8 @@ SYS      5223 0008
 0012 U 0000 "Write failure, diskette unusable",CR,LF
 0014 U 0000 "Insert system disk in drive %1",CR,LF
 0016 U 0000 "Not able to SYS to %1 file system",CR,LF
+0020 U 0000 CR,LF,"Could not copy COMMAND.COM onto target disk",CR,LF
+0021 U 0000 "Source path and target drive cannot be the same",CR,LF
 SHARE    53e3 0001
 0001 U 0000 "SHARE installed",CR,LF
 NLSFUNC  53f7 0000
@@ -618,7 +631,7 @@ COMP     60f5 0013
 0023 U 0000 "Files compare OK",CR,LF
 DISKCOMP 6326 0016
 0004 U 0000 "Do not specify filename(s)",CR,LF
-	"Command format: DISKCOMP d: d: [/1][/8]",LF,CR
+	"Command format: DISKCOMP [drive1: [drive2:]] [/1] [/8]",LF,CR
 0005 U 0000 CR,LF,"Invalid drive specification",CR,LF
 	"Specified drive does not exist",CR,LF
 	"or is non-removable",CR,LF
@@ -641,10 +654,10 @@ DISKCOMP 6326 0016
 0020 U 0000 CR,LF,"Compare process ended",CR,LF
 0021 U 0000 CR,LF,"Compare OK",CR,LF
 0022 U 0000 CR,LF
-DISKCOPY 67b8 0018
+DISKCOPY 67b8 0019
 0002 U 0000 CR,LF
 0004 U 0000 "Do not specify filename(s)",CR,LF
-	"Command Format: DISKCOPY d: d: [/1]",CR,LF
+	"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V]",CR,LF
 0005 U 0000 CR,LF,"Invalid drive specification",CR,LF
 	"Specified drive does not exist",CR,LF
 	"or is non-removable",CR,LF
@@ -659,7 +672,7 @@ DISKCOPY 67b8 0018
 0012 U 0000 CR,LF,"Target diskette unusable",CR,LF
 0016 U 0000 CR,LF,"Copy another diskette (Y/N)? "
 0017 U 0000 CR,LF,"Copying %1 tracks",CR,LF
-	"%2 Sectors/Track, %3 Side(s)",CR,LF
+	"%2 sectors per track, %3 side(s)",CR,LF
 0018 U 0000 CR,LF,"Drive types or diskette types",CR,LF
 	"not compatible",CR,LF
 0019 U 0000 CR,LF,"Unrecoverable read error on drive %1",CR,LF
@@ -669,8 +682,13 @@ DISKCOPY 67b8 0018
 0021 U 0000 CR,LF,"Copy process ended",CR,LF
 0022 U 0000 CR,LF,"SOURCE diskette bad or incompatible"
 0023 U 0000 CR,LF,"TARGET diskette bad or incompatible"
-LABL     6cc4 0001
+0024 U 0000 "Do not specify filename(s)",CR,LF
+	"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V] [/M]",CR,LF
+LABL     6cc4 0004
+0002 U 0000 "Cannot label a JOINed, SUBSTed or ASSIGNed drive",CR,LF
 0009 U 0003 CR,LF,"Delete current volume label (Y/N)? "
+0011 U 0000 "Multiple drive letters specified",CR,LF
+0012 U 0000 "Too many characters in volume label",CR,LF
 MODE     6d11 0068
 0003 U 0000 CR,LF,"Must specify COM1, COM2, COM3 or COM4",CR,LF
 0004 U 0000 CR,LF,"Resident portion of MODE loaded",CR,LF

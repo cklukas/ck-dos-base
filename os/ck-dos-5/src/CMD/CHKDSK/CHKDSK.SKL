@@ -65,7 +65,7 @@
 										;an000;bgb
 :class	D									;an000;bgb
 :def 61 "   Disk error writing FAT %1"                     ;badw_arg            ;an000;bgb
-:def 62 "        %1"                                    ;noisy_arg              ;an000;bgb
+:def 62 "%1"                                    ;noisy_arg              ;an000;bgb
 :def 63 "Invalid current directory"                     ;baddpbdir              ;an000;bgb
 :def 64 "%1",CR,LF                                      ;file_arg               ;an000;bgb
 :def 65 "   Insufficient room in root directory",CR,LF,"   Move files from root directory and repeat CHKDSK"  ;creatmes;an000;bgb

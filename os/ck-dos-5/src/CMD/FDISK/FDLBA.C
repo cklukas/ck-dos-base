@@ -239,7 +239,8 @@ void fdisk_do_status()
         }
     }
 
-    printf(" Disk   Drv     Mbytes    Free   Usage   System\n");
+    printf("                             Fixed Disk Drive Status\n");
+    printf("  Disk   Drv   Mbytes   Free   Usage   System\n");
 
     for (d = 0; d < ndisks; d++) {
         tot_sec = 0UL;
@@ -260,7 +261,7 @@ void fdisk_do_status()
         used_sec = 0UL;
         if (!read_sector_any(d, 0UL, g_secbuf) ||
             g_secbuf[510] != 0x55 || g_secbuf[511] != 0xAA) {
-            printf("  %2u          %8lu %7lu     0%%\n", (unsigned)(d + 1), tot_mb, tot_mb);
+            printf("%5u%15lu%8lu      0%%\n", (unsigned)(d + 1), tot_mb, tot_mb);
             continue;
         }
 
@@ -271,10 +272,10 @@ void fdisk_do_status()
         }
         if (used_sec > tot_sec) used_sec = tot_sec;
         free_mb = ((tot_sec - used_sec) + 1024UL) / 2048UL;
-        pct = (tot_sec > 0UL) ? ((used_sec / 1024UL) * 100UL) / ((tot_sec / 1024UL) ? (tot_sec / 1024UL) : 1UL) : 0UL;
+        pct = (tot_sec >= 100UL) ? (used_sec + tot_sec / 200UL) / (tot_sec / 100UL) : 0UL;
         if (pct > 100UL) pct = 100UL;
 
-        printf("  %2u          %8lu %7lu   %3lu%%\n",
+        printf("%5u%15lu%8lu%7lu%%\n",
                (unsigned)(d + 1), tot_mb, free_mb, pct);
 
         /* Print primary partitions */
@@ -286,19 +287,19 @@ void fdisk_do_status()
             p_mb  = (p_num + 1024UL) / 2048UL;
             if (fdisk_is_dos_id(id)) {
                 if (pri_drv[d][p] != 0) {
-                    printf("        %c:    %8lu                   %s (PRI%s)\n",
+                    printf("          %c:%8lu                   %s (PRI%s)\n",
                            pri_drv[d][p], p_mb, fs_label_for_id(id),
                            (ent[0] == 0x80) ? ", Active" : "");
                 } else {
-                    printf("              %8lu                   %s (PRI%s)\n",
+                    printf("            %8lu                   %s (PRI%s)\n",
                            p_mb, fs_label_for_id(id),
                            (ent[0] == 0x80) ? ", Active" : "");
                 }
             } else if (fdisk_is_ext_id(id)) {
-                printf("              %8lu                   EXT DOS (0x%02X)\n",
+                printf("            %8lu                   EXT DOS (0x%02X)\n",
                        p_mb, (unsigned)id);
             } else {
-                printf("              %8lu                   NON-DOS (0x%02X)\n",
+                printf("            %8lu                   NON-DOS (0x%02X)\n",
                        p_mb, (unsigned)id);
             }
         }
@@ -321,11 +322,11 @@ void fdisk_do_status()
                     log_num = read_le32(e0 + 12);
                     p_mb = (log_num + 1024UL) / 2048UL;
                     if (fdisk_is_dos_id(e0[4])) {
-                        printf("        %c:    %8lu                   %s (LOG)\n",
+                        printf("          %c:%8lu                   %s (LOG)\n",
                                log_next, p_mb, fs_label_for_id(e0[4]));
                         if (log_next < 'Z') log_next++;
                     } else {
-                        printf("              %8lu                   NON-DOS (LOG 0x%02X)\n",
+                        printf("            %8lu                   NON-DOS (LOG 0x%02X)\n",
                                p_mb, (unsigned)e0[4]);
                     }
                 }
@@ -339,6 +340,7 @@ void fdisk_do_status()
             }
         }
     }
+    printf("\n    (1 MByte = 1048576 bytes)\n");
 }
 
 int fdisk_do_mbr(drive)

@@ -103,6 +103,7 @@ data    segment public para 'data'              ; AN000;                        
 ;                                                                               ;an000;bgb
                                                                                 ;an000;bgb
 ;---------------------------                    ;                               ;an000;bgb
+        Public  Sublist_msg_HidMes,Sublist_msg_dskspc
 Sublist_msg_Orphmes2    label dword             ;                               ;an000;bgb
 Sublist_msg_Orphmes3    label dword             ;                               ;an000;bgb
 Sublist_msg_HidMes      label dword             ;                               ;an000;bgb

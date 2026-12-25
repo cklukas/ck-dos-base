@@ -4,11 +4,13 @@
 ; SYSFAT32.ASM -- Clean-room pure-8086 FAT32 SYS.COM handler for CK-DOS 5.0
 ;
 ; When the target drive is FAT32 (detected via INT 21h AX=7302h), transfers
-; IO.SYS, MSDOS.SYS, and COMMAND.COM (when present on source) using standard
+; IO.SYS and MSDOS.SYS using standard
 ; handle I/O, then merges the clean-room FAT32 VBR (BOOT32.INC) preserving
 ; the volume's 79-byte FAT32 BPB + Extended BPB (offsets 0Bh..59h) and updates
 ; both primary VBR (sector 0) and backup VBR (BPB_BkBootSec) under a Level 0
 ; volume lock (INT 21h AX=440Dh CX=484Ah / 486Ah).
+;
+; SYS_COPY_COMMAND copies COMMAND.COM for every file system.
 
         TITLE   SYSFAT32 - Clean-room FAT32 SYS handler
         NAME    SYSFAT32
@@ -43,13 +45,11 @@ f32_fdate       dw      0
 f32_ftime       dw      0
 f32_cur_attr    dw      0
 f32_locked      db      0
-f32_optional    db      0
 
 f32_nm_io       db      '\IO.SYS',0
 f32_nm_dos      db      '\MSDOS.SYS',0
 f32_nm_cmd      db      '\COMMAND.COM',0
 
-f32_msg_ok      db      'System transferred',13,10,'$'
 f32_msg_nosrc   db      'No room for system on destination disk or source system files not found.',13,10,'$'
 f32_msg_ioerr   db      'Error writing FAT32 boot sector.',13,10,'$'
 
@@ -60,14 +60,15 @@ DATA    ENDS
 CODE    SEGMENT PARA PUBLIC
         ASSUME  CS:CODE, DS:DATA, ES:NOTHING
 
-        public  SYS_TRY_FAT32
+        public  SYS_TRY_FAT32, SYS_COPY_COMMAND
+        extrn   System_Copied:NEAR
 
 ;==============================================================================
 ; SYS_TRY_FAT32
 ; Input:  DS = DATA, TargDrvNum = 1-based drive, TargDrv = uppercase letter
 ; Output: Returns if target is NOT FAT32 (preserving DS/BX/CX/DX/SI/DI).
-;         If target IS FAT32, performs full FAT32 system transfer and exits
-;         process directly via INT 21h AH=4Ch (AL=0 ok, AL=1 error).
+;         If target IS FAT32, performs full FAT32 system transfer and goes to
+;         System_Copied, or on an error exits via INT 21h AH=4Ch (AL=1).
 ;==============================================================================
 SYS_TRY_FAT32   PROC    NEAR
         push    ax
@@ -106,24 +107,15 @@ stf_is_fat32:
         ; Target drive IS FAT32! Build source prefix.
         call    f32_build_src_prefix
 
-        ; Copy IO.SYS (required, attr 0x27 = A+H+S+R)
-        mov     byte ptr [f32_optional], 0
+        ; Copy IO.SYS (attr 0x27 = A+H+S+R)
         mov     word ptr [f32_cur_attr], 27h
         mov     si, offset f32_nm_io
         call    f32_copy_sysfile
         jc      stf_err_nosrc_j
 
-        ; Copy MSDOS.SYS (required, attr 0x27 = A+H+S+R)
-        mov     byte ptr [f32_optional], 0
+        ; Copy MSDOS.SYS (attr 0x27 = A+H+S+R)
         mov     word ptr [f32_cur_attr], 27h
         mov     si, offset f32_nm_dos
-        call    f32_copy_sysfile
-        jc      stf_err_nosrc_j
-
-        ; Copy COMMAND.COM (optional if missing from source, attr 0x20 = A)
-        mov     byte ptr [f32_optional], 1
-        mov     word ptr [f32_cur_attr], 20h
-        mov     si, offset f32_nm_cmd
         call    f32_copy_sysfile
         jnc     stf_copied_ok
 stf_err_nosrc_j:
@@ -221,12 +213,7 @@ stf_no_bk:
         mov     ah, 0Dh
         int     21h
 
-        ; Print success and exit 0
-        mov     dx, offset f32_msg_ok
-        mov     ah, 09h
-        int     21h
-        mov     ax, 4C00h
-        int     21h
+        jmp     System_Copied
 
 stf_err_nosrc:
         call    f32_unlock
@@ -256,6 +243,19 @@ stf_not_fat32:
 SYS_TRY_FAT32   ENDP
 
 ;------------------------------------------------------------------------------
+; SYS_COPY_COMMAND: Copy COMMAND.COM from the source to the target
+; Output: CF=0 ok, CF=1 not on the source or no room
+;------------------------------------------------------------------------------
+SYS_COPY_COMMAND PROC   NEAR
+        push    ds
+        pop     es
+        call    f32_build_src_prefix
+        mov     word ptr [f32_cur_attr], 20h
+        mov     si, offset f32_nm_cmd
+        jmp     f32_copy_sysfile
+SYS_COPY_COMMAND ENDP
+
+;------------------------------------------------------------------------------
 ; f32_unlock: Release Level 0 lock if f32_locked == 1
 ;------------------------------------------------------------------------------
 f32_unlock      PROC    NEAR
@@ -280,6 +280,7 @@ f32_build_src_prefix PROC NEAR
         jne     bsp_explicit
 
         ; No explicit source: use current default drive "X:"
+bsp_default:
         mov     ah, 19h
         int     21h
         add     al, 'A'
@@ -296,7 +297,7 @@ bsp_explicit:
         jbe     bsp_len_ok
         mov     cx, 60
 bsp_len_ok:
-        jcxz    bsp_fallback
+        jcxz    bsp_default
 bsp_cp:
         lodsb
         or      al, al
@@ -311,34 +312,17 @@ bsp_st:
         stosb
         loop    bsp_cp
 bsp_end_cp:
-        ; Strip trailing backslash if present
-        cmp     di, offset f32_src_prefix
-        je      bsp_fallback
-        cmp     byte ptr [di - 1], '\'
-        jne     bsp_nul
-        dec     di
-bsp_nul:
         mov     byte ptr [di], 0
-        ret
-
-bsp_fallback:
-        mov     ah, 19h
-        int     21h
-        add     al, 'A'
-        mov     byte ptr [f32_src_prefix], al
-        mov     byte ptr [f32_src_prefix + 1], ':'
-        mov     byte ptr [f32_src_prefix + 2], 0
         ret
 f32_build_src_prefix ENDP
 
 ;------------------------------------------------------------------------------
 ; f32_copy_sysfile
 ; Input:  SI -> filename starting with '\' (e.g. "\IO.SYS"), DS = ES = DATA
-;         f32_cur_attr = target DOS attributes, f32_optional = 1 if optional
-; Output: CF=0 ok (or skipped when optional / same path), CF=1 error
+;         f32_cur_attr = target DOS attributes
+; Output: CF=0 ok, CF=1 error, no target file left
 ;------------------------------------------------------------------------------
 f32_copy_sysfile PROC   NEAR
-        push    si
         cld
         ; Build f32_src_path = f32_src_prefix + filename
         mov     di, offset f32_src_path
@@ -377,39 +361,10 @@ fcs_p4:
         mov     dx, offset f32_src_path
         int     21h
         jnc     fcs_src_open
-        pop     si
-        cmp     byte ptr [f32_optional], 0
-        jne     fcs_opt_ok
-        jmp     fcs_fail
-fcs_opt_ok:
-        clc
         ret
 fcs_src_open:
         mov     word ptr [f32_src_fh], ax
 
-        ; Check if source path == destination path (e.g. SYS C: while on C:)
-        mov     si, offset f32_src_path
-        mov     di, offset f32_dst_path
-fcs_cmp:
-        mov     al, [si]
-        cmp     al, [di]
-        jne     fcs_diff
-        or      al, al
-        jz      fcs_same_file
-        inc     si
-        inc     di
-        jmp     short fcs_cmp
-
-fcs_same_file:
-        ; Same file: close source and return success without truncating!
-        mov     bx, word ptr [f32_src_fh]
-        mov     ah, 3Eh
-        int     21h
-        pop     si
-        clc
-        ret
-
-fcs_diff:
         ; Save source timestamp
         mov     ax, 5700h
         mov     bx, word ptr [f32_src_fh]
@@ -480,7 +435,6 @@ fcs_skip_ts:
         mov     dx, offset f32_dst_path
         int     21h
 
-        pop     si
         clc
         ret
 
@@ -488,12 +442,13 @@ fcs_err_close_both:
         mov     bx, word ptr [f32_dst_fh]
         mov     ah, 3Eh
         int     21h
+        mov     ah, 41h                 ; no partial file
+        mov     dx, offset f32_dst_path
+        int     21h
 fcs_err_close_src:
         mov     bx, word ptr [f32_src_fh]
         mov     ah, 3Eh
         int     21h
-        pop     si
-fcs_fail:
         stc
         ret
 f32_copy_sysfile ENDP

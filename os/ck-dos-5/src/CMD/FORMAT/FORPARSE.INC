@@ -190,7 +190,9 @@ Command_Control label byte			;				;AN000;
 IF ShipDisk
 	db	13				;if /Z switch needed		;an000; dms;
 ELSE
-	db	12				;				;AC001;
+	public	Switch_Count
+Switch_Count label byte
+	db	15				;				;AC001;
 ENDIF
 	dw	Switch_V_Control		;Without quotes 		AN000;
 	dw	Switch_S_Control		;				;AN000;
@@ -204,6 +206,9 @@ ENDIF
 	dw	Switch_Backup_Control		;				;AN000;
 	dw	Switch_Autotest_Control 	;				;AN000;
 	dw	Switch_F_Control		;				;AC001;
+	dw	Switch_Q_Control		;
+	dw	Switch_U_Control		;
+	dw	Switch_C_Control		;last: Switch_Count leaves it out below 6.20
 IF ShipDisk
 	dw	Switch_Z_Control		;1 sector/cluster switch	;an000; dms;
 ENDIF
@@ -333,6 +338,33 @@ Switch_Autotest_Control label byte		;				;AN000;
 	dw	No_Value			;				;AN000;
 	db	1				;				;AN000;
 	db	"/AUTOTEST",0                   ;                               ;AN000;
+
+Switch_Q_Control label byte			;
+
+	dw	None				;
+	dw	None				;
+	dw	Switch_Buffer			;
+	dw	No_Value			;
+	db	1				;
+	db	"/Q",0				;
+
+Switch_U_Control label byte			;
+
+	dw	None				;
+	dw	None				;
+	dw	Switch_Buffer			;
+	dw	No_Value			;
+	db	1				;
+	db	"/U",0				;
+
+Switch_C_Control label byte			;
+
+	dw	None				;
+	dw	None				;
+	dw	Switch_Buffer			;
+	dw	No_Value			;
+	db	1				;
+	db	"/C",0				;
 
 Switch_F_Control label byte			;				;AN001;
 	dw	Simple_String			;/F:xxxxx			;AN001;

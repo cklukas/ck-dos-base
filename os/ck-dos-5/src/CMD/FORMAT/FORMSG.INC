@@ -36,6 +36,7 @@ Parm1	label	word				;				;AN000;
 ;
 
 	Extrn	DriveLetter:Byte
+	Extrn	sizeText:Byte
 	Extrn	SystemDriveLetter:Byte
 	Extrn	CurrentHead:Byte
 	Extrn	CurrentCylinder:Word
@@ -128,6 +129,18 @@ Sublist_msgFormatNotSupported label dword	;				;AN000;
 	db		1			;				;AN000;
 	db		Blank			;				;AN000;
 ;---------------------------			;
+Sublist_msgSize label dword			;
+
+	db		Sublist_Length		;
+	db		Reserved		;
+	dw		offset sizeText 	;
+	dw		data			;
+	db		1			;
+	db		Left_Align+Char_Field_ASCIIZ ;
+	db		0			;
+	db		1			;
+	db		Blank			;
+;---------------------------			;
 Sublist_msgInsertDOSDisk label dword		;				;AN000;
 						;
 	db		Sublist_Length		;				;AN000;
@@ -139,6 +152,9 @@ Sublist_msgInsertDOSDisk label dword		;				;AN000;
 	db		1			;				;AN000;
 	db		1			;				;AN000;
 	db		Blank			;				;AN000;
+; The numbers of the report, Report_Numbers of them: Set_Version widens them
+	public	Sublist_msgNumbers
+Sublist_msgNumbers label byte
 ;---------------------------			;
 Sublist_msgTotalDiskSpace label dword		;				;AN000;
 						;
@@ -188,30 +204,6 @@ Sublist_msgDataSpace	label dword		;				;AN000;
 	db		10			;4,000,000,000 max		;AN000;
 	db		Blank			;				;AN000;
 ;---------------------------			;
-Sublist_msgWhatIsVolumeId?  label dword 	;				;AN000;
-						;
-	db		Sublist_Length		;				;AN000;
-	db		Reserved		;				;AN000;
-	dw		offset DriveLetter	;				;AN000;
-	dw		data			;				;AN000;
-	db		1			;				;AN000;
-	db		Left_Align+Char_Field_Char ;				;AN000;
-	db		1			;				;AN000;
-	db		1			;				;AN000;
-	db		Blank			;				;AN000;
-;---------------------------			;
-Sublist_msgEXECFailure	label dword		;				;AN000;
-						;
-	db		Sublist_Length		;				;AN000;
-	db		Reserved		;				;AN000;
-	dw		Drive_Letter_Msg	;						;AN000;
-	dw		data			;				;AN000;
-	db		1			;				;AN000;
-	db		Left_Align+Char_Field_ASCIIZ ;				;AN000;
-	db		2			;				;AN000;
-	db		2			;				;AN000;
-	db		Blank			;				;AN000;
-;---------------------------			;
 Sublist_msgAllocNum	label dword		;				;AN000;
 						;
 	db		Sublist_Length		;				;AN000;
@@ -234,6 +226,18 @@ Sublist_msgAllocSize	label dword		;				;AN000;
 	db		Right_Align+Unsgn_Bin_DWord ;				  ;AN000;
 	db		10			;				;AN000;
 	db		10			;				;AN000;
+	db		Blank			;				;AN000;
+;---------------------------			;
+Sublist_msgEXECFailure	label dword		;				;AN000;
+						;
+	db		Sublist_Length		;				;AN000;
+	db		Reserved		;				;AN000;
+	dw		Drive_Letter_Msg	;						;AN000;
+	dw		data			;				;AN000;
+	db		1			;				;AN000;
+	db		Left_Align+Char_Field_ASCIIZ ;				;AN000;
+	db		2			;				;AN000;
+	db		2			;				;AN000;
 	db		Blank			;				;AN000;
 ;---------------------------			;
 Sublist_msgSerialNumber label dword		;				;AN000;
@@ -558,15 +562,6 @@ Function	= No_Input			;				;AN000;
 Input		= N_A				;				;AN000;
 	Define_Msg	msgSystemTransfered	;				;AN000;
 ;---------------------- 			;
-Message_Number	= 31				;				;AN000;
-Handle		= STDOUT			;				;AN000;
-Sublist 	= Sublist_msgWhatIsVolumeId?	;				;AN000;
-Count		= 1				;				;AN000;
-Class		= Utility_Msg_Class		;				;AN000;
-Function	= No_Function			;				;AN000;
-Input		= N_A				;				;AN000;
-	Define_Msg	msgWhatIsVolumeId?	;				;AN000;
-;---------------------- 			;
 Message_Number	= 32				;				;AN000;
 Handle		= STDOUT			;				;AN000;
 Sublist 	= No_Replace			;				;AN000;
@@ -784,6 +779,15 @@ Class		= Utility_Msg_Class		;				;an019; dms;
 Function	= No_Function			;				;an019; dms;
 Input		= N_A				;				;an019; dms;
 	Define_Msg	MsgVerify		;				;an019; dms;
+;----------------------
+Create_Msg msgCheckingFormat,56,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgVerifying,57,STDOUT,Sublist_msgSize,1,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgFormatting,58,STDOUT,Sublist_msgSize,1,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgQuickFormatting,59,STDOUT,Sublist_msgSize,1,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgQuickFormatAnother?,60,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgFormatDiffers,61,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgInvalidFormat,62,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgNoLabelWith8,63,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
 ;---------------------- 			;
 Message_Number	= 0				;				;AN000;
 Handle		= STDERR			;				;AN000;
@@ -829,15 +833,6 @@ Class		= Utility_Msg_Class		;				;AN000;
 Function	= No_Input			;				;AN000;
 Input		= N_A				;				;AN000;
 	Define_Msg	msgBadDrive		;				;AN000;
-;---------------------- 			;
-Message_Number	= 10				;				;AN000;
-Handle		= StdErr			;				;AN000;
-Sublist 	= No_Replace			;				;AN000;
-Count		= N_A				;				;AN000;
-Class		= Parse_Err_Class		;				;AN000;
-Function	= No_Input			;				;AN000;
-Input		= N_A				;				;AN000;
-	Define_Msg	msgInvalidParameter	;				;AN000;
 ;---------------------- 			;
 Message_Number	= 73				;				;AN000;
 Handle		= STDOUT			;				;AN000;

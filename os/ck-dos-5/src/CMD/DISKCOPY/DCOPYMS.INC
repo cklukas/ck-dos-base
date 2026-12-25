@@ -21,7 +21,7 @@
 ;:use 3 PARSE10 	    ;CR,LF,"Invalid parameter",CR,LF
 ;
 ;:def 4 "Do not specify filename(s)",CR,LF
-;"Command Format: DISKCOPY d: d: [/1]",CR,LF
+;"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V]",CR,LF
 ;;
 ;:def 5 CR,LF,"Invalid drive specification",CR,LF
 ;"Specified drive does not exist",CR,LF
@@ -52,7 +52,7 @@
 ;:def 16 CR,LF,"Copy another diskette (Y/N)? "
 ;
 ;:def 17 CR,LF,"Copying %1 tracks",CR,LF
-;"%2 Sectors/Track, %3 Side(s)",CR,LF
+;"%2 sectors per track, %3 side(s)",CR,LF
 ;
 ;:def 18 CR,LF,"Drive types or diskette types",CR,LF
 ;"not compatible",CR,LF
@@ -117,7 +117,7 @@ MSGNUM_INVALID_PARM MSG_DESC <3> ;AN000;
 	    PUBLIC MSGNUM_INVALID_PARM ;AN000;
 ; = = = = = = = = = = = = = = = =
 		     ; "Do not specify filename(s)",CR,LF
-		     ; "Command Format: DISKCOPY d: d: [/1]",CR,LF
+		     ; "Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V]",CR,LF
 MSGNUM_INVALID_PARM2 MSG_DESC <4> ;AN000;
 	    PUBLIC MSGNUM_INVALID_PARM2 ;AN000;
 ; = = = = = = = = = = = = = = = =
@@ -191,7 +191,7 @@ MSGNUM_COPY_ANOTHER MSG_DESC <16,,,,(CLASS_A SHL 8) OR (CLEAR_BUF + KEY_IN_ECHO)
 	    PUBLIC MSGNUM_COPY_ANOTHER ;AN000;
 ; = = = = = = = = = = = = = = = =
 		     ;CR,LF,"Copying %1 tracks",CR,LF
-		     ;"%2 Sectors/Track, %3 Side(s)",CR,LF
+		     ;"%2 sectors per track, %3 side(s)",CR,LF
 MSGNUM_COPYING MSG_DESC <17,,SUBLIST_17A,THREE_SUBS> ;AN000;
 	    PUBLIC MSGNUM_COPYING ;AN000;
 

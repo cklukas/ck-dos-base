@@ -255,7 +255,9 @@ data	segment public	para	'DATA'
 	extrn	msgFormatAnother?:byte
 	extrn	msgBadCharacters:byte
 	extrn	msgBadDrive:byte
-	extrn	msgInvalidParameter:byte
+	extrn	msgCheckingFormat:byte,msgFormatDiffers:byte,msgInvalidFormat:byte
+	extrn	msgParametersNotSupportedByDrive:byte
+	extrn	msgFormatting:byte,msgVerifying:byte,msgQuickFormatting:byte
 	extrn	msgParametersNotSupported:byte
 	extrn	msgReInsertDisk:byte
 	extrn	msgInsertDosDisk:byte
@@ -311,6 +313,8 @@ data	segment public	para	'DATA'
 validSavedDeviceParameters db 0
 savedDeviceParameters a_DeviceParameters <>
 deviceParameters a_DeviceParameters <>
+; What the disk in the drive says of itself, without the track table
+mediaParameters db DP_TrackTableEntries dup (0)
 
 Disk_Access	A_DiskAccess_Control <> 					;an000; dms;
 
@@ -338,9 +342,14 @@ PercentComplete dw 0FFFFh			;Init non-zero so msg will display first time
 public	Old_Dir
 Old_Dir db	FALSE
 
-public	fLastChance
-fLastChance db	FALSE				; Flags reinvocation from
-						;   LastChanceToSaveIt. Used by DSKPRM
+; The bad clusters of an existing format stay bad without another test: always
+; with /Q, and from 6.20 on unless /C is given
+public	Trust_Bad_Marks
+Trust_Bad_Marks db NO
+Keep_Bad_Marks db NO 			; so for the disk in the drive
+
+public	sizeText
+sizeText db	12 dup (0)			; "360K", "1.44M", "19.65M"
 
 sectorsInRootDirectory dw ?
 
@@ -539,9 +548,6 @@ $$IF1:
 	CALL	Phase1Initialisation
 	jnc	FatAllocated
 
-	Message msgFormatFailure		;				;AC000;
-	jmp	Fexit
-
 MEMERR:
 	mov	ax, seg data
 	mov	ds, ax
@@ -579,8 +585,6 @@ NEEDSYS:
 	JMP	RDFRST				;Try again
 
 INITCALL:
-	CALL	Phase2Initialisation
-
 SWITCHCHK:
 	MOV	DX,SWITCHMAP
 	MOV	SWITCHCOPY,DX
@@ -594,10 +598,21 @@ SYSLOOP:
 	mov	ExitStatus, ExitOK
 	MOV	DX,SWITCHCOPY
 	MOV	SWITCHMAP,DX			;Restore original Switches
-; DiskFormat will handle call for new disk
+	CALL	Prepare_Disk			;Prompt for it, check the switches
+	JNC	SwitchesOk
+	cmp	Fatal_Error,Yes
+	jne	AskMore
+	Message msgFormatFailure
+	jmp	Fexit
+
+SwitchesOk:
+	CALL	Check_Format			;See what the disk already has
+	JC	AskMore
+	CALL	Set_Layout
 	CALL	DISKFORMAT			;Format the disk
 	JNC	GETTRK
 FRMTPROB:
+	call	Restore_Parameters		;No fake BPB for the next disk
 
 	test	SwitchMap,Switch_Select 					;an017; dms;SELECT option?
 ;	$if	z								;an017; dms;no - display message
@@ -606,8 +621,9 @@ FRMTPROB:
 		mov	ExitStatus, ExitFatal					;an017; dms;
 ;	$endif									;an017; dms;
 $$IF3:
+AskMore:
 	CALL	MORE				;See if more disks to format
-	JMP	SHORT SYSLOOP
+	JMP	SYSLOOP
 
 ;Mark any bad sectors in the FATs
 ;And keep track of how many bytes there are in bad sectors
@@ -785,7 +801,11 @@ CLEARED:
 	CALL	WriteFileSystem
 
 	JNC	FATWRT
-
+	cmp	ax,error_write_protect
+	jne	LOUSE
+	call	Reset_Ctrl_Break
+	call	CheckError
+	JMP	FRMTPROB
 
 LOUSE:
 
@@ -798,7 +818,10 @@ LOUSEP:
 	JMP	LOUSE
 
 FATWRT:
-
+	test	SwitchMap,(Switch_Select or SWITCH_AUTOTEST) ;Don't display done msg;AN000;
+	jnz	NextFree			; if EXEC'd by SELECT           ;AN000;
+	Message msgFormatComplete		;				;AC000;
+NextFree:
 	PUSH	DS
 	MOV	DL,DRIVE
 	INC	DL
@@ -929,18 +952,17 @@ MORE:
 
 	mov	Formatted_Tracks_Low,0		;Reinit the track counter	;AN000;
 	mov	Formatted_Tracks_High,0 	; in case of another format	;AN000;
-	test	SwitchMap,(Switch_Select or SWITCH_AUTOTEST) ;Don't display if EXEC'd  by ;AN000;
-	jnz	ExitProgram			; Select			;AN000;
+	test	SwitchMap,(SWITCH_Backup or SWITCH_Select or SWITCH_AUTOTEST) ;If exec'd by another program,
+	jnz	ExitProgram			; don't give user choice        ;AN000;
 
 	CMP	deviceParameters.DP_DeviceType, DEV_HARDDISK
 	je	ExitProgram
-	test	SwitchMap,(SWITCH_Select or SWITCH_AUTOTEST) ;If exec'd from select, then;AN000;
-	jnz	ExitProgram			; don't give user choice        ;AN000;
 	CALL	FormatAnother?			;Get yes or no response
-	JC	ExitProgram
+	pushf
 	CALL	CRLF
+	popf
+	JC	ExitProgram
 	JMP	CRLF
-
 
 FEXIT:
 	Set_Data_Segment			;Make sure have addressability	;AN000;
@@ -949,9 +971,7 @@ FEXIT:
 ExitProgram:
 	test	validSavedDeviceParameters, 0ffH
 	jz	DoNotRestoreDeviceParameters
-	mov	savedDeviceParameters.DP_SpecialFunctions, TRACKLAYOUT_IS_GOOD
-	lea	dx, savedDeviceParameters
-	call	SetDeviceParameters
+	call	Restore_Parameters
 DoNotRestoreDeviceParameters:
 
 	call	Format_Access_Wrap_Up		;determine access status	;an000; dms;determine access status
@@ -1045,56 +1065,34 @@ NotRemove:
 
 ; DiSKPRoMpt:
 ;
-;	This routine prompts for the insertion of the correct diskette
-;  into the Target drive, UNLESS we are being re-entrantly invoked
-;  from LastChanceToSaveIt.  If the target is a Hardisk we issue a
-;  warning message.
-;
-;	INPUTS:
-;		deviceParameters.DP_DeviceType
-;		fLastChance
-;
-;	OUTPUTS:
-;		Prompt string
-;		fLastChance	:= FALSE
-;
-;	Registers affected:
-;				Flags
+; This routine prompts for the insertion of the correct diskette into the
+; target drive.  If the target is a hard disk it issues a warning message.
 ;
 DSKPRM:
-	CMP	fLastChance,TRUE
-	JE	PrmptRet
-
 	CMP	deviceParameters.DP_DeviceType, DEV_HARDDISK
 	jne	goprnit
-	Message msgHardDiskWarning		;				;AC000;
-						;lea	 dx, ptr_msgHardDiskWarning
-						;call	 std_printf
-	CALL	Yes?
-	jnc	OkToFormatHardDisk
-	mov	ExitStatus, ExitNo
-	jmp	ExitProgram
-
-OkToFormatHardDisk:
-	CALL	CRLF
-	CALL	CRLF
-	return
+	Message msgHardDiskWarning
+	CALL	Proceed
+	JMP	CRLF
 
 GOPRNIT:
 	mov	al, drive
 	call	AccessDisk
-	Message msgInsertDisk			;				;AC000;
-	Message ContinueMsg			;
-						;lea	 dx,ptr_msgInsertDisk
-						;CALL	 std_printf
+	Message msgInsertDisk
+	Message ContinueMsg
 	CALL	USER_STRING			;Wait for any key
 	CALL	CRLF
+	JMP	CRLF
+
+; Go on only if a question is answered with yes
+Proceed:
+	CALL	Yes?
+	pushf
 	CALL	CRLF
-
-PrmptRet:
-	mov	fLastChance, FALSE
-	return
-
+	popf
+	retnc
+	mov	ExitStatus, ExitNo
+	jmp	ExitProgram
 
 ;-------------------------------------------------------------------------------
 
@@ -1920,19 +1918,14 @@ NORMALIZE:
 
 ;-------------------------------------------------------------------------------
 ; Phase1Initialisation:
-;    This routine MUST set up fatSpace, and fBigFat
-;    It also does most of the other initialisation
+;    What is done once, whatever the number of disks
 ;
 ;    Algorithm:
-;	Open a handle for accessing the drive
 ;	Get device parameters
-;	save device parameters for exit
-;	Check switches against parameters
-;	Use switches to modify device parameters
+;	save device parameters for each disk and for the exit
 ;	directorySector = malloc( Bytes Per Sector )
-;	fatSpace = malloc( Bytes Per Sector * Sectors Per Fat )
-;	Calculate start sector (first sector not used by DOS)
-;	fBigFat = (((Total Sectors - StartSector)/Sectors Per Cluster) >= 4086)
+;	fatSpace = malloc( Bytes Per Sector * Sectors Per Fat ), and room for the
+;	   largest 12 bit FAT: /Q takes the size of a diskette from the diskette
 ;
 Phase1Initialisation proc near
 
@@ -1959,48 +1952,9 @@ GotDeviceParameters:
 	mov	savedDeviceParameters.DP_TrackTableEntries, 0
 	mov	validSavedDeviceParameters, 1
 
-; Initialise this to zero to know if CheckSwitches defined the track layout
-	mov	deviceParameters.DP_TrackTableEntries, 0
-
 	call	Set_BPB_Info				;an000; dms; Check to see if we are on
 							; FAT system.  If not set BPB to proper
 							; values for format.
-SetMTsupp:
-
-; Check switches against parameters and use switches to modify device parameters
-	call	CheckSwitches
-	retc
-
-IF ShipDisk
-
-	test	SwitchMap,Switch_Z						;an000; dms;1 sector/cluster disk?
-;	$if	nz								;an000; dms;yes
-	JZ $$IF19
-		mov	DeviceParameters.DP_BPB.BPB_SectorsPerCluster,01h	;an000; dms;set BPB accordingly
-		call	Calc_Small_Fat						;an000; dms;calc FAT size
-;	$endif									;an000; dms;
-$$IF19:
-
-ENDIF
-
-
-	cmp	deviceParameters.DP_TrackTableEntries, 0
-	jne	TrackLayoutSet			; There is a good track layout
-
-; Store sector table info
-	mov	cx, deviceParameters.DP_BPB.BPB_SectorsPerTrack
-	mov	deviceParameters.DP_TrackTableEntries, cx
-	mov	ax, 1
-	mov	bx, deviceParameters.DP_BPB.BPB_bytesPerSector
-	lea	di, deviceParameters.DP_SectorTable
-LoadSectorTable:
-	stosw
-	xchg	ax, bx
-	stosw
-	xchg	ax, bx
-	inc	ax
-	loop	LoadSectorTable
-TrackLayoutSet:
 
 ;
 ; directorySector = malloc( Bytes Per Sector )
@@ -2027,7 +1981,12 @@ TrackLayoutSet:
 	shr	ax, 1
 	shr	ax, 1
 	shr	ax, 1
-	mul	deviceParameters.DP_BPB.BPB_SectorsPerFAT
+	mov	bx, deviceParameters.DP_BPB.BPB_SectorsPerFAT
+	cmp	bx, FAT12_SECTORS
+	jae	FatSizeKnown
+	mov	bx, FAT12_SECTORS
+FatSizeKnown:
+	mul	bx
 	mov	Paras_Per_Fat,ax				;AN005;128k FAT
 	mov	bx,ax
 	mov	ah,Alloc
@@ -2037,13 +1996,350 @@ TrackLayoutSet:
 	xor	ax,ax
 	mov	word ptr fatSpace,ax
 
-	call	SetStartSector
-	call	SetfBigFat
-
 	clc
 	return
 
 Phase1Initialisation endp
+
+;-------------------------------------------------------------------------------
+; Prepare_Disk:
+;    Start again with the parameters of the drive, prompt for the disk and
+;    check the switches against the parameters.
+;
+;    Output:
+;	deviceParameters, as the switches want them
+;	Carry set if they do not fit (the message is out)
+;
+Prepare_Disk proc near
+
+	lea	si, savedDeviceParameters
+	lea	di, deviceParameters
+	mov	cx, size a_DeviceParameters
+	push	ds
+	pop	es
+	rep	movsb
+	mov	Old_Dir, FALSE
+	mov	Keep_Bad_Marks, NO
+	call	Set_BPB_Info
+	call	Prompt_User_For_Disk
+	call	CheckSwitches
+	retc
+
+IF ShipDisk
+
+	test	SwitchMap,Switch_Z						;an000; dms;1 sector/cluster disk?
+	jz	NotShipDisk							;an000; dms;yes
+	mov	DeviceParameters.DP_BPB.BPB_SectorsPerCluster,01h		;an000; dms;set BPB accordingly
+	call	Calc_Small_Fat							;an000; dms;calc FAT size
+NotShipDisk:
+
+ENDIF
+	clc
+	return
+
+Prepare_Disk endp
+
+;-------------------------------------------------------------------------------
+; Check_Format:
+;    See what the disk in the drive already has, and settle how to format it:
+;	SWITCH_Q   it has a format, which /Q takes whatever size was asked for:
+;		   only the boot record, the FATs and the root directory are new
+;	SWITCH_U   its tracks are formatted: /U, no format, or another one
+;	neither    it has the wanted format: its tracks are verified, and the
+;		   contents of its data area stay
+;    Without /U, ask before another format takes the place of the existing one.
+;
+;    Output:
+;	Carry set if the disk cannot be read at all (the message is out)
+;
+Check_Format proc near
+
+	test	SwitchMap,SWITCH_SELECT
+	jz	CF_Check
+	jmp	CF_Format			; nobody to ask
+
+CF_Check:
+	mov	ax,SwitchMap
+	and	ax,SWITCH_HOW
+	cmp	ax,SWITCH_U
+	je	CF_Read
+	Message msgCheckingFormat
+CF_Read:
+	call	Read_Format
+	jnc	CF_Found
+	cmp	ax,Error_Not_Ready
+	je	CF_NotReady
+	test	SwitchMap,SWITCH_Q
+	jz	CF_Format
+	Message msgInvalidFormat
+	jmp	short CF_Ask
+
+CF_NotReady:
+	Extended_Message
+	mov	ExitStatus,ExitFatal
+	stc
+	return
+
+CF_Found:
+	lea	si,mediaParameters
+	lea	di,deviceParameters
+	test	SwitchMap,SWITCH_Q
+	jz	CF_Compare
+	mov	cx,DP_TrackTableEntries 	; /Q: the format of the disk
+	rep	movsb
+	and	SwitchMap,not (SWITCH_1 or SWITCH_4 or SWITCH_8 or SWITCH_N or SWITCH_T or SWITCH_U)
+	mov	Old_Dir,FALSE
+	mov	Keep_Bad_Marks,YES
+	return
+
+CF_Compare:
+	add	si,DP_BPB
+	add	di,DP_BPB
+	mov	cx,BPB_HiddenSectors		; all before it describes the format
+	repe	cmpsb
+	je	CF_Same
+	test	SwitchMap,SWITCH_U
+	jnz	CF_Format
+	Message msgFormatDiffers
+CF_Ask:
+	call	Proceed
+CF_Format:
+	and	SwitchMap,not SWITCH_Q
+	or	SwitchMap,SWITCH_U
+	clc
+	return
+
+CF_Same:
+	mov	al,Trust_Bad_Marks
+	mov	Keep_Bad_Marks,al
+	return
+
+Check_Format endp
+
+;-------------------------------------------------------------------------------
+; Read_Format:
+;    Have the driver build the BPB of the disk in the drive, and make sure that
+;    a FAT is where it says: a disk without a format gets a BPB too.
+;
+;    Output:
+;	mediaParameters
+;	Carry set if there is no format; AX = extended error, 0 if there is none
+;
+Read_Format proc near
+
+	lea	dx,mediaParameters
+	mov	mediaParameters.DP_SpecialFunctions,BUILD_DEVICE_BPB
+	call	GetDeviceParameters
+	jc	RF_Error
+	mov	al,drive
+	mov	cx,1
+	mov	dx,word ptr mediaParameters.DP_BPB.BPB_ReservedSectors
+	mov	Read_Write_Relative.Start_Sector_High,0
+	push	ds
+	lds	bx,fatSpace
+	call	Read_Disk
+	mov	ax,ds:[bx]
+	pop	ds
+	jc	RF_None
+	cmp	al,mediaParameters.DP_BPB.BPB_MediaDescriptor
+	jne	RF_None
+	inc	ah				; it starts with the medium and FFh
+	jnz	RF_None
+	clc
+	return
+
+RF_Error:
+	mov	ah,59h
+	xor	bx,bx
+	int	21h
+	stc
+	return
+
+RF_None:
+	xor	ax,ax
+	stc
+	return
+
+Read_Format endp
+
+;-------------------------------------------------------------------------------
+; Set_Layout:
+;    Store the layout of a track and what follows from the size of the disk
+;
+Set_Layout proc near
+
+	push	ds
+	pop	es
+	mov	cx, deviceParameters.DP_BPB.BPB_SectorsPerTrack
+	mov	deviceParameters.DP_TrackTableEntries, cx
+	mov	ax, 1
+	mov	bx, deviceParameters.DP_BPB.BPB_bytesPerSector
+	lea	di, deviceParameters.DP_SectorTable
+LoadSectorTable:
+	stosw
+	xchg	ax, bx
+	stosw
+	xchg	ax, bx
+	inc	ax
+	loop	LoadSectorTable
+
+	call	SetStartSector
+	call	SetfBigFat
+	call	Phase2Initialisation
+	push	ds
+	pop	es
+	return
+
+Set_Layout endp
+
+;-------------------------------------------------------------------------------
+; Size_Text:
+;    Name the size of the disk: "360K", "1.44M", "19.65M".  A megabyte of a
+;    diskette has 1000 kilobytes, that of a hard disk 1024.
+;
+;    Output:
+;	sizeText
+;
+Size_Text proc near
+
+	mov	ax, deviceParameters.DP_BPB.BPB_TotalSectors
+	xor	dx, dx
+	or	ax, ax
+	jnz	ST_Sectors
+	mov	ax, deviceParameters.DP_BPB.BPB_BigTotalSectors
+	mov	dx, deviceParameters.DP_BPB.BPB_BigTotalSectors + 2
+ST_Sectors:
+	shr	dx, 1				; to kilobytes
+	rcr	ax, 1
+	push	ds
+	pop	es
+	lea	di, sizeText
+	mov	bx, 1024
+	cmp	deviceParameters.DP_DeviceType, DEV_HARDDISK
+	je	ST_Megabytes
+	mov	bx, 1000
+	cmp	ax, bx
+	jae	ST_Megabytes
+	call	Put_Decimal
+	mov	ax, "K"
+	stosw
+	return
+
+ST_Megabytes:
+	push	bx
+	mov	bx, 100
+	call	u32_mul16
+	pop	bx
+	call	u32_div16			; DX:AX = hundredths
+	mov	bx, 100
+	div	bx
+	push	dx
+	call	Put_Decimal
+	pop	ax
+	or	ax, ax
+	jz	ST_M
+	mov	byte ptr es:[di], "."
+	inc	di
+	aam
+	xchg	al, ah
+	add	ax, "00"
+	stosw
+	cmp	ah, "0"
+	jne	ST_M
+	dec	di
+ST_M:
+	mov	ax, "M"
+	stosw
+	return
+
+Put_Decimal:					; AX to ES:DI
+	xor	dx, dx
+	mov	bx, 10
+	div	bx
+	push	dx
+	or	ax, ax
+	jz	PD_Digit
+	call	Put_Decimal
+PD_Digit:
+	pop	ax
+	add	al, "0"
+	stosb
+	return
+
+Size_Text endp
+
+;-------------------------------------------------------------------------------
+; Load_Bad_Marks:
+;    Read the FAT of the disk into fatSpace and clear all but its bad clusters.
+;    A FAT that cannot be read leaves none.
+;
+Load_Bad_Marks proc near
+
+	push	ds
+	mov	cx, deviceParameters.DP_BPB.BPB_SectorsPerFAT
+	mov	dx, deviceParameters.DP_BPB.BPB_ReservedSectors
+	mov	Read_Write_Relative.Start_Sector_High,0
+	lds	bx, fatSpace
+	assume	ds:nothing
+LBM_Sector:
+	push	cx
+	mov	al, es:drive
+	mov	cx, 1
+	call	Read_Disk
+	pop	cx
+	jc	LBM_Failed
+	test	es:fBigFat, TRUE
+	jz	LBM_Next
+	xor	si, si
+LBM_16:
+	cmp	word ptr [si], 0FFF7h
+	je	LBM_16Bad
+	mov	word ptr [si], 0
+LBM_16Bad:
+	inc	si
+	inc	si
+	cmp	si, 512
+	jb	LBM_16
+LBM_Next:
+	inc	dx
+	mov	ax, ds
+	add	ax, 512 / Paragraph_Size
+	mov	ds, ax
+	loop	LBM_Sector
+	test	es:fBigFat, TRUE
+	jnz	LBM_Done
+
+; Three bytes hold two entries of a 12 bit FAT, which is below 64K
+	mov	ax, 512
+	mul	es:deviceParameters.DP_BPB.BPB_SectorsPerFAT
+	mov	cx, ax
+	lds	si, es:fatSpace
+LBM_12:
+	mov	ax, [si]
+	and	ax, 0FFFh
+	cmp	ax, 0FF7h
+	je	LBM_12Odd
+	and	word ptr [si], 0F000h
+LBM_12Odd:
+	mov	ax, [si+1]
+	and	ax, 0FFF0h
+	cmp	ax, 0FF70h
+	je	LBM_12Next
+	and	word ptr [si+1], 0Fh
+LBM_12Next:
+	add	si, 3
+	cmp	si, cx
+	jb	LBM_12
+LBM_Done:
+	pop	ds
+	assume	ds:data
+	return
+
+LBM_Failed:
+	pop	ds
+	jmp	Fat_Init
+
+Load_Bad_Marks endp
 
 ;-------------------------------------------------------------------------------
 
@@ -2205,6 +2501,15 @@ SetDeviceParameters proc near
 
 SetDeviceParameters endp
 
+; Give the drive the parameters back that it had
+Restore_Parameters proc near
+
+	mov	savedDeviceParameters.DP_SpecialFunctions, TRACKLAYOUT_IS_GOOD
+	lea	dx, savedDeviceParameters
+	jmp	SetDeviceParameters
+
+Restore_Parameters endp
+
 ;-------------------------------------------------------------------------------
 ;
 ;   GetDeviceParameters:
@@ -2228,7 +2533,7 @@ GetDeviceParameters endp
 ;-------------------------------------------------------------------------------
 ;
 ;    DiskFormat:
-;	Format the tracks on the disk
+;	Format or verify the tracks on the disk, unless /Q was given
 ;	Since we do our SetDeviceParameters here, we also need to
 ;	detect the legality of /N /T if present and abort with errors
 ;	if not.
@@ -2256,6 +2561,10 @@ DiskFormat proc near
 	push	es
 
 	call	Fat_Init			;an000; initialize the FAT
+	cmp	Keep_Bad_Marks, YES
+	jne	NoMarks
+	call	Load_Bad_Marks
+NoMarks:
 
 	mov	di, word ptr fatspace+2 	;an000; get segment of FAT
 	mov	es, di				;an000; place it in es
@@ -2263,19 +2572,28 @@ DiskFormat proc near
 	mov	al, deviceParameters.DP_BPB.BPB_MediaDescriptor
 	mov	ah, 0ffH
 	stosw
-	mov	ax, 00ffH
+	mov	al, ah
+	stosb
 	test	fBigFat, TRUE
 	jz	NotBig
-	mov	ax, 0ffffH
-NotBig: stosw
-	pop	es
+	stosb
+NotBig: pop	es
 
-; don't bother to do the formatting if /c was given
-	test	switchmap, SWITCH_C
+	call	Size_Text
+	test	switchmap, SWITCH_Q
 	jz	Keep_Going
+	Message msgQuickFormatting
 	jmp	FormatDone			;FormatDone is to far away
 
 Keep_Going:
+	test	switchmap, SWITCH_U
+	jz	Verify_Tracks
+	Message msgFormatting
+	jmp	short Set_Fake_BPB
+
+Verify_Tracks:
+	Message msgVerifying
+Set_Fake_BPB:
 foofoo	=	INSTALL_FAKE_BPB or TRACKLAYOUT_IS_GOOD
 	mov	deviceParameters.DP_SpecialFunctions, foofoo
 	lea	dx, deviceParameters
@@ -2284,10 +2602,10 @@ foofoo	=	INSTALL_FAKE_BPB or TRACKLAYOUT_IS_GOOD
 
 	call	Cluster_Buffer_Allocate 					;an000; dms;get room for retry buffer
 
-	call	Prompt_User_For_Disk						;an016; dms;
-
-	test	switchmap,switch_8		; DCL 5/12/86 avoid Naples AH=18h
-	jnz	stdBpB				; lackof support for 8 sectors/track
+	mov	ax,switchmap			; DCL 5/12/86 avoid Naples AH=18h
+	and	ax,SWITCH_U or switch_8 	; lackof support for 8 sectors/track,
+	cmp	ax,SWITCH_U			; and only a format needs support
+	jne	stdBpB
 
 						; DCL 5/12/86
 						; Always do the STATUS_FOR_FORMAT test, as we don't know if the machine
@@ -2316,7 +2634,7 @@ foofoo	=	INSTALL_FAKE_BPB or TRACKLAYOUT_IS_GOOD
 	cmp	FormatPacket.FP_SpecialFunctions,2
 ;	$IF	E				;				;AC000;
 	JNE $$IF28
-	   Message msgInvalidParameter		;				;AC000;
+	   Message msgParametersNotSupportedByDrive ;				;AC000;
 	   mov	   Fatal_Error,Yes		;Indicate quittin'type err!     ;AN000;
 ;	$ELSE					;				;     ;
 	JMP SHORT $$EN28
@@ -2398,12 +2716,8 @@ $$IF36:
 ;			$else							;an015; dms;not acceptable error
 			JMP SHORT $$EN39
 $$IF39:
-				call	SetStartSector				;an015; dms;start from scratch
-				call	SetFBigFat				;an015; dms;
-				push	ax					;an015; dms;
-				call	Phase2Initialisation			;an015; dms;
-				clc						;an015; dms;
-				pop	ax					;an015; dms;
+				call	Set_Layout				;an015; dms;start from scratch
+				mov	Keep_Bad_Marks,NO
 				jmp	DiskFormat				;an015; dms;try again
 ;			$endif							;an015; dms;
 $$EN39:
@@ -2451,8 +2765,8 @@ DiskFormat endp
 BadSector proc	near
 
 
-; don't bother to do the formatting if /c was given
-	test	switchmap, SWITCH_C
+; no track was formatted if /q was given
+	test	switchmap, SWITCH_Q
 	jnz	NoMoreTracks
 
 	test	formatError, 0ffH
@@ -2499,12 +2813,6 @@ ReportBadTrack:
 	return
 
 NoMoreTracks:
-	test	SwitchMap,(Switch_Select or SWITCH_AUTOTEST) ;Don't display done msg;AN000;
-;	$IF	Z				; if EXEC'd by SELECT           ;AN000;
-	JNZ $$IF52
-	   Message msgFormatComplete		;				;AC000;
-;	$ENDIF					;				;AN000;
-$$IF52:
 	mov	ax, 0
 	clc
 	return
@@ -2760,10 +3068,7 @@ Dir_OK: 					;				;AN000;
 
 	Set_Data_Segment			;Set DS to DATA segment 	;AN000;
 ; Ok, we can tell the device driver that we are finished formatting
-	mov	savedDeviceParameters.DP_TrackTableEntries, 0
-	mov	savedDeviceParameters.DP_SpecialFunctions, TRACKLAYOUT_IS_GOOD
-	lea	dx, savedDeviceParameters
-	call	SetDeviceParameters
+	call	Restore_Parameters
 
 	MOV	AH,DISK_RESET			; Flush any directories in
 	INT	21H				; buffers
@@ -4229,7 +4534,7 @@ Determine_Format_Type	endp							;an015; dms;
 
 ;=========================================================================
 ; FormatTrack		: This routine performs multi track or single
-;			  track formatting based on the state of the
+;			  track formatting, or verifying, based on the state of the
 ;			  SpecialFunctions byte.
 ;
 ;	Inputs	: Tracks_To_Format	- # of tracks to format in 1 call
@@ -4246,6 +4551,10 @@ Procedure FormatTrack								;an015; dms;
 	mov	bl,drive							;an015; dms;get drive number
 	inc	bl								;an015; dms;make it 1 based
 	mov	cx,(RawIO shl 8) or Format_Track				;an015; dms;Format track(s)
+	test	SwitchMap,SWITCH_U
+	jnz	FT_Call
+	mov	cl,Verify_Track 						;the contents stay
+FT_Call:
 	mov	dx,Tracks_To_Format						;an015; dms;get track count
 	mov	FormatPacket.FP_TrackCount,dx					;an015; dms;put count in parms list
 	lea	dx,FormatPacket 						;an015; dms;ptr to parms

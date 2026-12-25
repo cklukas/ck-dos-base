@@ -32,6 +32,7 @@ DATA	SEGMENT PUBLIC PARA 'DATA'
 	EXTRN	DIRTYFAT:byte,
 	EXTRN	HECODE:byte
 	EXTRN	ALLDRV:byte,FIXMFLG:byte,DIRCHAR:byte
+	EXTRN	EXITSTATUS:byte,ERROR_EXIT:byte
 	EXTRN	BIGFAT:byte,EOFVAL:word,BADVAL:word
 	Extrn	fTrunc:BYTE							;ac048;bgb
 	Extrn	dirsec:word							;ac048;bgb
@@ -97,7 +98,7 @@ public DODDH, DIRDONE, MOREDIR, FPROC1, NOPRINT2, HIDENFILE, NORMFILE, NEWDIR
 public DPROC1, CONVDIR, DPROC2, CANTTARG, BogusDir, ASKCONV
 public PRINTTRMES, CROSSLOOK, CHLP, CROSSLINK, CHAINDONE
 public FIXENT2, RET20, FIXENT, GETENT, CLUSISOK
-public SKIPLP, GOTCLUS, DOROOTDIR, RDRETRY, RDOK2, WANTROOT, CHECKNOFMES, ret14
+public SKIPLP, GOTCLUS, DOROOTDIR, RDRETRY, RDOK2, WANTROOT, ERRORFOUND, CHECKNOFMES, ret14
 public CHECKERR, get_currdirERR, ok_pri_dir, get_thiselERR, ok_pri_el
 public get_THISEL, get_THISEL2, get_currdir, GET_END, ERRLOOP, LPDONE
 public CHECK_SPLICE, NT_SPLC, MarkFAT, Bad_Cluster, Check_Chain_Sizes
@@ -603,6 +604,8 @@ MOREDIR:
 	JMP	DDSIZOK 		      ;Next
 
 FPROC1:
+	TEST	[SI.DIRATT],VOLIDA   ;attr=08	;The label is no file
+	JNZ	SKIPLABEL
 	CMP	[NOISY],OFF			;				;AC000;
 ;	$IF	NZ		 ;print filenames?
 	JZ $$IF27
@@ -610,31 +613,22 @@ FPROC1:
 ;	$ENDIF
 $$IF27:
 NOPRINT2:
-	mov	Cluster_Count,0 		;No clusters for vol label	;AN000;
-	mov	cx,0				;setup cx for 0 size vol labels ;an016;bgb
-	TEST	[SI.DIRATT],VOLIDA   ;attr=08	;Don't chase chains on labels   ;AC000;
-;	$IF	Z		     ;no, regular file
-	JNZ $$IF29
-	    MOV     AL,81H			    ;Head of file
-	    mov     di,word ptr [si].DIRESIZ+0	    ;Get file size
-	    mov     File_Size_Low,di		    ;
-	    mov     di,word ptr [si].DIRESIZ+2	    ;
-	    mov     File_Size_High,di		    ;
-	    mov     di,[si].DirClus		    ;First cluster of file	    ;AN000;
-	    CALL    MARKFAT
-	    MOV     CX,Cluster_Count		    ;Get number of clusters
-;;;;;;;;;;;;PUSH    CX				    ;Save them
-;;;;;;;;;;;;CALL    Check_Extended_Attributes	    ;See if XA exist, and handle    ;AN000;
-;;;;;;;;;;;;POP     CX				    ;Get File length clusters
-;;;;;;;;;;;;ADD     CX,Cluster_Count		    ;Add in XA clusters
-	    TEST    [SI.DIRATT],HIDDN		    ;
-	    JZ	    NORMFILE			    ;
-;	$ENDIF
-$$IF29:
+	mov	Cluster_Count,0
+	MOV	AL,81H			    ;Head of file
+	mov	di,word ptr [si].DIRESIZ+0	    ;Get file size
+	mov	File_Size_Low,di		    ;
+	mov	di,word ptr [si].DIRESIZ+2	    ;
+	mov	File_Size_High,di		    ;
+	mov	di,[si].DirClus		    ;First cluster of file	    ;AN000;
+	CALL	MARKFAT
+	MOV	CX,Cluster_Count		    ;Get number of clusters
+	TEST	[SI.DIRATT],HIDDN		    ;
+	JZ	NORMFILE			    ;
 hidenfile:
 	add	word ptr hidcnt,1	;found another hidden file	       ;an049;bgb
 	adc	word ptr hidcnt+2,0	;add high word if > 64k files	     ;an049;bgb
 	add	hidsiz,cx		;it was this many bytes 	     ;an049;bgb
+SKIPLABEL:
 	JMP	ddsizok 			;Next
 NORMFILE:
 	add	word ptr filcnt,1	;inc file counter		     ;an049;bgb
@@ -854,6 +848,7 @@ CROSSLINK:					;File is cross linked
 	CMP	[SECONDPASS],False		;		       ;an014;bgb	   ;AC000;
 	JZ	CHAINDONE			;Crosslinks only on second pass ;an014;bgb
 	mov	[cross_clus],si 		;Cluster number    ;an014;bgb
+	CALL	ERRORFOUND
 	CALL	get_THISEL					   ;an014;bgb
 	Message File_Arg			;Print file out    ;an014;bgb		   ;AN000;
 	MOV	DX,OFFSET DG:CROSS_arg		;Print message out ;an014;bgb		   ;AC000;
@@ -1114,7 +1109,14 @@ RDOK2:	pop	ax			;get byte-offset into sector		;ac048;bgb
 
 
 
+; An error was found: the errorlevel is Error_Exit
+ERRORFOUND:
+	MOV	AL,[ERROR_EXIT]
+	OR	[EXITSTATUS],AL
+	RET
+
 CHECKNOFMES:
+	CALL	ERRORFOUND
 	MOV	AL,1
 	XCHG	AL,[FIXMFLG]
 	OR	AL,AL
