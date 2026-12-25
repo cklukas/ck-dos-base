@@ -10,13 +10,14 @@
 ;*
 ;*   SYNTAX (Command line)
 ;*
-;*         FIND [/V][/C][/N] "string" [[d:][path]filename[.ext]...]
+;*         FIND [/V][/C][/N][/I] "string" [[d:][path]filename[.ext]...]
 ;*
 ;*         where:
 ;*
 ;*           /V - Display all lines NOT containing the string
 ;*           /C - Display only a count of lines containing string
 ;*           /N - Display number of line containing string
+;*           /I - Ignore the case of letters
 ;*
 ;*
 ;*   UTILITY FUNCTION:
@@ -36,8 +37,9 @@
 ;*
 ;*   EXIT:
 ;*    The program returns errorlevel:
-;*      0 - OK, and some matches
-;*      1 -
+;*      0 - OK, and some lines contain the string (below version 6.20 also
+;*          for a file that cannot be read, and without such lines)
+;*      1 - No line contains the string
 ;*      2 - Some Error
 ;*
 ;*
@@ -288,7 +290,7 @@ ccolon  db      ": "
 n1_buf  db      "["
 n2_buf  db      8 dup(0)                ;buffer for number conversion
 
-errlevel        db      ERRORLEVEL_ZERO ;AN000; Errrorlevel save area
+errlevel        db      ERRORLEVEL_ONE  ;AN000; Errrorlevel save area: nothing found yet
 
 ;----- OPTION FLAGS ----
 ; If a flag is set (0ffh) then the option has been selected, if
@@ -302,6 +304,7 @@ opt_tbl:
 v_flag   db      FALSE           ;AN000; Set to FALSE
 c_flag   db      FALSE           ;AN000; Set to FALSE
 n_flag   db      FALSE           ;AN000; Set to FALSE
+i_flag   db      FALSE           ;ignore case
 
 
 ;----- LINE COUNTERS
@@ -391,10 +394,11 @@ sw1     label   word            ;AN000;
         dw      2               ;AN005; capitalize
         dw      ret_buff        ;AN000; PLACE RESULT IN RET_BUFF
         dw      novals          ;AN000; NO VALUE LIST
-        db      3               ;AN000; THREE SWITCHES IN FOLLOWING LIST
+        db      4               ;AN000; FOUR SWITCHES IN FOLLOWING LIST
 n_swch  db      "/N",0          ;AN000;
 v_swch  db      "/V",0          ;AN000;
 c_swch  db      "/C",0          ;AN000;
+i_swch  db      "/I",0
 
 
         ;------------------------------
@@ -813,6 +817,14 @@ nopre:
         lodsb
         cmp     al,byte ptr [di]
         jz      kmatch
+        cmp     cs:i_flag,TRUE
+        jne     back_up
+        call    make_caps               ;/I: compare in upper case
+        mov     ah,al
+        mov     al,byte ptr [di]
+        call    make_caps
+        cmp     al,ah
+        jz      kmatch
 back_up:
         pop     ax                      ; Original length of comp string
         push    ax
@@ -848,6 +860,7 @@ kmatch:
 
 a_matchk:
         pop     dx
+        mov     cs:errlevel,ERRORLEVEL_ZERO     ;found: forgets an earlier error, too
         cmp     cs:v_flag,TRUE          ;is flag set?
         jne     prt_line                ;no, print the line
         jmp     try_again
@@ -857,7 +870,7 @@ a_matchk:
 ;---------------------------
 try_again_opt:
         cmp     cs:v_flag,TRUE          ;is flag set?
-        jne     try_again               ;no goto next line
+        ljne    try_again               ;no goto next line
 
 ;---------------------------
 ;-      PRINT THE LINE WITH THE MATCH
@@ -946,6 +959,7 @@ r_error:
         mov     bx,STDERR               ;AN000; Sent to STD OUT
         mov     cx,1                    ;AN000; One substitution string
         mov     dh,1                    ;AN000; Its a utility message
+        mov     cs:errlevel,ERRORLEVEL_TWO
 
         call    display_msg             ;AN000; Display rror message
 
@@ -961,7 +975,13 @@ scan_rest:
         jmp     parser
 
 foo:
+        mov     ah,Get_Version          ;MS-DOS 5 returns 0 when it ran through
+        int     021h
+        xchg    al,ah
+        cmp     ax,6*100h+20
+        jae     foo_6
         mov     cs:errlevel,ERRORLEVEL_ZERO ;AN000; Proper code
+foo_6:
         call    terminate               ;AN000; reset codepage and terminate
 
 
@@ -969,8 +989,8 @@ foo:
 ;       Clear Counters
 ;--------------------------
 clr_cntrs proc  near
-        mov     byte ptr cs:mtch_cntr,0
-        mov     byte ptr cs:line_cntr,0
+        mov     cs:mtch_cntr,0
+        mov     cs:line_cntr,0
         ret
 clr_cntrs endp
 
@@ -1077,16 +1097,16 @@ bin2asc endp
 ;       modifies:
 ;               AL
 ;--------------------------
-;make_caps       proc    near
-;        cmp     al,'a'
-;        jb      no_cap
-;        cmp     al,'z'
-;        jg      no_cap
-;        and     al,0dfh
-;no_cap:
-;        ret
-;make_caps       endp
-;
+make_caps       proc    near
+        cmp     al,'a'
+        jb      no_cap
+        cmp     al,'z'
+        ja      no_cap
+        and     al,0dfh
+no_cap:
+        ret
+make_caps       endp
+
 
 
 ;--------------------------
@@ -1349,7 +1369,7 @@ display_msg     ENDP                    ;AN000;
 ;*
 ;*   SUBROUTINE FUNCTION:
 ;*      Call the DOS PARSE Service Routines to process the command
-;*      line. Search for valid switches (/N, /V, and /C) and take
+;*      line. Search for valid switches (/N, /V, /C and /I) and take
 ;*      appropriate action for each.  Extract the search string.
 ;*
 ;*   INPUT:        DS:SI points to string to parse
@@ -1392,7 +1412,7 @@ parse_loop:                                             ;AN000;
         jne     p_next                                  ;AN004; No eol found
         mov     cs:got_eol,TRUE                         ;AN004; no more filenames to get!
         cmp     cs:did_file,TRUE                        ;AN004; did we do a file already ?
-        lje     doexit                                  ;AN004; yes, exit
+        lje     foo                                     ;AN004; yes, exit
         jmp     end_parse                               ;AN004; Yes, done here
 p_next:                                                 ;AN004; continue
         and     ax,ax                                   ;AN007; ;AN000; Was there an error?
@@ -1435,23 +1455,8 @@ its_ok:                                                 ;AN000;
 ;-----------------------------
 ;- A valid switch was entered
 ;-----------------------------
-its_a_switch:                                           ;AN000;
-        mov     bx,cs:rb_synonym                        ;AN000; Get offset of switch entered
-        cmp     bx,offset n_swch                        ;AN000; Is it the /N switch?
-        jne     chek_v                                  ;AN000:  Yes, process it.
+its_a_switch:                                           ;AN000; pre_parse has handled it
         jmp     parse_loop                              ;AN000;  Look for another
-chek_v:                                                 ;AN000;
-        cmp     bx,offset v_swch                        ;AN000; Is it the /N switch?
-        jne     chek_c                                  ;AN000:  Yes, process it.
-        jmp     parse_loop                              ;AN000;  Look for another
-chek_c:                                                 ;AN000;
-        cmp     bx,offset c_swch                        ;AN000; Is it the /N switch?
-        jne     whoops                                  ;AN000:  Yes, process it.
-        jmp     parse_loop                              ;AN000;  Look for another
-whoops:                                                 ;AN000; None of the above (can we ever get here?)
-        mov     ax,msg_switch                           ;AN000; Invalid parameter
-        mov     dh,2                                    ;AN005; message class
-        call    display_and_die                         ;AN000; Yes, tell the poor user and terminate
 
 end_parse:                                              ;AN000; A filename should be next
         cmp     cs:got_srch_str,TRUE                    ;AN000; Do we already have one?
@@ -1461,10 +1466,6 @@ end_parse:                                              ;AN000; A filename shoul
         call    display_and_die                         ;AN000; Yes, tell the poor user and terminate
 rett:                                                   ;AN000;
         ret                                             ;AN000;
-
-doexit:
-        mov     cs:errlevel,ERRORLEVEL_ZERO;AN000; Proper code
-        call    terminate               ;AN000; reset codepage and terminate
 
 parse   endp                                            ;AN000;
 
@@ -1523,15 +1524,13 @@ pp_chek_v:                              ;AN005;
         mov     cs:v_flag,TRUE          ;AN005;  Set the corresponding flag
         jmp     pp_loop                 ;AN005;  Look for another
 pp_chek_c:                              ;AN005;
-        cmp     bx,offset c_swch        ;AN005; Is it the /N switch?
-        jne     pp_error                ;AN005:  Yes, process it.
+        cmp     bx,offset c_swch        ;AN005; Is it the /C switch?
+        jne     pp_i                    ;AN005:  Yes, process it.
         mov     cs:c_flag,TRUE          ;AN005;  Set the corresponding flag
         jmp     pp_loop                 ;AN005;  Look for another
-
-pp_error:                               ;AN005; None of the above (can we ever get here?)
-        mov     ax,msg_switch           ;AN005; Invalid parameter
-        mov     dh,2                    ;AN005; message class
-        call    display_and_die         ;AN005; Yes, tell the poor user and terminate
+pp_i:
+        mov     cs:i_flag,TRUE          ;it is the /I switch
+        jmp     pp_loop                 ;AN005;  Look for another
 
 pp_end:                                 ;AN005; A filename should be next
         pop     ds                      ;AN005;
