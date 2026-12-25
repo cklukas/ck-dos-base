@@ -13,7 +13,7 @@ int      sprintf();
 
 #define EMS             0x67
 #define RESERVED        393216l         /* 640 KB to 1 MB */
-#define SCREENROWS      (*(unsigned char far *) 0x00400084l)    /* less one */
+#define SCREENROWS      (*(unsigned char far *) 0x00400084l)    /* less one; 0 with a CGA */
 
 /* One block of memory on its way to a report.                              */
 struct BLOCK {
@@ -67,7 +67,7 @@ char *Last;
 
         printf("%s%s\n",Text,Last);
         Text[0] = NUL;
-        if (++Rows < (int) SCREENROWS || !Page) return;
+        if (++Rows < (SCREENROWS != 0 ? (int) SCREENROWS : 24) || !Page) return;
         Rows = 0;
         printf("Press any key to continue . . .");
         Key.x.ax = 0x0C08;              /* a new key; Ctrl-C ends MEM */
@@ -325,14 +325,33 @@ struct BLOCK *Block;
 /* MEM /MODULE name                                                         */
 static unsigned long ModuleBytes;
 
+/* DOS's own part of a system data block, which is counted for MSDOS and not
+   for IO                                                                   */
+static unsigned long KernelBytes(Block)
+struct BLOCK *Block;
+{
+        struct ARENA far *Config;
+        unsigned End = Block -> Seg + (unsigned) (Block -> Bytes >> 4);
+
+        if (Block -> Part != NUL || Block -> Seg == BIOSSEG ||
+            strcmp(Block -> Name,"IO") != 0) return 0l;
+        FP_OFF(Config) = 0;
+        for (FP_SEG(Config) = Block -> Seg + 1; FP_SEG(Config) < End;
+             FP_SEG(Config) += Config -> Paragraphs + 1)
+                if (Config -> Signature == 'K')
+                        return (unsigned long) (Config -> Paragraphs + 1) * 16l;
+        return 0l;
+}
+
 static void ModulePart(Block)
 struct BLOCK *Block;
 {
         char Name[9];
         int  i;
+        unsigned long Bytes;
 
         if (Block -> Name == 0 ||
-            (Block -> Part != NUL && !DRIVER(Block))) return;
+            (Block -> Part != NUL && Block -> Part != 'K' && !DRIVER(Block))) return;
         for (i = 0; i < 8 && Block -> Name[i] != NUL && Block -> Name[i] != BLANK; i++)
                 Name[i] = Block -> Name[i];
         Name[i] = NUL;
@@ -346,12 +365,13 @@ struct BLOCK *Block;
                 Line("  Segment  Region       Total        Type");
                 Line("  -------  ------  ----------------  --------");
                 }
+        Bytes = Block -> Bytes - KernelBytes(Block);
         PutSegment(Block -> Seg);
         Put(Block -> Region != 0 ? Number((unsigned long) Block -> Region) : "",8);
-        PutSize(Block -> Bytes,11,8);
+        PutSize(Bytes,11,8);
         Put("  ",0);
         Line(Block -> Type);
-        ModuleBytes += Block -> Bytes;
+        ModuleBytes += Bytes;
 }
 
 static void DisplayModule()
