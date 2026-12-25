@@ -1,7 +1,3 @@
-attriba+
-attrib+
-_parse+
-_msgret
-attrib
-nul;
+attrib.obj ..\..\inc\files.obj
+attrib.exe
 
