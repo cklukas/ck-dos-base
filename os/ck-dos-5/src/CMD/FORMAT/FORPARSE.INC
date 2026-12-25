@@ -192,7 +192,7 @@ IF ShipDisk
 ELSE
 	public	Switch_Count
 Switch_Count label byte
-	db	15				;				;AC001;
+	db	16				;				;AC001;
 ENDIF
 	dw	Switch_V_Control		;Without quotes 		AN000;
 	dw	Switch_S_Control		;				;AN000;
@@ -208,6 +208,7 @@ ENDIF
 	dw	Switch_F_Control		;				;AC001;
 	dw	Switch_Q_Control		;
 	dw	Switch_U_Control		;
+	dw	Switch_FS_Control		;
 	dw	Switch_C_Control		;last: Switch_Count leaves it out below 6.20
 IF ShipDisk
 	dw	Switch_Z_Control		;1 sector/cluster switch	;an000; dms;
@@ -237,6 +238,16 @@ Switch_FS_Control label byte
 	dw	No_Value			;				;AN000;
 	db	1				;				;AN000;
 	db	"/FS",0                         ;                               ;AN000;
+
+ELSE
+
+Switch_FS_Control label byte
+	dw	Simple_String			;/FS:FAT32
+	dw	File_Table_Capitalize		;Make it uppercase
+	dw	Switch_String_Buffer		;
+	dw	Switch_FS_Value 		;
+	db	1				;
+	db	"/FS",0 			;
 
 ENDIF						;end conditional assembly /FS:	;an018; dms;
 
@@ -408,6 +419,15 @@ Switch_N_Value label byte			;				;AN000;
 	dd	1				;1 is low bound 		;ANOOO;
 	dd	64				;2**6  is max			;AN000;
 
+Switch_FS_Value label byte			;
+
+	db	3				;Look for strings
+	db	0				;No ranges
+	db	0				;No numerics
+	db	1				;One string
+	db	1				;Item_Tag
+	dw	String_FAT32			;/FS:FAT32
+
 Switch_Size_Value	label	byte		;				;AN001;
 
 	db	3				;Look for strings		;AN001;
@@ -483,6 +503,7 @@ No_Value	label	byte			;				;AN000;
 ;The following are a list of the allowed strings for the /F:xxxxx switch.
 ;
 
+String_FAT32	db	"FAT32",Asciiz_End
 String_160k_1	db	"160"  ,Asciiz_End      ;                               ;AN001;
 String_160k_2	db	"160K" ,Asciiz_End      ;                               ;AN001;
 String_160k_3	db	"160KB" ,Asciiz_End      ;                               ;AN001;

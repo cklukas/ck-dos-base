@@ -239,6 +239,8 @@ data	segment public	para	'DATA'
 	extrn	msgAssignedDrive:byte
 	extrn	u32_div16:near			; U48MATH.INC (FMTFAT32.ASM)
 	extrn	u32_mul16:near
+	extrn	F32_Select:near,F32_Layout:near,F32_Read_Format:near,F32_Start:near
+	extrn	F32_BadClus:near,F32_Write:near,F32_Restore:near
 	extrn	msgBadDosVersion:byte
 	extrn	msgDirectoryWriteError:byte
 	extrn	msgFormatComplete:byte
@@ -257,6 +259,7 @@ data	segment public	para	'DATA'
 	extrn	msgBadDrive:byte
 	extrn	msgCheckingFormat:byte,msgFormatDiffers:byte,msgInvalidFormat:byte
 	extrn	msgNoRoomForSystem:byte
+	extrn	fFat32:byte			; FMTFAT32.ASM
 	extrn	msgParametersNotSupportedByDrive:byte
 	extrn	msgFormatting:byte,msgVerifying:byte,msgQuickFormatting:byte
 	extrn	msgParametersNotSupported:byte
@@ -315,6 +318,7 @@ validSavedDeviceParameters db 0
 savedDeviceParameters a_DeviceParameters <>
 deviceParameters a_DeviceParameters <>
 ; What the disk in the drive says of itself, without the track table
+	public	mediaParameters,Keep_Bad_Marks
 mediaParameters db DP_TrackTableEntries dup (0)
 
 Disk_Access	A_DiskAccess_Control <> 					;an000; dms;
@@ -323,7 +327,7 @@ formatPacket a_FormatPacket <>
 RWPacket     a_TrackReadWritePacket <>
 RW_TRF_Area	db    512     dup(0)
 
-startSector dw	?
+startSector dd	?
 fatSpace dd	?
 fBigFat db	FALSE
 
@@ -636,15 +640,20 @@ GETTRK:
 	JNZ	TRKFND				;No - check error conditions
 	JMP	DRTFAT				;Yes
 TRKFND:
-	cmp	word ptr Relative_Sector_High,0 ;CK-DOS 5: beyond sector 65,535?
-	jne	CLRTEST
+	mov	bx,word ptr Relative_Sector_High
+	cmp	bx,word ptr startSector+2	;Are any sectors in the system area bad?
+	ja	CLRTEST
 	mov	bx,word ptr Relative_Sector_Low ;get the low word of the sector ;an000; dms;
-	CMP	BX,STARTSECTOR			;Are any sectors in the system area bad?
+	jb	TRK_SYSTEM
+	CMP	BX,word ptr startSector
 	JAE	CLRTEST 			; MZ 2.26 unsigned compare
+TRK_SYSTEM:
 	Message msgDiskUnusable 		;				;AC000;
 	JMP	FRMTPROB			;Bad disk -- try again
 CLRTEST:
 	MOV	SECTORS,AX			;Save the number of sectors on the track
+	cmp	fFat32,0			;Its system may lie anywhere
+	jne	BAD100
 	TEST	SWITCHMAP,SWITCH_S		;If system requested calculate size
 	JZ	BAD100
 	CMP	BYTE PTR DBLFLG,0		;Have we already calculated System space?
@@ -660,7 +669,7 @@ CLRTEST:
 	MOV	DX,WORD PTR BIOSIZ+2
 	MOV	AX,WORD PTR BIOSIZ
 	DIV	deviceParameters.DP_BPB.BPB_BytesPerSector
-	ADD	AX,STARTSECTOR
+	ADD	AX,word ptr startSector
 	MOV	SYSTRKS,AX			;Space FAT,Dir,and system files require
 CMPTRKS:
 	cmp	word ptr Relative_Sector_High,0 ;CK-DOS 5: beyond sector 65,535?
@@ -707,6 +716,10 @@ $$EN5:
 
 BadClus 	proc		near		;an000; mark bad clusters
 
+	cmp	fFat32,0
+	je	BC_Fat
+	jmp	F32_BadClus
+BC_Fat:
 	push	di				;an000; save affected regs
 	push	ax
 	push	bx
@@ -820,8 +833,13 @@ LOUSEP:
 
 FATWRT:
 	test	SwitchMap,(Switch_Select or SWITCH_AUTOTEST) ;Don't display done msg;AN000;
-	jnz	NextFree			; if EXEC'd by SELECT           ;AN000;
+	jz	Tell_Complete			; if EXEC'd by SELECT           ;AN000;
+	cmp	fFat32,0
+	je	NextFree
+Tell_Complete:
 	Message msgFormatComplete		;				;AC000;
+	cmp	fFat32,0
+	jne	Transfer_System 		;DOS knows its free clusters
 NextFree:
 	PUSH	DS
 	MOV	DL,DRIVE
@@ -833,6 +851,7 @@ NextFree:
 	MOV	[BX.dpb_next_free],0		; Reset allocation to start of disk
 	MOV	[BX.dpb_free_cnt],-1		; Force free space to be computed
 	POP	DS
+Transfer_System:
 	TEST	SWITCHMAP,SWITCH_S		;System desired
 	JZ	STATUS
 	mov	al, drive
@@ -1979,6 +1998,7 @@ GotDeviceParameters:
 	mov	savedDeviceParameters.DP_TrackTableEntries, 0
 	mov	validSavedDeviceParameters, 1
 
+	call	F32_Select
 	call	Set_BPB_Info				;an000; dms; Check to see if we are on
 							; FAT system.  If not set BPB to proper
 							; values for format.
@@ -2012,6 +2032,9 @@ GotDeviceParameters:
 	cmp	bx, FAT12_SECTORS
 	jae	FatSizeKnown
 	mov	bx, FAT12_SECTORS
+	cmp	fFat32, 0
+	je	FatSizeKnown
+	mov	bx, F32_LIST_SECTORS		; the bad clusters found
 FatSizeKnown:
 	mul	bx
 	mov	Paras_Per_Fat,ax				;AN005;128k FAT
@@ -2154,6 +2177,10 @@ Check_Format endp
 ;
 Read_Format proc near
 
+	cmp	fFat32,0
+	je	RF_Fat
+	jmp	F32_Read_Format
+RF_Fat:
 	lea	dx,mediaParameters
 	mov	mediaParameters.DP_SpecialFunctions,BUILD_DEVICE_BPB
 	call	GetDeviceParameters
@@ -2253,16 +2280,15 @@ ST_Sectors:
 	return
 
 ST_Megabytes:
+	call	u32_div16			; CX kilobytes are left
 	push	bx
-	mov	bx, 100
-	call	u32_mul16
-	pop	bx
-	call	u32_div16			; DX:AX = hundredths
-	mov	bx, 100
-	div	bx
-	push	dx
+	push	cx
 	call	Put_Decimal
 	pop	ax
+	pop	bx
+	mov	cx, 100 			; hundredths
+	mul	cx
+	div	bx
 	or	ax, ax
 	jz	ST_M
 	mov	byte ptr es:[di], "."
@@ -2279,12 +2305,12 @@ ST_M:
 	stosw
 	return
 
-Put_Decimal:					; AX to ES:DI
-	xor	dx, dx
+Put_Decimal:					; DX:AX to ES:DI
 	mov	bx, 10
-	div	bx
-	push	dx
-	or	ax, ax
+	call	u32_div16
+	push	cx
+	mov	cx, ax
+	or	cx, dx
 	jz	PD_Digit
 	call	Put_Decimal
 PD_Digit:
@@ -2372,6 +2398,10 @@ Load_Bad_Marks endp
 
 SetStartSector proc near
 
+	cmp	fFat32,0
+	je	SSS_Fat
+	jmp	F32_Start
+SSS_Fat:
 ; startSector = number of reserved sectors
 ;	 + number of FAT Sectors	( Number of FATS * Sectors Per FAT )
 ;	 + number of directory sectors	( 32* Root Entries / bytes Per Sector )
@@ -2386,14 +2416,15 @@ SetStartSector proc near
 	xor	dx,dx
 	div	deviceParameters.DP_BPB.BPB_bytesPerSector
 	mov	sectorsInRootDirectory,ax
-	mov	startSector, ax
+	mov	word ptr startSector, ax
+	mov	word ptr startSector+2, 0
 
 ; Calculate the number of FAT sectors
 	mov	ax, deviceParameters.DP_BPB.BPB_SectorsPerFAT
 	mul	deviceParameters.DP_BPB.BPB_numberOfFATs
 ; Add in the number of boot sectors
 	add	ax, deviceParameters.DP_BPB.BPB_ReservedSectors
-	add	startSector, ax
+	add	word ptr startSector, ax
 
 	return
 
@@ -2420,7 +2451,7 @@ $$IF21:
 						;** Fix for PTM PCDOS P51
 ;	   $ENDIF				;				;AN000;
 $$IF23:
-	   sub	   ax,startSector		;Get sectors in data area
+	   sub	   ax,word ptr startSector	;Get sectors in data area
 	   xor	   dx,dx
 	   xor	   bx,bx
 	   mov	   bl,deviceParameters.DP_BPB.BPB_sectorsPerCluster
@@ -2531,6 +2562,10 @@ SetDeviceParameters endp
 ; Give the drive the parameters back that it had
 Restore_Parameters proc near
 
+	cmp	fFat32,0
+	je	RP_Fat
+	jmp	F32_Restore
+RP_Fat:
 	mov	savedDeviceParameters.DP_SpecialFunctions, TRACKLAYOUT_IS_GOOD
 	lea	dx, savedDeviceParameters
 	jmp	SetDeviceParameters
@@ -2579,6 +2614,8 @@ GetDeviceParameters endp
 
 DiskFormat proc near
 
+	cmp	fFat32,0			; F32_Write makes its FATs
+	jne	FatReady
 
 ;
 ; Initialise fatSpace
@@ -2606,6 +2643,7 @@ NoMarks:
 	stosb
 NotBig: pop	es
 
+FatReady:
 	call	Size_Text
 	test	switchmap, SWITCH_Q
 	jz	Keep_Going
@@ -2623,6 +2661,10 @@ Verify_Tracks:
 Set_Fake_BPB:
 foofoo	=	INSTALL_FAKE_BPB or TRACKLAYOUT_IS_GOOD
 	mov	deviceParameters.DP_SpecialFunctions, foofoo
+	cmp	fFat32,0
+	je	Set_Tracks
+	mov	deviceParameters.DP_SpecialFunctions, ONLY_SET_TRACKLAYOUT or TRACKLAYOUT_IS_GOOD
+Set_Tracks:
 	lea	dx, deviceParameters
 
 	call	SetDeviceParameters
@@ -3007,6 +3049,10 @@ CheckError endp
 
 WriteFileSystem proc near
 
+	cmp	fFat32,0
+	je	WFS_Fat
+	jmp	F32_Write
+WFS_Fat:
 
 	call	WriteBootSector
 	retc
@@ -3731,6 +3777,10 @@ Command_Root	endp				;an011; dms;
 Procedure Set_BPB_Info								;an012; dms;calc new BPB
 
 	Set_Data_Segment							;an012; dms;set up addressibility
+	cmp	fFat32,0
+	je	SBI_Fat
+	jmp	F32_Layout
+SBI_Fat:
 	cmp	DeviceParameters.DP_BPB.BPB_NumberOfFats,00h			;an012; dms;see if we have 0 FATS specified
 ;	$if	e								;an012; dms;yes, 0 FATS specified
 	JNE $$IF101
@@ -4087,8 +4137,8 @@ Procedure Calc_Cluster_Position 						;an000; dms;
 	xor	dx,dx								;an000; dms;clear high word
 	mov	dx,word ptr Relative_Sector_High				;an000; dms;get the high sector word
 	mov	ax,word ptr Relative_Sector_Low 				;an000; dms;get the low sector word
-	sub	ax,StartSector							;an000; dms;get relative sector #
-	sbb	dx,0								;an000; dms;pick up borrow
+	sub	ax,word ptr StartSector
+	sbb	dx,word ptr StartSector+2
 
 	mov	si,dx								;an000; dms;get high word
 	mov	di,ax								;an000; dms;get low word
@@ -4244,8 +4294,8 @@ Procedure Calc_Cluster_Boundary 						;an000; dms;
 	xor	dx,dx								;an000; dms;clear high word
 	mov	dx,word ptr Relative_Sector_High				;an000; dms;get the high sector word
 	mov	ax,word ptr Relative_Sector_Low 				;an000; dms;get the low sector word
-	sub	ax,StartSector							;an000; dms;get relative sector #
-	sbb	dx,0								;an000; dms;pick up borrow
+	sub	ax,word ptr StartSector
+	sbb	dx,word ptr StartSector+2
 
 	mov	si,dx								;an000; dms;get high word
 	mov	di,ax								;an000; dms;get low word

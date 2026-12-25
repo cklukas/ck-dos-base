@@ -46,6 +46,7 @@ DBCS_VECTOR equ NO
 BIG_FAT_THRESHOLD equ 4086
 Report_Numbers equ 6				; sublists from Sublist_msgNumbers on
 FAT12_SECTORS equ 12				; the largest 12 bit FAT
+F32_LIST_SECTORS equ	128			;for 16384 bad clusters of a FAT32 volume
 
 ;-------------------------------------------------------------------------------
 

@@ -111,7 +111,7 @@
 
 ;msgDiskUnusable
 ;"Invalid media or Track 0 bad - disk unusable", CR, LF, 0
-:def 24 CR,"Invalid media or Track 0 bad - disk unusable",CR,LF
+:def 24 CR,"Invalid media or Track 0 bad - disk unusable.",CR,LF
 
 ;msgBootWriteError
 ;"Unable to write BOOT", CR, LF, 0
@@ -220,7 +220,7 @@
 :def 54 CR,"Must enter both /T and /N parameters.",CR,LF
 
 ;MsgVerify
-:def 55  CR,"Attempting to recover allocation unit %1                          ",CR
+:def 55  CR,"Trying to recover allocation unit %1.                         ",CR
 
 ;msgCheckingFormat
 :def 56 CR,"Checking existing disk format.",CR,LF

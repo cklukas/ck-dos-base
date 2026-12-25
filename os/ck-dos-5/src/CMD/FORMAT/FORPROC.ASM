@@ -27,7 +27,7 @@ code	segment public para 'CODE'
 
 	extrn	std_printf:near,crlf:near,PrintString:near
 	extrn	Multiply_32_Bits:near
-	extrn	AddToSystemSize:near
+	extrn	F32_Report:near
 
 data	segment public	para	'DATA'
 	extrn	driveLetter:byte
@@ -41,9 +41,7 @@ data	segment public	para	'DATA'
 	extrn	msgAllocSize:byte
 	extrn	MsgAllocNum:Byte
 	extrn	deviceParameters:byte
-	extrn	bios:byte
-	extrn	dos:byte
-	extrn	command:byte
+	extrn	fFat32:byte
 	extrn	Serial_Num_Low:Word
 	extrn	Serial_Num_High:Word
 	extrn	msgSerialNumber:Byte
@@ -194,6 +192,10 @@ USER_STRING:
 ; Size of allocation units
 
 REPORT:
+	cmp	fFat32,0
+	je	REPORT_FAT
+	jmp	F32_Report
+REPORT_FAT:
 	call	crlf
 
 	call	Calc_Total_Addressible_Space	;an013; dms;calc total space

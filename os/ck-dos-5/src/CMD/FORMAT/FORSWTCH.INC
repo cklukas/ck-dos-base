@@ -13,7 +13,7 @@
  SWITCH_SELECT	EQU	0400h
  SWITCH_AUTOTEST EQU	0800h
  SWITCH_F	EQU	1000h
- SWITCH_FS	EQU	2000h
+ SWITCH_FS	EQU	2000h			   ; make a FAT32 volume
  SWITCH_U	EQU	8000h			   ; format the tracks of a formatted disk too
 
 IF ShipDisk

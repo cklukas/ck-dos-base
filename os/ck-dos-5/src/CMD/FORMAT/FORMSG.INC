@@ -274,6 +274,7 @@ Sublist_msgParse_Error	      label dword	;				;AN000;
 	db		01			;				;AN000;
 	db		Blank			;				;AN000;
 ;---------------------------			;
+	public	Sublist_MsgVerify
 Sublist_MsgVerify	label dword		;				;AN000;
 						;
 	db		Sublist_Length		;				;AN000;
@@ -282,8 +283,8 @@ Sublist_MsgVerify	label dword		;				;AN000;
 	dw		data			;				;AN000;
 	db		1			;				;AN000;
 	db		Right_Align+Unsgn_Bin_DWord;				;AN000;
-	db		8			;				;AN000;
-	db		8			;				;AN000;
+	db		5			;				;AN000;
+	db		5			;				;AN000;
 	db		Blank
 ;
 ;*****************************************************************************

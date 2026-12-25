@@ -448,7 +448,7 @@ FORMAT   40e4 0054
 0021 U 0000 CR,"Parameters not supported",CR,LF
 0022 U 0003 CR,"Format terminated.                                                  ",CR,LF
 0023 U 0000 CR,"Disk unsuitable for system disk",CR,LF
-0024 U 0000 CR,"Invalid media or Track 0 bad - disk unusable",CR,LF
+0024 U 0000 CR,"Invalid media or Track 0 bad - disk unusable.",CR,LF
 0025 U 0000 CR,"Unable to write BOOT                        ",CR,LF
 0026 U 0000 CR,"Error reading directory",CR,LF
 0028 U 0000 CR,"and press ENTER when ready..."
@@ -475,7 +475,7 @@ FORMAT   40e4 0054
 0052 U 0000 CR, "Error writing partition table",CR,LF
 0053 U 0000 CR,"Same parameter entered twice",CR,LF
 0054 U 0000 CR,"Must enter both /T and /N parameters.",CR,LF
-0055 U 0000 CR,"Attempting to recover allocation unit %1                          ",CR
+0055 U 0000 CR,"Trying to recover allocation unit %1.                         ",CR
 0056 U 0000 CR,"Checking existing disk format.",CR,LF
 0057 U 0000 CR,"Verifying %1",CR,LF
 0058 U 0000 CR,"Formatting %1",CR,LF
