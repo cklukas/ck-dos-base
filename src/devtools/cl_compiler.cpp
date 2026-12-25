@@ -5252,7 +5252,7 @@ private:
                 }
                 return;
             }
-            if (opts_.model != MemoryModel::small_model && (lhs_ptr || rhs_ptr) &&
+            if ((lhs_ptr || rhs_ptr) &&
                 (produces_dxax(cond->lhs->type) || produces_dxax(cond->rhs->type))) {
                 if (cond->op == Tok::eq || cond->op == Tok::ne) {
                     const Tok eff_op = jump_on_true ? cond->op : (cond->op == Tok::eq ? Tok::ne : Tok::eq);
@@ -7769,7 +7769,7 @@ private:
                     break;
                 }
 
-                if (opts_.model != MemoryModel::small_model && (lhs_ptr || rhs_ptr) &&
+                if ((lhs_ptr || rhs_ptr) &&
                     (e->op == Tok::eq || e->op == Tok::ne) &&
                     (produces_dxax(e->lhs->type) || produces_dxax(e->rhs->type))) {
                     const TypePtr far_ptr_t =

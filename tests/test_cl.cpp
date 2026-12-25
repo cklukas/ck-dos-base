@@ -842,6 +842,29 @@ DOSBASE_TEST(cl_small_model_address_through_far_pointer_is_far) {
     DOSBASE_TEST_EXPECT(!contains_seq(code, {0x33, 0xD2}));  // no xor dx, dx
 }
 
+DOSBASE_TEST(cl_small_model_far_pointers_compare_with_their_segment) {
+    // The small model compared far pointers by offset alone, so B800:0000 was
+    // equal to 0L.  Both the value and the condition form look at all 32 bits.
+    const auto code_of = [](const std::string& test) {
+        const std::string src = "int v(char far *p, char far *q) { return " + test + "; }\n" +
+                                "int c(char far *p, char far *q) { if (" + test +
+                                ") return 5; return 6; }\n";
+        return extract_code_bytes(
+            parse_omf_records(compile_c_to_omf(src, CompileOptions{}), 0, true));
+    };
+    const auto count = [](const std::vector<std::uint8_t>& code, std::uint8_t a, std::uint8_t b) {
+        std::size_t n = 0;
+        for (std::size_t i = 0; i + 1 < code.size(); ++i) n += code[i] == a && code[i + 1] == b;
+        return n;
+    };
+    for (const char* test : {"p == 0L", "p != 0", "0 == p", "p == (char far *)0"}) {
+        DOSBASE_TEST_EXPECT_EQ(count(code_of(test), 0x0B, 0xC2), std::size_t{2});  // or ax, dx
+    }
+    for (const char* test : {"p == q", "p != q"}) {
+        DOSBASE_TEST_EXPECT_EQ(count(code_of(test), 0x3B, 0xD1), std::size_t{2});  // cmp dx, cx
+    }
+}
+
 DOSBASE_TEST(cl_small_model_near_pointer_becomes_far_with_its_segment) {
     // A near pointer passed, assigned or returned as a far pointer got
     // segment 0 in the small model, so FC and ATTRIB read low memory.
