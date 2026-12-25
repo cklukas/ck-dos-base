@@ -28,7 +28,7 @@ Every `ckdist release` build emits five ready-to-use `CK-DOS 5.0` media formats:
 | Artifact | Format | Contents |
 |---|---|---|
 | `ckdos-5.00-floppy-1440k.img` / `disk2.img` | 2×1.44 MB FAT12 floppy set | **Disk 1**: bootable setup & rescue disk (`IO.SYS`, `MSDOS.SYS`, `COMMAND.COM`, `HIMEM.SYS`, `EMM386.EXE`, `CKLFN.COM`, `EDIT.COM`, `HELP.COM`, `INSTALL.BAT`, and all other `DOS/` + `DEV/` utilities); **Disk 2**: `QBASIC.EXE` (CK Basic) and the CK-DOS Shell (`DOSSHELL.COM`, `DOSSHELL.EXE`) |
-| `ckdos-5.00-floppy-720k-disk1..3.img` | 3×720 KB FAT12 floppy set | Vintage XT/PS2 3-diskette set: **Disk 1** (Boot + Setup + `HIMEM.SYS` + `EDIT`/`HELP`), **Disk 2** (Utilities, `EMM386.EXE`, `CKLFN.COM`, Drivers), **Disk 3** (`QBASIC.EXE` — CK Basic / Supplemental) |
+| `ckdos-5.00-floppy-720k-disk1..3.img` | 3×720 KB FAT12 floppy set | Vintage XT/PS2 3-diskette set: **Disk 1** (Boot + Setup + `HIMEM.SYS` + `EDIT`), **Disk 2** (Utilities, `HELP`, `EMM386.EXE`, `CKLFN.COM`, Drivers), **Disk 3** (`QBASIC.EXE` — CK Basic / Supplemental) |
 | `ckdos-5.00-hdd-32m.vhd` | 32 MB Fixed VHD hard disk | Pre-installed bootable `C:` drive with `DOS=HIGH,UMB`, `C:\DOS` (all 65 payloads including `EMM386.EXE`, `CKLFN.COM`, **CK Basic**, **CK Edit**, **CK Help**), and `C:\DEVTOOLS` (16-bit self-hosting SDK + `MLIBCE.LIB`) |
 | `ckdos-5.00-boot.iso` | El-Torito ISO-9660 CD-ROM | Bootable CD-ROM image carrying the 1.44 MB boot image plus the full `DOS/`, `DEV/`, and `DEVTOOLS/` trees |
 | `ckdos-5.00-files.zip` | Standard ZIP archive | Complete loose file hierarchy for CompactFlash / XT-IDE cards, SD adapters, or host directory mounts |

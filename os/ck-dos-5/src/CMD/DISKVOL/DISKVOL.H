@@ -108,6 +108,7 @@ int dv_find_dir(const char *path, u32 *dir);
 int dv_match(const char *pattern, const char *name);
 void dv_pattern(const char *spec, char *pattern);
 int dv_canonical(const char *arg, char *out);
+void help_switch(void);                 /* INC/HELPSW.ASM */
 int dv_next_arg(char *arg);
 void dv_print(const char *text);
 

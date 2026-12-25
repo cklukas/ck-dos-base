@@ -14,29 +14,12 @@ enum { EL_OK = 0, EL_USAGE = 1, EL_MEMORY = 2, EL_EXIT = 3, EL_SURFACE = 4, EL_F
 
 struct options opt;
 
-static const char usage[] =
-    "Checks a drive for errors and repairs them.\n\n"
-    "SCANDISK [drive: [drive: ...] | /ALL] [/CHECKONLY | /AUTOFIX [/NOSAVE]]\n"
-    "         [/SURFACE] [/NOSUMMARY] [/MONO]\n"
-    "SCANDISK /FRAGMENT [drive:][path]filename\n\n"
-    "  /ALL         Checks all local hard disks.\n"
-    "  /CHECKONLY   Reports errors and changes nothing.\n"
-    "  /AUTOFIX     Repairs errors without asking. Lost clusters become files.\n"
-    "  /NOSAVE      With /AUTOFIX, frees lost clusters.\n"
-    "  /SURFACE     Reads the whole drive after the other checks.\n"
-    "  /NOSUMMARY   Ends without a summary after each drive.\n"
-    "  /MONO        For a monochrome screen.\n"
-    "  /FRAGMENT    Tells whether files are stored in one piece.\n\n"
-    "Without a drive ScanDisk checks the current one.\n"
-    "Errorlevel: 0 no errors, 1 command line, 2 memory, 3 ended by the user,\n"
-    "4 surface scan ended by the user, 254 errors repaired, 255 errors left.\n";
-
 enum { SW_ALL, SW_AUTOFIX, SW_CHECKONLY, SW_CUSTOM, SW_FRAGMENT, SW_MONO, SW_NOSAVE,
-       SW_NOSUMMARY, SW_SURFACE, SW_UNDO, SW_HELP, SW_COUNT };
+       SW_NOSUMMARY, SW_SURFACE, SW_UNDO, SW_COUNT };
 
 static const char *const switches[SW_COUNT] = {
     "/ALL", "/AUTOFIX", "/CHECKONLY", "/CUSTOM", "/FRAGMENT", "/MONO", "/NOSAVE",
-    "/NOSUMMARY", "/SURFACE", "/UNDO", "/?"
+    "/NOSUMMARY", "/SURFACE", "/UNDO"
 };
 
 static u8 given[SW_COUNT];
@@ -218,10 +201,6 @@ int main(void)
         } else {
             strcpy(file, arg);
         }
-    }
-    if (given[SW_HELP]) {
-        dv_print(usage);
-        return EL_OK;
     }
     if (given[SW_UNDO])
         return report("This ScanDisk keeps no undo disk: a repair cannot be taken back.\n%s",

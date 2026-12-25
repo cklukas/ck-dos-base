@@ -7,7 +7,9 @@ all: move.exe
 
 $(inc)\longname.obj: $(inc)\longname.c $(hinc)\longname.h
 
+$(inc)\helpsw.obj: $(inc)\helpsw.asm $(inc)\helpsw.inc
+
 move.obj: move.c $(hinc)\longname.h
 
-move.exe: move.obj $(inc)\longname.obj
-	link move.obj $(inc)\longname.obj,move.exe;
+move.exe: move.obj $(inc)\longname.obj $(inc)\helpsw.obj
+	link move.obj $(inc)\longname.obj $(inc)\helpsw.obj,move.exe;

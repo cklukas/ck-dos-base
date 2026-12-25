@@ -43,7 +43,7 @@ cparse.obj:  cparse.asm comsw.asm $(inc)\dossym.inc \
 
 init.obj:  init.asm $(inc)\dossym.inc $(inc)\devsym.inc \
     comsw.asm comseg.asm comequ.asm resmsg.equ $(inc)\sysmsg.inc \
-    $(inc)\msgserv.asm command.ctl
+    $(inc)\msgserv.asm $(inc)\helpsw.inc command.ctl
 
 iparse.obj:  iparse.asm comseg.asm $(inc)\parse.asm $(inc)\psdata.inc
 
@@ -101,7 +101,7 @@ tfor.obj:  tfor.asm comsw.asm $(inc)\dossym.inc $(inc)\devsym.inc \
     comseg.asm comequ.asm ifequ.asm fordata.asm
 
 tmisc1.obj:  tmisc1.asm comsw.asm $(inc)\dossym.inc \
-    $(inc)\devsym.inc comseg.asm comequ.asm ifequ.asm
+    $(inc)\helpsw.inc $(inc)\devsym.inc comseg.asm comequ.asm ifequ.asm
 
 tmisc2.obj:  tmisc2.asm comsw.asm $(inc)\dossym.inc $(inc)\ioctl.inc \
     $(inc)\devsym.inc comseg.asm comequ.asm ifequ.asm

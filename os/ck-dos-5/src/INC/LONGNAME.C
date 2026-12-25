@@ -14,6 +14,7 @@
 #define NO_LFN  0x7100          /* AX from a system without the API */
 
 extern unsigned _psp;
+extern void help_switch(void);          /* HELPSW.ASM */
 extern int tolower(int c);
 extern int toupper(int c);
 
@@ -285,13 +286,15 @@ char *shown(char *path)
     return text;
 }
 
-/* What follows the name of the program on the command line */
+/* What follows the name of the program on the command line; /? there ends the
+ * program with its help */
 char *command_tail(void)
 {
     static char tail[128];
     char far *psp = (char far *)((unsigned long)_psp << 16);
     int i;
 
+    help_switch();
     for (i = 0; i < (psp[0x80] & 0x7F) && psp[i + 0x81] != '\r'; ++i)
         tail[i] = psp[i + 0x81];
     tail[i] = '\0';

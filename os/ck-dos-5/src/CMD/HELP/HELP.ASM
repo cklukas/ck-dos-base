@@ -41,9 +41,12 @@ STATUS_ROW      EQU 24
 ; to be written by somebody now that no full-screen clear runs.
 GAP_ROW         EQU LIST_BOTTOM + 1
 
-; Mode-3 text RAM, addressed directly by WRAP_EMIT_RUN.
-TEXT_SEGMENT    EQU 0B800H
-ROW_BYTES       EQU DOSUI_SCREEN_COLUMNS * 2
+; In the text pane: the heading, the lines of the topic from TEXT_FIRST on, and
+; the links.
+TEXT_TOP        EQU LIST_TOP + 2
+TEXT_BOTTOM     EQU LIST_BOTTOM - 2
+TEXT_ROWS       EQU TEXT_BOTTOM - TEXT_TOP + 1
+SEE_ROW         EQU LIST_BOTTOM
 
 ATTR_NORMAL     EQU 07H
 ATTR_FRAME      EQU 07H
@@ -101,6 +104,10 @@ BEGIN:
         ; Read the command tail before the screen is taken over: the PSP shares
         ; offset 80h with the default DTA, so the operand is only reliably
         ; there while nothing else has run.
+        CALL    HELP_SWITCH
+        CALL    HELP_VERSION
+        MOV     AX,DI
+        MOV     TEXT_MARK,AL
         CALL    PARSE_ARGS
         CALL    DOSUI_INIT
         CALL    DOSUI_MOUSE_INIT
@@ -226,6 +233,22 @@ MAIN_J09:
         MOV     LINK_INDEX,AL
         JMP     MAIN_REDRAW
 MAIN_NOT_RIGHT:
+        CMP     BYTE PTR FOCUS,2
+        JNE     SHORT MAIN_LIST_KEY
+        MOV     DL,AH
+        MOV     SI,OFFSET TEXT_KEYS
+MAIN_TEXT_KEY:
+        LODSB
+        OR      AL,AL
+        JNZ     SHORT MAIN_TEXT_KEY_TEST
+        JMP     MAIN_LOOP
+MAIN_TEXT_KEY_TEST:
+        CMP     AL,DL
+        LODSW
+        JNE     SHORT MAIN_TEXT_KEY
+        CALL    SCROLL_TEXT
+        JMP     MAIN_REDRAW
+MAIN_LIST_KEY:
         CMP     AH,SCAN_UP
         JNE     SHORT MAIN_NOT_UP
         CALL    SELECT_PREVIOUS
@@ -304,10 +327,19 @@ HELP_MOUSE_NOT_SEARCH:
         CMP     DL,TEXT_LEFT - 1
         JE      SHORT HELP_MOUSE_RAIL
         JB      SHORT HELP_MOUSE_LIST
-        ; The reading pane: only the See also row answers clicks, and only
-        ; on a link.  TEXT_SEE_ROW is 0FFh when no See also line is on
-        ; screen, which no click row can equal.
-        CMP     DH,TEXT_SEE_ROW
+        ; The reading pane: the column of the arrows scrolls by a page toward
+        ; the clicked half, and the See also row answers on a link.
+        CMP     DL,TEXT_LEFT + TEXT_WIDTH
+        JNE     SHORT HELP_MOUSE_LINKS
+        MOV     AX,1 - TEXT_ROWS
+        CMP     DH,(TEXT_TOP + TEXT_BOTTOM) / 2
+        JBE     SHORT HELP_MOUSE_SCROLL
+        NEG     AX
+HELP_MOUSE_SCROLL:
+        CALL    SCROLL_TEXT
+        JMP     MAIN_REDRAW
+HELP_MOUSE_LINKS:
+        CMP     DH,SEE_ROW
         JNE     SHORT HELP_MOUSE_MISS
         CALL    LINK_FROM_COLUMN
         CMP     AL,0FFH
@@ -533,8 +565,7 @@ PARSE_ARGS_SKIP:
         LOOP    PARSE_ARGS_SKIP
         JMP     SHORT PARSE_ARGS_STORE
 PARSE_ARGS_WORD:
-        ; A leading switch is not a topic name, so HELP /? still opens the
-        ; index rather than reporting "/?" as a missing topic.
+        ; A leading switch is not a topic name.
         CMP     BYTE PTR [SI],'/'
         JE      SHORT PARSE_ARGS_STORE
 PARSE_ARGS_TAKE:
@@ -560,6 +591,8 @@ PARSE_ARGS_STORE:
         POP     AX
         RET
 PARSE_ARGS ENDP
+
+INCLUDE HELPSW.INC
 
 ; Open the topic the command tail named.  Call after BUILD_FILTER so the whole
 ; index is in FILTER_LIST and the selection can reach any entry; moving the
@@ -1355,7 +1388,7 @@ DRAW_TEXT_KEY:
         JMP     DRAW_TEXT_LINKS
 DRAW_TEXT_BODY:
         MOV     TEXT_TOPIC,AX
-        MOV     BYTE PTR TEXT_SEE_ROW,0FFH
+        MOV     WORD PTR TEXT_FIRST,0
         CALL    CLEAR_TEXT_PANE
         CMP     AX,0FFFFH
         JNE     SHORT DRAW_TEXT_HAVE
@@ -1364,7 +1397,7 @@ DRAW_TEXT_BODY:
         MOV     DH,LIST_TOP
         MOV     DL,TEXT_LEFT
         CALL    DOSUI_WRITE_Z
-        MOV     BYTE PTR COUNT_SEE,0
+        MOV     WORD PTR COUNT_TEXT,0           ; and COUNT_SEE
         RET
 DRAW_TEXT_HAVE:
         ; Cache the selected record once. HELP_TOPICS is a byte label, so every
@@ -1376,19 +1409,11 @@ DRAW_TEXT_HAVE:
         MOV     AX,WORD PTR HELP_TOPICS[BX+2]
         MOV     FIELD_TITLE,AX
         MOV     AX,WORD PTR HELP_TOPICS[BX+4]
-        MOV     FIELD_SUMMARY,AX
+        MOV     FIELD_TEXT,AX
         MOV     AX,WORD PTR HELP_TOPICS[BX+6]
-        MOV     FIELD_SYNTAX,AX
-        MOV     AX,WORD PTR HELP_TOPICS[BX+8]
-        MOV     FIELD_DETAILS,AX
-        MOV     AX,WORD PTR HELP_TOPICS[BX+10]
         MOV     FIELD_SEE,AX
-        MOV     AL,BYTE PTR HELP_TOPICS[BX+12]
-        MOV     COUNT_SYNTAX,AL
-        MOV     AL,BYTE PTR HELP_TOPICS[BX+13]
-        MOV     COUNT_DETAILS,AL
-        MOV     AL,BYTE PTR HELP_TOPICS[BX+14]
-        MOV     COUNT_SEE,AL
+        MOV     AX,WORD PTR HELP_TOPICS[BX+8]
+        MOV     WORD PTR COUNT_TEXT,AX          ; and COUNT_SEE
 
         MOV     DH,LIST_TOP
         MOV     AX,FIELD_ID
@@ -1401,64 +1426,15 @@ DRAW_TEXT_HAVE:
         MOV     BL,ATTR_HEADING
         MOV     DL,TEXT_LEFT + 10
         CALL    DOSUI_WRITE_Z
-        INC     DH
-        INC     DH
-
-        MOV     AX,FIELD_SUMMARY
-        CALL    POOL_STRING
-        MOV     CL,TEXT_WIDTH
-        CALL    WRAP_WRITE
-        INC     DH
-
-        MOV     AX,FIELD_SYNTAX
-        CALL    POOL_STRING
-        MOV     CL,COUNT_SYNTAX
-        XOR     CH,CH
-DRAW_TEXT_SYNTAX:
-        JCXZ    DRAW_TEXT_SYNTAX_DONE
-        CMP     DH,LIST_BOTTOM
-        JA      SHORT DRAW_TEXT_SYNTAX_DONE
-        PUSH    CX
-        MOV     BL,ATTR_NORMAL
-        MOV     DL,TEXT_LEFT
-        CALL    DOSUI_WRITE_Z
-        POP     CX
-        CALL    POOL_NEXT
-        INC     DH
-        DEC     CX
-        JMP     SHORT DRAW_TEXT_SYNTAX
-DRAW_TEXT_SYNTAX_DONE:
-        INC     DH
-
-        MOV     AX,FIELD_DETAILS
-        CALL    POOL_STRING
-        MOV     CL,COUNT_DETAILS
-        XOR     CH,CH
-DRAW_TEXT_DETAIL:
-        JCXZ    DRAW_TEXT_DETAIL_DONE
-        CMP     DH,LIST_BOTTOM
-        JA      SHORT DRAW_TEXT_DETAIL_DONE
-        PUSH    CX
-        MOV     CL,TEXT_WIDTH
-        CALL    WRAP_WRITE
-        POP     CX
-        CALL    POOL_NEXT
-        INC     DH
-        DEC     CX
-        JMP     SHORT DRAW_TEXT_DETAIL
-DRAW_TEXT_DETAIL_DONE:
-
-        CMP     DH,LIST_BOTTOM
-        JA      SHORT DRAW_TEXT_DONE
-        MOV     TEXT_SEE_ROW,DH
+        CALL    DRAW_TEXT_LINES
 DRAW_TEXT_LINKS:
         ; Reached either straight from the body above or as the whole of a
         ; redraw whose topic did not change.  Both cases write the same strings
         ; at the same columns -- they are a function of the topic alone -- so
         ; repainting covers exactly the cells the body pass wrote, and only the
         ; cursor's attribute differs.
-        MOV     DH,TEXT_SEE_ROW
-        CMP     DH,0FFH
+        MOV     DH,SEE_ROW
+        CMP     BYTE PTR COUNT_SEE,0
         JE      SHORT DRAW_TEXT_DONE
         MOV     SI,OFFSET SEE_ALSO_LABEL
         MOV     BL,ATTR_NORMAL
@@ -1493,6 +1469,128 @@ DRAW_TEXT_DONE:
         RET
 DRAW_TEXT ENDP
 
+; Scroll the text by AX lines, as far as it goes.
+SCROLL_TEXT PROC NEAR
+        ADD     AX,TEXT_FIRST
+        MOV     BX,TEXT_LINES
+        SUB     BX,TEXT_ROWS
+        CMP     AX,BX
+        JLE     SHORT SCROLL_TEXT_LOW
+        XCHG    AX,BX
+SCROLL_TEXT_LOW:
+        OR      AX,AX
+        JNS     SHORT SCROLL_TEXT_STORE
+        XOR     AX,AX
+SCROLL_TEXT_STORE:
+        MOV     TEXT_FIRST,AX
+SCROLL_TEXT ENDP                        ; falls into DRAW_TEXT_LINES
+
+; Draw the lines from TEXT_FIRST on that are for this DOS version, each padded
+; to the width of the pane, and arrows where there are more.
+DRAW_TEXT_LINES PROC NEAR
+        MOV     SI,FIELD_TEXT
+        ADD     SI,OFFSET HELP_TEXT
+        MOV     CL,COUNT_TEXT
+        XOR     CH,CH
+        XOR     BP,BP                   ; lines so far
+        MOV     DH,TEXT_TOP
+        MOV     DL,TEXT_LEFT
+        MOV     BL,ATTR_NORMAL
+        JCXZ    DRAW_LINES_REST
+DRAW_LINES_NEXT:
+        LODSB
+        CMP     AL,TEXT_MARK
+        JE      SHORT DRAW_LINES_SKIP
+        CMP     AL,HELP_NEW
+        JE      SHORT DRAW_LINES_COUNT
+        CMP     AL,HELP_OLD
+        JE      SHORT DRAW_LINES_COUNT
+        DEC     SI
+DRAW_LINES_COUNT:
+        INC     BP
+        CMP     BP,TEXT_FIRST
+        JBE     SHORT DRAW_LINES_SKIP
+        CMP     DH,TEXT_BOTTOM
+        JA      SHORT DRAW_LINES_SKIP
+        CALL    DRAW_LINE
+        JMP     SHORT DRAW_LINES_LOOP
+DRAW_LINES_SKIP:
+        LODSB
+        OR      AL,AL
+        JNZ     SHORT DRAW_LINES_SKIP
+DRAW_LINES_LOOP:
+        LOOP    DRAW_LINES_NEXT
+DRAW_LINES_REST:
+        MOV     TEXT_LINES,BP
+        CMP     DH,TEXT_BOTTOM
+        JA      SHORT DRAW_LINES_ARROWS
+        MOV     SI,OFFSET EMPTY_LINE
+        CALL    DRAW_LINE
+        JMP     SHORT DRAW_LINES_REST
+DRAW_LINES_ARROWS:
+        MOV     DL,TEXT_LEFT + TEXT_WIDTH
+        MOV     DH,TEXT_TOP
+        MOV     AX,TEXT_FIRST
+        MOV     SI,OFFSET UP_ARROW
+        CALL    DRAW_ARROW
+        MOV     DH,TEXT_BOTTOM
+        ADD     AX,TEXT_ROWS
+        SUB     AX,BP
+        SBB     AX,AX                   ; not 0 if there are lines below
+        MOV     SI,OFFSET DOWN_ARROW
+DRAW_ARROW:
+        OR      AX,AX
+        JNZ     SHORT DRAW_ARROW_WRITE
+        MOV     SI,OFFSET NO_ARROW
+DRAW_ARROW_WRITE:
+        JMP     DOSUI_WRITE_Z
+DRAW_TEXT_LINES ENDP
+
+; Expand the line at SI and draw it at row DH, column DL.  Returns SI behind
+; it and the next row in DH.
+DRAW_LINE PROC NEAR
+        PUSH    CX
+        MOV     DI,OFFSET LINE_TEXT
+DRAW_LINE_NEXT:
+        LODSB
+        OR      AL,AL
+        JZ      SHORT DRAW_LINE_PAD
+        CALL    EXPAND_CODE
+        JMP     SHORT DRAW_LINE_NEXT
+DRAW_LINE_PAD:
+        MOV     CX,OFFSET LINE_TEXT + TEXT_WIDTH
+        SUB     CX,DI
+        MOV     AL,' '
+        REP     STOSB
+        PUSH    SI
+        MOV     SI,OFFSET LINE_TEXT
+        CALL    DOSUI_WRITE_Z
+        POP     SI
+        INC     DH
+        POP     CX
+        RET
+DRAW_LINE ENDP
+
+; Store the characters of the code AL at DI: from 80h on it is a pair of codes.
+EXPAND_CODE PROC NEAR
+        OR      AL,AL
+        JS      SHORT EXPAND_PAIR
+        STOSB
+        RET
+EXPAND_PAIR:
+        PUSH    BX
+        XOR     AH,AH
+        SHL     AX,1
+        XCHG    BX,AX
+        MOV     BX,WORD PTR HELP_PAIRS[BX-100H]
+        MOV     AL,BL
+        CALL    EXPAND_CODE
+        MOV     AL,BH
+        CALL    EXPAND_CODE
+        POP     BX
+        RET
+EXPAND_CODE ENDP
+
 DRAW_STATUS PROC NEAR
         MOV     AL,' '
         MOV     BL,ATTR_STATUS
@@ -1506,6 +1604,10 @@ DRAW_STATUS PROC NEAR
         CMP     BYTE PTR NOTICE_ACTIVE,0
         JNE     SHORT DRAW_STATUS_NOTICE
         MOV     SI,OFFSET STATUS_TEXT
+        CMP     BYTE PTR FOCUS,2
+        JNE     SHORT DRAW_STATUS_KEYS
+        MOV     SI,OFFSET STATUS_READ_TEXT
+DRAW_STATUS_KEYS:
         CALL    DOSUI_WRITE_Z
         RET
 DRAW_STATUS_NOTICE:
@@ -1540,123 +1642,6 @@ STRING_LENGTH_DONE:
         RET
 STRING_LENGTH ENDP
 
-; Write one paragraph, breaking at spaces.  In: SI = text, CL = width,
-; DH = first row.  Out: DH = the row after the last one written.  Stops at
-; LIST_BOTTOM so a long topic cannot run into the status line.
-WRAP_WRITE PROC NEAR
-        PUSH    AX
-        PUSH    BX
-        PUSH    CX
-        PUSH    DX
-        PUSH    SI
-        PUSH    DI
-        MOV     CH,CL                   ; CH = wrap width
-WRAP_LINE:
-        CMP     BYTE PTR [SI],0
-        JE      SHORT WRAP_DONE
-        CMP     DH,LIST_BOTTOM
-        JA      SHORT WRAP_DONE
-        ; Find how many bytes fit on this line.
-        XOR     CL,CL                   ; CL = bytes taken
-        XOR     BL,BL                   ; BL = last space seen, 0 = none
-        MOV     DI,SI
-WRAP_MEASURE:
-        MOV     AL,[DI]
-        OR      AL,AL
-        JZ      SHORT WRAP_EMIT
-        CMP     CL,CH
-        JAE     SHORT WRAP_BREAK
-        CMP     AL,' '
-        JNE     SHORT WRAP_MEASURE_NEXT
-        MOV     BL,CL
-WRAP_MEASURE_NEXT:
-        INC     DI
-        INC     CL
-        JMP     SHORT WRAP_MEASURE
-WRAP_BREAK:
-        ; Full line: break at the last space when there is one.
-        OR      BL,BL
-        JZ      SHORT WRAP_EMIT
-        MOV     CL,BL
-WRAP_EMIT:
-        CALL    WRAP_EMIT_RUN
-        ; Advance past what was written, then past one space if we broke there.
-        XOR     AH,AH
-        MOV     AL,CL
-        ADD     SI,AX
-        CMP     BYTE PTR [SI],' '
-        JNE     SHORT WRAP_EMIT_NEXT
-        INC     SI
-WRAP_EMIT_NEXT:
-        INC     DH
-        JMP     SHORT WRAP_LINE
-WRAP_DONE:
-        POP     DI
-        POP     SI
-        MOV     AX,DX                   ; keep the row we reached
-        POP     DX
-        MOV     DH,AH
-        POP     CX
-        POP     BX
-        POP     AX
-        RET
-WRAP_WRITE ENDP
-
-; Write CL bytes from DS:SI at row DH, column TEXT_LEFT.
-;
-; The cells go straight into the mode-3 plane rather than through one
-; DOSUI_FILL_ROW call per byte.  That call re-validates the row, re-derives the
-; cell address and saves and restores nine registers to write a single
-; character, which cost about fifty instructions each; over the six hundred odd
-; characters of a wrapped topic body it was the great majority of everything
-; HELP executed between two keystrokes.  The row and column clipping the shared
-; primitive applied is kept, so out-of-range requests are still ignored rather
-; than writing outside the row.
-WRAP_EMIT_RUN PROC NEAR
-        PUSHF
-        PUSH    AX
-        PUSH    BX
-        PUSH    CX
-        PUSH    DX
-        PUSH    SI
-        PUSH    DI
-        PUSH    ES
-        XOR     CH,CH
-        JCXZ    WRAP_EMIT_RUN_DONE
-        CMP     DH,DOSUI_SCREEN_ROWS
-        JAE     SHORT WRAP_EMIT_RUN_DONE
-        MOV     BX,DOSUI_SCREEN_COLUMNS - TEXT_LEFT
-        CMP     CX,BX
-        JBE     SHORT WRAP_EMIT_RUN_FITS
-        MOV     CX,BX
-WRAP_EMIT_RUN_FITS:
-        XOR     AX,AX
-        MOV     AL,DH
-        MOV     BL,ROW_BYTES
-        MUL     BL
-        MOV     DI,AX
-        ADD     DI,TEXT_LEFT * 2
-        MOV     AX,TEXT_SEGMENT
-        MOV     ES,AX
-        ; LODSB loads AL and leaves AH alone, so the attribute is set once and
-        ; each cell costs a load, a store and the loop.
-        MOV     AH,ATTR_NORMAL
-        CLD
-WRAP_EMIT_RUN_NEXT:
-        LODSB
-        STOSW
-        LOOP    WRAP_EMIT_RUN_NEXT
-WRAP_EMIT_RUN_DONE:
-        POP     ES
-        POP     DI
-        POP     SI
-        POP     DX
-        POP     CX
-        POP     BX
-        POP     AX
-        POPF
-        RET
-WRAP_EMIT_RUN ENDP
 
 ; ---------------------------------------------------------------------------
 ; State and strings.  Every user-visible word about a command comes from the
@@ -1678,12 +1663,9 @@ FILTER_LIST     DW HELP_TOPIC_COUNT DUP (0)
 
 FIELD_ID        DW 0
 FIELD_TITLE     DW 0
-FIELD_SUMMARY   DW 0
-FIELD_SYNTAX    DW 0
-FIELD_DETAILS   DW 0
+FIELD_TEXT      DW 0
 FIELD_SEE       DW 0
-COUNT_SYNTAX    DB 0
-COUNT_DETAILS   DB 0
+COUNT_TEXT      DB 0
 COUNT_SEE       DB 0
 
 ; What the reading pane currently shows.  0FFFFh is the empty-filter state and
@@ -1691,7 +1673,28 @@ COUNT_SEE       DB 0
 ; because there are only HELP_TOPIC_COUNT topics.  The initial 0FFFEh is what
 ; makes the first redraw lay out a body.
 TEXT_TOPIC      DW 0FFFEH
-TEXT_SEE_ROW    DB 0FFH                 ; row of the See also line, 0FFh none
+TEXT_FIRST      DW 0                    ; first line on the screen
+TEXT_LINES      DW 0                    ; lines for this DOS version
+TEXT_MARK       DB 0                    ; mark of the lines for other ones
+LINE_TEXT       DB TEXT_WIDTH DUP (0),0
+
+; Keys that scroll the text, and how far.
+TEXT_KEYS       DB SCAN_UP
+                DW -1
+                DB SCAN_DOWN
+                DW 1
+                DB SCAN_PGUP
+                DW 1 - TEXT_ROWS
+                DB SCAN_PGDN
+                DW TEXT_ROWS - 1
+                DB SCAN_HOME
+                DW -256
+                DB SCAN_END
+                DW 256
+EMPTY_LINE      DB 0
+UP_ARROW        DB 18H,0
+DOWN_ARROW      DB 19H,0
+NO_ARROW        DB ' ',0
 
 MENU_OPEN       DB 0                    ; 0 none, 1 File, 2 Help
 
@@ -1715,6 +1718,7 @@ MENU_HELP_TEXT  DB 'Help',0
 SEARCH_LABEL    DB 'Search:',0
 SEE_ALSO_LABEL  DB 'See also:',0
 STATUS_TEXT     DB 'Alt+F/Alt+H menus  Tab moves  Enter opens  Esc clears or exits',0
+STATUS_READ_TEXT DB 'Up/Down scroll  Left/Right select a link  Enter opens it  Tab moves',0
 NO_MATCH_TEXT   DB 'No topic matches that search.',0
 NOTICE_PREFIX   DB 'No help topic named ',0
 NOTICE_SUFFIX   DB '.  Tab to search, Esc exits.',0

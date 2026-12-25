@@ -31,7 +31,12 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	RESTDIR:BYTE
 	EXTRN	RE_OUT_APP:BYTE
 	EXTRN	RE_OUTSTR:BYTE
+	EXTRN	COMSPEC:BYTE
 DATARES ENDS
+
+TAIL		SEGMENT PUBLIC PARA
+	EXTRN	TRANSTART:WORD
+TAIL		ENDS
 
 TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	BADDRV_PTR:WORD
@@ -45,6 +50,7 @@ TRANDATA	ENDS
 TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	arg:byte		; the arg structure!
 	EXTRN	APPEND_EXEC:BYTE	;AN041;
+	EXTRN	BYTCNT:WORD
 	EXTRN	CHKDRV:BYTE
 	EXTRN	COMBUF:BYTE
 	EXTRN	EXECPATH:BYTE
@@ -60,7 +66,9 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	SPECDRV:BYTE
 	EXTRN	SWITCHAR:BYTE
 	EXTRN	switch_list:byte
+	EXTRN	TPA:WORD
 	EXTRN	TRAN_TPA:WORD
+	EXTRN	TRANSPACEEND:BYTE
 
 	IF  IBM
 	EXTRN	ROM_CALL:BYTE
@@ -699,12 +707,13 @@ test_append	proc near
 
 test_append	endp
 
-; Checks CS:81h (length CS:80h) for /? on internal commands; prints help & sets CF=1
+; Checks CS:81h (length CS:80h) for /? on internal commands; prints the help
+; and sets CF=1.  The texts are behind the transient in the file of COMMAND.COM
+; (HELPSW.INC), so they take no memory.
 ; For fLimitHelp commands, whose arguments are text or another command, /? must
 ; be all there is.
 check_internal_help proc near
 	push	ax
-	push	cx
 	push	si
 	mov	si, 81h
 	test	[CHKDRV], fLimitHelp
@@ -719,79 +728,87 @@ check_internal_help proc near
 	je	cih_found
 	jmp	short cih_pop_no
 cih_anywhere:
-	mov	cl, ds:[80h]
-	xor	ch, ch
-	xor	ah, ah
+	xor	ah, ah				; 1 = in quotes
 cih_scan:
-	jcxz	cih_pop_no
-	mov	al, ds:[si]
+	lodsb
+	cmp	al, 0Dh
+	je	cih_pop_no
 	cmp	al, '"'
-	jne	cih_notq
+	jne	cih_char
 	xor	ah, 1
-	jmp	cih_adv
-cih_notq:
-	or	ah, ah
-	jnz	cih_adv
-	cmp	al, '/'
-	jne	cih_adv
-	cmp	cx, 2
-	jb	cih_pop_no
-	cmp	byte ptr ds:[si+1], '?'
-	je	cih_found
-cih_adv:
-	inc	si
-	dec	cx
-	jmp	cih_scan
+cih_char:
+	cmp	ax, '/'
+	jne	cih_scan
+	cmp	byte ptr [si], '?'
+	jne	cih_scan
+	jmp	short cih_found
 
 cih_pop_no:
 	pop	si
-	pop	cx
 	pop	ax
 	clc
 	ret
 
 cih_found:
 	pop	si
-	pop	cx
 	pop	ax
-	call	cih_strs
-	db	'CK-DOS 5.0 Internal Command: ',0
-	db	13,10,'Type HELP ',0
-	db	' for full syntax, switches, and examples.',13,10,0
-cih_strs:
-	pop	di
-	call	cih_out_cs
-	call	cih_out_id
-	call	cih_out_cs
-	call	cih_out_id
-	call	cih_out_cs
+	mov	ds, [RESSEG]
+ASSUME	DS:RESGROUP
+	mov	dx, offset RESGROUP:COMSPEC
+	mov	ax, OPEN shl 8
+	int	int_command
+	jc	cih_error
+	xchg	bx, ax
+	mov	dx, offset RESGROUP:TRANSTART
+	add	dx, offset TRANGROUP:TRANSPACEEND - 100h
+	xor	cx, cx
+	mov	ax, LSEEK shl 8
+	int	int_command
+	push	cs
+	pop	ds
+ASSUME	DS:TRANGROUP
+	mov	cx, [BYTCNT]
+	dec	cx
+	mov	ds, [TPA]
+ASSUME	DS:NOTHING
+	xor	dx, dx
+	mov	ah, READ
+	int	int_command
+	mov	si, ax
+	mov	byte ptr [si], 0		; the end, if the file has no help
+	mov	ah, CLOSE
+	int	int_command
+	mov	si, 2				; behind COMMAND's errorlevels
+cih_skip:
+	lodsb
+	cmp	al, 9				; a name begins with its length
+	jae	cih_skip
+	cbw
+	xchg	cx, ax
+	jcxz	cih_error
+	mov	di, offset TRANGROUP:IDLEN
+	dec	si
+	inc	cx
+	repe	cmpsb
+	jne	cih_skip
+cih_text:					; 9 is between the names and the text
+	lodsb
+	cmp	al, 9
+	jne	cih_text
+	call	HELP_VERSION
+	xor	bp, bp				; and CX = 0: up to the end of the text
+	call	HELP_PRINT
 	stc
 	ret
-
-cih_out_cs:
-	mov	dl, cs:[di]
-	inc	di
-	or	dl, dl
-	jz	cih_ret
-	mov	ah, 02h
-	int	21h
-	jmp	cih_out_cs
-
-cih_out_id:
-	mov	si, offset TRANGROUP:IDLEN+1
-	mov	cl, ds:[IDLEN]
-	xor	ch, ch
-cih_id_lp:
-	jcxz	cih_ret
-	mov	dl, ds:[si]
-	mov	ah, 02h
-	int	21h
-	inc	si
-	dec	cx
-	jmp	cih_id_lp
-cih_ret:
-	ret
+cih_error:
+	push	cs
+	pop	ds
+	invoke	set_ext_error_msg
+	jmp	cerror
 check_internal_help endp
+
+HELP_PRINT_ONLY	EQU	1
+	INCLUDE HELPSW.INC
 
 TRANCODE    ENDS
 	    END

@@ -115,6 +115,11 @@ _parse	proc	near
 
 _parse	endp
 
+	public	_help_switch
+_help_switch proc near			; HELPSW.INC, for main()
+	jmp	HELP_SWITCH
+_help_switch endp
+
 _TEXT	ends				; end code segment
 	end
 

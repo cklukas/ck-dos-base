@@ -181,11 +181,7 @@ START_MEMORY_OK:
         MOV     WORD PTR DOSUI_MENU_MASK_VECTOR,OFFSET GET_ACTIVE_MENU_MASK
         CALL    PARSE_COMMAND_LINE
         JNC     EDIT_START
-        MOV     DX,OFFSET HELP_DOS
-        MOV     AH,09H
-        INT     21H
-        MOV     AX,4C00H
-        INT     21H
+        JMP     HELP_SHOW               ; /?, or not a switch
 
 EDIT_START:
         CALL    COMMIT_DISPLAY_NAME
@@ -14174,15 +14170,7 @@ MENU_STATUS_POINTERS DW OFFSET MENU_STATUS_FILE_NEW
 ; EDIT /? in the layout of DOS 5's own (captured 2026-11-11), without the
 ; display switches /B /G /H /NOHI, which this EDIT accepts but does not act
 ; on (PARSE_COMMAND_LINE).
-HELP_DOS        DB 'Starts the CK-DOS Editor, which creates and changes ASCII files.',13,10
-                DB ' ',13,10
-                DB 'EDIT [[drive:][path]filename] [/B] [/G] [/H] [/NOHI]',13,10
-                DB ' ',13,10
-                DB '  [drive:][path]filename  Specifies the ASCII file to edit.',13,10
-                DB '  /B          Uses black-and-white attributes on a colour display.',13,10
-                DB '  /G          Updates a CGA screen without waiting for retrace.',13,10
-                DB '  /H          Shows as many text rows as the display allows.',13,10
-                DB '  /NOHI       Uses only the eight colours without high intensity.',13,10,'$'
+INCLUDE HELPSW.INC
 
 ABOUT_RECT      DB 8,13,16,65,70H,70H
 SAVED_RECT      DB 10,29,12,40,2FH,27H

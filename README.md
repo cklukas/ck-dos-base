@@ -18,7 +18,7 @@ compilers, assemblers, or Python build scripts:
   hybrid VFAT **Long Filenames** (`LH CKLFN.COM` in UMB with 0 B low RAM +
   LFN-aware `COMMAND.COM`), full-screen `DOSUI` applications (**CK Basic**
   shipped as `QBASIC.EXE`, **CK Edit** shipped as `EDIT.COM`, and **CK Help**
-  shipped as `HELP.COM` with 71 topics), and CLI utilities (`DOSKEY.COM`,
+  shipped as `HELP.COM`), and CLI utilities (`DOSKEY.COM`,
   `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`, `MOVE.EXE`, `DELTREE.EXE`,
   `CHOICE.COM`, `SCANDISK.EXE`, `UNDELETE.EXE`, universal `/?` switches),
   containing zero historical binary tools and zero proprietary MS-DOS 5/6/7 or
@@ -108,7 +108,7 @@ lists every difference.
 Documentation is built with [`ckdocs`](https://github.com/cklukas/ck-git-hosting) as a **two-site portal** (`ckdocs.yml`) — one site for **CK-DOS 5.0** (`docs/dos5/`) and one site for **CK-DOS 4.0 & SDK** (`docs/dos4/`) — and published automatically on both `ckgit` Pages and GitHub Pages:
 
 ```sh
-# Regenerate (or verify with --check) the 71-topic CK-DOS 5.0 reference,
+# Regenerate (or verify with --check) the CK-DOS 5.0 command reference,
 # HELP.COM's HELPDATA.INC and the 654-hash CK-DOS 4.0 manifest summary
 # from topics.json & build-manifest.json:
 ./build/ckdist gen-docs --repo-root .

@@ -11,17 +11,6 @@
 
 static char path[PATH_SIZE];            /* what is deleted, with 8.3 names */
 
-static char usage[] =
-    "Deletes directories with all the files and directories in them, and files.\r\n"
-    "\r\n"
-    "DELTREE [/Y] [drive:]path [[drive:]path ...]\r\n"
-    "\r\n"
-    "  path  What to delete: a directory, a file, or several with wildcards.\r\n"
-    "        Hidden, system and read-only files are deleted too.\r\n"
-    "  /Y    Deletes without asking.\r\n"
-    "\r\n"
-    "Use DELTREE with care: a directory goes with everything below it.\r\n";
-
 /* Delete the entry at PATH */
 static void delete_tree(int attr)
 {
@@ -93,10 +82,6 @@ int main(void)
     int ask_first = 1;
 
     while (next_switch(&text, name)) {
-        if (strcmp(name + 1, "?") == 0) {
-            say(1, usage);
-            return 1;
-        }
         if (strcmpi(name + 1, "Y") != 0)
             return fail("Invalid switch - ", name + 1);
         ask_first = 0;

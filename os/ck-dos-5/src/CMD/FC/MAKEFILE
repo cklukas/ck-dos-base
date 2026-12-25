@@ -7,7 +7,9 @@ all:	fc.exe
 
 $(inc)\longname.obj: $(inc)\longname.c $(hinc)\longname.h
 
+$(inc)\helpsw.obj: $(inc)\helpsw.asm $(inc)\helpsw.inc
+
 fc.obj: fc.c $(hinc)\longname.h
 
-fc.exe: fc.obj $(inc)\longname.obj fc.lnk
+fc.exe: fc.obj $(inc)\longname.obj $(inc)\helpsw.obj fc.lnk
 	$(link) @fc.lnk;

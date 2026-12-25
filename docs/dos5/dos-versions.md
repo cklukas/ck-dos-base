@@ -27,6 +27,7 @@ If only the overwrite question matters to you, keep the default version and put 
 | Model | MS-DOS 5 | MS-DOS 6.22 | MS-DOS 6.22, with the `DIR` of Windows 95 |
 | `COPY` or `XCOPY` onto an existing file | overwrites it | asks `Overwrite B (Yes/No/All)?` | asks |
 | Numbers in `DIR` | `12345` | `12,345` | `12,345` |
+| `/?` and `HELP` | without the switches of 6.x | with them | with them |
 | Last lines of `DIR` | files and folders counted together | files and folders counted together | `file(s)` and `dir(s)` counted apart |
 | Version that programs see (`INT 21h AH=30h`) | as set | as set | as set |
 
@@ -44,7 +45,7 @@ The question goes to the screen even if you redirect the output of the command, 
 
 ## The Same in Every Version
 
-These additions of MS-DOS 6.22 do not get in the way of MS-DOS 5 habits, so CK-DOS always accepts them:
+These additions of MS-DOS 6.22 do not get in the way of MS-DOS 5 habits, so CK-DOS always accepts them. `/?` and `HELP` list them only from `6.20` on:
 
 | Command | Addition | Effect in CK-DOS |
 |---|---|---|
@@ -72,10 +73,11 @@ With `CKLFN` loaded, `DEL`, `REN` and `COPY` act on exactly the files that `DIR`
 
 - `DIR SUB\` lists the directory `SUB`, as in Windows 95. MS-DOS 5 and 6.22 answer `Invalid directory`.
 - `XCOPY FILE FILE` with `VERSION=6.22` prints the name of the file before `File cannot be copied onto itself`, as MS-DOS 5 does; MS-DOS 6.22 leaves the name out.
+- `TRUENAME /?` shows help; MS-DOS takes `/?` for a file name. `/?` in quotes is never help. `SORT`, `LABEL`, `EXPAND`, `EMM386` and `HELP` accept `/?` behind other parameters too.
 
 ## Not Part of CK-DOS
 
-`VERSION=6.22` changes how the existing commands behave. It does not add the programs and features that were new in MS-DOS 6: `MOVE`, `DELTREE`, `CHOICE`, `COMMAND /K`, start menus and `SET` in `CONFIG.SYS` (put `SET` into `AUTOEXEC.BAT`), and the tools `SCANDISK`, `DEFRAG`, `MEMMAKER` and `DBLSPACE`/`DRVSPACE`. A batch file or program that checks for version 6 and then calls one of them will not find it.
+`VERSION=6.22` changes how the existing commands behave. It does not add the programs and features that were new in MS-DOS 6: `COMMAND /K`, start menus and `SET` in `CONFIG.SYS` (put `SET` into `AUTOEXEC.BAT`), and the tools `DEFRAG`, `MEMMAKER` and `DBLSPACE`/`DRVSPACE`. A batch file or program that checks for version 6 and then calls one of them will not find it.
 
 ## Other Ways to Set a Version
 

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 C. Klukas
 // SPDX-License-Identifier: MIT
 #include "dosbase/devtools/core/diskimg_core.h"
+#include "dosbase/devtools/help_topics.hpp"
 
 #include <algorithm>
 #include <array>
@@ -791,6 +792,7 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
     const fs::path ckmasm = exe_path(tool_dir, "ckmasm");
     const fs::path cklink = exe_path(tool_dir, "cklink");
     const fs::path ckexe2bin = exe_path(tool_dir, "ckexe2bin");
+    const std::string inc = "-I" + (out_stage / "INC").string();
 
     if (run_process({ckmasm.string(), "-I.", "DOSUI.ASM,DOSUI.OBJ,NUL,NUL;"}, dosui_dir) != 0) {
         throw std::runtime_error("[CK-DOS 5.0] ckmasm failed on CMD/DOSUI/DOSUI.ASM");
@@ -799,7 +801,7 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
 
     for (const char* mod : {"EDIT", "EDITHLP"}) {
         const std::string spec = std::string(mod) + ".ASM," + mod + ".OBJ,NUL,NUL;";
-        if (run_process({ckmasm.string(), "-I.", "-I" + dosui_dir.string(), spec}, edit_dir) != 0) {
+        if (run_process({ckmasm.string(), "-I.", inc, "-I" + dosui_dir.string(), spec}, edit_dir) != 0) {
             throw std::runtime_error(std::string("[CK-DOS 5.0] ckmasm failed on CMD/EDIT/") + mod + ".ASM");
         }
     }
@@ -817,7 +819,7 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
     const fs::path edit_com = find_ci(edit_dir, "EDIT.COM");
     validate_flat_com_image(edit_com, "EDIT.COM");
 
-    if (run_process({ckmasm.string(), "-I.", "-I" + dosui_dir.string(), "HELP.ASM,HELP.OBJ,NUL,NUL;"}, help_dir) != 0) {
+    if (run_process({ckmasm.string(), "-I.", inc, "-I" + dosui_dir.string(), "HELP.ASM,HELP.OBJ,NUL,NUL;"}, help_dir) != 0) {
         throw std::runtime_error("[CK-DOS 5.0] ckmasm failed on CMD/HELP/HELP.ASM");
     }
     fs::copy_file(dosui_obj, help_dir / "DOSUI.OBJ", fs::copy_options::overwrite_existing);
@@ -836,7 +838,7 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
     if (!fs::is_directory(setver_dir)) {
         throw std::runtime_error("[CK-DOS 5.0] missing CMD/SETVER source directory");
     }
-    if (run_process({ckmasm.string(), "-I.", "SETVER.ASM,SETVER.OBJ,NUL,NUL;"}, setver_dir) != 0) {
+    if (run_process({ckmasm.string(), "-I.", inc, "SETVER.ASM,SETVER.OBJ,NUL,NUL;"}, setver_dir) != 0) {
         throw std::runtime_error("[CK-DOS 5.0] ckmasm failed on CMD/SETVER/SETVER.ASM");
     }
     if (run_process({cklink.string(), "SETVER.OBJ,SETVER.EXE,NUL,;"}, setver_dir) != 0) {
@@ -853,7 +855,7 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
             throw std::runtime_error(std::string("[CK-DOS 5.0] missing CMD/") + subdir + " source directory");
         }
         const std::string asm_spec = std::string(stem) + ".ASM," + stem + ".OBJ,NUL,NUL;";
-        if (run_process({ckmasm.string(), "-I.", asm_spec}, d) != 0) {
+        if (run_process({ckmasm.string(), "-I.", inc, asm_spec}, d) != 0) {
             throw std::runtime_error(std::string("[CK-DOS 5.0] ckmasm failed on CMD/") + subdir + "/" + stem + ".ASM");
         }
         const std::string lnk_spec = std::string(stem) + ".OBJ," + stem + ".EXE,NUL,;";
@@ -877,7 +879,7 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
     if (!fs::is_directory(expand_dir)) {
         throw std::runtime_error("[CK-DOS 5.0] missing CMD/EXPAND source directory");
     }
-    if (run_process({ckmasm.string(), "-I.", "EXPAND.ASM,EXPAND.OBJ,NUL,NUL;"}, expand_dir) != 0) {
+    if (run_process({ckmasm.string(), "-I.", inc, "EXPAND.ASM,EXPAND.OBJ,NUL,NUL;"}, expand_dir) != 0) {
         throw std::runtime_error("[CK-DOS 5.0] ckmasm failed on CMD/EXPAND/EXPAND.ASM");
     }
     if (run_process({cklink.string(), "EXPAND.OBJ,EXPAND.EXE,NUL,;"}, expand_dir) != 0) {
@@ -925,14 +927,18 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
         }
         return exe;
     };
-    const fs::path undelete_exe = build_disk_tool("UNDELETE", {"UNDELETE"}, {});
+    if (run_process({ckmasm.string(), "-Mx", "-I.", "HELPSW.ASM,HELPSW.OBJ,NUL,NUL;"}, out_stage / "INC") != 0) {
+        throw std::runtime_error("[CK-DOS 5.0] ckmasm failed on INC/HELPSW.ASM");
+    }
+    const fs::path helpsw_obj = find_ci(out_stage / "INC", "HELPSW.OBJ");
+    const fs::path undelete_exe = build_disk_tool("UNDELETE", {"UNDELETE"}, {helpsw_obj});
     // The shell's screen module without its medium-model part
     if (run_process({ckmasm.string(), "-Mx", "-DDSH_NO_COMPACT", "-I.", "-I" + dosui_dir.string(),
                      "DSHUI.ASM,DSHUI.OBJ,NUL,NUL;"}, dosshell_dir) != 0) {
         throw std::runtime_error("[CK-DOS 5.0] ckmasm failed on CMD/DOSSHELL/DSHUI.ASM");
     }
     const fs::path scandisk_exe = build_disk_tool("SCANDISK", {"SCANDISK", "SCNCHECK", "SCNUI"},
-                                                  {find_ci(dosshell_dir, "DSHUI.OBJ"), dosui_obj});
+                                                  {find_ci(dosshell_dir, "DSHUI.OBJ"), dosui_obj, helpsw_obj});
 
     // Build medium-model + IEEE-754 float CRT (MLIBCE.LIB) and CK Basic (QBASIC.EXE)
     const fs::path rt_mm_dir = compile_medium_model_runtime(repo_root, tool_dir, scratch_root);
@@ -944,6 +950,12 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
                      "CKBUI.ASM,CKBUI.OBJ,NUL,NUL;"}, qbasic_dir) != 0) {
         throw std::runtime_error("[CK-DOS 5.0] ckmasm failed on CMD/QBASIC/CKBUI.ASM");
     }
+    if (run_process({ckmasm.string(), "-Mx", "-DHELP_FAR", "-I.", "HELPSW.ASM,HELPFAR.OBJ,NUL,NUL;"},
+                    out_stage / "INC") != 0) {
+        throw std::runtime_error("[CK-DOS 5.0] ckmasm failed on INC/HELPSW.ASM");
+    }
+    fs::copy_file(find_ci(out_stage / "INC", "HELPFAR.OBJ"), qbasic_dir / "HELPFAR.OBJ",
+                  fs::copy_options::overwrite_existing);
     const fs::path rt_inc = repo_root / "runtime" / "include";
     const std::vector<const char*> qb_c_stems = {
         "QBASIC", "CKBIDE", "CKBRUN", "CKBCMP", "CKBVM", "CKBIO", "CKBSTR", "CKBCON", "CKBFMT", "CKBNUM",
@@ -960,7 +972,7 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
         if (i > 0) qb_objs += "+\n";
         qb_objs += obj_file;
     }
-    qb_objs += "+\nCKBUI.OBJ+\nDOSUI.OBJ\nQBASIC.EXE\nNUL\nMLIBCE.LIB;\n";
+    qb_objs += "+\nCKBUI.OBJ+\nHELPFAR.OBJ+\nDOSUI.OBJ\nQBASIC.EXE\nNUL\nMLIBCE.LIB;\n";
     fs::copy_file(dosui_obj, qbasic_dir / "DOSUI.OBJ", fs::copy_options::overwrite_existing);
     fs::copy_file(mlibce_lib, qbasic_dir / "MLIBCE.LIB", fs::copy_options::overwrite_existing);
     write_text_file(qbasic_dir / "QBASIC.RSP", qb_objs);
@@ -976,7 +988,7 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
     }
 
     // Build CK-DOS Shell entry stub (DOSSHELL.COM) and medium-model UI shell (DOSSHELL.EXE)
-    if (run_process({ckmasm.string(), "-I.", "DOSSHELL.ASM,DSHSTUB.OBJ,NUL,NUL;"}, dosshell_dir) != 0) {
+    if (run_process({ckmasm.string(), "-I.", inc, "DOSSHELL.ASM,DSHSTUB.OBJ,NUL,NUL;"}, dosshell_dir) != 0) {
         throw std::runtime_error("[CK-DOS 5.0] ckmasm failed on CMD/DOSSHELL/DOSSHELL.ASM");
     }
     if (run_process({cklink.string(), "DSHSTUB.OBJ,DSHSTUB.EXE,NUL,;"}, dosshell_dir) != 0) {
@@ -1069,6 +1081,67 @@ void check_bios_code_fits_hma(const std::string& os_label, const fs::path& stage
     }
 }
 
+void collect_built_dos_payload(const fs::path& stage, bool is_dos5,
+                               std::vector<std::pair<std::string, fs::path>>& cmd_files,
+                               std::vector<std::pair<std::string, fs::path>>& dev_files) {
+    const std::set<std::string> skip_dups = {"CHKDSK.EXE", "RECOVER.EXE", "MSBOOT.EXE", "MSLOAD.EXE"};
+    for (const auto& e : fs::recursive_directory_iterator(stage / "CMD")) {
+        if (!e.is_regular_file()) continue;
+        const std::string fname = upper_ascii(e.path().filename().string());
+        const std::string ext = upper_ascii(e.path().extension().string());
+        if (fname == "COMMAND.COM" || skip_dups.count(fname) > 0) continue;
+        if (ext == ".COM" || ext == ".EXE" || (is_dos5 && fname == "GRAPHICS.PRO")) {
+            cmd_files.emplace_back(fname, e.path());
+        }
+    }
+    for (const char* grp : {"DEV", "MEMM"}) {
+        // CK-DOS 5 ships DEV/EMM386's EMM386.EXE; MEMM's EMM386.SYS (and
+        // its same-named EMM386.EXE) is CK-DOS 4's memory manager.
+        if (is_dos5 && std::strcmp(grp, "MEMM") == 0) continue;
+        const fs::path g = stage / grp;
+        if (!fs::is_directory(g)) continue;
+        for (const auto& e : fs::recursive_directory_iterator(g)) {
+            if (!e.is_regular_file()) continue;
+            const std::string fname = upper_ascii(e.path().filename().string());
+            const std::string ext = upper_ascii(e.path().extension().string());
+            if (ext == ".SYS" || ext == ".CPI") {
+                dev_files.emplace_back(fname, e.path());
+            } else if (ext == ".EXE" || ext == ".COM") {
+                cmd_files.emplace_back(fname, e.path());
+            }
+        }
+    }
+
+    auto dedup_sort = [](std::vector<std::pair<std::string, fs::path>>& vec) {
+        std::sort(vec.begin(), vec.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        vec.erase(std::unique(vec.begin(), vec.end(),
+                              [](const auto& a, const auto& b) { return a.first == b.first; }),
+                  vec.end());
+    };
+    dedup_sort(cmd_files);
+    dedup_sort(dev_files);
+}
+
+// The /? help behind the shipped programs (INC/HELPSW.INC).  Of two files with
+// one name DOS runs the .COM, so only it gets the text.
+void append_help(const fs::path& stage) {
+    const auto topics = dosbase::devtools::parse_help_topics(stage / "CMD" / "HELP" / "topics.json");
+    std::vector<std::pair<std::string, fs::path>> programs, drivers;
+    collect_built_dos_payload(stage, true, programs, drivers);
+    programs.emplace_back("COMMAND.COM", find_ci(stage / "CMD" / "COMMAND", "COMMAND.COM"));
+    std::set<std::string> done;
+    for (const auto& [name, path] : programs) {
+        const std::string stem = fs::path(name).stem().string();
+        if (name == "GRAPHICS.PRO" || !done.insert(stem).second) continue;
+        std::ofstream out(path, std::ios::binary | std::ios::app);
+        out << dosbase::devtools::help_trailer(topics, stem);
+        if (!out.flush()) throw std::runtime_error("cannot write " + path.string());
+        if (name.ends_with(".COM") && fs::file_size(path) >= 0xFF00u) {
+            throw std::runtime_error(name + " is too large with its help");
+        }
+    }
+}
+
 void build_dos_source_stage(const std::string& os_label,
                             const fs::path& src_tree,
                             const fs::path& repo_root,
@@ -1148,6 +1221,7 @@ void build_dos_source_stage(const std::string& os_label,
         check_bios_code_fits_hma(os_label, out_stage);
         build_dos5_dosui_tools(repo_root, tool_dir, scratch_root, out_stage);
         write_dos_text_file(out_stage / "CMD" / "GRAPHICS" / "GRAPHICS.PRO");
+        append_help(out_stage);
     }
 
     const auto manifest = collect_manifest(out_stage);
@@ -1374,47 +1448,6 @@ std::vector<ck_zip_item> bind_zip_items(const std::vector<MemOrFileItem>& items)
         }
     }
     return out;
-}
-
-void collect_built_dos_payload(const fs::path& stage, bool is_dos5,
-                               std::vector<std::pair<std::string, fs::path>>& cmd_files,
-                               std::vector<std::pair<std::string, fs::path>>& dev_files) {
-    const std::set<std::string> skip_dups = {"CHKDSK.EXE", "RECOVER.EXE", "MSBOOT.EXE", "MSLOAD.EXE"};
-    for (const auto& e : fs::recursive_directory_iterator(stage / "CMD")) {
-        if (!e.is_regular_file()) continue;
-        const std::string fname = upper_ascii(e.path().filename().string());
-        const std::string ext = upper_ascii(e.path().extension().string());
-        if (fname == "COMMAND.COM" || skip_dups.count(fname) > 0) continue;
-        if (ext == ".COM" || ext == ".EXE" || (is_dos5 && fname == "GRAPHICS.PRO")) {
-            cmd_files.emplace_back(fname, e.path());
-        }
-    }
-    for (const char* grp : {"DEV", "MEMM"}) {
-        // CK-DOS 5 ships DEV/EMM386's EMM386.EXE; MEMM's EMM386.SYS (and
-        // its same-named EMM386.EXE) is CK-DOS 4's memory manager.
-        if (is_dos5 && std::strcmp(grp, "MEMM") == 0) continue;
-        const fs::path g = stage / grp;
-        if (!fs::is_directory(g)) continue;
-        for (const auto& e : fs::recursive_directory_iterator(g)) {
-            if (!e.is_regular_file()) continue;
-            const std::string fname = upper_ascii(e.path().filename().string());
-            const std::string ext = upper_ascii(e.path().extension().string());
-            if (ext == ".SYS" || ext == ".CPI") {
-                dev_files.emplace_back(fname, e.path());
-            } else if (ext == ".EXE" || ext == ".COM") {
-                cmd_files.emplace_back(fname, e.path());
-            }
-        }
-    }
-
-    auto dedup_sort = [](std::vector<std::pair<std::string, fs::path>>& vec) {
-        std::sort(vec.begin(), vec.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        vec.erase(std::unique(vec.begin(), vec.end(),
-                              [](const auto& a, const auto& b) { return a.first == b.first; }),
-                  vec.end());
-    };
-    dedup_sort(cmd_files);
-    dedup_sort(dev_files);
 }
 
 std::string default_platform_tag() {
@@ -1767,13 +1800,12 @@ void build_os_media_set(const fs::path& stage,
         "FC.EXE", "FIND.EXE", "SORT.EXE", "TREE.COM"};
     if (spec.is_dos5) {
         d1_cmds.insert("EDIT.COM");
-        d1_cmds.insert("HELP.COM");
         d1_cmds.insert("SETVER.EXE");
         d1_cmds.insert("DOSKEY.COM");
         d1_cmds.insert("LOADFIX.COM");
         d1_cmds.insert("EXPAND.EXE");
         d1_cmds.insert("HIMEM.SYS");
-        // EMM386.EXE and CKLFN.COM go on 720K Disk 2 (Utilities+EMS) so 720K Disk 1 keeps headroom.
+        // HELP.COM, EMM386.EXE and CKLFN.COM go on 720K Disk 2 (Utilities+EMS) so 720K Disk 1 keeps headroom.
     }
     std::set<std::string> d1_devs = {
         "ANSI.SYS", "COUNTRY.SYS", "DISPLAY.SYS", "DRIVER.SYS",
@@ -2372,287 +2404,6 @@ void stage_vm_boot_dir(const fs::path& stage,
 // Deterministic Markdown Reference Generator (ckdist gen-docs [--check])
 // ---------------------------------------------------------------------------
 
-struct HelpTopicDoc {
-    std::string topic_id;
-    std::vector<std::string> aliases;
-    std::string title;
-    std::string summary;
-    std::vector<std::string> syntax;
-    std::vector<std::string> details;
-    std::vector<std::string> see_also;
-};
-
-std::vector<HelpTopicDoc> parse_help_topics_json(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot open topics.json: " + path.string());
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    std::size_t p = 0;
-
-    auto skip_ws = [&]() {
-        while (p < text.size() && std::isspace(static_cast<unsigned char>(text[p]))) ++p;
-    };
-    auto parse_str = [&]() -> std::string {
-        skip_ws();
-        if (p >= text.size() || text[p] != '"') throw std::runtime_error("expected JSON string in topics.json");
-        ++p;
-        std::string out;
-        while (p < text.size() && text[p] != '"') {
-            if (text[p] == '\\' && p + 1 < text.size()) {
-                ++p;
-                switch (text[p]) {
-                    case 'n': out.push_back('\n'); break;
-                    case 'r': out.push_back('\r'); break;
-                    case 't': out.push_back('\t'); break;
-                    default: out.push_back(text[p]); break;
-                }
-                ++p;
-            } else {
-                out.push_back(text[p++]);
-            }
-        }
-        if (p < text.size() && text[p] == '"') ++p;
-        return out;
-    };
-    auto parse_str_array = [&]() -> std::vector<std::string> {
-        skip_ws();
-        std::vector<std::string> arr;
-        if (p >= text.size() || text[p] != '[') throw std::runtime_error("expected JSON array in topics.json");
-        ++p;
-        while (p < text.size()) {
-            skip_ws();
-            if (p < text.size() && text[p] == ']') { ++p; break; }
-            arr.push_back(parse_str());
-            skip_ws();
-            if (p < text.size() && text[p] == ',') ++p;
-        }
-        return arr;
-    };
-    std::function<void()> skip_value = [&]() {
-        skip_ws();
-        if (p >= text.size()) return;
-        if (text[p] == '"') { (void)parse_str(); return; }
-        if (text[p] == '{') {
-            ++p;
-            while (p < text.size()) {
-                skip_ws();
-                if (p < text.size() && text[p] == '}') { ++p; break; }
-                (void)parse_str();
-                skip_ws();
-                if (p < text.size() && text[p] == ':') ++p;
-                skip_value();
-                skip_ws();
-                if (p < text.size() && text[p] == ',') ++p;
-            }
-            return;
-        }
-        if (text[p] == '[') {
-            ++p;
-            while (p < text.size()) {
-                skip_ws();
-                if (p < text.size() && text[p] == ']') { ++p; break; }
-                skip_value();
-                skip_ws();
-                if (p < text.size() && text[p] == ',') ++p;
-            }
-            return;
-        }
-        while (p < text.size() && text[p] != ',' && text[p] != '}' && text[p] != ']' &&
-               !std::isspace(static_cast<unsigned char>(text[p]))) ++p;
-    };
-
-    std::vector<HelpTopicDoc> topics;
-    skip_ws();
-    if (p >= text.size() || text[p] != '{') throw std::runtime_error("expected root object in topics.json");
-    ++p;
-    while (p < text.size()) {
-        skip_ws();
-        if (p < text.size() && text[p] == '}') { ++p; break; }
-        const std::string key = parse_str();
-        skip_ws();
-        if (p < text.size() && text[p] == ':') ++p;
-        if (key == "topics") {
-            skip_ws();
-            if (p >= text.size() || text[p] != '[') throw std::runtime_error("expected topics array");
-            ++p;
-            while (p < text.size()) {
-                skip_ws();
-                if (p < text.size() && text[p] == ']') { ++p; break; }
-                if (text[p] != '{') throw std::runtime_error("expected topic object");
-                ++p;
-                HelpTopicDoc doc;
-                while (p < text.size()) {
-                    skip_ws();
-                    if (p < text.size() && text[p] == '}') { ++p; break; }
-                    const std::string tkey = parse_str();
-                    skip_ws();
-                    if (p < text.size() && text[p] == ':') ++p;
-                    if (tkey == "topic_id") doc.topic_id = parse_str();
-                    else if (tkey == "title") doc.title = parse_str();
-                    else if (tkey == "summary") doc.summary = parse_str();
-                    else if (tkey == "aliases") doc.aliases = parse_str_array();
-                    else if (tkey == "syntax") doc.syntax = parse_str_array();
-                    else if (tkey == "details") doc.details = parse_str_array();
-                    else if (tkey == "see_also") doc.see_also = parse_str_array();
-                    else skip_value();
-                    skip_ws();
-                    if (p < text.size() && text[p] == ',') ++p;
-                }
-                topics.push_back(std::move(doc));
-                skip_ws();
-                if (p < text.size() && text[p] == ',') ++p;
-            }
-        } else {
-            skip_value();
-        }
-        skip_ws();
-        if (p < text.size() && text[p] == ',') ++p;
-    }
-    std::sort(topics.begin(), topics.end(),
-              [](const HelpTopicDoc& a, const HelpTopicDoc& b) { return a.topic_id < b.topic_id; });
-    return topics;
-}
-
-std::string slug_lower(std::string s) {
-    for (char& c : s) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return s;
-}
-
-// HELPDATA.INC: the topics assembled into HELP.COM.  Records of six string
-// pool offsets and three counts, a lookup table of every spelling sorted
-// case-folded, and the zero-terminated string pool.  Id, title, summary and
-// alias strings are stored once; syntax, detail and see-also runs are
-// consecutive so the guest walks them past the terminators.
-std::string render_dos5_help_data(const std::vector<HelpTopicDoc>& topics) {
-    std::string pool;
-    std::map<std::string, std::size_t> once;
-    auto add = [&](const std::string& s) {
-        for (const unsigned char c : s) {
-            if (c < 0x20 || c > 0x7E) throw std::runtime_error("topics.json text is not printable ASCII: " + s);
-        }
-        const auto [it, fresh] = once.emplace(s, pool.size());
-        if (fresh) pool.append(s).push_back('\0');
-        return it->second;
-    };
-    auto add_run = [&](const std::vector<std::string>& lines) {
-        const std::size_t start = pool.size();
-        for (const auto& line : lines) {
-            for (const unsigned char c : line) {
-                if (c < 0x20 || c > 0x7E) throw std::runtime_error("topics.json text is not printable ASCII: " + line);
-            }
-            pool.append(line).push_back('\0');
-        }
-        return start;
-    };
-    struct Alias { std::string name; std::size_t offset; std::size_t topic; };
-    std::vector<Alias> aliases;
-    std::ostringstream records;
-    for (std::size_t i = 0; i < topics.size(); ++i) {
-        const auto& t = topics[i];
-        const std::size_t id = add(t.topic_id), title = add(t.title), summary = add(t.summary);
-        const std::size_t syntax = add_run(t.syntax), details = add_run(t.details), see = add_run(t.see_also);
-        records << "        DW " << id << ',' << title << ',' << summary << ',' << syntax << ',' << details
-                << ',' << see << " ; " << t.topic_id << "\r\n"
-                << "        DB " << t.syntax.size() << ',' << t.details.size() << ',' << t.see_also.size() << "\r\n";
-        for (const auto& alias : t.aliases) aliases.push_back({alias, add(alias), i});
-    }
-    if (pool.size() > 0xFFFF) throw std::runtime_error("HELP string pool exceeds 64 KB");
-    auto folded = [](std::string s) {
-        for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        return s;
-    };
-    std::stable_sort(aliases.begin(), aliases.end(),
-                     [&](const Alias& a, const Alias& b) { return folded(a.name) < folded(b.name); });
-    std::ostringstream out;
-    out << "; Generated from CMD/HELP/topics.json.  Do not edit by hand.\r\n\r\n"
-        << "HELP_TOPIC_COUNT EQU " << topics.size() << "\r\n"
-        << "HELP_TOPIC_SIZE  EQU 15\r\n"
-        << "HELP_ALIAS_COUNT EQU " << aliases.size() << "\r\n\r\n"
-        << "; Per-topic record, fifteen bytes each: six pool offsets (id, title,\r\n"
-        << "; summary, syntax list, detail list, see-also list) and three counts\r\n"
-        << "; (syntax lines, detail paragraphs, see-also links).  List elements sit\r\n"
-        << "; back-to-back in HELP_POOL, each terminated with a zero byte.\r\n"
-        << "HELP_TOPICS LABEL BYTE\r\n" << records.str()
-        << "\r\n; Sorted case-folded lookup table: pool offset of name, topic index.\r\n"
-        << "HELP_ALIASES LABEL BYTE\r\n";
-    for (const auto& a : aliases) {
-        out << "        DW " << a.offset << "\r\n        DB " << a.topic << " ; " << a.name << "\r\n";
-    }
-    out << "\r\nHELP_POOL LABEL BYTE\r\n";
-    char hex[8];
-    for (std::size_t i = 0; i < pool.size(); ++i) {
-        std::snprintf(hex, sizeof hex, "0%02XH", static_cast<unsigned char>(pool[i]));
-        out << (i % 16 == 0 ? "        DB " : ",") << hex << (i % 16 == 15 || i + 1 == pool.size() ? "\r\n" : "");
-    }
-    return out.str();
-}
-
-std::string render_dos5_command_reference(const std::vector<HelpTopicDoc>& topics,
-                                          const std::string& topics_sha) {
-    std::ostringstream md;
-    md << "---\n"
-       << "title: Command Reference\n"
-       << "description: Auto-generated encyclopedia of all " << topics.size()
-       << " CK-DOS 5.0 commands, full-screen DOSUI applications, and memory utilities.\n"
-       << "---\n"
-       << "# CK-DOS 5.0 Command Reference\n\n"
-       << "> [!NOTE]\n"
-       << "> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` "
-       << "(`" << topics_sha.substr(0, 12) << "`, " << topics.size() << " topics). "
-       << "Run `ckdist gen-docs --check` in CI to verify synchronization.\n\n"
-       << "Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage "
-       << "and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.\n\n"
-       << "## Quick Index\n\n"
-       << "| Command | Summary |\n"
-       << "|---|---|\n";
-    for (const auto& t : topics) {
-        md << "| [`" << t.topic_id << "`](#" << slug_lower(t.topic_id) << ")";
-        if (t.aliases.size() > 1) {
-            md << " (";
-            bool first = true;
-            for (const auto& a : t.aliases) {
-                if (a == t.topic_id) continue;
-                if (!first) md << ", ";
-                md << "`" << a << "`";
-                first = false;
-            }
-            md << ")";
-        }
-        md << " | " << t.summary << " |\n";
-    }
-    md << "\n## Detailed Command Entries\n\n";
-    for (const auto& t : topics) {
-        md << "### " << t.topic_id << "\n\n";
-        md << "**" << t.title << "** — " << t.summary << "\n\n";
-        if (t.aliases.size() > 1) {
-            md << "- **Spellings:** ";
-            for (std::size_t i = 0; i < t.aliases.size(); ++i) {
-                if (i > 0) md << ", ";
-                md << "`" << t.aliases[i] << "`";
-            }
-            md << "\n\n";
-        }
-        md << "```text\n";
-        for (const auto& line : t.syntax) {
-            md << line << "\n";
-        }
-        md << "```\n\n";
-        for (const auto& para : t.details) {
-            md << para << "\n\n";
-        }
-        if (!t.see_also.empty()) {
-            md << "**See also:** ";
-            for (std::size_t i = 0; i < t.see_also.size(); ++i) {
-                if (i > 0) md << " · ";
-                md << "[`" << t.see_also[i] << "`](#" << slug_lower(t.see_also[i]) << ")";
-            }
-            md << "\n\n";
-        }
-    }
-    return md.str();
-}
-
 std::string render_dos4_manifest_summary(const std::map<std::string, ManifestEntry>& manifest,
                                          const std::string& manifest_sha) {
     struct GroupStat {
@@ -2728,16 +2479,16 @@ void generate_or_check_docs(const fs::path& repo_root, bool check_only) {
 
     const fs::path topics_path = repo_root / "os" / "ck-dos-5" / "src" / "CMD" / "HELP" / "topics.json";
     const fs::path manifest_path = repo_root / "docs" / "build-manifest.json";
-    const auto topics = parse_help_topics_json(topics_path);
+    const auto topics = dosbase::devtools::parse_help_topics(topics_path);
     const auto manifest = parse_manifest_json(manifest_path);
 
-    const std::string dos5_cmd_md = render_dos5_command_reference(topics, sha256_lf_file(topics_path));
+    const std::string dos5_cmd_md = dosbase::devtools::render_command_reference(topics, sha256_lf_file(topics_path));
     const std::string dos4_man_md = render_dos4_manifest_summary(manifest, sha256_lf_file(manifest_path));
 
     const std::vector<std::pair<fs::path, std::string>> targets = {
         {repo_root / "docs" / "dos5" / "command-reference.md", dos5_cmd_md},
         {repo_root / "docs" / "dos4" / "manifest-summary.md", dos4_man_md},
-        {topics_path.parent_path() / "HELPDATA.INC", render_dos5_help_data(topics)},
+        {topics_path.parent_path() / "HELPDATA.INC", dosbase::devtools::render_help_data(topics)},
     };
 
     for (const auto& [out_path, expected] : targets) {

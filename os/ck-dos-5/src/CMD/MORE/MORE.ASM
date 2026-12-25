@@ -81,7 +81,8 @@ cp_len	    equ     ($ - cp_list)	 ;AN001;
 
 
 START1:
-	; Look at the PSP command tail (DS:0081h): /? is the only argument
+	; /? is the only argument
+	CALL	HELP_SWITCH
 	CLD
 	MOV	SI,0081h
 	MOV	CL,DS:[0080h]
@@ -96,11 +97,7 @@ MORE_CHK_ARG:
 	CMP	AL,9
 	JE	MORE_CHK_ARG
 	MOV	BL,1
-	CMP	AL,'/'
-	JNE	MORE_CHK_ARG
-	CMP	BYTE PTR DS:[SI],'?'
-	JNE	MORE_CHK_ARG
-	JMP	MORE_HELP
+	JMP	MORE_CHK_ARG
 MORE_ARG_END:
 	OR	BL,BL
 	JZ	MORE_NO_ARG
@@ -280,19 +277,7 @@ CHARLOOP:
 	JMP	TLOOP
 GOBIG:	JMP	ALOOP
 
-MORE_HELP:
-	CALL	MORE_HELP_TXT
-	DB	'Displays output one screen at a time.',13,10,13,10
-	DB	'MORE < [drive:][path]filename',13,10
-	DB	'command-name | MORE',13,10,'$'
-MORE_HELP_TXT:
-	POP	DX
-	PUSH	CS
-	POP	DS
-	MOV	AH,09h
-	INT	21h
-	MOV	AX,4C00h
-	INT	21h
+INCLUDE HELPSW.INC
 
 MAXROW	DB	25
 MAXCOL	DB	80

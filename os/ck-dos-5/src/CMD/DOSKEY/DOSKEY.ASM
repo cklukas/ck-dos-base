@@ -1422,15 +1422,6 @@ INIT_MAIN:
 
         ; Parse switches & macro definition in CMD_TAIL
         CALL    PARSE_CLI
-        CMP     BYTE PTR [SW_HELP],0
-        JE      CLI_NO_HELP
-        MOV     DX,OFFSET MSG_HELP
-        MOV     AH,09h
-        INT     21h
-        MOV     AX,4C00h
-        INT     21h
-
-CLI_NO_HELP:
         CMP     BYTE PTR [SW_BAD],0
         JE      CLI_SW_OK
         MOV     DX,OFFSET MSG_BAD_DEF
@@ -1813,8 +1804,7 @@ PC_SWITCH:
         INC     SI
         CMP     BYTE PTR [SI],'?'
         JNE     PC_WORD
-        MOV     BYTE PTR [SW_HELP],1
-        RET
+        JMP     HELP_SHOW
 PC_WORD:
         MOV     DI,OFFSET SWITCH_WORDS
 PC_NEXT_WORD:
@@ -1848,6 +1838,8 @@ PC_FOUND:
         CALL    WORD PTR [DI+1]
         JMP     PC_LOOP
 PARSE_CLI       ENDP
+
+INCLUDE HELPSW.INC
 
 SWITCH_WORDS    DB      'REINSTALL',0
                 DW      PS_REINSTALL
@@ -1906,19 +1898,7 @@ MSG_BUFSIZE     DB      7,'Cannot change BUFSIZE.',13,10,'$'
 MSG_MAC_FULL    DB      'Out of macro space. DOSKEY /REINSTALL /BUFSIZE=size gives more.',13,10,'$'
 MACRO_CODES     DB      'TtGgLlBb$*123456789'
 MACRO_CODES_LEN EQU     $ - MACRO_CODES
-MSG_HELP        DB      'Edits command lines, recalls CK-DOS commands, and creates macros.',13,10,13,10
-                DB      'DOSKEY [/REINSTALL] [/BUFSIZE=size] [/MACROS] [/HISTORY]',13,10
-                DB      '       [/INSERT | /OVERSTRIKE] [macroname=[text]]',13,10,13,10
-                DB      '  /REINSTALL    Installs a new copy of DOSKey.',13,10
-                DB      '  /BUFSIZE=size Sets size of command history and macro buffer.',13,10
-                DB      '  /MACROS       Displays all DOSKey macros.',13,10
-                DB      '  /HISTORY      Displays all commands stored in memory.',13,10
-                DB      '  /INSERT       Inserts new characters into line when typing.',13,10
-                DB      '  /OVERSTRIKE   Overwrites characters on line when typing.',13,10
-                DB      '  macroname     Specifies a name for a macro you create.',13,10
-                DB      '  text          Specifies commands you want to record.',13,10,'$'
 
-SW_HELP         DB      0
 SW_BAD          DB      0
 SW_REINSTALL    DB      0
 SW_MACROS       DB      0

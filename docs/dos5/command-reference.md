@@ -1,105 +1,172 @@
 ---
 title: Command Reference
-description: Auto-generated encyclopedia of all 71 CK-DOS 5.0 commands, full-screen DOSUI applications, and memory utilities.
+description: Auto-generated encyclopedia of all 86 CK-DOS 5.0 commands, full-screen DOSUI applications, and memory utilities.
 ---
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`476b6e6658b4`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`a987185f0cee`, 86 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
-Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.
+The summary, the syntax, the parameters and the remarks below them are what the command prints with `/?`. `HELP [topic]` shows the whole topic in the full-screen **CK Help** (`HELP.COM`). Lines marked with a version are shown only when `VERSION=` selects one, see [DOS Versions](dos-versions.md).
 
 ## Quick Index
 
 | Command | Summary |
 |---|---|
-| [`ATTRIB`](#attrib) | Displays or changes read-only and archive file attributes. |
+| [`APPEND`](#append) | Lets programs open data files of other directories as if they were in the current one. |
+| [`ASSIGN`](#assign) | Sends the disk operations for one drive to another drive. |
+| [`ATTRIB`](#attrib) | Shows or changes the attributes of files. |
 | [`AUTOEXEC`](#autoexec) (`AUTOEXEC.BAT`) | Runs automatically at boot right after CONFIG.SYS. |
-| [`BACKUP`](#backup) | Backs up files from one disk onto another. |
-| [`BREAK`](#break) | Controls extended Ctrl+C checking. |
-| [`CALL`](#call) | Calls a batch or executable file and returns. |
-| [`CD`](#cd) (`CHDIR`) | Displays or changes the current directory (folder). |
-| [`CHCP`](#chcp) | Displays or changes the active code page. |
-| [`CHKDSK`](#chkdsk) | Checks a disk for errors and reports space and memory. |
-| [`CKLFN`](#cklfn) (`LFN`) | Enables 255-char Long Filenames with 0 B low RAM in UMB. |
+| [`BACKUP`](#backup) | Saves files to another disk, on as many disks as it needs. |
+| [`BREAK`](#break) | Shows or sets how often DOS looks for Ctrl+C. |
+| [`CALL`](#call) | Runs a batch file from another one and comes back. |
+| [`CD`](#cd) (`CHDIR`) | Shows or changes the current directory. |
+| [`CHCP`](#chcp) | Shows or sets the active code page. |
+| [`CHKDSK`](#chkdsk) | Checks a disk and reports its space and the free memory. |
+| [`CHOICE`](#choice) | Waits until one of the given keys is pressed. |
+| [`CKLFN`](#cklfn) (`LFN`) | Lets commands and programs use long file names. |
 | [`CLS`](#cls) | Clears the screen. |
-| [`COMMAND`](#command) | Starts a secondary DOS command processor. |
-| [`COMP`](#comp) | Compares the contents of two files. |
-| [`CONFIG`](#config) (`CONFIG.SYS`) | Plain-English guide to CONFIG.SYS memory and boot setup. |
-| [`COPY`](#copy) | Copies one or more files to another name or folder. |
-| [`CTTY`](#ctty) | Changes the controlling terminal device. |
-| [`DATE`](#date) | Displays or sets the system date. |
-| [`DEBUG`](#debug) | Loads a program for testing with the DOS debugger. |
-| [`DEL`](#del) (`ERASE`) | Deletes files; /P asks before deleting each file. |
-| [`DIR`](#dir) | Lists files and folders; supports /P, /W, FAT32, LFN. |
-| [`DISKCOMP`](#diskcomp) | Compares the contents of two diskettes. |
-| [`DISKCOPY`](#diskcopy) | Copies the whole contents of one diskette to another. |
-| [`DOSKEY`](#doskey) | Edits command lines, recalls commands, and creates macros. |
-| [`DOSSHELL`](#dosshell) | Starts the full-screen menu-driven file manager and launcher. |
-| [`ECHO`](#echo) | Displays text or controls command echoing. |
-| [`EDIT`](#edit) | Starts CK Edit (EDIT.COM) to create and edit text files. |
-| [`EDLIN`](#edlin) | Edits a text file one numbered line at a time. |
-| [`EMM386`](#emm386) (`EMM386.EXE`) | Provides EMS 4.0, UMBs, VCPI 1.0, and VDS. |
-| [`EXE2BIN`](#exe2bin) | Converts an executable file to binary format. |
-| [`EXIT`](#exit) | Exits a secondary command processor. |
-| [`EXPAND`](#expand) | Decompresses one or more compressed distribution files. |
-| [`FC`](#fc) | Compares two files and lists the differences. |
-| [`FDISK`](#fdisk) | Creates, views, and repairs MBR partitions (2 TiB limit). |
-| [`FIND`](#find) | Searches files for a text string. |
-| [`FOR`](#for) | Runs a command for each item in a set. |
-| [`FORMAT`](#format) | Prepares a floppy or hard-disk partition for DOS. |
-| [`GOTO`](#goto) | Branches to a label in the current batch file. |
-| [`HELP`](#help) | Opens CK Help to browse all 71 CK-DOS 5 topics. |
-| [`HIMEM`](#himem) (`HIMEM.SYS`) | Enables RAM above 1 MB (XMS) and HMA for DOS=HIGH. |
-| [`IF`](#if) | Conditionally runs a batch command. |
-| [`JOIN`](#join) | Joins a disk drive to a directory on another drive. |
-| [`LABEL`](#label) | Creates, changes, or deletes a disk volume label. |
-| [`LH`](#lh) (`LOADHIGH`) | Loads a TSR into Upper Memory (UMBs) to save low RAM. |
-| [`LOADFIX`](#loadfix) | Ensures a program is loaded above the first 64 KB of conventional memory. |
-| [`MD`](#md) (`MKDIR`) | Creates a new directory (folder). |
-| [`MEM`](#mem) | Shows conventional, upper (UMB), HMA, XMS, and EMS RAM. |
-| [`MORE`](#more) | Displays output one screen at a time. |
-| [`PATH`](#path) | Displays or sets the executable search path. |
-| [`PAUSE`](#pause) | Suspends batch processing until a key is pressed. |
-| [`PROMPT`](#prompt) | Changes the command prompt. |
-| [`QBASIC`](#qbasic) | Starts CK Basic (QBASIC.EXE) to edit and run BASIC. |
-| [`RD`](#rd) (`RMDIR`) | Removes an empty directory (folder). |
-| [`RECOVER`](#recover) | Recovers a file or a disk with damaged sectors. |
-| [`REM`](#rem) | Adds a comment to a batch file. |
-| [`REN`](#ren) (`RENAME`) | Renames a file or folder. |
-| [`REPLACE`](#replace) | Replaces or adds files from one directory to another. |
-| [`RESTORE`](#restore) | Restores files that were saved by BACKUP. |
-| [`SET`](#set) | Displays, sets, or removes environment variables. |
-| [`SETVER`](#setver) | Sets the DOS version reported to specific older programs. |
-| [`SHIFT`](#shift) | Shifts batch parameters %1 through %9. |
-| [`SORT`](#sort) | Sorts text and writes the result. |
-| [`SUBST`](#subst) | Substitutes a drive letter for a path. |
-| [`SYS`](#sys) | Writes the boot sector and copies CK-DOS system files. |
-| [`TIME`](#time) | Displays or sets the system time. |
-| [`TREE`](#tree) | Displays the directory structure of a drive. |
-| [`TRUENAME`](#truename) | Displays the fully resolved path. |
-| [`TYPE`](#type) | Prints the contents of a text file to the screen. |
-| [`VER`](#ver) | Displays the active CK-DOS 5 operating-system version. |
-| [`VERIFY`](#verify) | Controls write verification. |
-| [`VERSION`](#version) | Sets the global DOS version reported (default 5.00). |
-| [`VOL`](#vol) | Displays a disk volume label. |
-| [`XCOPY`](#xcopy) | Copies files and directory trees. |
+| [`COMMAND`](#command) | Starts another copy of the command processor. |
+| [`COMP`](#comp) | Compares the contents of two files or sets of files. |
+| [`CONFIG`](#config) (`CONFIG.SYS`) | Sets up memory, drivers and DOS itself when the PC starts. |
+| [`COPY`](#copy) | Copies files to another place or name, or joins them. |
+| [`CTTY`](#ctty) | Changes the device that commands are typed on and printed to. |
+| [`DATE`](#date) | Shows or sets the date. |
+| [`DEBUG`](#debug) | Tests and changes programs and shows memory. |
+| [`DEL`](#del) (`ERASE`) | Deletes files. |
+| [`DELTREE`](#deltree) | Deletes directories with everything in them. |
+| [`DIR`](#dir) | Lists files and directories. |
+| [`DISKCOMP`](#diskcomp) | Compares two diskettes track by track. |
+| [`DISKCOPY`](#diskcopy) | Copies a whole diskette to another one of the same type. |
+| [`DOSKEY`](#doskey) | Recalls and edits command lines, and runs macros. |
+| [`DOSSHELL`](#dosshell) | Starts the CK-DOS Shell to manage files and start programs. |
+| [`ECHO`](#echo) | Shows a text, or sets whether batch files show their commands. |
+| [`EDIT`](#edit) | Starts the CK-DOS Editor to create and change text files. |
+| [`EDLIN`](#edlin) | Edits a text file line by line. |
+| [`EMM386`](#emm386) (`EMM386.EXE`) | Shows the state of EMM386, or as a driver provides expanded and upper memory. |
+| [`EXE2BIN`](#exe2bin) | Converts an .EXE program to a plain memory image. |
+| [`EXIT`](#exit) | Ends COMMAND.COM and returns to the program that started it. |
+| [`EXPAND`](#expand) | Expands files of installation disks that are stored in compressed form. |
+| [`FASTOPEN`](#fastopen) | Keeps the places of files and directories in memory to open them faster. |
+| [`FC`](#fc) | Compares two files or sets of files and shows the differences. |
+| [`FDISK`](#fdisk) | Creates, shows and deletes the partitions of a hard disk. |
+| [`FIND`](#find) | Shows the lines of files that contain a text. |
+| [`FOR`](#for) | Runs a command for each file or word of a list. |
+| [`FORMAT`](#format) | Prepares a disk for DOS and checks it. |
+| [`GOTO`](#goto) | Goes on with another line of a batch file. |
+| [`GRAFTABL`](#graftabl) | Loads the characters above 127 for the graphics mode of a CGA. |
+| [`GRAPHICS`](#graphics) | Lets Shift+Print Screen print graphics screens. |
+| [`HELP`](#help) | Shows help for all commands of CK-DOS on the full screen. |
+| [`HIMEM`](#himem) (`HIMEM.SYS`) | Provides extended memory and the high memory area (HMA). |
+| [`IF`](#if) | Runs a command only if a condition is true. |
+| [`JOIN`](#join) | Makes a drive appear as a directory of another drive. |
+| [`KEYB`](#keyb) | Selects the keyboard layout of a country. |
+| [`LABEL`](#label) | Shows, changes or deletes the volume label of a disk. |
+| [`LH`](#lh) (`LOADHIGH`) | Loads a program into upper memory and leaves more memory to others. |
+| [`LOADFIX`](#loadfix) | Loads a program above the first 64 KB of memory and runs it. |
+| [`MD`](#md) (`MKDIR`) | Creates a directory. |
+| [`MEM`](#mem) | Shows how much memory is used and free. |
+| [`MODE`](#mode) | Sets up printers, serial ports, the screen and the keyboard. |
+| [`MORE`](#more) | Shows text one screen at a time. |
+| [`MOVE`](#move) | Moves files, and renames files and directories. |
+| [`NLSFUNC`](#nlsfunc) | Loads the country information that CHCP needs. |
+| [`PATH`](#path) | Shows or sets the directories in which DOS looks for programs. |
+| [`PAUSE`](#pause) | Stops a batch file until a key is pressed. |
+| [`PRINT`](#print) | Prints text files while you go on working. |
+| [`PROMPT`](#prompt) | Changes the prompt that DOS shows when it waits for a command. |
+| [`QBASIC`](#qbasic) | Starts CK Basic to write and run BASIC programs. |
+| [`RD`](#rd) (`RMDIR`) | Removes an empty directory. |
+| [`RECOVER`](#recover) | Saves what can be read of a file on a damaged disk. |
+| [`REM`](#rem) | Marks a line of a batch file or of CONFIG.SYS as a remark. |
+| [`REN`](#ren) (`RENAME`) | Gives files new names. |
+| [`REPLACE`](#replace) | Replaces files in a directory with newer ones, or adds files. |
+| [`RESTORE`](#restore) | Restores files that BACKUP has saved. |
+| [`SCANDISK`](#scandisk) | Checks disks for errors and repairs them. |
+| [`SET`](#set) | Shows, sets or removes variables of the environment. |
+| [`SETVER`](#setver) | Sets the DOS version that a program is told. |
+| [`SHARE`](#share) | Lets several programs use the same files safely. |
+| [`SHIFT`](#shift) | Moves the parameters of a batch file one place down. |
+| [`SORT`](#sort) | Sorts the lines of a text. |
+| [`SUBST`](#subst) | Gives a directory a drive letter. |
+| [`SYS`](#sys) | Copies the system files and COMMAND.COM to a disk. |
+| [`TIME`](#time) | Shows or sets the time. |
+| [`TREE`](#tree) | Shows the directories of a drive as a tree. |
+| [`TRUENAME`](#truename) | Shows the full real name of a file or directory. |
+| [`TYPE`](#type) | Shows the contents of a text file. |
+| [`UNDELETE`](#undelete) | Brings back files that DEL has deleted. |
+| [`VER`](#ver) | Shows the DOS version. |
+| [`VERIFY`](#verify) | Shows or sets whether DOS checks what it writes to disks. |
+| [`VERSION`](#version) | Selects the DOS version that CK-DOS behaves like. |
+| [`VOL`](#vol) | Shows the label and the serial number of a disk. |
+| [`XCOPY`](#xcopy) | Copies files and directories with everything in them. |
 
 ## Detailed Command Entries
 
-### ATTRIB
+### APPEND
 
-**File attributes** — Displays or changes read-only and archive file attributes.
+**Search directories for data files** — Lets programs open data files of other directories as if they were in the current one.
 
 ```text
-ATTRIB [+R|-R] [+A|-A] [drive:][path]file [/S]
+APPEND [[drive:]path[;...]] [/X[:ON|:OFF]]
+       [/PATH:ON|/PATH:OFF] [/E]
+APPEND ;
 ```
 
-ATTRIB reports the read-only and archive attributes of every matching file. A plus or minus operand sets or clears an attribute before the report is written.
+- `[drive:]path`: A directory to search. Separate several with semicolons.
+- `/X, /X:ON`: Searches the directories also when a program looks for files or starts another program.
+- `/X:OFF`: Searches them only when a file is opened. This is the default.
+- `/PATH:ON`: Searches them also for names that already have a path. This is the default.
+- `/PATH:OFF`: Searches them only for names without a path.
+- `/E`: Keeps the list in the environment variable APPEND. Only for the first APPEND after the start.
+- `;`: Clears the list.
 
-This build parses only the R and A attribute letters; hidden and system letters are not accepted. /S extends the operation to matching files in every directory below the named path.
+Without parameters APPEND shows the list.
 
-**See also:** [`DEL`](#del) · [`DIR`](#dir) · [`XCOPY`](#xcopy)
+Programs find the file, but one that saves it writes a new copy to the current directory. Clear the list with APPEND ; before you work with programs that save files.
+
+**See also:** [`ASSIGN`](#assign) · [`PATH`](#path) · [`SUBST`](#subst)
+
+### ASSIGN
+
+**Use another drive** — Sends the disk operations for one drive to another drive.
+
+```text
+ASSIGN [x[:]=y[:] [...]]
+ASSIGN /STATUS
+```
+
+- `x`: The drive letter that programs use.
+- `y`: The drive that is used instead.
+- `/STATUS`: Lists the assignments. /STA and /S do the same.
+
+Without parameters ASSIGN takes all assignments back.
+
+ASSIGN is for old programs that insist on a drive such as A:. SUBST does the same in a safer way: SUBST A: C:\ instead of ASSIGN A=C. Do not use FORMAT, DISKCOPY, BACKUP, LABEL or PRINT on an assigned drive.
+
+**See also:** [`JOIN`](#join) · [`SUBST`](#subst)
+
+### ATTRIB
+
+**File attributes** — Shows or changes the attributes of files.
+
+```text
+ATTRIB [+R|-R] [+A|-A] [+S|-S] [+H|-H]
+       [[drive:][path]filename] [/S]
+```
+
+- `+`: Sets an attribute.
+- `-`: Clears an attribute.
+- `R`: Read-only: the file cannot be changed or deleted.
+- `A`: Archive: the file has changed since the last backup.
+- `S`: System file.
+- `H`: Hidden: DIR does not list the file.
+- `/S`: Includes the files in all directories below.
+
+Without a file name ATTRIB works on all files of the current directory. Several attributes can be given at once, as in ATTRIB +R -A *.TXT.
+
+With CKLFN loaded ATTRIB takes long names, in quotes if they have spaces, and lists them.
+
+**See also:** [`COPY`](#copy) · [`DEL`](#del) · [`DIR`](#dir) · [`XCOPY`](#xcopy)
 
 ### AUTOEXEC
 
@@ -116,111 +183,164 @@ LH C:\DOS\CKLFN.COM
 
 C:\AUTOEXEC.BAT runs DOS commands each time the PC starts. Use PATH so DOS finds commands from any folder, and PROMPT $P$G to show the current drive and path.
 
-Use LH (Load High) to place background helpers like DOSKEY (command history) and CKLFN (Long Filenames) in Upper Memory (0 bytes of low RAM). Edit with EDIT C:\AUTOEXEC.BAT.
+Use LH (Load High) to place background helpers like DOSKEY (command history) and CKLFN (long filenames) in upper memory. Edit the file with EDIT C:\AUTOEXEC.BAT.
 
 **See also:** [`CKLFN`](#cklfn) · [`CONFIG`](#config) · [`DOSKEY`](#doskey) · [`LH`](#lh) · [`PATH`](#path)
 
 ### BACKUP
 
-**Back up files** — Backs up files from one disk onto another.
+**Back up files** — Saves files to another disk, on as many disks as it needs.
 
 ```text
-BACKUP src drive: [/S] [/M] [/A] [/F[:size]]
-       [/D:date] [/T:time] [/L[:logfile]]
+BACKUP source drive: [/S] [/M] [/A] [/F[:size]]
+       [/D:date [/T:time]]
+       [/L[:[drive:][path]logfile]]
 ```
 
-Copies matching files to the target drive without copying the two hidden system files. /S includes subfolders, /M copies modified files, and /A appends to an existing backup.
+- `source`: The files, directory or drive to save.
+- `drive:`: The drive that takes the backup.
+- `/S`: Includes subdirectories.
+- `/M`: Saves only files that have changed since the last backup.
+- `/A`: Adds the files to an existing backup instead of replacing it.
+- `/F[:size]`: Size for disks that have to be formatted: 160, 180, 320, 360, 720, 1200 or 1440 KB.
+- `/D:date`: Saves only files changed on or after this date.
+- `/T:time`: Saves only files changed at or after this time. Goes with /D.
+- `/L[:logfile]`: Writes a list of the files. Without a name the list is BACKUP.LOG in the root directory of the source drive.
 
-/D and /T filter by date and time. Floppies are formatted by default (/F chooses 360, 720, 1200, or 1440 KB). /L writes a backup log file.
+BACKUP packs the files, so only RESTORE can read them. New disks are formatted first; FORMAT.COM has to be in the PATH.
+
+Errorlevel: 0 done, 1 no files found, 2 some files not saved, 3 ended with Ctrl+C, 4 other error.
 
 **See also:** [`FORMAT`](#format) · [`RESTORE`](#restore) · [`XCOPY`](#xcopy)
 
 ### BREAK
 
-**Extended Ctrl+C checking** — Controls extended Ctrl+C checking.
+**Extended Ctrl+C checking** — Shows or sets how often DOS looks for Ctrl+C.
 
 ```text
 BREAK [ON|OFF]
 ```
 
-With no operand, BREAK reports the current state. ON and OFF change the shell's extended Ctrl+C checking setting.
+- `ON`: Checks for Ctrl+C at every DOS call.
+- `OFF`: Checks only when a program uses the keyboard, the screen or a printer.
+
+Without parameters BREAK shows the setting.
+
+BREAK=ON is also a line for CONFIG.SYS.
 
 **See also:** [`CTTY`](#ctty) · [`VERIFY`](#verify)
 
 ### CALL
 
-**Call a command or batch file** — Calls a batch or executable file and returns.
+**Call a batch file from another** — Runs a batch file from another one and comes back.
 
 ```text
-CALL [drive:][path]file [arguments]
+CALL [drive:][path]filename [parameters]
 ```
 
-CALL searches the current directory and PATH for a batch file, passes its arguments, and resumes the caller when the batch finishes.
+- `filename`: The batch file to run.
+- `parameters`: What the batch file gets as %1, %2 and so on.
 
-If the target is not a batch file, CALL executes the supplied command line and returns after it completes.
+Without CALL the first batch file ends when it starts the second. CALL also runs programs and internal commands.
 
 **See also:** [`GOTO`](#goto) · [`IF`](#if) · [`SHIFT`](#shift)
 
 ### CD
 
-**Current directory** — Displays or changes the current directory (folder).
+**Current directory** — Shows or changes the current directory.
 
 - **Spellings:** `CD`, `CHDIR`
 
 ```text
 CD [drive:][path]
+CD ..
 ```
 
-Without a path, CD shows your current drive and folder (for example C:\DOCS). Type CD .. to go up one folder, or CD \ to jump to the top-level root folder.
+- `..`: Goes to the directory above.
 
-A drive letter plus path changes the active folder on that drive without switching to it; type a drive letter alone (such as D:) to switch drives.
+CHDIR is the same command. CD drive: shows the current directory of that drive, CD alone that of the current one.
 
-When CKLFN is loaded, CD accepts and displays Long Filenames with spaces when wrapped in quotes, such as CD "My Documents".
+CD \ goes to the root directory. A path with a drive letter changes the directory of that drive without going there; type the letter alone, such as D:, to change the drive.
+
+With CKLFN loaded CD takes and shows long names: CD "My Documents".
 
 **See also:** [`CKLFN`](#cklfn) · [`DIR`](#dir) · [`MD`](#md) · [`RD`](#rd) · [`TRUENAME`](#truename)
 
 ### CHCP
 
-**Active code page** — Displays or changes the active code page.
+**Active code page** — Shows or sets the active code page.
 
 ```text
 CHCP [nnn]
 ```
 
-Without a number, CHCP reports the active code page. Supplying a prepared three-digit code-page identifier switches the active console and device code page when NLSFUNC is loaded.
+- `nnn`: The number of a code page that is prepared, such as 437 or 850.
 
-**See also:** [`CTTY`](#ctty) · [`VER`](#ver)
+Without a number CHCP shows the active code page.
+
+NLSFUNC has to be loaded first, and each device needs its code pages, see MODE.
+
+**See also:** [`KEYB`](#keyb) · [`MODE`](#mode) · [`NLSFUNC`](#nlsfunc)
 
 ### CHKDSK
 
-**Check a disk (FAT12, FAT16, FAT32)** — Checks a disk for errors and reports space and memory.
+**Check a disk (FAT12, FAT16, FAT32)** — Checks a disk and reports its space and the free memory.
 
 ```text
-CHKDSK [drive:][[path]file] [/F] [/V]
+CHKDSK [drive:][[path]filename] [/F] [/V]
 ```
 
-Scans FAT12, FAT16, and native FAT32 drives for errors and reports total, used, and free space (including volumes over 2 GB). Walks 28-bit FAT32 chains and checks VFAT entries.
+- `drive:`: The disk to check, without it the current one.
+- `filename`: Files to check for pieces in different places.
+- `/F`: Repairs the errors that are found.
+- `/V`: Lists every file that is checked.
 
-/F repairs problems on disk, including lost clusters and out-of-sync FAT32 FSInfo counts; it asks whether to convert lost chains to FILEnnnn.CHK files or free them. Without /F, CHKDSK changes nothing. As in MS-DOS 5, a damaged file is named by its full path. /V lists every file checked.
+Without /F CHKDSK changes nothing. With /F it asks whether lost clusters become files, named FILE0000.CHK and so on, or free space.
 
-**See also:** [`FDISK`](#fdisk) · [`FORMAT`](#format) · [`MEM`](#mem) · [`RECOVER`](#recover)
+Do not repair a disk while Windows runs. SCANDISK can do more, and shows what it does.
+
+Errorlevel: 0; with VERSION=6.20 or higher 255 when errors were found and are not repaired.
+
+**See also:** [`FDISK`](#fdisk) · [`FORMAT`](#format) · [`MEM`](#mem) · [`RECOVER`](#recover) · [`SCANDISK`](#scandisk)
+
+### CHOICE
+
+**Ask for a key in a batch file** — Waits until one of the given keys is pressed.
+
+```text
+CHOICE [/C[:]keys] [/N] [/S] [/T[:]c,nn] [text]
+```
+
+- `/C[:]keys`: The keys to choose from. Without /C they are Y and N.
+- `/N`: Does not show the keys after the text.
+- `/S`: Tells capital and small letters apart.
+- `/T[:]c,nn`: Chooses c after nn seconds, 0 to 99.
+- `text`: What to show first. Put it in quotes if it contains a /.
+
+The errorlevel is the place of the key in the list: 1 for the first, 2 for the second. It is 0 after Ctrl+C and 255 after an error.
+
+IF ERRORLEVEL is true for the number and all above it, so ask for the highest first: IF ERRORLEVEL 2 GOTO NO, then IF ERRORLEVEL 1 GOTO YES.
+
+**See also:** [`GOTO`](#goto) · [`IF`](#if) · [`PAUSE`](#pause)
 
 ### CKLFN
 
-**VFAT Long Filenames driver (CKLFN.COM)** — Enables 255-char Long Filenames with 0 B low RAM in UMB.
+**Long filenames (CKLFN.COM)** — Lets commands and programs use long file names.
 
 - **Spellings:** `CKLFN`, `LFN`
 
 ```text
-[LH] CKLFN
-CKLFN /U
+[LH] CKLFN [/U]
 ```
 
-Enables Windows 95/98-compatible VFAT Long Filenames (up to 255 chars with spaces and mixed case) on FAT12, FAT16, and FAT32 drives via INT 21h AH=71h.
+- `LH`: Puts CKLFN into upper memory.
+- `/U`: Removes CKLFN from memory.
 
-Load in AUTOEXEC.BAT with LH C:\DOS\CKLFN.COM (0 B low RAM). Enables quoted names in DIR, MD, RD, CD, COPY, TYPE, REN, DEL. CKLFN /U unloads; auto-suspends in Win 3.x.
+CKLFN gives programs the long name functions of Windows 95 (INT 21h AH=71h) on FAT12, FAT16 and FAT32 drives. Names have up to 255 characters. Load it in AUTOEXEC.BAT with LH C:\DOS\CKLFN.COM. It steps back while Windows 3.x runs.
 
-Long names are kept in Unicode on disk and shown in the active code page (CHCP): 437, 850, 852, 860, 862, 863 or 865; a character it lacks shows as _.
+Put names with spaces in quotes, as in MD "My Files". DIR, MD, RD, CD, COPY, TYPE, REN, DEL, ATTRIB, COMP, DELTREE, FC and MOVE take long names.
+
+Long names are stored in Unicode and shown in the active code page: 437, 850, 852, 860, 862, 863 or 865. A character that it does not have is shown as _.
 
 **See also:** [`AUTOEXEC`](#autoexec) · [`CONFIG`](#config) · [`DIR`](#dir) · [`LH`](#lh) · [`VERSION`](#version)
 
@@ -232,503 +352,777 @@ Long names are kept in Unicode on disk and shown in the active code page (CHCP):
 CLS
 ```
 
-CLS clears the current text console using its configured blank cell and returns the cursor to the home position.
+With ANSI.SYS loaded the colours that are set stay.
 
 **See also:** [`ECHO`](#echo) · [`PROMPT`](#prompt)
 
 ### COMMAND
 
-**Command processor** — Starts a secondary DOS command processor.
+**Command processor** — Starts another copy of the command processor.
 
 ```text
-COMMAND [drive:][path] [/P] [/F] [/D] [/E:nnnnn]
-        [/MSG] [/C string]
+COMMAND [[drive:]path] [device] [/E:nnnnn] [/P]
+        [/MSG] [/F] [/D] [/C command]
 ```
 
-Starts another copy of COMMAND.COM. /P makes it permanent (EXIT will not close it). /C runs one command and exits (must come last; cancels /P). /E sets environment size (160-32768).
+- `[drive:]path`: The directory of COMMAND.COM. It sets COMSPEC.
+- `device`: The device for input and output, see CTTY.
+- `/E:nnnnn`: Size of the environment in bytes, 160 to 32768.
+- `/P`: Stays in memory: EXIT does not end it.
+- `/MSG`: Keeps the error messages in memory. Goes with /P.
+- `/F`: Answers disk errors with Fail instead of asking.
+- `/D`: With /P, does not run AUTOEXEC.BAT and does not ask for date and time.
+- `/C command`: Runs the command and ends. Must be the last parameter.
 
-/D skips the date and time prompt, /F fails critical errors automatically, and /MSG keeps extended messages resident (requires /P).
+Programs start COMMAND.COM to let you type commands; EXIT takes you back. The line SHELL=C:\COMMAND.COM C:\ /E:512 /P in CONFIG.SYS gives the first one a larger environment.
 
-**See also:** [`EXIT`](#exit) · [`PATH`](#path) · [`SET`](#set)
+**See also:** [`CTTY`](#ctty) · [`EXIT`](#exit) · [`PATH`](#path) · [`SET`](#set)
 
 ### COMP
 
-**Compare file contents** — Compares the contents of two files.
+**Compare files byte by byte** — Compares the contents of two files or sets of files.
 
 ```text
-COMP [drive:][path]file1 [drive:][path]file2
+COMP [file1] [file2] [/D] [/A] [/L] [/N=number] [/C]
 ```
 
-COMP compares two files byte for byte and prints the offset and both values at each difference. It abandons a pair after ten mismatches.
+- `file1, file2`: The files to compare: names, wildcards or directories.
+- `/D`: Shows differences as decimal numbers instead of hexadecimal ones.
+- `/A`: Shows differences as characters.
+- `/L`: Shows line numbers instead of offsets.
+- `/N=number`: Compares only this number of lines of each file.
+- `/C`: Ignores the case of the letters A to Z.
 
-Either operand may be left out; COMP then prompts for the missing name. Files of unequal size are reported without being compared, and after each pair it asks whether to compare more files.
+COMP asks for names that are missing.
+
+COMP gives up after ten differences and does not compare files of different size, unless /N is given. FC finds lines that were added or removed.
+
+With CKLFN loaded names in quotes can be long names.
 
 **See also:** [`DISKCOMP`](#diskcomp) · [`FC`](#fc)
 
 ### CONFIG
 
-**CONFIG.SYS startup directives** — Plain-English guide to CONFIG.SYS memory and boot setup.
+**CONFIG.SYS startup file** — Sets up memory, drivers and DOS itself when the PC starts.
 
 - **Spellings:** `CONFIG`, `CONFIG.SYS`
 
 ```text
-DEVICE=C:\DOS\HIMEM.SYS   &  DOS=HIGH,UMB
-DEVICE=C:\DOS\EMM386.EXE RAM | NOEMS
-FILES=30 | FILESHIGH=30   FCBSHIGH=4,0
-LASTDRIVEHIGH=E  STACKSHIGH=9,128  VERSION=7.10
+DEVICE=C:\DOS\HIMEM.SYS
+DEVICE=C:\DOS\EMM386.EXE RAM
+DOS=HIGH,UMB
+FILES=30
+VERSION=7.10
 ```
 
-C:\CONFIG.SYS runs first at boot. Put HIMEM.SYS first with DOS=HIGH,UMB to load DOS into HMA (~620-623 KB free). Add EMM386.EXE RAM on 386+ for EMS/VCPI, or NOEMS for max UMBs.
+CONFIG.SYS in the root directory runs first at boot. Put HIMEM.SYS first; DOS=HIGH,UMB then moves DOS out of conventional memory. EMM386.EXE RAM adds expanded memory, NOEMS gives more upper memory instead.
 
-FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM and work with Windows 3.1. For Win 3.1 keep FILES= and VERSION=5.00 (EMM386.EXE optional); use VERSION=7.10 for DOS 7 tools.
+DEVICEHIGH= loads a driver into upper memory, INSTALL= a program. FILESHIGH=, FCBSHIGH=, LASTDRIVEHIGH= and STACKSHIGH= put the tables of DOS there.
+
+For Windows 3.1 keep the default version. VERSION=6.22 selects the behaviour of MS-DOS 6.22, 7.10 is for programs that ask for DOS 7.
 
 **See also:** [`AUTOEXEC`](#autoexec) · [`EMM386`](#emm386) · [`HIMEM`](#himem) · [`MEM`](#mem) · [`VERSION`](#version)
 
 ### COPY
 
-**Copy or combine files** — Copies one or more files to another name or folder.
+**Copy or combine files** — Copies files to another place or name, or joins them.
 
 ```text
-COPY source [+ source ...] [destination] [/A] [/B] [/V] [/Y|/-Y]
+COPY [/A|/B] source [/A|/B] [+ source [/A|/B] ...]
+     [destination [/A|/B]] [/V]
+     [/Y|/-Y]    (from version 6.20 on)
 ```
 
-COPY copies a file to a new name or folder. Joining sources with plus signs (+) merges them into one destination file. If you omit destination, files copy into the current folder.
+- `source`: The files to copy. Files joined with + become one.
+- `destination`: The directory or name for the copy. Without it the copy goes to the current directory.
+- `/A`: Text file: the file ends at the first Ctrl+Z.
+- `/B`: Binary file: the whole file counts.
+- `/V`: Checks that the copy can be read.
+- `/Y` (from version 6.20 on): Overwrites files without asking.
+- `/-Y` (from version 6.20 on): Asks before it overwrites a file.
 
-/A treats files as text (stopping at Ctrl+Z), /B copies exact raw bytes (recommended for binary files), and /V verifies writes. /-Y asks before an existing file is overwritten (Yes, No or All), /Y does not ask.
+(from version 6.20 on) SET COPYCMD=/Y or /-Y sets the default. Otherwise COPY asks when it is typed, but not in a batch file.
 
-By default COPY overwrites without asking, as MS-DOS 5 does. With VERSION=6.22 or higher in CONFIG.SYS it asks at the prompt, but not in batch files, FOR or COMMAND /C, as MS-DOS 6.22 does. SET COPYCMD=/Y or SET COPYCMD=/-Y chooses for COPY and XCOPY.
+/Y, /-Y and COPYCMD work with every VERSION=. Before 6.20 COPY overwrites files without asking unless /-Y is given; from 6.20 on it asks at the prompt.
 
-When CKLFN is loaded, wrap names containing spaces in quotes: COPY C:\CONFIG.SYS "My Backup Config.txt". A long or lower-case destination (also of A+B) keeps its exact spelling beside an upper-case 8.3 alias, as in Windows 95.
+COPY CON FILE.TXT writes what you type to a file, up to Ctrl+Z. COPY A.TXT+B.TXT C.TXT joins two files.
 
-**See also:** [`CKLFN`](#cklfn) · [`DEL`](#del) · [`DIR`](#dir) · [`REN`](#ren) · [`TYPE`](#type)
+With CKLFN loaded COPY takes long names in quotes and keeps the spelling of the new name: COPY C:\CONFIG.SYS "My Backup.txt".
+
+**See also:** [`CKLFN`](#cklfn) · [`DEL`](#del) · [`DIR`](#dir) · [`MOVE`](#move) · [`REN`](#ren) · [`XCOPY`](#xcopy)
 
 ### CTTY
 
-**Controlling terminal** — Changes the controlling terminal device.
+**Controlling terminal** — Changes the device that commands are typed on and printed to.
 
 ```text
 CTTY device
 ```
 
-CTTY redirects standard console input and output for the command processor to a character device such as AUX, COM1, or CON. CTTY CON restores the local keyboard and screen.
+- `device`: Such as AUX, COM1 or COM2. CTTY CON goes back to the keyboard and the screen.
 
-**See also:** [`CHCP`](#chcp) · [`ECHO`](#echo)
+Programs that use the screen or keyboard directly do not follow CTTY.
+
+**See also:** [`COMMAND`](#command) · [`MODE`](#mode)
 
 ### DATE
 
-**System date** — Displays or sets the system date.
+**System date** — Shows or sets the date.
 
 ```text
-DATE [mm-dd-yy]
+DATE [date]
 ```
 
-With no operand, DATE displays the current date and prompts for a replacement. Enter accepts the current value.
+- `date`: The new date in the form of your country, for example 12-31-26.
 
-Accepted dates use month, day, and year fields and must fall from 1980 through 2099.
+Without a date DATE shows the current one and asks for a new one. Press Enter to keep it.
+
+The years 1980 to 2099 are possible. COUNTRY= in CONFIG.SYS sets the form.
 
 **See also:** [`TIME`](#time) · [`VER`](#ver)
 
 ### DEBUG
 
-**Program debugger** — Loads a program for testing with the DOS debugger.
+**Program debugger** — Tests and changes programs and shows memory.
 
 ```text
-DEBUG [[drive:][path]file [arguments]]
+DEBUG [[drive:][path]filename [parameters]]
 ```
 
-DEBUG loads the named file together with any following arguments and then presents its own prompt. Without a file it starts with an empty workspace.
+- `filename`: The file to load.
+- `parameters`: The command line for the program that is tested.
 
-Single-letter commands assemble, compare, dump, enter, fill, go, add hexadecimal values, read ports, load, move, name, write ports, proceed, quit, show registers, search, trace, unassemble, and write.
+In DEBUG type ? for a list of its commands and Q to leave.
 
-The X commands manage expanded memory: XA allocates pages, XD releases a handle, XM maps a page, and XS reports handle status.
+DEBUG assembles and unassembles 8086 instructions, runs a program step by step and shows and changes registers, memory, ports and disk sectors. A wrong command can damage a disk.
 
 **See also:** [`EXE2BIN`](#exe2bin) · [`MEM`](#mem)
 
 ### DEL
 
-**Delete files** — Deletes files; /P asks before deleting each file.
+**Delete files** — Deletes files.
 
 - **Spellings:** `DEL`, `ERASE`
 
 ```text
-DEL [drive:][path]file [/P]
+DEL [drive:][path]filename [/P]
 ```
 
-DEL removes matching files (wildcards like *.BAK are supported). With CKLFN loaded, DEL, REN and COPY act only on the files DIR lists for the pattern, by their short or long name: DEL A*1.TXT leaves AB2.TXT alone, which MS-DOS 5 and 6.22 would delete. Folders are not deleted; use RD to remove an empty folder.
+- `filename`: The files to delete. The name of a directory stands for all files in it.
+- `/P`: Asks before each file.
 
-/P prompts for confirmation before each deletion. When CKLFN is loaded, quoted Long Filenames and LFN wildcards work directly; /P then asks with each full long path. Read-only files are skipped, and if nothing could be deleted DEL reports Access denied.
+ERASE is the same command.
 
-Even without CKLFN loaded, deleting a file by its 8.3 short name automatically cleans up its VFAT long-filename entries so no orphan entries remain.
+DEL asks before it deletes all files of a directory. It skips read-only files and does not delete directories, see RD and DELTREE. UNDELETE may bring a file back if nothing was written since.
 
-**See also:** [`CKLFN`](#cklfn) · [`COPY`](#copy) · [`DIR`](#dir) · [`RD`](#rd) · [`REN`](#ren)
+With CKLFN loaded DEL takes long names in quotes and deletes just the files that DIR lists for the same pattern. Without it, all characters after a * are ignored: DEL A*1.TXT also deletes AB2.TXT.
+
+**See also:** [`CKLFN`](#cklfn) · [`DELTREE`](#deltree) · [`DIR`](#dir) · [`RD`](#rd) · [`UNDELETE`](#undelete)
+
+### DELTREE
+
+**Delete a directory with its contents** — Deletes directories with everything in them.
+
+```text
+DELTREE [/Y] [drive:]path [[drive:]path ...]
+```
+
+- `/Y`: Deletes without asking.
+- `path`: A directory or file. Wildcards take directories and files.
+
+DELTREE also deletes hidden, system and read-only files. Be careful with wildcards.
+
+With CKLFN loaded DELTREE takes long names in quotes.
+
+**See also:** [`DEL`](#del) · [`RD`](#rd)
 
 ### DIR
 
-**Directory listing** — Lists files and folders; supports /P, /W, FAT32, LFN.
+**Directory listing** — Lists files and directories.
 
 ```text
-DIR [drive:][path][file] [/P] [/W]
-    [/A[[:]attr]] [/O[[:]order]] [/S] [/B] [/L] [/C[H]]
+DIR [drive:][path][filename] [/P] [/W]
+    [/A[[:]attributes]] [/O[[:]order]] [/S] [/B] [/L]
+    [/C[H]]    (from version 6.20 on)
 ```
 
-Lists files, folders, sizes, dates, times, and free disk space (including volumes larger than 2 GB on FAT32). /P pauses per screen and /W uses wide columns.
+- `/P`: Waits after each screen.
+- `/W`: Lists only names, side by side.
+- `/A`: Lists all entries, or those with the attributes: D directories, R read-only, H hidden, S system, A archive. - before a letter means not.
+- `/O`: Sorts by N name, E extension, S size, D date, G directories first. - before a letter reverses. /O alone sorts by G and N.
+- `/C[H]` (from version 6.20 on): Accepted for compressed drives, which CK-DOS does not have.
+- `/S`: Includes all directories below.
+- `/B`: Lists only names, without heading and totals.
+- `/L`: Shows names in small letters.
 
-Switches: /A[:]HSDRA (- negates) selects by attribute, /O[:]NESDG (- reverses) sorts, /S includes subfolders, /B prints bare names (full paths with /S), /L lower case. /C, /CH and /O:C of MS-DOS 6.22 are accepted; there is no compressed drive for them to report on. Preset switches in SET DIRCMD=; /-x turns one off.
+SET DIRCMD= sets switches for every DIR. A switch with -, such as /-W, turns one of them off.
 
-When CKLFN is loaded, DIR shows both the 8.3 short alias and the full Long Filename and accepts quoted names with spaces such as DIR "My Notes". VERSION= in CONFIG.SYS selects the layout: MS-DOS 5 by default, MS-DOS 6.22 from 6.20 on (numbers as 12,345), Windows 95 from 7.00 on.
+VERSION= selects the look: that of MS-DOS 5 by default, numbers as 12,345 from 6.20 on, the columns of Windows 95 from 7.00 on. /C, /CH and /O:C are accepted with every version.
+
+With CKLFN loaded DIR shows long names too and takes them in quotes: DIR "My Notes".
 
 **See also:** [`ATTRIB`](#attrib) · [`CD`](#cd) · [`CKLFN`](#cklfn) · [`TREE`](#tree)
 
 ### DISKCOMP
 
-**Compare diskettes** — Compares the contents of two diskettes.
+**Compare diskettes** — Compares two diskettes track by track.
 
 ```text
 DISKCOMP [drive1: [drive2:]] [/1] [/8]
 ```
 
-DISKCOMP compares two diskettes track by track and names each track and side that differs. Given fewer than two drives it prompts for each diskette in turn.
+- `drive1:, drive2:`: The drives of the diskettes. For one drive DISKCOMP asks you to change them.
+- `/1`: Compares only the first side.
+- `/8`: Compares only 8 sectors of each track.
 
-/1 compares the first side only. /8 compares only the first eight sectors of each track.
+Files copied with COPY are at other places of the diskette, so compare those with COMP or FC.
 
-**See also:** [`COMP`](#comp) · [`DISKCOPY`](#diskcopy) · [`FORMAT`](#format)
+Errorlevel: 0 equal, 1 different, 2 ended with Ctrl+C, 4 wrong drive or parameter, or a read error.
+
+**See also:** [`COMP`](#comp) · [`DISKCOPY`](#diskcopy) · [`FC`](#fc)
 
 ### DISKCOPY
 
-**Copy diskettes** — Copies the whole contents of one diskette to another.
+**Copy diskettes** — Copies a whole diskette to another one of the same type.
 
 ```text
-DISKCOPY [drive1: [drive2:]] [/1]
+DISKCOPY [drive1: [drive2:]] [/1] [/V]
+         [/M]    (from version 6.20 on)
 ```
 
-DISKCOPY duplicates an entire diskette and formats the target when its layout does not already match the source. Given fewer than two drives it prompts for the diskettes to swap.
+- `drive1:`: The drive of the diskette to copy.
+- `drive2:`: The drive of the copy. It can be the same: DISKCOPY asks you to change the diskettes.
+- `/1`: Copies only the first side.
+- `/V`: Checks the copy.
+- `/M` (from version 6.20 on): Accepted: the diskette is copied in several passes from memory, as always in CK-DOS.
 
-/1 copies the first side only. Whatever the target diskette held before is replaced.
+Everything on the second diskette is lost.
+
+A diskette that is not formatted is formatted while it is written.
+
+Errorlevel: 0 done, 1 a track could not be read or written, 2 ended with Ctrl+C, 4 wrong drive or parameter, or another error.
 
 **See also:** [`DISKCOMP`](#diskcomp) · [`FORMAT`](#format) · [`XCOPY`](#xcopy)
 
 ### DOSKEY
 
-**Command history and macros** — Edits command lines, recalls commands, and creates macros.
+**Command history and macros** — Recalls and edits command lines, and runs macros.
 
 ```text
-DOSKEY [/REINSTALL] [/BUFSIZE=size] [/MACROS] [/HISTORY]
-       [/INSERT|/OVERSTRIKE] [macroname=[text]]
+DOSKEY [/REINSTALL] [/BUFSIZE=size] [/MACROS]
+       [/HISTORY] [/INSERT|/OVERSTRIKE]
+       [macroname=[text]]
 ```
 
-Enables Up/Down arrow command history and line editing. Load with LH DOSKEY in AUTOEXEC.BAT to keep it in Upper Memory (0 B low RAM). /REINSTALL installs a new copy.
+- `/REINSTALL`: Installs a new copy.
+- `/BUFSIZE=size`: Memory for commands and macros in bytes, up to 4096. Only when DOSKEY is loaded.
+- `/MACROS`: Lists the macros. /M does the same.
+- `/HISTORY`: Lists the commands in memory. /H does the same.
+- `/INSERT`: New text moves the old text to the right.
+- `/OVERSTRIKE`: New text replaces the old text. This is the default.
+- `macroname`: The name of a macro. Without text the macro is deleted.
+- `text`: The commands of the macro.
 
-/BUFSIZE sets the history and macro buffer size; /HISTORY lists past commands; /MACROS lists macros. Macro text supports $1-$9 arguments and $T command separators.
+Keys: Up and Down recall commands, Esc clears the line, F7 lists the commands, Alt+F7 deletes them, F8 searches, F9 takes a command by its number, Alt+F10 deletes the macros.
+
+In a macro $T separates commands, $1 to $9 stand for the parameters and $* for all of them, $L $G $B for < > and |, $$ for $.
+
+Load DOSKEY with LH DOSKEY in AUTOEXEC.BAT. Example: DOSKEY D=DIR /W $*
 
 **See also:** [`AUTOEXEC`](#autoexec) · [`HELP`](#help) · [`LH`](#lh) · [`PROMPT`](#prompt)
 
 ### DOSSHELL
 
-**CK-DOS Shell visual file manager** — Starts the full-screen menu-driven file manager and launcher.
+**CK-DOS Shell file manager** — Starts the CK-DOS Shell to manage files and start programs.
 
 ```text
 DOSSHELL [/T[:res]] [/G[:res]] [/B]
 ```
 
-DOSSHELL opens a visual, keyboard- and mouse-driven interface for browsing drives and folders, copying/moving/renaming files, and launching programs without typing commands.
+- `/T[:res]`: Text mode. L or 1 shows 25 rows, M, H or 2 shows 50.
+- `/G[:res]`: Accepted; the shell stays in text mode.
+- `/B`: Black and white.
 
-/T starts in text mode, /G requests graphics mode where supported, and /B selects monochrome colors. Press F3 or Alt+F4 to return to the DOS prompt.
+The shell shows drives, directories and files, and copies, moves, renames and starts them with the keyboard or the mouse. F3 or Alt+F4 ends it.
 
 **See also:** [`DIR`](#dir) · [`EDIT`](#edit) · [`HELP`](#help) · [`QBASIC`](#qbasic)
 
 ### ECHO
 
-**Display text and command echo** — Displays text or controls command echoing.
+**Show text, or commands** — Shows a text, or sets whether batch files show their commands.
 
 ```text
-ECHO [ON|OFF|text]
+ECHO [ON|OFF]
+ECHO text
+ECHO.
 ```
 
-ECHO ON and ECHO OFF control batch command display. With no operand, ECHO reports that state; any other operand is printed as text.
+- `ON`: Shows each command of a batch file before it runs.
+- `OFF`: Does not show them.
+- `text`: The text to show.
 
-**See also:** [`PROMPT`](#prompt) · [`TYPE`](#type)
+Without parameters ECHO shows the setting, ECHO. shows an empty line.
+
+@ in front of a single command hides that command: @ECHO OFF.
+
+**See also:** [`CLS`](#cls) · [`PROMPT`](#prompt) · [`TYPE`](#type)
 
 ### EDIT
 
-**CK Edit full-screen text editor (EDIT.COM)** — Starts CK Edit (EDIT.COM) to create and edit text files.
+**CK Edit text editor (EDIT.COM)** — Starts the CK-DOS Editor to create and change text files.
 
 ```text
-EDIT [[drive:][path]file] [/B] [/G] [/H] [/NOHI]
+EDIT [[drive:][path]filename] [/B] [/G] [/H] [/NOHI]
 ```
 
-Full-screen ASCII text editor with menus, mouse support, clipboard, search, and replace. Great for editing C:\CONFIG.SYS and C:\AUTOEXEC.BAT. Press F1 inside EDIT for help.
+- `filename`: The file to edit.
+- `/B`: Black and white.
+- `/G`: Faster output on a CGA screen, which may flicker.
+- `/H`: As many rows as the display can show.
+- `/NOHI`: Only the eight dark colours.
 
-/B monochrome, /G fast CGA, /H 43/50 rows, /NOHI no bright backgrounds. Clean-room MIT code by C. Klukas; zero Microsoft MS-DOS EDIT or QBasic source/help used.
+The editor has menus, a clipboard, search and replace, and uses the mouse. F1 shows its help.
+
+First-party MIT software by C. Klukas; no Microsoft editor code or help text is used.
 
 **See also:** [`AUTOEXEC`](#autoexec) · [`CONFIG`](#config) · [`EDLIN`](#edlin) · [`HELP`](#help) · [`QBASIC`](#qbasic)
 
 ### EDLIN
 
-**Line editor** — Edits a text file one numbered line at a time.
+**Line editor** — Edits a text file line by line.
 
 ```text
-EDLIN [drive:][path]file [/B]
+EDLIN [drive:][path]filename [/B]
 ```
 
-EDLIN requires a file name. An existing file is loaded for editing and a new name starts an empty one. Its own prompt accepts commands that act on line numbers.
+- `filename`: The file to edit. It is created if it does not exist.
+- `/B`: Loads the whole file, past a Ctrl+Z.
 
-/B reads the whole file instead of stopping at the first end-of-file character, which matters for files that carry one in the middle.
+In EDLIN type ? for a list of its commands, E to save and leave, Q to leave without saving.
 
 **See also:** [`EDIT`](#edit) · [`TYPE`](#type)
 
 ### EMM386
 
-**Expanded memory & UMB manager (386+)** — Provides EMS 4.0, UMBs, VCPI 1.0, and VDS.
+**Expanded and upper memory (386 and higher)** — Shows the state of EMM386, or as a driver provides expanded and upper memory.
 
 - **Spellings:** `EMM386`, `EMM386.EXE`
 
 ```text
-DEVICE=C:\DOS\EMM386.EXE [RAM|NOEMS] [FRAME=xxxx]
-       [I=xxxx-yyyy] [X=xxxx-yyyy] [size_kb]
-EMM386
+EMM386 [ON|OFF|AUTO] [W=ON|W=OFF]
+DEVICE=[drive:][path]EMM386.EXE [RAM|NOEMS] [memory]
+       [MIN=size] [FRAME=address|FRAME=NONE|/Pmmmm]
+       [I=mmmm-nnnn] [X=mmmm-nnnn] [NOVCPI]
 ```
 
-Clean-room 386 memory manager loaded in CONFIG.SYS right after HIMEM.SYS. RAM provides EMS 4.0 expanded memory (for classic games/apps) plus UMBs; NOEMS skips EMS for +64 KB more UMBs.
+- `ON, AUTO`: Accepted; EMM386 is always active.
+- `OFF`: Refused: EMM386 cannot be turned off.
+- `W=`: Accepted for a Weitek coprocessor, without effect.
+- `RAM`: Provides expanded memory and upper memory.
+- `NOEMS`: Provides upper memory only, 64 KB more of it.
+- `memory`: Expanded memory in KB.
+- `MIN=size`: Expanded memory in KB that is kept free for it.
+- `FRAME=, /P`: Segment address of the page frame, such as E000. FRAME=NONE: no page frame.
+- `I=`: Uses this address range for upper memory.
+- `X=`: Leaves this address range alone.
+- `NOVCPI`: No VCPI for DOS extenders.
 
-Includes VCPI 1.0, VDS DMA, and idle HLT. Windows 3.1 runs over it (386 Enhanced and Standard); DOS/4GW (DOOM) through VCPI. Typing EMM386 shows status. MIT license, C. Klukas.
+The DEVICE line stands in CONFIG.SYS after HIMEM.SYS. DOS=UMB lets DOS use the upper memory, see LH and CONFIG.
+
+Windows 3.1 runs over EMM386 in standard and 386 enhanced mode. First-party MIT software by C. Klukas.
 
 **See also:** [`CONFIG`](#config) · [`HIMEM`](#himem) · [`LH`](#lh) · [`MEM`](#mem)
 
 ### EXE2BIN
 
-**Convert EXE to binary** — Converts an executable file to binary format.
+**Convert EXE to binary** — Converts an .EXE program to a plain memory image.
 
 ```text
 EXE2BIN [drive:][path]input [[drive:][path]output]
 ```
 
-EXE2BIN turns a relocatable executable into a plain memory image. The input name is required; without an output name the input name is reused with a BIN extension.
+- `input`: The .EXE file.
+- `output`: The file to create. Without it the name of the input with the extension .BIN.
 
-A file that still needs segment fix-ups cannot be converted until a base segment is supplied, and EXE2BIN prompts for that value in hexadecimal. Files it cannot convert are reported and left alone.
+The program must be smaller than 64 KB and have no stack segment. If it starts at 100h the output is a .COM file. If it needs segment addresses EXE2BIN asks for the segment it will be loaded to.
 
 **See also:** [`DEBUG`](#debug) · [`MEM`](#mem)
 
 ### EXIT
 
-**Exit the command prompt** — Exits a secondary command processor.
+**Leave the command processor** — Ends COMMAND.COM and returns to the program that started it.
 
 ```text
 EXIT
 ```
 
-EXIT ends a secondary COMMAND.COM shell and returns to the parent program or command processor. It has no effect in a permanent top-level shell started with /P.
+EXIT does nothing in the first COMMAND.COM and in one started with /P.
 
-**See also:** [`CALL`](#call) · [`HELP`](#help)
+**See also:** [`COMMAND`](#command)
 
 ### EXPAND
 
-**Expand compressed files** — Decompresses one or more compressed distribution files.
+**Expand compressed files** — Expands files of installation disks that are stored in compressed form.
 
 ```text
-EXPAND [drive:][path]source [[drive:][path]destination]
+EXPAND [drive:][path]filename [...] destination
 ```
 
-EXPAND unpacks distribution files stored in compressed format and writes the expanded output to the named destination file or directory.
+- `filename`: The files to expand, without wildcards.
+- `destination`: A new name for one file, or an existing directory or drive for several.
 
-Already-uncompressed input files are copied unchanged so setup scripts can process mixed media uniformly.
+A file that is not compressed is copied as it is. The files of MS-DOS 5 and 6 disks can be expanded.
+
+Errorlevel: 0 done, 1 error.
 
 **See also:** [`COPY`](#copy) · [`REPLACE`](#replace) · [`XCOPY`](#xcopy)
 
-### FC
+### FASTOPEN
 
-**Compare two files** — Compares two files and lists the differences.
+**Remember where files are** — Keeps the places of files and directories in memory to open them faster.
 
 ```text
-FC [/A] [/C] [/L] [/LB:n] [/N] [/T] [/W] [/nnnn] f1 f2
+FASTOPEN drive:[[=]n] [drive:[[=]n] ...] [/X]
+```
+
+- `drive:`: A hard disk.
+- `n`: How many names to keep, 10 to 999.
+- `/X`: Keeps them in expanded memory.
+
+Load it once, in AUTOEXEC.BAT or with INSTALL= in CONFIG.SYS. Do not use it together with Windows or with programs that reorder a disk.
+
+**See also:** [`CONFIG`](#config) · [`LH`](#lh)
+
+### FC
+
+**Compare files and show differences** — Compares two files or sets of files and shows the differences.
+
+```text
+FC [/A] [/C] [/L] [/LBn] [/N] [/T] [/W] [/nnnn]
+   file1 file2
 FC /B file1 file2
 ```
 
-/B compares byte-by-byte (default for EXE, OBJ, LIB, COM, BIN, SYS); other files compare as text lines. /A abbreviates blocks, /C ignores case, /W compresses spaces, /N numbers lines.
+- `/A`: Shows only the first and last line of each difference.
+- `/B`: Compares byte by byte. Default for .EXE .COM .SYS .OBJ .LIB .BIN files.
+- `/C`: Ignores the case of letters.
+- `/L`: Compares as text, line by line.
+- `/LBn`: Gives up after n lines that differ, 100 without this switch.
+- `/N`: Shows line numbers.
+- `/T`: Does not expand tabs to spaces.
+- `/W`: Treats several blanks and tabs as one.
+- `/nnnn`: This number of lines must match again after a difference, 2 without this switch.
 
-/T keeps literal tabs, /nnnn sets resync matching lines, and /LB:n sets the internal line buffer. Byte mode rejects /L and /N.
+Wildcards compare sets of files. With CKLFN loaded names in quotes can be long names.
 
-**See also:** [`COMP`](#comp) · [`FIND`](#find)
+**See also:** [`COMP`](#comp) · [`DISKCOMP`](#diskcomp) · [`FIND`](#find)
 
 ### FDISK
 
-**Hard-disk partition manager (LBA/FAT32)** — Creates, views, and repairs MBR partitions (2 TiB limit).
+**Hard disk partitions** — Creates, shows and deletes the partitions of a hard disk.
 
 ```text
 FDISK
 FDISK /STATUS
 FDISK /MBR [disk]
+FDISK disk /PRI:size [/EXT:size] [/LOG:size] [/Q]
 ```
 
-Manages MBR partitions on BIOS CHS and LBA disks (including >8.4 GB drives) with FAT12, FAT16, FAT32 (0Bh/0Ch), and LBA Extended (0Fh). Run FDISK for the menu, reboot, then FORMAT.
+- `/STATUS`: Lists the disks and partitions.
+- `/MBR`: Writes new startup code to the disk; the partitions stay.
+- `disk`: The number of the disk, 1 for the first.
+- `/PRI:size`: Creates a primary partition of this size in MB, without menus.
+- `/EXT:size`: Creates an extended partition.
+- `/LOG:size`: Creates a logical drive in it.
+- `/Q`: Does not restart the PC afterwards.
 
-FDISK /STATUS prints a quick summary of all drives and partitions. FDISK /MBR [disk] writes clean-room LBA+CHS boot code without erasing your partition table.
+Without parameters FDISK shows its menus. Deleting a partition destroys the files on it.
+
+FDISK knows FAT12, FAT16 and FAT32 partitions on disks of up to 2 TB (LBA). Restart after a change, then use FORMAT on each new drive.
 
 **See also:** [`CHKDSK`](#chkdsk) · [`FORMAT`](#format) · [`SYS`](#sys)
 
 ### FIND
 
-**Search files for text** — Searches files for a text string.
+**Search files for text** — Shows the lines of files that contain a text.
 
 ```text
-FIND [/V] [/C] [/N] "string" [[drive:][path]file ...]
+FIND [/V] [/C] [/N] [/I] "text"
+     [[drive:][path]filename ...]
 ```
 
-FIND prints every line of the named files that contains the quoted string, and repeats the file name as a heading. With no file operand it reads the standard input, so it can end a pipe.
+- `/V`: Shows the lines that do not contain the text.
+- `/C`: Shows only how many lines there are.
+- `/N`: Shows line numbers.
+- `/I`: Ignores the case of the letters A to Z.
+- `"text"`: The text, always in quotes. A quote in it is written twice.
+- `filename`: The files to search, without wildcards.
 
-The comparison keeps letter case. /V prints the lines that do not contain the string, /C prints only the count of matching lines, and /N puts the line number in front of each line.
+Without a file name FIND reads the keyboard or the output of another command: DIR | FIND "TXT".
+
+Errorlevel: 0 done, 2 error. With VERSION=6.20 or higher: 0 found, 1 not found, 2 error.
 
 **See also:** [`MORE`](#more) · [`SORT`](#sort) · [`TYPE`](#type)
 
 ### FOR
 
-**Repeat a command** — Runs a command for each item in a set.
+**Repeat a command** — Runs a command for each file or word of a list.
 
 ```text
-FOR %variable IN (set) DO command
+FOR %variable IN (list) DO command [parameters]
 ```
 
-FOR substitutes one percent variable into the command for each item in the parenthesized set.
+- `%variable`: A letter. In batch files write %%variable.
+- `(list)`: File names, wildcards or words, separated by blanks.
+- `command`: The command; %variable in it becomes the file name or word.
 
-Items containing DOS wildcards expand to matching directory entries before execution.
+Example: FOR %F IN (*.TXT *.DOC) DO TYPE %F. A FOR cannot run another FOR.
 
 **See also:** [`IF`](#if) · [`SET`](#set)
 
 ### FORMAT
 
-**Format a disk (FAT12, FAT16, FAT32)** — Prepares a floppy or hard-disk partition for DOS.
+**Format a disk (FAT12, FAT16, FAT32)** — Prepares a disk for DOS and checks it.
 
 ```text
-FORMAT drive: [/V[:label]] [/S] [/B] [/FS:FAT32]
-       [/F:size] [/T:tracks] [/N:sectors] [/1] [/4] [/8]
-       [/AUTOTEST]
+FORMAT drive: [/V[:label]] [/Q] [/U] [/F:size]
+       [/T:tracks /N:sectors] [/1] [/4] [/8] [/B|/S]
+       [/FS:FAT32] [/SELECT] [/BACKUP] [/AUTOTEST]
+       [/C]    (from version 6.20 on)
 ```
 
-Erases and initializes a disk. /V sets the volume name, /S installs bootable system files (MSBOOT32 on FAT32), and /B reserves room for them. Partitions >2 GB auto-select FAT32.
+- `/V[:label]`: The volume label. Without /V FORMAT asks for it.
+- `/Q`: Quick: clears a formatted disk without checking it.
+- `/U`: Checks the disk again and, on diskettes, overwrites all data.
+- `/F:size`: Diskette size in KB: 160, 180, 320, 360, 720, 1200 or 1440.
+- `/T:tracks`: Tracks per side.
+- `/N:sectors`: Sectors per track.
+- `/1`: One side only.
+- `/4`: A 360 KB diskette in a 1.2 MB drive.
+- `/8`: Eight sectors per track.
+- `/B`: Leaves room for the system files.
+- `/S`: Copies the system files, so that the disk can start DOS.
+- `/C` (from version 6.20 on): Tests clusters again that are marked as bad.
+- `/FS:FAT32`: Makes the hard disk drive FAT32, from 33 MB on. Drives over 2 GB are always FAT32.
+- `/SELECT, /BACKUP, /AUTOTEST`: For other programs: format without some or all of the questions.
 
-Pass /FS:FAT32 to force FAT32 on partitions >=33 MB. For floppies, /F picks 360/720/1200/1440 KB (or use /T and /N); /1, /4 and /8 select one side, 360 KB in a 1.2 MB drive, and 8 sectors per track. /SELECT, /BACKUP, and /AUTOTEST run unattended.
+FORMAT erases the files on the disk.
+
+Errorlevel: 0 done, 3 ended with Ctrl+C, 4 error, 5 the question was answered with N.
 
 **See also:** [`CHKDSK`](#chkdsk) · [`DISKCOPY`](#diskcopy) · [`FDISK`](#fdisk) · [`LABEL`](#label) · [`SYS`](#sys)
 
 ### GOTO
 
-**Branch within a batch file** — Branches to a label in the current batch file.
+**Jump within a batch file** — Goes on with another line of a batch file.
 
 ```text
 GOTO label
 ```
 
-GOTO searches labels in the current batch file and continues after the matching label. It is rejected outside batch execution.
+- `label`: A line that begins with a colon and this name. The first eight characters count.
+
+Example: GOTO END jumps to the line :END. A label that does not exist ends the batch file.
 
 **See also:** [`CALL`](#call) · [`IF`](#if)
 
+### GRAFTABL
+
+**Characters for CGA graphics** — Loads the characters above 127 for the graphics mode of a CGA.
+
+```text
+GRAFTABL [nnn]
+GRAFTABL /STATUS
+```
+
+- `nnn`: The code page of the characters: 437, 850, 860, 863 or 865.
+- `/STATUS`: Shows which code page is loaded. /STA does the same.
+
+An EGA or VGA has these characters itself.
+
+**See also:** [`CHCP`](#chcp) · [`MODE`](#mode)
+
+### GRAPHICS
+
+**Print graphics screens** — Lets Shift+Print Screen print graphics screens.
+
+```text
+GRAPHICS [type] [[drive:][path]filename] [/R] [/B]
+         [/LCD] [/PRINTBOX:STD|/PRINTBOX:LCD]
+```
+
+- `type`: The printer: GRAPHICS, GRAPHICSWIDE, THERMAL, COLOR1, COLOR4, COLOR8, or for HP printers HPDEFAULT, LASERJET, LASERJETII, DESKJET, PAINTJET, QUIETJET, QUIETJETPLUS, RUGGEDWRITER, RUGGEDWRITERWIDE, THINKJET.
+- `filename`: A file with printer descriptions. Without it GRAPHICS.PRO is used.
+- `/R`: Prints white on black, as on the screen.
+- `/B`: Prints the background colour. Only for COLOR4 and COLOR8.
+- `/LCD`: Uses the proportions of an LCD screen.
+- `/PRINTBOX:`: Selects the proportions: STD or LCD. /PB: does the same.
+
+**See also:** [`MODE`](#mode) · [`PRINT`](#print)
+
 ### HELP
 
-**CK Help command reference (HELP.COM)** — Opens CK Help to browse all 71 CK-DOS 5 topics.
+**CK Help (HELP.COM)** — Shows help for all commands of CK-DOS on the full screen.
 
 ```text
 HELP [topic]
 ```
 
-Opens the full-screen CK-DOS 5 guide. Pass a topic such as HELP CONFIG, HELP AUTOEXEC, HELP EMM386, or HELP CKLFN to jump right to it. Tab to Search, then type to filter; Esc exits.
+- `topic`: A command, or a topic such as CONFIG, AUTOEXEC, HIMEM or VERSION.
 
-Clean-room MIT software and help text by C. Klukas; zero Microsoft DOSHELP.HLP code or text is used.
+A command followed by /? shows a short help without HELP.
 
-**See also:** [`AUTOEXEC`](#autoexec) · [`CONFIG`](#config) · [`EDIT`](#edit) · [`QBASIC`](#qbasic) · [`VER`](#ver)
+Tab moves between the list, the search field and the text. In the text Up, Down, PgUp and PgDn scroll, Left and Right select a link and Enter follows it. Type in the search field to shorten the list. Esc ends HELP.
+
+First-party MIT software and texts by C. Klukas; no Microsoft help text is used.
+
+**See also:** [`AUTOEXEC`](#autoexec) · [`CONFIG`](#config) · [`EDIT`](#edit) · [`VERSION`](#version)
 
 ### HIMEM
 
-**Extended memory (XMS 3.0) & HMA driver** — Enables RAM above 1 MB (XMS) and HMA for DOS=HIGH.
+**Extended memory driver (XMS 3.0)** — Provides extended memory and the high memory area (HMA).
 
 - **Spellings:** `HIMEM`, `HIMEM.SYS`
 
 ```text
-DEVICE=C:\DOS\HIMEM.SYS
+DEVICE=[drive:][path]HIMEM.SYS [/INT15=kb]
+       [/NUMHANDLES=n] [/HMAMIN=kb] [/NOUMB]
 ```
 
-Essential first driver in CONFIG.SYS on any 286/386+ PC. Manages Extended Memory (XMS 3.0), controls A20, and unlocks the 64 KB High Memory Area (HMA) so DOS=HIGH leaves ~620 KB low RAM free.
+- `/INT15=kb`: Leaves this extended memory to programs that use INT 15h, 64 KB or more.
+- `/NUMHANDLES=n`: Number of memory blocks that programs can use, 1 to 128; 32 without this switch.
+- `/HMAMIN=kb`: Smallest use of the HMA that is allowed, 0 to 63.
+- `/NOUMB`: Provides no upper memory.
 
-Without EMM386, HIMEM.SYS also provides Upper Memory Blocks (D000h-DFFFh) for DOS=UMB, DEVICEHIGH=, and LH. Clean-room MIT code by C. Klukas.
+HIMEM.SYS stands first in CONFIG.SYS, before DOS=HIGH and EMM386.EXE. It needs a 286 or higher. Without EMM386 it also provides upper memory where the PC allows it.
+
+The other switches of MS-DOS, such as /MACHINE: and /TESTMEM:, are accepted without effect. First-party MIT software by C. Klukas.
 
 **See also:** [`CONFIG`](#config) · [`EMM386`](#emm386) · [`LH`](#lh) · [`MEM`](#mem)
 
 ### IF
 
-**Conditional command execution** — Conditionally runs a batch command.
+**Run a command on a condition** — Runs a command only if a condition is true.
 
 ```text
-IF [NOT] condition command
+IF [NOT] ERRORLEVEL number command
+IF [NOT] text1==text2 command
+IF [NOT] EXIST filename command
 ```
 
-IF supports ERRORLEVEL n, EXIST path, and string1==string2 conditions. NOT may invert a condition.
+- `NOT`: Runs the command if the condition is false.
+- `ERRORLEVEL number`: True if the last program ended with this number or a higher one.
+- `text1==text2`: True if both texts are equal; the case counts.
+- `EXIST filename`: True if there is such a file.
+- `command`: The command to run.
 
-The trailing command runs only when the resulting condition is true.
+If a text can be empty put both in quotes: IF "%1"=="" GOTO USAGE. To test for a directory use EXIST C:\DIR\NUL.
 
-**See also:** [`FOR`](#for) · [`GOTO`](#goto)
+**See also:** [`CHOICE`](#choice) · [`FOR`](#for) · [`GOTO`](#goto)
 
 ### JOIN
 
-**Join a drive to a path** — Joins a disk drive to a directory on another drive.
+**Show a drive as a directory** — Makes a drive appear as a directory of another drive.
 
 ```text
-JOIN [drive1: [drive2:]path] [/D]
+JOIN [drive1: [drive2:]path]
+JOIN drive1: /D
 ```
 
-With no operands JOIN lists the joins in effect. Given a drive and a path, the whole of that drive appears below the named directory, which has to exist and be empty.
+- `drive1:`: The drive to join.
+- `drive2:`: The drive with the directory.
+- `path`: A directory below the root. It must be empty; if it does not exist it is created.
+- `/D`: Takes the join of the drive back.
 
-/D cancels the join for the named drive. A drive cannot be joined to itself, and a joined drive is no longer reached through its own letter.
+Without parameters JOIN lists the joined drives.
 
-**See also:** [`SUBST`](#subst) · [`TREE`](#tree)
+The drive cannot be used by its own letter while it is joined. Do not use CHKDSK, DISKCOPY, FORMAT or LABEL on it.
+
+**See also:** [`ASSIGN`](#assign) · [`SUBST`](#subst)
+
+### KEYB
+
+**Keyboard layout** — Selects the keyboard layout of a country.
+
+```text
+KEYB [xx[,[nnn][,[drive:][path]filename]]] [/E]
+     [/ID:nnn]
+```
+
+- `xx`: The layout: BE BR CF CZ DK FR GR HU IT JP LA NL NO PL PO SF SG SL SP SU SV UK US YU.
+- `nnn`: The code page.
+- `filename`: The file with the layouts, KEYBOARD.SYS without it.
+- `/E`: The PC has an enhanced keyboard with 101 or 102 keys.
+- `/ID:nnn`: Selects one of several keyboards of a country.
+
+Without parameters KEYB shows the layout and the code page. Ctrl+Alt+F1 switches to the U.S. layout, Ctrl+Alt+F2 back.
+
+GR is Germany, SP Spain, SV Sweden, SU Finland, SF and SG French and German Switzerland, CF Canada, LA Latin America, PO Portugal, YU former Yugoslavia, SL Slovakia. Example: LH KEYB GR,,C:\DOS\KEYBOARD.SYS
+
+**See also:** [`CHCP`](#chcp) · [`MODE`](#mode) · [`NLSFUNC`](#nlsfunc)
 
 ### LABEL
 
-**Volume label** — Creates, changes, or deletes a disk volume label.
+**Volume label** — Shows, changes or deletes the volume label of a disk.
 
 ```text
 LABEL [drive:][label]
 ```
 
-LABEL shows the current label and serial number of the selected drive and then writes the new one. A label holds up to eleven characters and follows the file-name character rules.
+- `drive:`: The disk, without it the current one.
+- `label`: The new label, up to 11 characters. Without it LABEL shows the old one and asks.
 
-With no label on the command line LABEL prompts for one; an empty answer offers to delete the existing label. Substituted, assigned, and network drives are refused.
+An empty answer deletes the label after a question. These characters are not allowed: * ? / \ | . , ; : + = < > [ ] ( ) & ^ and quotes.
+
+LABEL refuses drives of SUBST, ASSIGN and JOIN and network drives.
 
 **See also:** [`FORMAT`](#format) · [`VOL`](#vol)
 
 ### LH
 
-**Load a program into upper memory** — Loads a TSR into Upper Memory (UMBs) to save low RAM.
+**Load a program into upper memory** — Loads a program into upper memory and leaves more memory to others.
 
 - **Spellings:** `LH`, `LOADHIGH`
 
 ```text
-LOADHIGH [drive:][path]filename [parameters]
-LH [/L:region] [drive:][path]filename [parameters]
+LH [drive:][path]filename [parameters]    (before version 6.20)
+LH [/L:region[,minsize][;...]] [/S]    (from version 6.20 on)
+   [drive:][path]filename [parameters]    (from version 6.20 on)
 ```
 
-Loads background tools (TSRs) such as DOSKEY.COM or CKLFN.COM into Upper Memory Blocks above 640 KB so they consume 0 bytes of conventional RAM.
+- `filename`: The program to load.
+- `parameters`: What the program gets as its command line.
+- `/L:region` (from version 6.20 on): Accepted: CK-DOS selects the memory block itself.
+- `/S` (from version 6.20 on): Accepted, without effect.
 
-Requires DOS=UMB (or DOS=HIGH,UMB) plus HIMEM.SYS or EMM386.EXE. Falls back to low RAM if no UMB fits. Check results with MEM /C.
+LOADHIGH is the same command. A program that does not fit is loaded into conventional memory.
 
-The switches /L:region and /S of MS-DOS 6.22 are accepted, but CK-DOS chooses the memory block itself.
+LH needs HIMEM.SYS or EMM386.EXE and DOS=UMB in CONFIG.SYS. It is meant for programs that stay in memory, such as DOSKEY and CKLFN. MEM /C shows the result.
 
-**See also:** [`AUTOEXEC`](#autoexec) · [`CKLFN`](#cklfn) · [`CONFIG`](#config) · [`EMM386`](#emm386) · [`MEM`](#mem)
+/L and /S are accepted with every VERSION=.
+
+**See also:** [`CONFIG`](#config) · [`EMM386`](#emm386) · [`HIMEM`](#himem) · [`MEM`](#mem)
 
 ### LOADFIX
 
-**Load above the first 64 KB** — Ensures a program is loaded above the first 64 KB of conventional memory.
+**Load a program above 64 KB** — Loads a program above the first 64 KB of memory and runs it.
 
 ```text
 LOADFIX [drive:][path]filename [parameters]
 ```
 
-Some older packed executables fail with a packed-file error when DOS frees low conventional memory and loads them below segment 1000h (64 KB).
+- `filename`: The program, batch file or command to run.
+- `parameters`: What it gets as its command line.
 
-LOADFIX reserves any free memory below 64 KB before launching the target program and releases that reservation when the program terminates.
+Use it if a program ends with "Packed file is corrupt".
+
+With DOS=HIGH programs can be loaded so low that some old packed ones fail. LOADFIX takes the memory below 64 KB until the program ends.
 
 **See also:** [`LH`](#lh) · [`MEM`](#mem) · [`SETVER`](#setver)
 
 ### MD
 
-**Create a directory** — Creates a new directory (folder).
+**Create a directory** — Creates a directory.
 
 - **Spellings:** `MD`, `MKDIR`
 
@@ -736,99 +1130,241 @@ LOADFIX reserves any free memory below 64 KB before launching the target program
 MD [drive:]path
 ```
 
-MD creates one new folder; its parent folder must already exist.
+- `path`: The new directory. The one above it must exist.
 
-When CKLFN is loaded, you can create folders with long names and spaces using quotes, such as MD "Project Notes". A lower-case name such as MD notes keeps its case.
+MKDIR is the same command.
+
+With CKLFN loaded MD takes long names in quotes: MD "Project Notes".
 
 **See also:** [`CD`](#cd) · [`CKLFN`](#cklfn) · [`DIR`](#dir) · [`RD`](#rd)
 
 ### MEM
 
-**Memory report** — Shows conventional, upper (UMB), HMA, XMS, and EMS RAM.
+**Memory report** — Shows how much memory is used and free.
 
 ```text
-MEM [/C|/CLASSIFY] [/D|/DEBUG] [/P|/PROGRAM]
+MEM [/PROGRAM|/DEBUG|/CLASSIFY]    (before version 6.20)
+MEM [/CLASSIFY|/DEBUG|/FREE|/MODULE name]    (from version 6.20 on)
+    [/ALL] [/PAGE]    (from version 6.20 on)
 ```
 
-Shows total/free memory and the largest program you can run. Conventional RAM (0-640 KB) runs DOS apps and games; Upper Memory (640 KB-1 MB) holds drivers and TSRs.
+- `/PROGRAM, /P` (before version 6.20): Lists the programs in memory and their addresses.
+- `/DEBUG, /D` (before version 6.20): Lists drivers and other details too.
+- `/CLASSIFY, /C` (before version 6.20): Lists programs by size, in conventional and in upper memory.
+- `/CLASSIFY, /C` (from version 6.20 on): Lists programs by size, and a summary.
+- `/DEBUG, /D` (from version 6.20 on): Lists all programs and drivers with their addresses.
+- `/FREE, /F` (from version 6.20 on): Lists the free memory.
+- `/MODULE, /M` (from version 6.20 on): Shows the memory of one program.
+- `/ALL, /A` (from version 6.20 on): Shows the free part of the high memory area too.
+- `/PAGE, /P` (from version 6.20 on): Waits after each screen.
 
-/C (/CLASSIFY) lists each program in Conventional vs. Upper Memory (best after tuning CONFIG.SYS). /P (/PROGRAM) prints addresses; /D (/DEBUG) prints full MCB and driver maps.
+The switches and the look depend on VERSION=: those of MS-DOS 5 by default, those of MS-DOS 6.22 from 6.20 on.
+
+Use MEM /C to see what LH and DEVICEHIGH= have placed into upper memory.
 
 **See also:** [`CONFIG`](#config) · [`EMM386`](#emm386) · [`HIMEM`](#himem) · [`LH`](#lh) · [`LOADFIX`](#loadfix)
 
-### MORE
+### MODE
 
-**Page output** — Displays output one screen at a time.
+**Set up devices** — Sets up printers, serial ports, the screen and the keyboard.
 
 ```text
-MORE < [drive:][path]file
+MODE LPTn[:] [COLS=c] [LINES=l] [RETRY=r]
+MODE LPTn[:]=COMm[:]
+MODE COMm[:] [BAUD=b] [PARITY=p] [DATA=d] [STOP=s]
+     [RETRY=r]
+MODE [display][,n]
+MODE CON[:] [COLS=c] [LINES=n]
+MODE CON[:] [RATE=r DELAY=d]
+MODE device CP PREPARE=((nnn [...]) filename)
+MODE device CP SELECT=nnn
+MODE device CP REFRESH
+MODE [device] [CP] [/STATUS]
+```
+
+- `LPTn`: A printer: LPT1 to LPT3. =COMm sends its output to a serial port.
+- `COLS=c`: Characters per line: 80 or 132 for a printer, 40 or 80 for the screen.
+- `LINES=l`: Lines per inch: 6 or 8.
+- `LINES=n`: Rows on the screen: 25, 43 or 50. Needs ANSI.SYS.
+- `RETRY=r`: What to do if the device is busy: E error, B report busy, P try on, R report ready, N nothing.
+- `COMm`: A serial port: COM1 to COM4.
+- `BAUD=b`: Speed: 110, 150, 300, 600, 1200, 2400, 4800, 9600 or 19200. Two digits are enough.
+- `PARITY=p`: N none, E even, O odd, M mark, S space.
+- `DATA=d`: Data bits: 5 to 8.
+- `STOP=s`: Stop bits: 1, 1.5 or 2.
+- `display`: 40, 80, BW40, BW80, CO40, CO80 or MONO.
+- `RATE=r`: Speed of a key that is held down: 1 to 32.
+- `DELAY=d`: Time until it repeats: 1 to 4 quarters of a second.
+- `CP`: Code pages: PREPARE loads them from a file such as EGA.CPI, SELECT selects one, REFRESH loads them again.
+- `/STATUS`: Shows the state of a device, or of all.
+
+Short forms: MODE COM1:9600,N,8,1,P and MODE LPT1:132,8. Code pages need DISPLAY.SYS or PRINTER.SYS in CONFIG.SYS.
+
+**See also:** [`CHCP`](#chcp) · [`CTTY`](#ctty) · [`GRAPHICS`](#graphics) · [`KEYB`](#keyb)
+
+### MORE
+
+**Show text screen by screen** — Shows text one screen at a time.
+
+```text
+MORE < [drive:][path]filename
 command | MORE
 ```
 
-MORE reads the standard input and writes it one screen at a time, waiting for a key at the foot of each screen. It accepts no command-line operands, so its input has to be redirected or piped.
+- `filename`: The file to show.
+- `command`: The command whose output is shown.
 
-The page height follows the current text mode and falls back to twenty-five lines when that mode cannot be read.
+Press a key for the next screen, Ctrl+C to stop.
 
 **See also:** [`FIND`](#find) · [`SORT`](#sort) · [`TYPE`](#type)
 
+### MOVE
+
+**Move and rename files** — Moves files, and renames files and directories.
+
+```text
+MOVE [/Y|/-Y] [drive:][path]filename[,...] destination
+MOVE [/Y|/-Y] [drive:][path]directory newname
+```
+
+- `filename`: The files to move: names separated by commas, or wildcards.
+- `destination`: The drive or directory to move them to. A single file can get a new name.
+- `directory`: The directory to rename. It stays where it is.
+- `newname`: Its new name.
+- `/Y`: Overwrites files and creates the destination directory without asking.
+- `/-Y`: Asks, in batch files too.
+
+Without a switch SET COPYCMD=/Y or /-Y decides. Otherwise MOVE asks when it is typed, but not in a batch file.
+
+With CKLFN loaded MOVE takes long names in quotes.
+
+**See also:** [`COPY`](#copy) · [`MD`](#md) · [`REN`](#ren)
+
+### NLSFUNC
+
+**National language support** — Loads the country information that CHCP needs.
+
+```text
+NLSFUNC [[drive:][path]filename]
+```
+
+- `filename`: The file with the country information. Without it the one of the COUNTRY= line in CONFIG.SYS, or COUNTRY.SYS in the root directory.
+
+NLSFUNC is loaded once, in AUTOEXEC.BAT or with INSTALL= in CONFIG.SYS.
+
+**See also:** [`CHCP`](#chcp) · [`KEYB`](#keyb) · [`MODE`](#mode)
+
 ### PATH
 
-**Executable search path** — Displays or sets the executable search path.
+**Where DOS looks for programs** — Shows or sets the directories in which DOS looks for programs.
 
 ```text
 PATH [[drive:]path[;...]]
+PATH ;
 ```
 
-Without an operand, PATH displays the executable search path. PATH ; clears it; any other value replaces it.
+- `path`: The directories, separated by semicolons.
+- `;`: Clears the list: only the current directory is searched.
 
-Unqualified batch and executable names are searched through the semicolon-separated directories.
+Without parameters PATH shows the list.
 
-**See also:** [`CD`](#cd) · [`SET`](#set) · [`TRUENAME`](#truename)
+DOS looks in the current directory first and takes .COM before .EXE before .BAT.
+
+**See also:** [`APPEND`](#append) · [`AUTOEXEC`](#autoexec) · [`SET`](#set)
 
 ### PAUSE
 
-**Pause a batch file** — Suspends batch processing until a key is pressed.
+**Wait for a key** — Stops a batch file until a key is pressed.
 
 ```text
-PAUSE
+PAUSE [text]
 ```
 
-PAUSE prints a continuation message and suspends the active batch flow until the session receives a key.
+- `text`: A remark. It is shown only while ECHO is on.
 
-**See also:** [`ECHO`](#echo) · [`REM`](#rem)
+Ctrl+C at a PAUSE ends the batch file. CHOICE can ask for certain keys.
+
+**See also:** [`CHOICE`](#choice) · [`ECHO`](#echo) · [`REM`](#rem)
+
+### PRINT
+
+**Print in the background** — Prints text files while you go on working.
+
+```text
+PRINT [/D:device] [/B:size] [/U:ticks] [/M:ticks]
+      [/S:ticks] [/Q:number] [/T]
+      [[drive:][path]filename ...] [/C] [/P]
+```
+
+- `/D:device`: The printer: PRN, LPT1 to LPT3 or COM1 to COM4.
+- `/B:size`: Buffer in bytes, 512 to 16384; 512 without this switch.
+- `/U:ticks`: How long to wait for a busy printer, 1 to 255; 1 without this switch.
+- `/M:ticks`: How long PRINT may send characters at a time, 1 to 255; 2 without this switch.
+- `/S:ticks`: How long programs run in between, 1 to 255; 10 without this switch.
+- `/Q:number`: Number of files that can wait, 4 to 32; 10 without this switch.
+- `/T`: Removes all files from the queue.
+- `filename`: The files to print.
+- `/C`: Removes the file before it and the files after it from the queue.
+- `/P`: Adds the file before it and the files after it to the queue.
+
+/D /B /U /M /S and /Q work only the first time. Without parameters PRINT shows the queue.
+
+A tick is 1/18 second.
+
+**See also:** [`COPY`](#copy) · [`MODE`](#mode) · [`TYPE`](#type)
 
 ### PROMPT
 
-**Command prompt format** — Changes the command prompt.
+**Command prompt** — Changes the prompt that DOS shows when it waits for a command.
 
 ```text
 PROMPT [text]
 ```
 
-PROMPT stores the supplied pattern in the PROMPT environment variable. With no operand, it restores the native default.
+- `text`: Characters and these codes:
+- `$P`: drive and directory
+- `$G`: >
+- `$L`: <
+- `$B`: |
+- `$Q`: =
+- `$$`: $
+- `$N`: drive
+- `$D`: date
+- `$T`: time
+- `$V`: DOS version
+- `$_`: new line
+- `$H`: backspace: deletes the character before it
+- `$E`: Esc, for ANSI.SYS
 
-Dollar codes insert values such as drive, path, time, date, version, punctuation, escape, backspace, and a literal dollar sign.
+PROMPT alone sets the prompt back to drive and >. PROMPT $P$G shows the directory.
 
-**See also:** [`ECHO`](#echo) · [`SET`](#set)
+**See also:** [`AUTOEXEC`](#autoexec) · [`ECHO`](#echo) · [`SET`](#set)
 
 ### QBASIC
 
-**CK Basic environment & interpreter** — Starts CK Basic (QBASIC.EXE) to edit and run BASIC.
+**CK Basic** — Starts CK Basic to write and run BASIC programs.
 
 ```text
 QBASIC [/B] [/EDITOR] [/G] [/H] [/MBF] [/NOHI]
-       [[/RUN] [drive:][path]file]
+       [[/RUN] [drive:][path]filename]
 ```
 
-Edits and runs structured BASIC (.BAS) with SUB/FUNCTION procedures, menus, stepping, and an Immediate window. /RUN executes directly; /EDITOR opens EDIT.COM; /MBF uses MBF floats.
+- `/B`: Black and white.
+- `/EDITOR`: Starts the CK-DOS Editor (EDIT.COM) instead.
+- `/G`: Faster output on a CGA screen, which may flicker.
+- `/H`: As many rows as the display can show.
+- `/MBF`: Reads and writes numbers in files in the old Microsoft binary format.
+- `/NOHI`: Only the eight dark colours.
+- `/RUN`: Runs the program at once.
+- `filename`: The program to load, .BAS without an extension.
 
-Clean-room MIT implementation by C. Klukas from public specs and behavioral tests; zero Microsoft QBasic source code or help data.
+CK Basic has procedures, menus, breakpoints and an Immediate window. First-party MIT software by C. Klukas; no Microsoft QBasic code or help text is used.
 
 **See also:** [`EDIT`](#edit) · [`HELP`](#help)
 
 ### RD
 
-**Remove a directory** — Removes an empty directory (folder).
+**Remove a directory** — Removes an empty directory.
 
 - **Spellings:** `RD`, `RMDIR`
 
@@ -836,295 +1372,435 @@ Clean-room MIT implementation by C. Klukas from public specs and behavioral test
 RD [drive:]path
 ```
 
-RD deletes one empty folder. You cannot delete the folder you are currently inside or a folder that still contains files.
+- `path`: The directory. It must be empty and not the current one.
 
-When CKLFN is loaded, quoted Long Filename folders can be removed directly. Without CKLFN, removing an 8.3 folder also cleans up any VFAT long-filename entries.
+RMDIR is the same command.
 
-**See also:** [`CD`](#cd) · [`CKLFN`](#cklfn) · [`DEL`](#del) · [`DIR`](#dir) · [`MD`](#md)
+Hidden files count too: DIR /A shows them. DELTREE removes a directory with its contents.
+
+With CKLFN loaded RD takes long names in quotes.
+
+**See also:** [`CD`](#cd) · [`DELTREE`](#deltree) · [`DIR`](#dir) · [`MD`](#md)
 
 ### RECOVER
 
-**Recover a damaged file** — Recovers a file or a disk with damaged sectors.
+**Read a damaged file** — Saves what can be read of a file on a damaged disk.
 
 ```text
-RECOVER [drive:][path]file
+RECOVER [drive:][path]filename
 RECOVER drive:
 ```
 
-Given a file, RECOVER reads it sector by sector and rebuilds it from the sectors that still read. The file keeps its name and loses whatever the damaged sectors held.
+- `filename`: The file, without wildcards.
+- `drive:`: A disk with a damaged directory. RECOVER replaces the root directory with files named FILEnnnn.REC.
 
-Given only a drive, RECOVER rebuilds the whole root directory and names what it finds FILE0001.REC upwards, so every file has to be identified by hand. Substituted, assigned, and network drives are refused.
+RECOVER drive: loses the names of ALL files and directories, so it asks first. Try CHKDSK and SCANDISK before.
 
-**See also:** [`CHKDSK`](#chkdsk) · [`DISKCOPY`](#diskcopy)
+The recovered file lacks the sectors that cannot be read, so check it.
+
+**See also:** [`CHKDSK`](#chkdsk) · [`SCANDISK`](#scandisk)
 
 ### REM
 
-**Batch-file comment** — Adds a comment to a batch file.
+**Remark in a batch file** — Marks a line of a batch file or of CONFIG.SYS as a remark.
 
 ```text
-REM [comment]
+REM [text]
 ```
 
-REM ignores the remainder of its line. It is commonly used to annotate batch files without changing execution.
+- `text`: Any text. DOS does not run it.
 
-**See also:** [`CALL`](#call) · [`GOTO`](#goto)
+ECHO OFF hides the remarks when the batch file runs.
+
+**See also:** [`CONFIG`](#config) · [`ECHO`](#echo) · [`PAUSE`](#pause)
 
 ### REN
 
-**Rename files or directories** — Renames a file or folder.
+**Rename files** — Gives files new names.
 
 - **Spellings:** `REN`, `RENAME`
 
 ```text
-REN [drive:][path]source destination
+REN [drive:][path]filename1 filename2
 ```
 
-REN gives a file or folder a new name in the same directory. Wildcards may be used for batch renames on 8.3 names.
+- `filename1`: The files to rename.
+- `filename2`: The new name, without drive and path.
 
-When CKLFN is loaded, quoted Long Filenames (including case-only renames such as REN "notes.txt" "Notes.txt") are supported, and the new name keeps its case as typed (REN readme.txt README.TXT drops the lower-case long name). Without CKLFN, renaming an 8.3 name cleans up stale VFAT LFN entries automatically.
+RENAME is the same command.
 
-**See also:** [`CKLFN`](#cklfn) · [`COPY`](#copy) · [`DEL`](#del) · [`DIR`](#dir)
+Wildcards rename several files: REN *.TXT *.BAK. MOVE renames directories.
+
+With CKLFN loaded REN takes long names in quotes, renames directories too and keeps the spelling of the new name.
+
+**See also:** [`CKLFN`](#cklfn) · [`COPY`](#copy) · [`MOVE`](#move)
 
 ### REPLACE
 
-**Replace files** — Replaces or adds files from one directory to another.
+**Replace files** — Replaces files in a directory with newer ones, or adds files.
 
 ```text
-REPLACE source [drive:][path] [/A] [/P] [/R] [/S]
-        [/U] [/W]
+REPLACE [drive1:][path1]filename [drive2:][path2]
+        [/A] [/P] [/R] [/W]
+REPLACE [drive1:][path1]filename [drive2:][path2]
+        [/P] [/R] [/S] [/W] [/U]
 ```
 
-Copies matching files over same-named files in the target directory (default: current directory). /A adds only missing files (cannot combine with /S or /U).
+- `filename`: The new files.
+- `[drive2:][path2]`: The directory with the old files.
+- `/A`: Adds only files that are missing. Not together with /S or /U.
+- `/P`: Asks before each file.
+- `/R`: Replaces read-only files too.
+- `/S`: Replaces files in all directories below. Not together with /A.
+- `/W`: Waits for a diskette before it starts.
+- `/U`: Replaces only files that are older. Not together with /A.
 
-/S scans target subdirectories, /U replaces only older target files, /P prompts per file, /R allows overwriting read-only files, and /W waits for a key before starting.
+Errorlevel: 0 done, 2 no files found, 3 path not found, 5 access denied, 8 not enough memory, 11 wrong parameter.
 
 **See also:** [`COPY`](#copy) · [`XCOPY`](#xcopy)
 
 ### RESTORE
 
-**Restore backed-up files** — Restores files that were saved by BACKUP.
+**Restore files of BACKUP** — Restores files that BACKUP has saved.
 
 ```text
-RESTORE drive: [drive:][path]file [/S] [/P] [/M] [/N]
-        [/B:date] [/A:date] [/E:time] [/L:time]
+RESTORE drive1: drive2:[path[filename]] [/S] [/P]
+        [/B:date] [/A:date] [/E:time] [/L:time] [/M]
+        [/N] [/D]
 ```
 
-Reads a BACKUP set from the source drive and restores matching files. /S includes subdirectories, /P prompts before replacing hidden/read-only files, /M modified, /N missing.
+- `drive1:`: The drive with the backup.
+- `drive2:`: The drive to restore to.
+- `path, filename`: The files to restore, with the directory they were saved from.
+- `/S`: Includes subdirectories.
+- `/P`: Asks before it replaces read-only files and files that have changed since the backup.
+- `/B:date`: Restores only files changed on or before this date.
+- `/A:date`: Restores only files changed on or after this date.
+- `/E:time`: Restores only files changed at or before this time.
+- `/L:time`: Restores only files changed at or after this time.
+- `/M`: Restores only files that have changed since the backup.
+- `/N`: Restores only files that no longer exist.
+- `/D`: Lists the files of the backup and restores nothing.
 
-/B and /A filter files dated on/before or on/after a date; /E and /L filter files timed at/earlier or at/later than a time.
+Errorlevel: 0 done, 1 no files found, 2 some files not restored, 3 ended with Ctrl+C, 4 other error.
 
 **See also:** [`BACKUP`](#backup) · [`COPY`](#copy) · [`XCOPY`](#xcopy)
 
+### SCANDISK
+
+**Check and repair disks** — Checks disks for errors and repairs them.
+
+```text
+SCANDISK [drive: ...|/ALL] [/CHECKONLY]
+         [/AUTOFIX [/NOSAVE]] [/SURFACE] [/NOSUMMARY]
+         [/MONO]
+SCANDISK /FRAGMENT [drive:][path]filename
+```
+
+- `drive:`: The drives to check, without them the current one.
+- `/ALL`: Checks all hard disk drives.
+- `/CHECKONLY`: Reports errors and changes nothing.
+- `/AUTOFIX`: Repairs errors without asking. Lost clusters become files.
+- `/NOSAVE`: With /AUTOFIX, turns lost clusters into free space.
+- `/SURFACE`: Reads the whole drive after the other checks.
+- `/NOSUMMARY`: Ends without a summary of each drive.
+- `/MONO`: For a monochrome screen.
+- `/FRAGMENT`: Tells whether files are stored in one piece. Takes wildcards.
+
+Errorlevel: 0 no errors, 1 wrong parameter, 2 not enough memory, 3 ended by the user, 4 surface scan ended by the user, 254 errors repaired, 255 errors left.
+
+This SCANDISK keeps no undo disk, so /UNDO is refused. It does not check compressed drives.
+
+**See also:** [`CHKDSK`](#chkdsk) · [`RECOVER`](#recover)
+
 ### SET
 
-**Environment variables** — Displays, sets, or removes environment variables.
+**Environment variables** — Shows, sets or removes variables of the environment.
 
 ```text
 SET [name=[value]]
 ```
 
-Without an assignment, SET lists environment variables. NAME=value creates or replaces a value; NAME= removes it.
+- `name`: The name of the variable. The case does not count.
+- `value`: Its new value. Without one the variable is removed.
 
-Variable names are matched without regard to case and are stored in canonical uppercase.
+Without parameters SET lists all variables.
 
-**See also:** [`PATH`](#path) · [`PROMPT`](#prompt)
+Batch files read a variable as %name%. DOS and its commands use COMSPEC, PATH, PROMPT, APPEND, COPYCMD, DIRCMD and TEMP. COMMAND /E sets the room for them.
+
+**See also:** [`COMMAND`](#command) · [`PATH`](#path) · [`PROMPT`](#prompt)
 
 ### SETVER
 
-**Per-program DOS version table** — Sets the DOS version reported to specific older programs.
+**DOS version for single programs** — Sets the DOS version that a program is told.
 
 ```text
-SETVER [drive:path] [filename n.nn]
+SETVER [drive:path] filename n.nn
 SETVER [drive:path] filename /DELETE [/QUIET]
+SETVER [drive:path]
 ```
 
-Overrides the DOS version reported (INT 21h AH=30h) for individual vintage utilities (e.g. SETVER OLDAPP.EXE 4.00). Load DEVICE=C:\DOS\SETVER.EXE in CONFIG.SYS so entries apply.
+- `drive:path`: Where SETVER.EXE is, which holds the list.
+- `filename`: The name of the program, without a path.
+- `n.nn`: The version, 2.11 to 9.99.
+- `/DELETE`: Removes the program from the list. /D does the same.
+- `/QUIET`: With /DELETE, prints nothing.
 
-/DELETE removes an entry; /QUIET hides prompts. To change the global DOS version (e.g. 7.10 for FAT32/LFN tools), use CONFIG.SYS VERSION=7.10 instead.
+Without a file name SETVER shows the list. Changes work after a restart, and only with DEVICE=C:\DOS\SETVER.EXE in CONFIG.SYS.
 
-**See also:** [`CONFIG`](#config) · [`LOADFIX`](#loadfix) · [`VER`](#ver) · [`VERSION`](#version)
+VERSION= in CONFIG.SYS sets the version for all programs.
+
+Errorlevel: 0 done, 1 wrong switch, 2 wrong file name, 4 wrong version, 5 not in the list, 6 SETVER.EXE not found, 7 wrong drive, 8 too many parameters, 9 missing parameter, 13 list full.
+
+**See also:** [`CONFIG`](#config) · [`VER`](#ver) · [`VERSION`](#version)
+
+### SHARE
+
+**File sharing and locking** — Lets several programs use the same files safely.
+
+```text
+SHARE [/F:space] [/L:locks]
+```
+
+- `/F:space`: Memory for the names of open files in bytes; 2048 without this switch.
+- `/L:locks`: Number of file parts that can be locked at a time; 20 without this switch.
+
+SHARE is needed for networks and for programs that run side by side, as in Windows. Load it in AUTOEXEC.BAT or with INSTALL= in CONFIG.SYS. /NC is accepted without effect, as in MS-DOS 5.
+
+**See also:** [`CONFIG`](#config) · [`LH`](#lh)
 
 ### SHIFT
 
-**Shift batch parameters** — Shifts batch parameters %1 through %9.
+**Move batch parameters** — Moves the parameters of a batch file one place down.
 
 ```text
 SHIFT
 ```
 
-SHIFT discards the current %1 batch argument and moves the remaining positional arguments down one number.
+%1 becomes %0, %2 becomes %1 and so on.
+
+SHIFT gives access to more than nine parameters, and lets a loop handle one after the other.
 
 **See also:** [`CALL`](#call) · [`GOTO`](#goto)
 
 ### SORT
 
-**Sort text** — Sorts text and writes the result.
+**Sort lines of text** — Sorts the lines of a text.
 
 ```text
-SORT [/R] [/+n]
-SORT [/R] [/+n] < input > output
+SORT [/R] [/+n] < filename1 [> filename2]
+command | SORT [/R] [/+n] [> filename2]
 ```
 
-SORT reads the standard input, orders the lines it finds, and writes them to the standard output. It accepts no file operands, so its input and output have to be redirected or piped.
+- `/R`: Sorts from Z to A and from 9 to 0.
+- `/+n`: Compares from column n on.
+- `filename1`: The file to sort.
+- `filename2`: The file for the result, which must be another one.
+- `command`: The command whose output is sorted.
 
-/R reverses the order. /+n starts each comparison at column n instead of the first column.
+SORT ignores the case of letters and follows the country that is set. It sorts up to 64 KB.
 
 **See also:** [`FIND`](#find) · [`MORE`](#more)
 
 ### SUBST
 
-**Substitute a drive for a path** — Substitutes a drive letter for a path.
+**Drive letter for a directory** — Gives a directory a drive letter.
 
 ```text
-SUBST [drive1: [drive2:]path] [/D]
+SUBST [drive1: [drive2:]path]
+SUBST drive1: /D
 ```
 
-With no operands SUBST lists the substitutions in effect. Given a free drive letter and a path, that letter then stands for the path in every command that follows.
+- `drive1:`: The new drive letter.
+- `[drive2:]path`: The directory it stands for.
+- `/D`: Removes the drive letter.
 
-/D cancels the substitution for the named drive. A drive cannot be substituted for a path that lies on itself.
+Without parameters SUBST lists the letters in use.
 
-**See also:** [`JOIN`](#join) · [`PATH`](#path) · [`TRUENAME`](#truename)
+Letters after E: need LASTDRIVE= in CONFIG.SYS. Do not use CHKDSK, DISKCOMP, DISKCOPY, FDISK, FORMAT, LABEL, RECOVER or SYS on such a drive.
+
+**See also:** [`ASSIGN`](#assign) · [`JOIN`](#join)
 
 ### SYS
 
-**Make a disk bootable (FAT12/16/32)** — Writes the boot sector and copies CK-DOS system files.
+**Make a disk start DOS** — Copies the system files and COMMAND.COM to a disk.
 
 ```text
-SYS [source-drive:] target-drive:
+SYS [drive1:][path] drive2:
 ```
 
-SYS makes a formatted floppy or hard-disk partition bootable by writing the proper boot sector and copying IO.SYS and MSDOS.SYS (on FAT32 also COMMAND.COM) to target-drive:.
+- `[drive1:][path]`: Where the system files are; without it the root directory of the current drive.
+- `drive2:`: The disk that is to start DOS.
 
-Supports FAT12, FAT16, and native FAT32 volumes (including LBA partitions above 8.4 GB). On FAT32, SYS installs the 2-stage MSBOOT32 boot loader and preserves the partition BPB and FSInfo sector.
+The files on the disk stay. SYS copies IO.SYS, MSDOS.SYS and COMMAND.COM and writes the startup sector, also on FAT32 drives. It does not copy CONFIG.SYS and AUTOEXEC.BAT.
 
-Target-drive: cannot be a network, SUBST, or ASSIGN drive.
-
-**See also:** [`FDISK`](#fdisk) · [`FORMAT`](#format) · [`VER`](#ver)
+**See also:** [`FDISK`](#fdisk) · [`FORMAT`](#format)
 
 ### TIME
 
-**System time** — Displays or sets the system time.
+**System time** — Shows or sets the time.
 
 ```text
-TIME [hh:mm[:ss]]
+TIME [time]
 ```
 
-With no operand, TIME displays the current time and prompts for a replacement. Enter accepts the current value.
+- `time`: The new time, such as 14:30, 14:30:15 or 2:30p.
 
-Hours use 0 through 23; minutes and seconds use 0 through 59. A fractional suffix is accepted and ignored.
+Without a time TIME shows the current one and asks for a new one. Press Enter to keep it.
 
-**See also:** [`DATE`](#date) · [`VER`](#ver)
+COUNTRY= in CONFIG.SYS sets the form.
+
+**See also:** [`DATE`](#date)
 
 ### TREE
 
-**Directory tree** — Displays the directory structure of a drive.
+**Directory tree** — Shows the directories of a drive as a tree.
 
 ```text
 TREE [drive:][path] [/F] [/A]
 ```
 
-TREE walks the directories below the named path, or below the current directory when no path is given, and draws each level with the line-drawing characters of the active code page.
+- `path`: The directory to start with.
+- `/F`: Shows the files too.
+- `/A`: Draws the lines with + - \ and | for printers without line characters.
 
-/F also lists the files in every directory it reaches. /A draws the tree with plain text characters instead, for printers and code pages that cannot show the line-drawing set.
-
-**See also:** [`CD`](#cd) · [`DIR`](#dir) · [`JOIN`](#join)
+**See also:** [`CHKDSK`](#chkdsk) · [`DIR`](#dir)
 
 ### TRUENAME
 
-**Resolve a DOS path** — Displays the fully resolved path.
+**Real name of a file** — Shows the full real name of a file or directory.
 
 ```text
-TRUENAME [drive:][path]
+TRUENAME [drive:][path][filename]
 ```
 
-TRUENAME resolves the supplied DOS path against the current drive and directory and prints its canonical drive-qualified form.
+The answer looks through SUBST, ASSIGN and JOIN. Without parameters it is the current directory.
 
-**See also:** [`CD`](#cd) · [`PATH`](#path)
+**See also:** [`ASSIGN`](#assign) · [`CD`](#cd) · [`SUBST`](#subst)
 
 ### TYPE
 
-**Display a text file** — Prints the contents of a text file to the screen.
+**Show a text file** — Shows the contents of a text file.
 
 ```text
-TYPE [drive:][path]file
+TYPE [drive:][path]filename
 ```
 
-TYPE prints a text file to the screen without modifying it. Pipe into MORE (TYPE README.TXT | MORE) to read long files one page at a time.
+- `filename`: The file to show, without wildcards.
 
-When CKLFN is loaded, quoted Long Filenames with spaces work directly: TYPE "Release Notes.txt".
+TYPE FILE | MORE stops after each screen. TYPE stops at the first Ctrl+Z. With CKLFN loaded it takes long names in quotes.
 
-**See also:** [`CKLFN`](#cklfn) · [`DIR`](#dir) · [`ECHO`](#echo) · [`MORE`](#more)
+**See also:** [`COPY`](#copy) · [`EDIT`](#edit) · [`MORE`](#more)
+
+### UNDELETE
+
+**Bring back deleted files** — Brings back files that DEL has deleted.
+
+```text
+UNDELETE [[drive:][path]filename] [/LIST|/ALL] [/DOS]
+```
+
+- `filename`: The files, all of the current directory without it.
+- `/LIST`: Lists the deleted files and changes nothing.
+- `/ALL`: Brings back all files without asking. The missing first letter becomes # or another character that makes the name unique.
+- `/DOS`: Uses what DOS leaves in the directory. This is the only way of this UNDELETE.
+
+Use it at once: a new file can take the place of a deleted one.
+
+The resident ways of MS-DOS 6 (/DT, /DS, /LOAD, /UNLOAD, /S, /T, /PURGE) are not part of CK-DOS and are refused. /STATUS says so.
+
+UNDELETE does not work while Windows runs.
+
+**See also:** [`DEL`](#del) · [`CHKDSK`](#chkdsk)
 
 ### VER
 
-**CK-DOS 5 version** — Displays the active CK-DOS 5 operating-system version.
+**DOS version** — Shows the DOS version.
 
 ```text
 VER [/R]
 ```
 
-VER prints the active CK-DOS version banner (CK-DOS Version 5.00 by default, or the version configured with VERSION=x.yy in CONFIG.SYS such as 7.10).
+- `/R`: Shows the revision too, and whether DOS is in the high memory area.
 
-Individual executables can still receive custom version numbers via SETVER.
+VERSION= in CONFIG.SYS changes the version that programs are told and the behaviour of some commands. SETVER does so for single programs.
 
-/R adds the revision and whether DOS is in low memory or in the HMA.
-
-**See also:** [`CONFIG`](#config) · [`HELP`](#help) · [`SETVER`](#setver) · [`VERSION`](#version) · [`VOL`](#vol)
+**See also:** [`SETVER`](#setver) · [`VERSION`](#version)
 
 ### VERIFY
 
-**Write verification** — Controls write verification.
+**Check what is written** — Shows or sets whether DOS checks what it writes to disks.
 
 ```text
 VERIFY [ON|OFF]
 ```
 
-With no operand, VERIFY reports the current state. ON and OFF change the shell's write-verification setting.
+- `ON`: Checks everything that is written. Writing takes longer.
+- `OFF`: Does not check it. This is the default.
 
-**See also:** [`BREAK`](#break) · [`COPY`](#copy)
+Without parameters VERIFY shows the setting.
+
+**See also:** [`BREAK`](#break) · [`CHKDSK`](#chkdsk) · [`COPY`](#copy)
 
 ### VERSION
 
-**CONFIG.SYS global DOS version directive** — Sets the global DOS version reported (default 5.00).
+**DOS version selection (CONFIG.SYS)** — Selects the DOS version that CK-DOS behaves like.
 
 ```text
-VERSION=major.minor   (in CONFIG.SYS, e.g. 7.10)
+VERSION=n.nn
 ```
 
-CK-DOS defaults to 5.00 for Windows 3.1 and DOS 5 compatibility. VERSION=7.10 in CONFIG.SYS makes INT 21h AH=30h report 7.10 for FAT32/LFN tools; AX=3306h stays 5.00.
+- `n.nn`: 5.00 to 7.10. Without the line it is 5.00.
 
-The version also selects how the commands behave. CONFIG.SYS accepts VERSION= from 5.00 to 7.10. 5.00: as MS-DOS 5. 6.20 to 6.99: as MS-DOS 6.22, COPY and XCOPY ask before they overwrite a file (at the prompt, not in batch files) and DIR prints 12,345. 7.00 and higher: DIR also counts files and folders apart, as Windows 95.
+5.00 is right for most programs and for Windows 3.1. From 6.20 on COPY and XCOPY ask before they overwrite a file, and DIR, MEM, FORMAT and others work and look as in MS-DOS 6.22; /? and HELP show the switches of that version. 7.10 is for programs that ask for DOS 7, and gives DIR the look of Windows 95.
 
-All built-in CK-DOS 5 utilities accept 5.00-7.10. Keep default 5.00 for Windows 3.1 / WfW 3.11. For single older programs needing 3.30 or 4.00, use SETVER instead.
+Restart after the change. FAT32 and long filenames do not depend on VERSION=.
 
-**See also:** [`CKLFN`](#cklfn) · [`CONFIG`](#config) · [`SETVER`](#setver) · [`VER`](#ver)
+**See also:** [`CONFIG`](#config) · [`SETVER`](#setver) · [`VER`](#ver)
 
 ### VOL
 
-**Disk volume identity** — Displays a disk volume label.
+**Volume label** — Shows the label and the serial number of a disk.
 
 ```text
 VOL [drive:]
 ```
 
-VOL prints the volume label and serial number for the selected drive, or for the current drive when none is supplied.
+- `drive:`: The disk, without it the current one.
 
-**See also:** [`DIR`](#dir) · [`VER`](#ver)
+**See also:** [`DIR`](#dir) · [`LABEL`](#label)
 
 ### XCOPY
 
-**Copy directory trees** — Copies files and directory trees.
+**Copy files and directories** — Copies files and directories with everything in them.
 
 ```text
-XCOPY source [dest] [/A|/M] [/D:date] [/E] [/P]
-      [/S] [/V] [/W] [/Y|/-Y]
+XCOPY source [destination] [/A|/M] [/D:date] [/P]
+      [/S [/E]] [/V] [/W]    (before version 6.20)
+      [/S] [/E] [/V] [/W] [/Y|/-Y]    (from version 6.20 on)
 ```
 
-Copies matching files into dest (default: current directory), buffering multiple files in RAM for speed. /S copies non-empty subdirectories; /E also copies empty ones.
+- `source`: The files or the directory to copy.
+- `destination`: Where to copy them, without it the current directory.
+- `/A`: Copies only files that have changed since the last backup.
+- `/M`: As /A, and marks them as saved.
+- `/D:date`: Copies only files changed on or after this date.
+- `/P`: Asks before each file.
+- `/S`: Includes the directories below, except empty ones.
+- `/E` (before version 6.20): With /S, creates empty directories too.
+- `/E` (from version 6.20 on): Includes the directories below, empty ones too.
+- `/V`: Checks the copies.
+- `/W`: Waits for a key before it starts.
+- `/Y` (from version 6.20 on): Overwrites files without asking.
+- `/-Y` (from version 6.20 on): Asks before it overwrites a file.
 
-/A copies files with the archive bit set; /M also clears it. /D copies files on/after date, /P prompts, /V verifies writes, and /W waits for a key first.
+(from version 6.20 on) SET COPYCMD=/Y or /-Y sets the default. Otherwise XCOPY asks when it is typed, but not in a batch file.
 
-/-Y asks before an existing file is overwritten (Yes, No or All), /Y does not. The default is that of COPY: no question, unless VERSION= is 6.20 or higher and XCOPY runs at the prompt. SET COPYCMD=/Y or /-Y presets it.
+/Y, /-Y and COPYCMD work with every VERSION=.
 
-**See also:** [`COPY`](#copy) · [`REPLACE`](#replace) · [`TREE`](#tree)
+XCOPY does not copy hidden and system files. If the destination does not exist it asks whether it is a file or a directory; end the name with \ for a directory.
+
+Errorlevel: 0 done, 1 no files found, 2 ended with Ctrl+C, 4 wrong parameter or another error.
+
+**See also:** [`BACKUP`](#backup) · [`COPY`](#copy) · [`DISKCOPY`](#diskcopy) · [`REPLACE`](#replace)
 

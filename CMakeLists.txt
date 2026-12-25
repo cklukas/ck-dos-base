@@ -51,6 +51,7 @@ add_library(dosbase_devtools
     src/devtools/dump_tool.cpp
     src/devtools/exe2bin.cpp
     src/devtools/exefix.cpp
+    src/devtools/help_topics.cpp
     src/devtools/lib_writer.cpp
     src/devtools/link_image.cpp
     src/devtools/link_response.cpp

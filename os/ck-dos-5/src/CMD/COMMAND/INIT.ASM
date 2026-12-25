@@ -253,17 +253,8 @@ cmd_qm_nx:
 cmd_no_qmark:
 	jmp	cmd_after_qmark
 cmd_do_qmark:
-	call	cmd_qm_msg
-	db	'Starts a new instance of the CK-DOS 5.0 Command Interpreter.',13,10,13,10
-	db	'COMMAND [[drive:]path] [device] [/E:nnnnn] [/P] [/C string] [/MSG]',13,10,'$'
-cmd_qm_msg:
-	pop	dx
-	push	cs
-	pop	ds
-	mov	ah, 09h
-	int	21h
-	mov	ax, 4C00h
-	int	21h
+	jmp	HELP_SHOW
+INCLUDE HELPSW.INC
 cmd_after_qmark:
 	mov	ax,AppendInstall		;AN042; see if append installed
 	int	2fh				;AN042;

@@ -245,6 +245,7 @@ main(argc,argv)
 int	argc;
 char	*argv[];
 {
+	help_switch();				/* /?: print the help and end */
 	init(); 				/*;AN000;6 Mundane initializization of data structures, */
 						/*	   check DOS version,preload messages */
 	def_drive = get_current_drive();	/* Save default drive number*/

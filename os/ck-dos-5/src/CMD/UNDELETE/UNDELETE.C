@@ -30,17 +30,6 @@ static u16 other_name[LFN_PARTS * LFN_CHARS + 1];
 static u32 directory;
 static char line[360];
 
-static const char usage[] =
-    "Restores files that were deleted with the DEL command.\n\n"
-    "UNDELETE [[drive:][path]filename] [/DOS]\n"
-    "UNDELETE [/LIST | /ALL] [[drive:][path]filename] [/DOS]\n\n"
-    "  /LIST    Lists the deleted files that can be recovered; changes nothing.\n"
-    "  /ALL     Recovers the files without asking. The missing first character\n"
-    "           becomes # or the next character that makes the name unique.\n"
-    "  /DOS     Uses the MS-DOS directory, the only method of this UNDELETE.\n\n"
-    "Delete Sentry and deletion-tracking (/DS, /DT, /LOAD, /UNLOAD, /S, /T, /PURGE,\n"
-    "/STATUS) need a resident part that CK-DOS 5 does not have.\n";
-
 /* The thirteen characters of a long-name entry. */
 static u16 *lfn_char(struct dv_entry *e, u16 i)
 {
@@ -313,10 +302,10 @@ static char first_char(const struct found *f, int all)
     }
 }
 
-enum { SW_LIST, SW_ALL, SW_DOS, SW_DT, SW_DS, SW_LOAD, SW_UNLOAD, SW_STATUS, SW_HELP, SW_COUNT };
+enum { SW_LIST, SW_ALL, SW_DOS, SW_DT, SW_DS, SW_LOAD, SW_UNLOAD, SW_STATUS, SW_COUNT };
 
 static const char *const switches[SW_COUNT] = {
-    "/LIST", "/ALL", "/DOS", "/DT", "/DS", "/LOAD", "/UNLOAD", "/STATUS", "/?"
+    "/LIST", "/ALL", "/DOS", "/DT", "/DS", "/LOAD", "/UNLOAD", "/STATUS"
 };
 
 /* As in MS-DOS 6.22 the errorlevel is 0 even then. */
@@ -360,10 +349,6 @@ int main(void)
         if (i < SW_COUNT) given[i] = 1;
         else if (is_resident(arg)) given[SW_LOAD] = 1;
         else return fail("Invalid parameter specifications.");
-    }
-    if (given[SW_HELP]) {
-        dv_print(usage);
-        return 0;
     }
     if (given[SW_STATUS]) {
         dv_print("UNDELETE not loaded.\n");

@@ -168,6 +168,7 @@ void main(argc,argv)  /* wrw! */
 /**********************************/
 /**	PRELOAD MESSAGES	 **/
 /**********************************/
+   help_switch();						      /* /?: print the help and end */
    sysloadmsg(&inregs,&outregs);				      /*;AN000;6 Preload messages */
    if (outregs.x.cflag & CARRY) 				      /*;AN000;6 If there was an error */
     {								      /*;AN000;6*/

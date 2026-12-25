@@ -27,26 +27,7 @@ static void write_stdout(const char *s)
 #endif
 }
 
-static void print_usage(void)
-{
-    static const char msg[] =
-        "\r\n"
-        "CK-DOS Version 5.0  CK-DOS Shell\r\n"
-        "Copyright (c) 2026 C. Klukas. All rights reserved.\r\n"
-        "\r\n"
-        "Starts CK-DOS Shell.\r\n"
-        "\r\n"
-        "DOSSHELL [/T[:res[n]]] [/B]\r\n"
-        "DOSSHELL [/G[:res[n]]] [/B]\r\n"
-        "\r\n"
-        "  /T        Starts CK-DOS Shell in text mode.\r\n"
-        "  :res[n]   A letter (L, M, H) and number indicating screen resolution.\r\n"
-        "  /B        Starts CK-DOS Shell using black-and-white color scheme.\r\n"
-        "  /G        Starts CK-DOS Shell in graphics mode.\r\n";
-    write_stdout(msg);
-}
-
-static int parse_cli_tail(int *show_help_only)
+static int parse_cli_tail(void)
 {
 #ifdef __CKCL__
     char tail[130];
@@ -54,7 +35,6 @@ static int parse_cli_tail(int *show_help_only)
     unsigned len = psp[0];
     unsigned i = 0;
 
-    *show_help_only = 0;
     if (len > 126U) len = 126U;
     for (i = 0; i < len; ++i) {
         char c = (char)psp[1U + i];
@@ -72,10 +52,6 @@ static int parse_cli_tail(int *show_help_only)
             ++i;
             sw = tail[i];
             if (sw >= 'a' && sw <= 'z') sw = (char)(sw - 32);
-            if (sw == '?') {
-                *show_help_only = 1;
-                return 0;
-            }
             if (sw == 'B') {
                 g_app.bw_mode = 1;
                 g_app.color_scheme = 1;
@@ -106,8 +82,6 @@ static int parse_cli_tail(int *show_help_only)
             }
         }
     }
-#else
-    *show_help_only = 0;
 #endif
     return 0;
 }
@@ -510,8 +484,6 @@ static void handle_key_event(unsigned char shift_flags, unsigned char scan, unsi
 
 static int dosshell_run(void)
 {
-    int show_help_only = 0;
-
     memset(&g_app, 0, sizeof(g_app));
     g_app.req_rows = 25U;
     g_app.screen_rows = 25U;
@@ -528,12 +500,8 @@ static int dosshell_run(void)
     resolve_ini_path();
     dsh_ini_load();
 
-    if (parse_cli_tail(&show_help_only) != 0) {
+    if (parse_cli_tail() != 0) {
         return 1;
-    }
-    if (show_help_only) {
-        print_usage();
-        return 0;
     }
 
 #ifdef __CKCL__

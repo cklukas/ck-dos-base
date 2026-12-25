@@ -3,14 +3,6 @@
 ;
 ; EMMCLI.INC — Clean-room EMM386.EXE Command-Line Status & /? Help Interface.
 
-MSG_CLI_HELP    DB      'Provides access to expanded memory (EMS 4.0), upper memory blocks (UMBs),',13,10
-                DB      'and VCPI 1.0 using extended memory on 80386+ computers.',13,10,13,10
-                DB      'CONFIG.SYS syntax:',13,10
-                DB      '  DEVICE=[drive:][path]EMM386.EXE [RAM | NOEMS] [memory] [MIN=size]',13,10
-                DB      '         [FRAME=address | NONE] [I=mmmm-nnnn] [X=mmmm-nnnn] [NOVCPI]',13,10,13,10
-                DB      'Command-line syntax:',13,10
-                DB      '  EMM386 [/?]',13,10,'$'
-
 MSG_CLI_NOTINST DB      'EMM386 driver not installed.',13,10,'$'
 MSG_CLI_HDR     DB      'CK-DOS 5.0 EMM386 Status:',13,10,'$'
 MSG_CLI_ACTIVE  DB      '  Status:         Active (V86 Mode)',13,10,'$'
@@ -46,20 +38,12 @@ CLI_WORDS_END   LABEL   BYTE
 
 CLI_API         DW      OFFSET EMM_API,0
 
-CLI_MAIN        PROC    FAR
-        ; DS = PSP on .EXE startup; check command tail at PSP:80h for /?
-        CLD
-        MOV     CL,DS:[80h]
-        XOR     CH,CH
-        MOV     SI,81h
-CM_SCAN:
-        JCXZ    CM_PARM
-        LODSB
-        CMP     AL,'?'
-        JE      CM_SHOW_HELP
-        LOOP    CM_SCAN
+INCLUDE HELPSW.INC
 
-CM_PARM:
+CLI_MAIN        PROC    FAR
+        ; DS = PSP on .EXE startup
+        CALL    HELP_SWITCH
+        CLD
         ; One parameter; DX = its AX for EMM_API, -1 for the status report
         PUSH    CS
         POP     ES
@@ -114,8 +98,6 @@ CM_INVALID:
         MOV     DX,OFFSET MSG_CRLF
         JMP     SHORT CM_LAST
 
-CM_SHOW_HELP:
-        MOV     DX,OFFSET MSG_CLI_HELP
 CM_LAST:
         PUSH    CS
         POP     DS

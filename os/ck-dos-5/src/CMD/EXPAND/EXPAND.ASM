@@ -19,6 +19,7 @@ CODE    SEGMENT PARA PUBLIC 'CODE'
         ASSUME  CS:CODE, DS:CODE, ES:CODE
 
 START:
+        CALL    HELP_SWITCH
         CLD
         MOV     AX,CODE
         MOV     ES,AX
@@ -36,22 +37,14 @@ START:
         POP     DS
 
         CALL    PARSE_ARGS
-        CMP     BYTE PTR [OPT_HELP],0
-        JE      CHK_ARGC
-
-SHOW_HELP_ERR:
-        MOV     SI,OFFSET MSG_HELP
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C01h
-        INT     21h
-
-CHK_ARGC:
-        CMP     WORD PTR [ARG_COUNT],0
-        JE      SHOW_HELP_ERR
         CMP     WORD PTR [ARG_COUNT],1
         JA      ARGS_TWO_OR_MORE
+        JE      ONE_ARG
+SHOW_HELP_ERR:
+        JMP     HELP_SHOW
 
         ; Single argument: if not an existing directory, report missing dest dir
+ONE_ARG:
         MOV     SI,[ARG_PTRS]
         CALL    CHECK_IS_DIR
         OR      AL,AL
@@ -1070,7 +1063,6 @@ CHECK_IS_DIR    ENDP
 ; ---------------------------------------------------------------------------
 PARSE_ARGS      PROC    NEAR
         MOV     WORD PTR [ARG_COUNT],0
-        MOV     BYTE PTR [OPT_HELP],0
         MOV     SI,OFFSET CMD_BUF
 PA_SKIP:
         MOV     AL,[SI]
@@ -1082,12 +1074,7 @@ PA_SKIP:
         JE      PA_ADV
         CMP     AL,9
         JE      PA_ADV
-        CMP     AL,'/'
-        JNE     PA_TOK
-        CMP     BYTE PTR [SI+1],'?'
-        JNE     PA_TOK
-        MOV     BYTE PTR [OPT_HELP],1
-        RET
+        JMP     SHORT PA_TOK
 PA_ADV:
         INC     SI
         JMP     SHORT PA_SKIP
@@ -1109,13 +1096,6 @@ PA_TOK_CH:
         JE      PA_TERM
         CMP     AL,9
         JE      PA_TERM
-        CMP     AL,'/'
-        JNE     PA_TOK_NEXT
-        CMP     BYTE PTR [SI+1],'?'
-        JNE     PA_TOK_NEXT
-        MOV     BYTE PTR [OPT_HELP],1
-        RET
-PA_TOK_NEXT:
         INC     SI
         JMP     SHORT PA_TOK_CH
 PA_TERM:
@@ -1125,6 +1105,8 @@ PA_TERM:
 PA_DONE:
         RET
 PARSE_ARGS      ENDP
+
+INCLUDE HELPSW.INC
 
 ; Writes NUL-terminated string at DS:SI to stdout (handle 1)
 WRITE_STDOUT_Z  PROC    NEAR
@@ -1164,10 +1146,6 @@ WRITE_CRLF      ENDP
 ; ---------------------------------------------------------------------------
 ; Messages and Buffers
 ; ---------------------------------------------------------------------------
-MSG_HELP        DB      'Expands one or more compressed files.',13,10,13,10
-                DB      'EXPAND [drive:][path]filename [[drive1:][path1]filename[ ...]] destination',13,10,13,10
-                DB      '  [drive:][path]filename  Compressed source file(s) to expand (no wildcards).',13,10
-                DB      '  destination             Target file (single source) or existing directory.',13,10,0
 MSG_NODIR_PFX   DB      'Destination directory does not exist: ',0
 MSG_OPEN_IN     DB      'Can',27h,'t open input file: ',0
 MSG_OPEN_OUT    DB      'Can',27h,'t open output file: ',0
@@ -1178,7 +1156,6 @@ MSG_DAMAGED     DB      'Input file is damaged or has an unknown format: ',0
 MSG_SELF_COPY   DB      'File cannot be copied onto itself: ',0
 MSG_CRLF        DB      13,10,0
 
-OPT_HELP        DB      0
 DEST_IS_DIR     DB      0
 IN_EOF          DB      0
 HAS_SRC_TS      DB      0

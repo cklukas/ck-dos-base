@@ -36,6 +36,7 @@ KEY_PATH        DB      'PATH=', 0
 MSG_MISSING     DB      'Cannot find DOSSHELL.EXE', 13, 10, '$'
 
 MAIN:
+        CALL    HELP_SWITCH
         CLD
         CLI
         MOV     AX, CS
@@ -333,6 +334,8 @@ CAND_BUF        DB      132 DUP (0)
                 DW      128 DUP (0)
 TOP_OF_STACK    LABEL   WORD
 END_IMAGE       LABEL   BYTE
+
+INCLUDE HELPSW.INC                      ; used before the memory is given back
 
 CODE    ENDS
         END     START

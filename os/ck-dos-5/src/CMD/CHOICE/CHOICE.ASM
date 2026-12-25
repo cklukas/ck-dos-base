@@ -71,8 +71,7 @@ USAGE_ERROR:
         MOV     DX,OFFSET MSG_FORM
         JMP     SHORT ERROR
 SW_HELP:
-        MOV     DX,OFFSET MSG_HELP
-        JMP     SHORT ERROR
+        JMP     HELP_SHOW
 SW_NO_LIST:
         MOV     [NO_LIST],AL
         JMP     SHORT NEXT_ARG
@@ -331,15 +330,8 @@ CR_LF           DB      13,10,0
 MSG_CHOICES     DB      'CHOICE: invalid choice switch syntax. Expected form: /C[:]choices',13,10,0
 MSG_TIMEOUT     DB      'CHOICE: Incorrect timeout syntax.  Expected form Tc,nn or T:c,nn',13,10,0
 MSG_DEFAULT     DB      'CHOICE: Timeout default not in specified (or default) choices.',13,10,0
-MSG_HELP        DB      'Asks for a key in a batch file and waits until one of the choices is pressed.',13,10,13,10
-                DB      'CHOICE [/C[:]choices] [/N] [/S] [/T[:]c,nn] [text]',13,10,13,10
-                DB      '  /C[:]choices  The keys to choose from (YN if there is no /C).',13,10
-                DB      '  /N            Does not show the list of keys after the text.',13,10
-                DB      '  /S            Tells upper case from lower case.',13,10
-                DB      '  /T[:]c,nn     Chooses c if no key is pressed for nn seconds (1 to 99).',13,10
-                DB      '  text          What to ask; in quotes if there is a / in it.',13,10,13,10
-                DB      'ERRORLEVEL is 1 for the first of the choices, 2 for the second, and so on,',13,10
-                DB      'and 255 after an error.',13,10,0
+
+INCLUDE HELPSW.INC
 
 CODE    ENDS
         END     START

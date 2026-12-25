@@ -70,10 +70,7 @@ CHK_ARG:
         CMP     BYTE PTR [SI+1],'?'
         JNE     GOT_CMD_START
 
-        MOV     SI,OFFSET MSG_HELP
-        CALL    WRITE_STDOUT_Z
-        MOV     AX,4C00h
-        INT     21h
+        JMP     HELP_SHOW
 
 ERR_NO_CMD:
         MOV     SI,OFFSET MSG_NO_PROG
@@ -301,11 +298,11 @@ WS_RET:
         RET
 WRITE_STDOUT_Z  ENDP
 
+INCLUDE HELPSW.INC
+
 COMSPEC_NAME    DB      'COMSPEC='
 COMSPEC_LEN     EQU     $ - COMSPEC_NAME
 
-MSG_HELP        DB      'Loads a program above the first 64K of memory, and runs the program.',13,10,13,10
-                DB      'LOADFIX [drive:][path]filename [program-parameters]',13,10,0
 MSG_NO_PROG     DB      'Error: No program name given',0
 MSG_NO_COMSPEC  DB      'Error: missing COMSPEC',0
 MSG_EXEC_ERR    DB      'Error executing the given program',0

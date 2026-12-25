@@ -7,9 +7,11 @@ all:	comp.com
 
 $(inc)\longname.obj: $(inc)\longname.c $(hinc)\longname.h
 
+$(inc)\helpsw.obj: $(inc)\helpsw.asm $(inc)\helpsw.inc
+
 comp.obj: comp.c $(hinc)\longname.h
 
-comp.com: comp.obj $(inc)\longname.obj comp.lnk
+comp.com: comp.obj $(inc)\longname.obj $(inc)\helpsw.obj comp.lnk
 	$(link) @comp.lnk;
 	convert comp.exe comp.com
 	del comp.exe

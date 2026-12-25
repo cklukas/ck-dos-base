@@ -210,9 +210,7 @@ PARSE:
         JC      LIST_JMP
         CMP     WORD PTR [TOKEN],'?/'
         JNE     PARSE_PATH
-        MOV     DX,OFFSET MSG_HELP
-        MOV     AL,0
-        JMP     EXIT_MSG
+        JMP     HELP_SHOW
 
 PARSE_PATH:
         MOV     DI,OFFSET TOKEN
@@ -389,6 +387,8 @@ IS_OUR_TABLE    PROC    NEAR
 IOT_RET:
         RET
 IS_OUR_TABLE    ENDP
+
+INCLUDE HELPSW.INC
 
 ; ---------------------------------------------------------------------------
 ; Hosted CK-DOS Extension API Service 0005h Helpers
@@ -1033,11 +1033,6 @@ STR_SETVER_EXE  DB      'SETVER.EXE',0
 STR_SETVER_EXE_LEN EQU  $ - STR_SETVER_EXE
 STR_DELETE      DB      'DELETE',0FFh
 STR_QUIET       DB      'QUIET',0FFh
-
-MSG_HELP        DB      'Sets the version number that CK-DOS reports to a program.',13,10,13,10
-                DB      'Display current version table:  SETVER [drive:path]',13,10
-                DB      'Add entry:                      SETVER [drive:path] filename n.nn',13,10
-                DB      'Delete entry:                   SETVER [drive:path] filename /DELETE [/QUIET]',13,10,0
 
 MSG_ERROR       DB      13,10,'ERROR: ',0
 MSG_USE_HELP    DB      13,10,'       Use "SETVER /?" for help',13,10,0

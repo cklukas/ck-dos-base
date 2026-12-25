@@ -248,17 +248,12 @@ static int dos_is_console_out(void)
     return !regs.x.cflag && (regs.x.dx & 0x82U) == 0x82U;
 }
 
-static int show_usage(int interactive)
+extern void __far help_show(void);      /* INC/HELPSW.ASM: the /? help, errorlevel 1 */
+
+static int show_usage(void)
 {
-    static const char usage_text[] =
-        "Starts CK Basic (QBASIC.EXE), the CK-DOS BASIC programming environment.\r\n"
-        "Copyright (c) 2026 C. Klukas. All rights reserved. Clean-room MIT implementation.\r\n\r\n"
-        "QBASIC [/B] [/EDITOR] [/G] [/H] [/MBF] [/NOHI] [[/RUN] [drive:][path]filename]\r\n";
-    if (interactive) {
-        write_text(DOS_STDOUT, usage_text);
-        return 0;
-    }
-    return error_message(usage_text, 1);
+    help_show();
+    return 1;
 }
 
 /* /EDITOR is serviced by the standalone DOS editor. Prefer the installed
@@ -309,7 +304,7 @@ static int qbasic_main(void)
             sc = saved_tail;
             mode = argument(&sc);
             if (strcmp(mode, "/?") == 0 && !*argument(&sc))
-                return show_usage(1);
+                return show_usage();
             if (stricmp(mode, "/EXIT") == 0) {
                 first = argument(&sc);
                 second = argument(&sc);
@@ -354,7 +349,7 @@ static int qbasic_main(void)
                     while (*cursor && !is_space(*cursor) && *cursor != '/' && slen + 1U < sizeof(sw))
                         sw[slen++] = *cursor++;
                     sw[slen] = '\0';
-                    if (strcmp(sw, "/?") == 0) return show_usage(1);
+                    if (strcmp(sw, "/?") == 0) return show_usage();
                     else if (stricmp(sw, "/B") == 0) disp_flags |= CKB_DISP_MONO;
                     else if (stricmp(sw, "/G") == 0) disp_flags |= CKB_DISP_CGA_FAST;
                     else if (stricmp(sw, "/H") == 0) disp_flags |= CKB_DISP_HIGH_ROWS;
@@ -362,17 +357,17 @@ static int qbasic_main(void)
                     else if (stricmp(sw, "/MBF") == 0) mbf = 1;
                     else if (stricmp(sw, "/RUN") == 0) slash_run = 1;
                     else if (stricmp(sw, "/EDITOR") == 0) editor_mode = 1;
-                    else return show_usage(interactive);
+                    else return show_usage();
                 } else {
                     char *tok = run_argument(&cursor);
                     if (!tok || !*tok || file_arg)
                         return slash_run ? error_message("Usage: QBASIC /RUN source.bas\r\n", 1)
-                                         : show_usage(interactive);
+                                         : show_usage();
                     file_arg = tok;
                 }
             }
             if (editor_mode) {
-                if (slash_run || mbf) return show_usage(interactive);
+                if (slash_run || mbf) return show_usage();
                 return editor_command_args(disp_flags, file_arg);
             }
             ckb_set_display_flags(disp_flags);

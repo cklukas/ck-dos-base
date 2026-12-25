@@ -35,7 +35,9 @@ mem.obj:        mem.c                           \
 mem6.obj:       mem6.c                          \
                 mem.h
 
-mem.exe:        mem.obj mem6.obj _msgret.obj _parse.obj
-                        link mem+mem6+_msgret+_parse,,,$(lib)\mem;
+$(inc)\helpsw.obj: $(inc)\helpsw.asm $(inc)\helpsw.inc
+
+mem.exe:        mem.obj mem6.obj _msgret.obj _parse.obj $(inc)\helpsw.obj
+                        link mem+mem6+_msgret+_parse+$(inc)\helpsw,,,$(lib)\mem;
 
 

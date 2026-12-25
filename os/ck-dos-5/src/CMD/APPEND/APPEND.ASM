@@ -2474,7 +2474,7 @@ main_begin:				; DOS entry point
 	push	cs			; make ES point to CS
 	pop	es
 
-	call	$P_Check_Help_Switch	; /?: print the help and exit
+	call	HELP_SWITCH	; /?: print the help and exit
 
 ;	find out if append has been loaded				  ; @@04
 									  ; @@04

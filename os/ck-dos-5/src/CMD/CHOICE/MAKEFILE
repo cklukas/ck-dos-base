@@ -3,7 +3,7 @@
 all: choice.com
 
 choice.obj: choice.asm makefile
-	masm -Mx -t choice.asm,choice.obj;
+	masm -Mx -t -I..\..\inc choice.asm,choice.obj;
 
 choice.com: choice.obj
 	link choice;

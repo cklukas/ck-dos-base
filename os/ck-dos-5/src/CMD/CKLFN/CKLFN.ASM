@@ -4018,8 +4018,8 @@ msg_unloaded    db      'CKLFN unloaded.',13,10,'$'
 msg_not_inst    db      'CKLFN is not installed.',13,10,'$'
 msg_cant_unld   db      'Cannot unload CKLFN: another TSR hooked INT 21h/2Fh.',13,10,'$'
 msg_no_kern     db      'CKLFN requires CK-DOS 5.0 kernel LFN cache hook (INT 2Fh CE00h).',13,10,'$'
-msg_usage       db      'CK-DOS 5.0 Clean-Room VFAT Long Filename Driver (CKLFN 1.00)',13,10
-                db      'Usage: [LH] CKLFN [/U]',13,10,'$'
+
+INCLUDE HELPSW.INC
 
 cklfn_init      proc    near
         push    cs
@@ -4028,7 +4028,9 @@ cklfn_init      proc    near
         pop     es
         cld
 
-        ; Parse PSP command tail at 80h for /U or /?
+        call    HELP_SWITCH
+
+        ; Parse PSP command tail at 80h for /U
         xor     ch, ch
         mov     cl, byte ptr ds:[80h]
         mov     si, 81h
@@ -4051,19 +4053,10 @@ ci_sw:
 ci_sw_ch:
         lodsb
         dec     cx
-        cmp     al, '?'
-        je      ci_help
         and     al, 0DFh
         cmp     al, 'U'
         je      ci_do_unload
         jmp     short ci_parse
-
-ci_help:
-        mov     dx, offset msg_usage
-        mov     ah, 09h
-        int     21h
-        mov     ax, 4C00h
-        int     21h
 
 ;--- Unload (/U) ---
 ci_do_unload:

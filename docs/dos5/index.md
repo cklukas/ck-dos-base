@@ -19,7 +19,7 @@ hero:
     - text: FAT32 & Long Filenames
       link: storage-and-lfn.md
       theme: alt
-    - text: Command Reference (71 Topics)
+    - text: Command Reference
       link: command-reference.md
       theme: alt
 features:
@@ -42,7 +42,7 @@ features:
     details: Commands behave like MS-DOS 5 by default. VERSION=6.22 or VERSION=7.10 in CONFIG.SYS chooses the overwrite questions of MS-DOS 6.22 or the DIR of Windows 95.
     link: dos-versions.md
   - title: CK Basic, CK Edit, CK Help & 100% Source Build
-    details: Full-screen QBASIC.EXE, EDIT.COM, 71-topic HELP.COM, and DOSSHELL — zero prebuilt binaries and zero proprietary MS-DOS 5/6/7 or QBasic code.
+    details: Full-screen QBASIC.EXE, EDIT.COM, HELP.COM, and DOSSHELL — zero prebuilt binaries and zero proprietary MS-DOS 5/6/7 or QBasic code.
     link: provenance.md
 ---
 

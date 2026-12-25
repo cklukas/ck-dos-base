@@ -58,15 +58,6 @@ char *p;
 {
     fSwitch = TRUE;
     switch (toupper (p[1])) {
-	case '?':
-	    printf ("Compares the contents of two files or sets of files.\n\n");
-	    printf ("COMP [file1] [file2] [/D] [/A] [/L] [/N=number] [/C]\n\n");
-	    printf ("  /D   Shows differences as decimal numbers.\n");
-	    printf ("  /A   Shows differences as characters.\n");
-	    printf ("  /L   Shows line numbers instead of offsets.\n");
-	    printf ("  /N=  Compares only this number of lines of each file.\n");
-	    printf ("  /C   Ignores the case of letters.\n");
-	    exit (0);
 	case 'A':
 	    fValue = "%c";
 	    break;

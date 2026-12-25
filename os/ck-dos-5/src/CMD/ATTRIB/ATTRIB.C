@@ -201,13 +201,6 @@ main ()
 	    }
 	else if (*word == '/')
 	    switch (toupper (word[1])) {
-		case '?':
-		    printf ("Shows or changes the attributes of files.\n\n");
-		    printf ("ATTRIB [+R|-R] [+A|-A] [+S|-S] [+H|-H] [[drive:][path]filename] [/S]\n\n");
-		    printf ("  +, -  Sets or clears an attribute.\n");
-		    printf ("  R     Read-only      A  Archive      S  System      H  Hidden\n");
-		    printf ("  /S    Includes the files in all subdirectories.\n");
-		    exit (0);
 		case 'S':
 		    if (word[2] == 0) {
 			recurse = TRUE;

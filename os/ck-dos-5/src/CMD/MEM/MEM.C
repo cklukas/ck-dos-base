@@ -235,21 +235,7 @@ char     *argv[];                                                               
         cmd_line[i++] = (char) '\0';                                            /* an000; dms; null terminate string    */       /* ;an000; */
                                                                                                                                  /* ;an000; */
         DataLevel = 0;
-        {
-            int k = 0;
-            while (cmd_line[k] != '\x0d' && cmd_line[k] != '\0') {
-                if (cmd_line[k] == '/' && cmd_line[k + 1] == '?') {
-                    printf("Displays the amount of used and free memory in your system.\n\n");
-                    printf("MEM [/PROGRAM | /DEBUG | /CLASSIFY]\n\n");
-                    printf("  /PROGRAM or /P   Displays status of programs currently loaded in memory.\n");
-                    printf("  /DEBUG or /D     Displays status of programs, internal drivers, and other\n");
-                    printf("                   programming information.\n");
-                    printf("  /CLASSIFY or /C  Lists programs by memory usage.\n");
-                    exit(0);
-                }
-                k++;
-            }
-        }                                                                                                           /* ;an000; */
+        help_switch();                                                                                                           /* ;an000; */
                                                                                                                                  /* ;an000; */
         InRegs.h.ah = (unsigned char) 0x52;
         intdosx(&InRegs,&OutRegs,&SegRegs);

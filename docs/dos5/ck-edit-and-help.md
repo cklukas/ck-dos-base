@@ -1,6 +1,6 @@
 ---
 title: CK Edit & CK Help
-description: Full-screen mouse- and keyboard-driven text editor (EDIT.COM) and hyperlinked 71-topic command reference browser (HELP.COM) in CK-DOS 5.0.
+description: Full-screen mouse- and keyboard-driven text editor (EDIT.COM) and hyperlinked command reference browser (HELP.COM) in CK-DOS 5.0.
 ---
 # CK Edit (`EDIT.COM`) & CK Help (`HELP.COM`)
 
@@ -32,10 +32,20 @@ HELP [topic]
 
 **CK Help** is `CK-DOS 5.0`'s standalone full-screen command documentation browser:
 
-- **Zero External Data File:** All **71** authored CK-DOS 5.0 command and configuration topics and **82** aliases (`os/ck-dos-5/src/CMD/HELP/topics.json` → `HELPDATA.INC` — including plain-English guides for `CONFIG`, `AUTOEXEC`, `HIMEM`, `EMM386`, `CKLFN`, `FDISK`, `DOSSHELL`, and `VERSION`, each verified to fit cleanly in 80×25 with zero clipping) are compiled directly into `HELP.COM`, guaranteeing that `HELP` works from any directory or boot diskette without hunting for `DOSHELP.HLP`.
+- **All Topics in One File:** every command and driver, and guides for `CONFIG`, `AUTOEXEC` and `VERSION`, are compiled into `HELP.COM`, so `HELP` works from any directory or diskette. Switches that belong to one DOS version are shown only when `VERSION=` selects it.
 - **Instant Incremental Filter & Hyperlinks:**
   - Launch `HELP` to browse the alphabetical topic list on the left and live documentation pane on the right, or `HELP CONFIG` / `HELP EMM386` / `HELP CKLFN` / `HELP QBASIC` to jump straight to a topic.
   - Press `Tab` to focus the `Search:` bar and narrow topics as you type.
-  - Press `Tab` again (or click with an `INT 33h` mouse driver) to follow `See also:` cross-reference links between related commands.
+  - Press `Tab` again to read: `Up`, `Down`, `PgUp`, `PgDn`, `Home` and `End` scroll the text, `Left` and `Right` select a `See also:` link and `Enter` follows it. Arrows at the right edge show that there is more. With an `INT 33h` mouse driver click a link, or the right edge to scroll.
+
+## The Short Help: `/?`
+
+Every command followed by `/?` prints its purpose, syntax and parameters, and does nothing else: `FORMAT C: /?` does not format. The output can be redirected, as in `DIR /? >DIR.TXT` or `FORMAT /? | MORE`.
+
+- `ECHO`, `REM`, `SET`, `PROMPT`, `IF`, `FOR`, `GOTO` and `PAUSE` take `/?` as help only if nothing else is on the line, because text or another command can follow them.
+- `LOADFIX PROGRAM /?` and `DEBUG PROGRAM /?` pass the `/?` to the program, and `DOSKEY X=DIR /?` defines a macro.
+- `/?` in quotes is text.
+
+`/?`, `HELP` and the reference below are made from one source, `os/ck-dos-5/src/CMD/HELP/topics.json`. `ckdist` writes the `/?` text to the end of each program file (`src/INC/HELPSW.INC` reads it), so a program shows its help when it is alone on a diskette, and the text takes no memory. `COMMAND.COM` holds the texts of the internal commands in the same way; without its file (`COMSPEC`) they cannot be shown.
 
 For a single-page web view of every topic embedded in `HELP.COM`, see the auto-generated [Command Reference](command-reference.md).

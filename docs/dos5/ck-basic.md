@@ -26,7 +26,7 @@ QBASIC /?
 | `/G` | Enables fast direct video RAM updates on CGA adapters. |
 | `/H` | Selects the highest character-row text resolution supported by EGA/VGA (`80×43` / `80×50`). |
 | `/NOHI` | Adapts colors for displays that do not support high-intensity background attributes. |
-| `/?` | Prints the **CK Basic** version, copyright, clean-room notice, and switch summary. |
+| `/?` | Prints the syntax and the switches. |
 
 ## Full-Screen IDE & Debugger
 

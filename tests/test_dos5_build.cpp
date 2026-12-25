@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "test_harness.hpp"
 
+#include "dosbase/devtools/help_topics.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -9,6 +11,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <regex>
 #include <set>
 #include <string>
 #include <vector>
@@ -120,6 +124,78 @@ DOSBASE_TEST(dos5_tree_contains_zero_prebuilt_binaries) {
     }
 }
 
+namespace {
+std::vector<dosbase::devtools::HelpTopic> help_topics() {
+    return dosbase::devtools::parse_help_topics(fs::path(DOSBASE_SOURCE_DIR) / "os/ck-dos-5/src/CMD/HELP/topics.json");
+}
+}  // namespace
+
+DOSBASE_TEST(dos5_help_has_every_internal_command) {
+    // COMTAB: DB length,"NAME",flags
+    std::ifstream in(fs::path(DOSBASE_SOURCE_DIR) / "os/ck-dos-5/src/CMD/COMMAND/TDATA.ASM", std::ios::binary);
+    std::set<std::string> commands, names;
+    const std::regex entry("^(COMTAB)?\\s+DB\\s+\\d+,\"([A-Z]+)\",.*");
+    bool inside = false;
+    for (std::string line; std::getline(in, line);) {
+        std::smatch m;
+        if (line.rfind("COMTAB", 0) == 0) inside = true;
+        if (inside && std::regex_search(line, m, entry)) commands.insert(m[2]);
+    }
+    for (const auto& t : help_topics()) {
+        if (t.kind == "internal") names.insert(t.aliases.begin(), t.aliases.end());
+    }
+    DOSBASE_TEST_EXPECT(commands.size() > 30u);
+    DOSBASE_TEST_EXPECT(commands == names);
+}
+
+DOSBASE_TEST(dos5_help_trailer_format) {
+    const auto topics = help_topics();
+    for (const auto& t : topics) {
+        DOSBASE_TEST_EXPECT(!t.summary.empty() && !t.syntax.empty());
+        for (const std::string& line : dosbase::devtools::layout_help(t, 79, false)) DOSBASE_TEST_EXPECT(line.size() <= 80u);
+    }
+    const std::string own = dosbase::devtools::help_trailer(topics, "FIND");
+    const auto last = [](const std::string& s, std::size_t back) { return static_cast<unsigned char>(s[s.size() - back]); };
+    DOSBASE_TEST_EXPECT_EQ(static_cast<int>(own[0]), 0);
+    DOSBASE_TEST_EXPECT_EQ(static_cast<int>(own[1]), 1);
+    DOSBASE_TEST_EXPECT_EQ(static_cast<int>(last(own, 3)), 0);
+    DOSBASE_TEST_EXPECT_EQ(static_cast<std::size_t>(0x10000 - last(own, 2) - 256 * last(own, 1)), own.size());
+    const std::string xcopy = dosbase::devtools::help_trailer(topics, "XCOPY");
+    DOSBASE_TEST_EXPECT(xcopy.find("\r\n\x0e  /Y ") != std::string::npos);
+    const std::string command = dosbase::devtools::help_trailer(topics, "COMMAND");
+    DOSBASE_TEST_EXPECT(command.find("\x02" "CD" "\x05" "CHDIR\tShows") != std::string::npos);
+}
+
+DOSBASE_TEST(dos5_help_data_expands_to_the_topics) {
+    const auto topics = help_topics();
+    const std::string inc = dosbase::devtools::render_help_data(topics);
+    auto bytes = [&](const std::string& label) {
+        std::string out;
+        std::size_t p = inc.find(label + " LABEL BYTE");
+        const std::size_t end = inc.find("LABEL", p + label.size() + 7);
+        const std::regex hex("0([0-9A-F]{2})H");
+        const std::string part = inc.substr(p, end == std::string::npos ? end : end - p);
+        for (std::sregex_iterator it(part.begin(), part.end(), hex); it != std::sregex_iterator(); ++it) {
+            out.push_back(static_cast<char>(std::stoi((*it)[1], nullptr, 16)));
+        }
+        return out;
+    };
+    const std::string pairs = bytes("HELP_PAIRS");
+    std::string text = bytes("HELP_TEXT"), wanted;
+    for (std::size_t code = 0x80 + pairs.size() / 2; code-- > 0x80;) {
+        std::string longer;
+        for (const char c : text) {
+            if (static_cast<unsigned char>(c) == code) longer += pairs.substr((code - 0x80) * 2, 2);
+            else longer.push_back(c);
+        }
+        text = std::move(longer);
+    }
+    for (const auto& t : topics) {
+        for (const std::string& line : dosbase::devtools::layout_help(t, 56, true)) wanted.append(line).push_back('\0');
+    }
+    DOSBASE_TEST_EXPECT(text == wanted);
+}
+
 #ifdef DOSBASE_TOOL_DIR
 DOSBASE_TEST(dos5_dosui_edit_and_help_assemble_link_and_convert) {
     const fs::path cmd_root = fs::path(DOSBASE_SOURCE_DIR) / "os" / "ck-dos-5" / "src" / "CMD";
@@ -128,6 +204,7 @@ DOSBASE_TEST(dos5_dosui_edit_and_help_assemble_link_and_convert) {
     const fs::path d = temp.path();
 
     for (const fs::path& src : {
+             cmd_root.parent_path() / "INC" / "HELPSW.INC",
              cmd_root / "DOSUI" / "DOSUI.INC",
              cmd_root / "DOSUI" / "DOSUI.ASM",
              cmd_root / "EDIT" / "EDIT.ASM",

@@ -508,7 +508,10 @@ int dv_next_arg(char *arg)
     static const u8 __far *tail;
     u16 n = 0, quoted = 0;
 
-    if (tail == 0) tail = (const u8 __far *)MK_FP(_psp, 0x81);
+    if (tail == 0) {
+        help_switch();
+        tail = (const u8 __far *)MK_FP(_psp, 0x81);
+    }
     while (*tail == ' ' || *tail == '\t' || *tail == ',') ++tail;
     while (*tail >= ' ' && (quoted || (*tail != ' ' && *tail != ',' && (*tail != '/' || n == 0)))) {
         if (*tail == '"') quoted = !quoted;

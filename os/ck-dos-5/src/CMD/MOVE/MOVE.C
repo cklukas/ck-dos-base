@@ -30,24 +30,6 @@ static int target_is_dir;
 static int ask_first;                   /* before a file is overwritten */
 static int errorlevel;
 
-static char usage[] =
-    "Moves files to another directory or drive, and renames files and directories.\r\n"
-    "\r\n"
-    "MOVE [/Y | /-Y] [drive:][path]filename[,...] destination\r\n"
-    "MOVE [/Y | /-Y] [drive:][path]directory newname\r\n"
-    "\r\n"
-    "  filename     The files to move: names separated by commas, or wildcards.\r\n"
-    "  destination  The drive or directory to move them to.  A single file can\r\n"
-    "               get a new name on the way.\r\n"
-    "  directory    The directory to rename; it stays where it is.\r\n"
-    "  newname      Its new name.\r\n"
-    "  /Y           Overwrites files and makes the destination directory without\r\n"
-    "               asking.\r\n"
-    "  /-Y          Asks first, in batch files too.\r\n"
-    "\r\n"
-    "Without a switch, SET COPYCMD=/Y or /-Y decides; without that, MOVE asks when\r\n"
-    "it is typed at the prompt, but not in a batch file.\r\n";
-
 /* Complain about NAME, as typed, but for the letter of its drive */
 static void cannot_move(char *name, char *reason)
 {
@@ -410,10 +392,6 @@ int main(void)
 
     ask_first = -1;
     while (next_switch(&text, word)) {
-        if (strcmp(word + 1, "?") == 0) {
-            say(1, usage);
-            return 0;
-        }
         if (strcmpi(word + 1, "Y") == 0)
             ask_first = 0;
         else if (strcmpi(word + 1, "-Y") == 0)

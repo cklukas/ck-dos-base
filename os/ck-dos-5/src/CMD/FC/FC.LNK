@@ -1,3 +1,3 @@
-fc.obj ..\..\inc\longname.obj
+fc.obj ..\..\inc\longname.obj ..\..\inc\helpsw.obj
 fc.exe
 
