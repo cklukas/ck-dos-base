@@ -342,7 +342,7 @@ char *name;
 int openfile (s)
 struct side *s;
 {
-    if ((s->fh = fopen (short_path (s->name), "rb")) != NULL)
+    if ((s->fh = fopen (name_on_disk (s->name, SHORT_NAME), "rb")) != NULL)
 	return TRUE;
     printf ("FC: cannot open %s - %s\n", s->name, sys_errlist[errno]);
     return FALSE;

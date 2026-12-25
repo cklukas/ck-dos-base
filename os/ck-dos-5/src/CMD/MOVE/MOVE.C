@@ -283,7 +283,7 @@ static void move_one(int attr)
             errorlevel = fail("Source and destination are the same, ", shown(source));
             return;
         }
-        name_on_disk(result, LONG_NAME);
+        strcpy(result, name_on_disk(result, LONG_NAME));
     }
     if (old != -1 && !(old & A_SUBDIR) && ask_first) {
         say(2, "Overwrite ");

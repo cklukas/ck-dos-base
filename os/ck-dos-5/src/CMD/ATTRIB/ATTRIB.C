@@ -74,11 +74,10 @@ char letter;
 one (attr)
 int attr;
 {
-    static char path[PATH_SIZE];
+    char *path;
     int guard;
 
-    strcpy (path, full);
-    name_on_disk (path, LONG_NAME);
+    path = name_on_disk (full, LONG_NAME);
     guard = attr & ~(set | clear);
     if (!(set | clear))
 	printf ("  %c  %c%c%c     %s\n", attr & _A_ARCH ? 'A' : ' ',
@@ -156,7 +155,7 @@ char *name;
     strcat (full, path);
     pattern = base_name (name);
     *base_name (full) = 0;
-    name_on_disk (full, SHORT_NAME);
+    strcpy (full, name_on_disk (full, SHORT_NAME));
     end = full + strlen (full);
     if (end[-1] != '\\')
 	strcpy (end++, "\\");

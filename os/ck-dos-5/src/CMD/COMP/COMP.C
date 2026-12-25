@@ -162,7 +162,7 @@ char *name;
 {
     FILE *fh;
 
-    if ((fh = fopen (short_path (name), "rb")) == NULL)
+    if ((fh = fopen (name_on_disk (name, SHORT_NAME), "rb")) == NULL)
 	error ("Can't find/open file:  %s\n", name);
     return fh;
 }

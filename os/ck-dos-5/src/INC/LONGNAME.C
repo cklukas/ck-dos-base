@@ -116,29 +116,19 @@ int full_path(char *out, char *path)
     return 0;
 }
 
-/* Make PATH, which exists, that of the names on disk: SHORT_NAME or LONG_NAME */
-void name_on_disk(char *path, int kind)
+/* PATH, or if it exists the one of the names on disk: SHORT_NAME, for a call
+ * without long names, or LONG_NAME */
+char *name_on_disk(char *path, int kind)
 {
     static char found[261];             /* all that the API returns */
 
-    if (dos_call(0x7160, 0, kind, 0, path, found) == 0 && dos.x.ax != NO_LFN)
-        strcpy(path, found);
-}
-
-/* PATH, with 8.3 names if it exists, for a call without long names */
-char *short_path(char *path)
-{
-    static char name[PATH_SIZE];
-
-    strcpy(name, path);
-    name_on_disk(name, SHORT_NAME);
-    return name;
+    return dos_call(0x7160, 0, kind, 0, path, found) || dos.x.ax == NO_LFN ? path : found;
 }
 
 /* The 8.3 path of PATH, which exists, on the drive it is really on (SUBST) */
 void physical_path(char *out, char *path)
 {
-    path = short_path(path);
+    path = name_on_disk(path, SHORT_NAME);
     if (dos_call(0x6000, 0, 0, 0, path, out))
         strcpy(out, path);
 }

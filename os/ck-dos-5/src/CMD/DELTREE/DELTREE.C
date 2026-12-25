@@ -81,7 +81,7 @@ static void delete_all(char *name, int ask_first)
         memcpy(path, name, length);
         path[length] = '\0';
         strcat(path, s.name);
-        name_on_disk(path, SHORT_NAME);
+        strcpy(path, name_on_disk(path, SHORT_NAME));
         delete_tree(s.attr);
     }
 }
