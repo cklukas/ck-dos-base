@@ -47,11 +47,9 @@ f32_boot        label   byte
 f32_bpb         equ     f32_boot + 0Bh
 f32_spc         equ     f32_boot + 0Dh
 f32_rsvd        equ     word ptr f32_boot + 0Eh
-f32_media       equ     f32_boot + 15h
 f32_track       equ     word ptr f32_boot + 18h ; heads and hidden sectors too
 f32_total       equ     word ptr f32_boot + 20h
 f32_fatsz       equ     word ptr f32_boot + 24h
-f32_flags       equ     word ptr f32_boot + 28h
 f32_root        equ     word ptr f32_boot + 2Ch
 f32_serial      equ     word ptr f32_boot + 43h
 f32_system      equ     f32_boot + 52h
