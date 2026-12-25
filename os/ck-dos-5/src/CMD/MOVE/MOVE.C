@@ -85,7 +85,8 @@ static int deepest(char *path)
     int length = strlen(path), longest = length, below, error;
 
     strcpy(path + length, "\\*.*");
-    for (error = find_short(dta, 0x4E00, path); !error; error = find_short(dta, 0x4F00, 0))
+    for (error = find_short(dta, 0x4E00, path, A_ANY); !error;
+         error = find_short(dta, 0x4F00, 0, 0))
         if ((dta[0x15] & A_SUBDIR) && dta[0x1E] != '.') {
             strcpy(path + length + 1, dta + 0x1E);
             below = deepest(path);
@@ -334,11 +335,11 @@ static void move_all(char *name)
                                             : "No such file or directory");
         return;
     }
-    for (error = find_first(&s, name); !error; error = find_next(&s)) {
+    for (error = find_first(&s, name, A_ANY); !error; error = find_next(&s)) {
         found = 1;
         if (is_dots(s.name))
             continue;
-        if (s.attr & 0x40) {
+        if (s.attr & A_DEVICE) {
             cannot_move(shown(s.name), "No such file or directory");    /* a device */
             continue;
         }
@@ -364,7 +365,7 @@ static int next_source(char **text, int first, char *name)
     if (!first)
         return 0;
     *text = p;
-    return next_word(text, 1, name);
+    return next_word(text, ",", name);
 }
 
 /* Are there two entries at least for NAME? */
@@ -372,7 +373,7 @@ static int is_several(char *name)
 {
     static struct search s;
 
-    if (!has_wildcard(name) || find_first(&s, name))
+    if (!has_wildcard(name) || find_first(&s, name, A_ANY))
         return 0;
     if (find_next(&s))
         return 0;
@@ -426,9 +427,9 @@ int main(void)
     names = text;
     for (count = 0; next_source(&text, count == 0, word); ++count)
         ;
-    if (count == 0 || !next_word(&text, 0, word))
+    if (count == 0 || !next_word(&text, "", word))
         return fail("Required parameter missing", "");
-    if (next_word(&text, 0, extra))
+    if (next_word(&text, "", extra))
         return fail("Too many parameters - ", word);
     if (full_path(target, word)) {
         cannot_move(word, "Invalid Drive");

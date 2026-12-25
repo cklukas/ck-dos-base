@@ -1,3 +1,3 @@
-fc.obj ..\..\inc\files.obj
+fc.obj ..\..\inc\longname.obj
 fc.exe
 

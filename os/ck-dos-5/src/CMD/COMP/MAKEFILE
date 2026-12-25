@@ -5,11 +5,11 @@ hinc	=..\..\H
 
 all:	comp.com
 
-$(inc)\files.obj: $(inc)\files.c $(hinc)\files.h
+$(inc)\longname.obj: $(inc)\longname.c $(hinc)\longname.h
 
-comp.obj: comp.c $(hinc)\files.h
+comp.obj: comp.c $(hinc)\longname.h
 
-comp.com: comp.obj $(inc)\files.obj comp.lnk
+comp.com: comp.obj $(inc)\longname.obj comp.lnk
 	$(link) @comp.lnk;
 	convert comp.exe comp.com
 	del comp.exe

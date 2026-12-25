@@ -35,7 +35,8 @@ static void delete_tree(int attr)
         return;
     }
     strcpy(path + length, "\\*.*");
-    for (error = find_short(dta, 0x4E00, path); !error; error = find_short(dta, 0x4F00, 0))
+    for (error = find_short(dta, 0x4E00, path, A_ANY); !error;
+         error = find_short(dta, 0x4F00, 0, 0))
         if (dta[0x1E] != '.') {
             strcpy(path + length + 1, dta + 0x1E);
             delete_tree(dta[0x15]);
@@ -63,8 +64,8 @@ static void delete_all(char *name, int ask_first)
         strcpy(end, "*.*");
     length = end - name;
     memcpy(text, name, length);
-    for (error = find_first(&s, name); !error; error = find_next(&s)) {
-        if (is_dots(s.name) || (s.attr & 0x40))        /* itself, a device */
+    for (error = find_first(&s, name, A_ANY); !error; error = find_next(&s)) {
+        if (is_dots(s.name) || (s.attr & A_DEVICE))        /* itself, a device */
             continue;
         strcpy(text + length, shown(s.name));
         if (ask_first) {
@@ -100,10 +101,10 @@ int main(void)
             return fail("Invalid switch - ", name + 1);
         ask_first = 0;
     }
-    if (!next_word(&text, 0, name))
+    if (!next_word(&text, "", name))
         return fail("Required parameter missing", "");
     do
         delete_all(name, ask_first);
-    while (next_word(&text, 0, name));
+    while (next_word(&text, "", name));
     return 0;
 }

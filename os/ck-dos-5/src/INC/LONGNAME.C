@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 C. Klukas. All rights reserved.
  * SPDX-License-Identifier: MIT
  *
- * Names on the command line and on disk for MOVE and DELTREE.  Calls that
- * take a name try the long file name API (INT 21h AH=71h, CKLFN) first and
+ * Names on the command line and on disk for ATTRIB, COMP, DELTREE, FC and
+ * MOVE.  Calls that take a name try the long file name API (INT 21h AH=71h, CKLFN) first and
  * are those of MS-DOS 5 where there is none for the drive.
  */
 
@@ -119,21 +119,28 @@ int full_path(char *out, char *path)
 /* Make PATH, which exists, that of the names on disk: SHORT_NAME or LONG_NAME */
 void name_on_disk(char *path, int kind)
 {
-    static char found[PATH_SIZE];
+    static char found[261];             /* all that the API returns */
 
     if (dos_call(0x7160, 0, kind, 0, path, found) == 0 && dos.x.ax != NO_LFN)
         strcpy(path, found);
 }
 
-/* The 8.3 path of PATH, which exists, on the drive it is really on (SUBST) */
-void physical_path(char *out, char *path)
+/* PATH, with 8.3 names if it exists, for a call without long names */
+char *short_path(char *path)
 {
     static char name[PATH_SIZE];
 
     strcpy(name, path);
     name_on_disk(name, SHORT_NAME);
-    if (dos_call(0x6000, 0, 0, 0, name, out))
-        strcpy(out, name);
+    return name;
+}
+
+/* The 8.3 path of PATH, which exists, on the drive it is really on (SUBST) */
+void physical_path(char *out, char *path)
+{
+    path = short_path(path);
+    if (dos_call(0x6000, 0, 0, 0, path, out))
+        strcpy(out, path);
 }
 
 /* The last name in PATH */
@@ -157,6 +164,52 @@ int has_wildcard(char *name)
     return strchr(name, '*') != 0 || strchr(name, '?') != 0;
 }
 
+/* Make TO of PATTERN, a path whose last name may have wildcards that stand for
+ * the characters of NAME, as in COPY: * for the rest of the name or of the
+ * extension, or of both if the pattern has no extension.  0, and it says so,
+ * if there is no character for a ?.  FROM is the path of NAME. */
+int match_name(char *to, char *pattern, char *name, char *from)
+{
+    char *p = base_name(pattern), *dot = strrchr(p, '.');
+    char *end = strrchr(name, '.');     /* of the part of NAME in use */
+
+    strcpy(to, pattern);
+    if (!has_wildcard(p))
+        return 1;
+    if (end == 0)
+        end = name + strlen(name);
+    for (to += p - pattern; *p != '\0'; ++p) {
+        if (p == dot) {
+            name = *end ? end + 1 : end;
+            end = name + strlen(name);
+            *to++ = '.';
+        } else if (*p == '*') {
+            if (dot == 0)
+                end = name + strlen(name);
+            while (name < end)
+                *to++ = *name++;
+            while (p[1] != '\0' && p + 1 != dot)
+                ++p;
+        } else if (*p != '?') {
+            *to++ = *p;
+            if (name < end)
+                ++name;
+        } else if (name < end) {
+            *to++ = *name++;
+        } else {
+            say(1, from);
+            say(1, "     ");
+            say(1, pattern);
+            say(1, "\r\nCould not expand second filename so as to match first\r\n\r\n\r\n");
+            return 0;
+        }
+    }
+    if (to[-1] == '.')                  /* there is no extension */
+        --to;
+    *to = '\0';
+    return 1;
+}
+
 /* Take the entry in DATA; does the pattern stand for it?  "A*" does for a
  * name without an extension only, as in DEL. */
 static int entry_fits(struct search *s)
@@ -172,27 +225,30 @@ static int entry_fits(struct search *s)
     return !s->no_dot || is_dots(s->name) || strchr(s->name, '.') == 0;
 }
 
-/* AX = 4E00h, 4F00h: the first, the next entry for the 8.3 PATTERN */
-int find_short(char *dta, unsigned ax, char *pattern)
+/* AX = 4E00h, 4F00h: the first, the next entry for the 8.3 PATTERN; ATTR as
+ * in find_first */
+int find_short(char *dta, unsigned ax, char *pattern, int attr)
 {
     dos_call(0x1A00, 0, 0, (unsigned)dta, 0, 0);
-    return dos_call(ax, 0, A_ANY, (unsigned)pattern, 0, 0);
+    return dos_call(ax, 0, attr, (unsigned)pattern, 0, 0);
 }
 
-/* The first entry for PATTERN, hidden and system ones and directories too; 0
+/* The first entry for PATTERN, among them those with the attributes ATTR; 0
  * or the DOS error.  End a search that does not run to its end with
  * find_close. */
-int find_first(struct search *s, char *pattern)
+int find_first(struct search *s, char *pattern, int attr)
 {
     char *name = base_name(pattern);
-    int error = dos_call(0x714E, 0, A_ANY, (unsigned)pattern, 0, s->data);
+    int error = dos_call(0x714E, 0, attr, (unsigned)pattern, 0, s->data), short_error;
 
     s->no_dot = has_wildcard(name) && strchr(name, '.') == 0;
     s->handle = dos.x.ax;
     have_lfn = s->handle != NO_LFN;
-    if (!have_lfn) {
+    if (error || !have_lfn) {
         s->handle = 0;
-        error = find_short(s->data, 0x4E00, pattern);
+        short_error = find_short(s->data, 0x4E00, pattern, attr);
+        if (!have_lfn || (!short_error && s->data[0x15] == A_DEVICE))
+            error = short_error;        /* the API finds no devices */
     }
     if (error)
         return error;
@@ -205,7 +261,7 @@ int find_next(struct search *s)
 
     do {
         error = s->handle ? dos_call(0x714F, s->handle, 0, 0, 0, s->data)
-                          : find_short(s->data, 0x4F00, 0);
+                          : find_short(s->data, 0x4F00, 0, 0);
         if (error) {
             find_close(s);
             return error;
@@ -253,8 +309,9 @@ char *command_tail(void)
 }
 
 /* Copy the next word of *TEXT to WORD, without its quotes: it ends at a blank
- * (and a comma, if COMMAS) that is not in quotes.  0 if there is none. */
-int next_word(char **text, int commas, char *word)
+ * or one of the characters ENDS that is not in quotes.  A / there begins the
+ * next word.  0 if there is none. */
+int next_word(char **text, char *ends, char *word)
 {
     char *p = *text;
     int quoted = 0;
@@ -265,7 +322,8 @@ int next_word(char **text, int commas, char *word)
     for (; *p != '\0'; ++p) {
         if (*p == '"')
             quoted = !quoted;
-        else if (!quoted && (*p == ' ' || *p == '\t' || (commas && *p == ',')))
+        else if (!quoted && (*p == ' ' || *p == '\t' || (strchr(ends, *p) != 0
+                                && (p > *text || *p != '/'))))
             break;
         else
             *word++ = *p;
@@ -283,9 +341,19 @@ int next_switch(char **text, char *word)
 {
     char *p = *text;
 
-    if (!next_word(&p, 0, word) || (word[0] != '/' && word[0] != '-'))
+    if (!next_word(&p, "", word) || (word[0] != '/' && word[0] != '-'))
         return 0;
     *text = p;
+    return 1;
+}
+
+/* Is TEXT a number? */
+int digits(char *text)
+{
+    do
+        if (*text < '0' || *text > '9')
+            return 0;
+    while (*++text != '\0');
     return 1;
 }
 
