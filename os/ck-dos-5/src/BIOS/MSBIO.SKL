@@ -116,11 +116,38 @@
 ;AN003; - PRINTED when SHARE.EXE is not loaded and has a large media > 32 MB.
 :def 23 SHAREWARNMSG db "WARNING! SHARE should be loaded for large media",13,10,"$"
 
-;PRINTED behind a CONFIG.SYS line written as COMMAND?=, with VERSION=6.20 and up
+;PRINTED behind a CONFIG.SYS line written as COMMAND?=
 :def 24 ASKLINE DB	" [Y,N]?$"
 
 ;PRINTED when DOS=HIGH does not get the HMA
 :def 25 NOHMA	DB	"HMA not available : Loading DOS low",13,10,"$"
+
+;PRINTED at the start of CONFIG.SYS, with VERSION=6.20 and up
+:def 26 STARTLINE DB	"Starting CK-DOS...",13,10,13,10,"$"
+
+;PRINTED for F5 at the start
+:def 27 BYPASSLINE DB	"CK-DOS skips the CONFIG.SYS and AUTOEXEC.BAT files.",13,10,"$"
+
+;PRINTED for F8 at the start
+:def 28 STEPLINE DB	"CK-DOS asks before each line of CONFIG.SYS.",13,10,"$"
+
+;PRINTED for the last question after F8
+:def 29 AUTOLINE DB	"Process AUTOEXEC.BAT$"
+
+;PRINTED for an error in a menu
+:def 30 PRESSKEY DB	"Press any key to continue . . .$"
+
+;PRINTED for the title of the menu: name $ version $
+:def 31 MENUNAME DB	"CK-DOS $ Startup Menu$"
+
+;PRINTED for under the items of the menu
+:def 32 CHOICELINE DB	"Enter a choice: $"
+
+;PRINTED for with MENUDEFAULT=item,seconds
+:def 33 TIMELINE DB	"Time remaining: $"
+
+;PRINTED for the last line of the menu; Y or N follows
+:def 34 KEYLINE DB	"F5=Bypass startup files F8=Confirm each line of CONFIG.SYS and AUTOEXEC.BAT [$"
 
 ;==================
 :class 4

@@ -93,6 +93,7 @@ DOSSIZE EQU	0C000H		; CK-DOS 5: as in SYSINIT1, which moves the DOS
 	include smifssym.inc	;AN000; Reduced version of IFSSYM.INC.
 	include DEVMARK.inc	;AN004;
 	include version.inc
+	include sysmenu.inc
 .list
 
 	IF	NOT IBMJAPVER
@@ -119,13 +120,11 @@ SYSINITSEG	SEGMENT PUBLIC 'SYSTEM_INIT'
 
 ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
-; SET= (MS-DOS 6): the environment that the shell inherits.  COMMAND adds no
-; COMSPEC= to an environment that it inherits.  It is first in this segment,
-; so it begins on a paragraph boundary.
+; SET= (MS-DOS 6): the environment of the shell; the first COMMAND.COM adds its
+; COMSPEC=.  It is first in this segment, so it begins on a paragraph boundary.
+	PUBLIC	Config_Env
 CONFIG_ENV_SIZE equ	512
-Config_Env	db	"COMSPEC="
-Config_Env_Drv	db	"C:\COMMAND.COM"
-	db	CONFIG_ENV_SIZE - ($ - Config_Env) dup (0)
+Config_Env	db	CONFIG_ENV_SIZE dup (0)
 
 	EXTRN	BADOPM:BYTE,CRLFM:BYTE,BADCOM:BYTE,BADMEM:BYTE,BADBLOCK:BYTE
 	EXTRN	BADSIZ_PRE:BYTE,BADLD_PRE:BYTE
@@ -168,7 +167,8 @@ Config_Env_Drv	db	"C:\COMMAND.COM"
 	EXTRN	BADFIL:NEAR,ROUND:NEAR
 	extrn	Do_Install_Exec:NEAR		;AN018;
 	extrn	SetDevMark:NEAR 		;AN030;
-	extrn	ASKLINE:byte,COMTAB:byte,DEFAULT_DRIVE:byte
+	extrn	COMTAB:byte,DEFAULT_DRIVE:byte,Step_Mode:byte
+	extrn	Start_Config:near,First_Line:near,Conf_Line:near,Ask_Key:near
 
 ;AN016; Undo the extended attribute handling
 ;	 extrn	 Get_Ext_Attribute:near 	 ;AN009;
@@ -279,7 +279,6 @@ Switch_X	label	byte	;AN000;AN025;
 P_Buffers	dw     0	;AN000;
 P_H_Buffers	dw     0	;AN000;
 P_Buffer_Slash_X db    0	;AN000;AN025;
-Buffer_Pre_Scan  db    0	;AN030;
 
 ;Common definitions -------------
 NoVal	db	0		;AN000;
@@ -601,11 +600,11 @@ Swit_K_Ctrl	label	word	;AN019;
 	dw	0		;AN019; no function
 	dw	Result_Val	;AN019; return value
 	dw	NoVal		;AN019; no value definition
-Swit_Count	db	2	;AN019; # of switches: 4 from MS-DOS 6.20 on
+	db	4		; # of switches
 Swit_K		label	byte	;AN019;
 	db	'/K',0		;AN019;
 	db	'/W',0
-	db	'/N',0
+	db	'/N',0			; /N and /F: see Start_Config
 	db	'/F',0
 ;local variables
 P_Swit_K	db     0	;AN019;
@@ -646,19 +645,13 @@ DOCONF:
 	MOV	AX,(CHAR_OPER SHL 8)	;GET SWITCH CHARACTER
 	INT	21H
 	MOV	[COMMAND_LINE+1],DL	; Set in default command line
-	MOV	AL,[DEFAULT_DRIVE]
-	ADD	AL,'A'-1
-	MOV	[Config_Env_Drv],AL
 
 	MOV	DX,OFFSET CONFIG	;NOW POINTING TO FILE DESCRIPTION
 	MOV	AX,OPEN SHL 8		;OPEN FILE "CONFIG.SYS"
 	STC				;IN CASE OF INT 24
 	INT	21H			;FUNCTION REQUEST
-;	 JC	 ENDCONF		 ;Wasn't there, or couldn't open (sickness)
-	jc	No_Config_sys		;AN028;
-	JMP	NOPROB			;PROBLEM WITH OPEN
-No_Config_sys:				;AN028;
-	mov	Multi_Pass_Id, 11	;AN028; set it to unreasonable number
+	jnc	NOPROB
+	call	Start_Config		; no lines, but the startup keys
 ENDCONF:
 	return
 
@@ -683,8 +676,6 @@ Badparm_p	proc	near		;AN007;
 ;Show "Bad command or parameters - xxxxxx"
 ;In Badparm_seg, Badparm_off -> xxxxx
 ;
-	cmp	cs:Buffer_Pre_Scan, 1	;AN030; Pre scanning Buffers ... /X?
-	je	BadParmp_Ret		;AN030;  then do not show any message.
 	push	ds			;AN007;
 	push	dx			;AN007;
 	push	si			;AN007;
@@ -712,7 +703,6 @@ Badparm_End:
 	pop	si			;AN007;
 	pop	dx			;AN007;
 	pop	ds			;AN007;
-BadParmp_Ret:				;AN030;
 	ret				;AN007;
 Badparm_p	endp
 
@@ -793,27 +783,21 @@ ENDCONV:JMP	ENDCONF
 Multi_Pass:				;AN018;AN026; called to execute IFS=,  INSTALL= commands
 	push	cs			;AN018;
 	pop	ds			;AN018;
-	cmp	Multi_Pass_id, 10	;J.K.
-	jae	Endconv 		;J.K. Do nothing. Just return.
 	push	Confbot 		;AN018;
 	pop	es			;AN018; ES -> Confbot
-	mov	si, Org_Count		;AN018;
-	mov	Count, si		;AN018; set Count
-	xor	si,si			;AN018;
-	mov	Chrptr, si		;AN018; reset Chrptr, LineCount
-	mov	LineCount, si		;AN018;
-	call	GetChr			;AN018;
-	jmp	Conflp			;AN018;
+	call	First_Line
+	jmp	short Conf_Command
 GETCOM:
 	invoke	ORGANIZE		;ORGANIZE THE FILE
-	CALL	GETCHR
+	call	Start_Config
+	jmp	Multi_Pass
 
-CONFLP: JC	ENDCONV
+CONFLP: call	Conf_Line		; the next line that runs
+Conf_Command:
+	JC	ENDCONV
 	call	Reset_DOS_Version	;AN024;AN026; Still need to reset version even IBMDOS handles this through
 					; function 4Bh call, since IBMDOS does not know when Load/Overlay call finishes.
 
-	inc	LineCount		;AN000; Increase LineCount.
-	mov	Buffer_Pre_Scan, 0	;AN030; Reset Buffer_Pre_Scan.
 	mov	MultDeviceFlag,0	;AN001; Reset MultDeviceFlag.
 	mov	SetDevMarkFlag,0	;AN004; Reset SetDevMarkFlag.
 	cmp	al, LF			;AN000; LineFeed?
@@ -865,18 +849,8 @@ COFF_P:
 ;INSTALL command
 ;------------------------------------------------------------------------------
 TRYI:
-	cmp	Line_Ask, 0
-	je	Try_Pass
-	call	Dos_620 			; COMMAND?= came with MS-DOS 6
-	jnc	Try_Pass
-	cmp	Multi_Pass_Id, 1
-	jne	Ask_Coff
-	jmp	Badop
-Ask_Coff:
-	jmp	Coff
-Try_Pass:
 	cmp	Multi_Pass_Id, 0		;AN029; the initial pass for XMAEM.SYS
-	je	Multi_Try_XMAEM 		;AN029;     and BUFFERS= ... /X pre scan.
+	je	Multi_Try_XMAEM 		;AN029;
 	cmp	Multi_Pass_Id, 2		;AN026; the second pass for IFS= ?
 	je	Multi_Try_J			;AN026;
 	cmp	Multi_Pass_Id, 3		;AN026; the third pass for INSTALL= ?
@@ -886,6 +860,8 @@ Try_Pass:
 	call	Ask_User
 	jc	Ask_Coff
 	jmp	TryB				;AN018; the first pass is for normal operation.
+Ask_Coff:
+	jmp	Coff
 Found_Install_P1:
 	or	Install_Flag, HAVE_INSTALL_CMD	;AN018; Set the flag
 	jmp	coff				;AN018; and handles the next command
@@ -906,20 +882,13 @@ Multi_Try_Dos0:
 	jmp	Coff
 Multi_Try_Dev0:
 	cmp	ah, 'D' 			;AN029; device= command?
-	jne	Multi_Try_Buff			;AN029; no skip it.
+	jne	Multi_Pass_Filter		;AN029; no skip it.
 	call	Chk_XMAEM			;AN029; is it HIMEM.SYS or XMAEM.SYS?
 	jnz	Multi_Pass_FIlter		;AN029; no skip it.
 	call	Ask_User
 	mov	byte ptr es:[si-1], 0FFh	;AN029; mark this command as a Null command for the next pass.
 	jc	Ask_Coff
 	jmp	TryDJ				;AN029; execute this command.
-Multi_Try_Buff: 				;AN030;
-	cmp	ah, 'B' 			;AN030; Buffers= command?
-	jne	Multi_Pass_Filter		;AN030;
-	cmp	Line_Ask, 0
-	jne	Multi_Pass_Filter
-	mov	Buffer_Pre_Scan, 1		;AN030; Set Buffer_Pre_Scan
-	jmp	TryB				;AN030; TryB will set P_Buffer_Slash_X to non-zero value.
 
 Multi_Try_J:					;AN026;
 	jmp	Multi_Pass_Filter		; IFS= removed in CK-DOS 5.0
@@ -2549,10 +2518,6 @@ Try0:					;AN003;do nothing with this line.
 	cmp	ah, '1' 		;AN019;Switches= command entered?
 	jne	TryE			;AN019;
 
-	call	Dos_620
-	jc	Swit_Parse
-	mov	Swit_Count, 4
-Swit_Parse:
 	mov	di, offset Swit_Parms	;AN019;
 	xor	cx, cx			;AN019;
 	mov	dx, cx			;AN019;
@@ -2596,13 +2561,11 @@ $$SR107:
 	jmp	Coff			;AN019;
 
 ;------------------------------------------------------------------------------
-; SET and NUMLOCK commands (MS-DOS 6): unrecognized below version 6.20
+; SET and NUMLOCK commands (MS-DOS 6)
 ;------------------------------------------------------------------------------
 TryE:
 	cmp	ah, 'E'
 	jne	TryN
-	call	Dos_620
-	jc	TryZ
 	call	Set_Config_Var
 	jnc	TryE_Done
 	call	Error_Line
@@ -2612,8 +2575,12 @@ TryE_Done:
 TryN:
 	cmp	ah, 'N'
 	jne	TryZ
-	call	Dos_620
-	jc	TryZ
+	call	Set_NumLock
+	jmp	Coff
+
+; Set_NumLock: ES:SI -> ON or OFF.  Destroys AX.
+	PUBLIC	Set_NumLock
+Set_NumLock	proc	near
 	push	ds
 	mov	ax, 40h
 	mov	ds, ax
@@ -2627,7 +2594,8 @@ TryN_Off:
 	and	byte ptr ds:[17h], not 20h
 TryN_Done:
 	pop	ds
-	jmp	Coff
+	ret
+Set_NumLock	endp
 
 ;------------------------------------------------------------------------------
 ; Bogus command
@@ -2660,17 +2628,41 @@ Dos_620 proc	near
 	ret
 Dos_620 endp
 
-; Ask_User: for a COMMAND?= line, shows the line and asks whether to run it.
+; Lines that always run: REM, COMMENT=, NUMLOCK=, bad commands with those of
+; the menu, and what an earlier pass handled.
+Not_Asked	db	'0YNZGHRT', 0FFh
+
+; Ask_User: for a COMMAND?= line, or each one after F8, shows the line and asks
+; whether to run it.  An earlier F5 or Esc has answered already.
 ; In:  AH = command, ES:SI -> its first character.  Out: carry set = skip it.
 Ask_User	proc	near
+	push	ax
+	push	cx
+	push	di
+	push	es
+	push	cs
+	pop	es
+	mov	al, ah
+	mov	di, offset Not_Asked
+	mov	cx, Ask_User - Not_Asked
+	repne	scasb
+	pop	es
+	pop	di
+	pop	cx
+	pop	ax
+	je	AU_Run
+	cmp	Step_Mode, STEP_ASK
+	je	AU_Ask
+	cmp	Step_Mode, STEP_NO
+	stc
+	je	AU_Ret
+	cmp	Step_Mode, STEP_YES
+	je	AU_Run
 	cmp	Line_Ask, 0
 	jne	AU_Ask
-AU_Ret: ret				; (carry is clear)
+AU_Run: clc
+AU_Ret: ret
 AU_Ask:
-	cmp	ah, '0' 		; REM is never asked for, nor is a line
-	je	AU_Ret			;  that was handled in an earlier pass
-	cmp	ah, 0FFh
-	je	AU_Ret
 	push	ax
 	push	bx
 	push	dx
@@ -2712,24 +2704,7 @@ AU_Line:
 AU_Char:
 	cmp	dl, ' '
 	jae	AU_Line
-	mov	dx, offset ASKLINE
-	invoke	PRINT
-AU_Key:
-	mov	ah, STD_CON_INPUT_NO_ECHO
-	int	21h
-	and	al, 0DFh
-	cmp	al, 'N'
-	je	AU_Echo
-	cmp	al, 'Y'
-	jne	AU_Key
-AU_Echo:
-	mov	bl, al
-	mov	dl, al
-	mov	ah, STD_CON_OUTPUT
-	int	21h
-	mov	dx, offset CRLFM
-	invoke	PRINT
-	cmp	bl, 'Y' 		; 'N' is below
+	call	Ask_Key
 	pop	si
 	pop	dx
 	pop	bx
@@ -2750,38 +2725,19 @@ Set_Config_Var	proc	near
 	pop	ds
 	assume	ds:nothing
 	mov	bx, si
-SCV_Name:				; the name in upper case
+SCV_Name:
 	mov	al, [bx]
 	cmp	al, ' '
 	jb	SCV_Bad
-	cmp	al, 'a'
-	jb	SCV_Upper
-	cmp	al, 'z'
-	ja	SCV_Upper
-	sub	byte ptr [bx], 'a'-'A'
-SCV_Upper:
 	inc	bx
 	cmp	al, '='
 	jne	SCV_Name
 	sub	bx, si			; BX = length of NAME=
-	mov	di, offset Config_Env
-SCV_Next:				; look for the variable
-	cmp	byte ptr es:[di], 0
-	je	SCV_Add
-	push	si
-	push	di
-	mov	cx, bx
-	repe	cmpsb
-	pop	di
-	pop	si
-	push	di
+	call	Find_Var
+	jc	SCV_Add
+	push	di			; there is one: remove it
 	mov	cx, -1
-	mov	al, 0			; (flags stay)
-	je	SCV_Remove
-	repne	scasb
-	pop	ax
-	jmp	short SCV_Next
-SCV_Remove:
+	mov	al, 0
 	repne	scasb
 	xchg	si, di			; ES:SI -> next variable
 	mov	cx, offset Config_Env + CONFIG_ENV_SIZE
@@ -2794,8 +2750,7 @@ SCV_Remove:
 	rep	movsb
 	pop	ds
 	mov	si, ax
-	mov	di, offset Config_Env	; (the environment may end there)
-	jmp	short SCV_Next
+	call	Find_Var		; now DI -> the end
 SCV_Add:
 	cmp	byte ptr [si+bx], ' '
 	jb	SCV_Set 		; no value: removed
@@ -2816,16 +2771,6 @@ SCV_Bad:
 SCV_Set:
 	xor	ax, ax
 	stosw				; ends the variable and the environment
-	mov	ah, 51h 		; it is inherited from SYSINIT's process
-	int	21h
-	mov	es, bx
-	mov	ax, offset Config_Env
-	mov	cl, 4
-	shr	ax, cl
-	mov	cx, cs
-	add	ax, cx
-	mov	es:[PDB_environ], ax
-	clc
 SCV_Ret:
 	pop	si
 	pop	es
@@ -2833,6 +2778,51 @@ SCV_Ret:
 	assume	ds:SYSINITSEG
 	ret
 Set_Config_Var	endp
+
+; Find_Var: looks for the BX characters NAME= at DS:SI in Config_Env (ES = CS).
+; Out: DI -> the variable, or carry set and DI -> the end.  Destroys AL, CX.
+Find_Var	proc	near
+	mov	di, offset Config_Env
+FV_Next:
+	cmp	byte ptr es:[di], 0
+	stc
+	je	FV_Ret
+	push	si
+	push	di
+	mov	cx, bx
+	repe	cmpsb
+	pop	di
+	pop	si
+	clc
+	je	FV_Ret
+	mov	cx, -1
+	mov	al, 0
+	repne	scasb
+	jmp	short FV_Next
+FV_Ret: ret
+Find_Var	endp
+
+; Default_Var: adds the ASCIIZ string NAME=value at SI unless there is such a
+; variable or no room.  DS = ES = CS.  Destroys AX, BX, CX, SI, DI.
+Default_Var	proc	near
+	mov	bx, si
+DV_Name:
+	inc	bx
+	cmp	byte ptr [bx-1], '='
+	jne	DV_Name
+	sub	bx, si
+	call	Find_Var
+	jnc	DV_Ret
+	cmp	di, offset Config_Env + CONFIG_ENV_SIZE - 16
+	ja	DV_Ret
+DV_Copy:
+	lodsb
+	stosb
+	or	al, al
+	jnz	DV_Copy
+	stosb
+DV_Ret: ret
+Default_Var	endp
 
 GETCHR:
 	PUSH	CX
@@ -3174,6 +3164,7 @@ Parse_Dos_Cmd	endp
 ; to 7.10 with a minor of at most two digits; anything else is reported as an
 ; unrecognized command.
 ; ---------------------------------------------------------------------------
+	PUBLIC	Parse_Version_Cmd, PVC_Number, Set_Config_Var, Default_Var
 Parse_Version_Cmd proc near
 	push	ax
 	push	bx
@@ -3586,22 +3577,6 @@ DHO_Bad:
 	ret
 
 DHO_Switch:
-	call	Dos_620
-	jnc	DHO_S
-	mov	di, si			; MS-DOS 5 takes the switch as the name
-DHO_End:
-	inc	di
-	mov	al, es:[di]
-	cmp	al, ' '
-	jb	DHO_Cut
-	call	Delim
-	jnz	DHO_End
-DHO_Cut:
-	mov	byte ptr es:[di], 0
-	invoke	BadLoad
-	stc
-	ret
-DHO_S:
 	mov	al, es:[si]
 	inc	si
 	cmp	al, 'S'

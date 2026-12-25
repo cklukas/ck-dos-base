@@ -163,6 +163,7 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	EXTRN	INT24:NEAR,MEM_ERR:NEAR
 	EXTRN	DOCONF:NEAR
 	extrn	Multi_Pass:NEAR 			;AN024;
+	extrn	End_Config:near,Config_Env:byte
 	extrn	BadLoad:near
 	extrn	Error_Line:near
 	extrn	Dos_High_Flag:byte
@@ -301,6 +302,8 @@ NUM_CDS 		DB	5	; 5 net drives
 CONFBOT 		DW	?
 ALLOCLIM		DW	?
 FOOSTRNG		DB	"A:\",0
+KEY_LINE		DB	0,"/"	; (length), and for the startup keys a switch
+KEY_SWITCH		DB	0	;  in front of the arguments
 COMMAND_LINE		DB	2,0,"P" ;Default Command.com Args
 			DB	29 DUP (0)
 ZERO			DB	0
@@ -703,7 +706,11 @@ NODRVSET:
 ;J.K. [AREA] has the segment address for the allocated memory of SYSINIT,CONFBOT.
 ;Free the CONFBOT area used for CONFIG.SYS and SYSINIT itself.
 DoLast:
+	push	cs
+	pop	ds
 	mov	cs:[DoNotShowNum], 1	;AN000; Done with CONFIG.SYS. Do not show line number message.
+	call	End_Config
+	mov	[KEY_SWITCH], al
 	mov	cx, [area]		;AN000;
 	mov	es, cx			;AN000;
 	mov	ah, 49h 		;AN000; Free allocated memory for command.com
@@ -780,6 +787,21 @@ COMTRANLP:				;FIND LENGTH OF COMMAND LINE
 	MOV	ES:[5CH],AL
 	ELSE
 	MOV	[COMMAND_LINE],CL	;Count
+	CMP	[KEY_SWITCH],0
+	JE	SET_ENVIRON
+	MOV	[COMMAND_LINE]," "
+	ADD	CL,3
+	MOV	[KEY_LINE],CL
+	MOV	WORD PTR [COMEXE.EXEC0_COM_LINE],OFFSET KEY_LINE
+SET_ENVIRON:
+	CMP	[Config_Env],0
+	JE	NO_ENVIRON
+	MOV	AX,OFFSET Config_Env
+	CALL	ParaRound
+	MOV	CX,CS
+	ADD	AX,CX
+	MOV	[COMEXE.EXEC0_ENVIRON],AX
+NO_ENVIRON:
 	ENDIF
 
 	MOV	DX,OFFSET COMMND	;NOW POINTING TO FILE DESCRIPTION

@@ -554,7 +554,7 @@ ANSI     540b 0001
 0010 U 0000 "Invalid parameter - %1",CR,LF
 IFSFUNC  544b 0001
 0004 U 0001 "Invalid configuration",CR,LF
-MSBIO    548a 0019
+MSBIO    548a 0022
 0003 U 0000 13,10,"Unrecognized command in CONFIG.SYS"
 0004 U 0000 13,10,"$"
 0005 U 0000 13,10,"Sector size too large in file $"
@@ -577,6 +577,15 @@ MSBIO    548a 0019
 0023 U 0002 "WARNING! SHARE should be loaded for large media",13,10,"$"
 0024 U 0000 " [Y,N]?$"
 0025 U 0000 "HMA not available : Loading DOS low",13,10,"$"
+0026 U 0000 "Starting CK-DOS...",13,10,13,10,"$"
+0027 U 0000 "CK-DOS skips the CONFIG.SYS and AUTOEXEC.BAT files.",13,10,"$"
+0028 U 0000 "CK-DOS asks before each line of CONFIG.SYS.",13,10,"$"
+0029 U 0000 "Process AUTOEXEC.BAT$"
+0030 U 0000 "Press any key to continue . . .$"
+0031 U 0000 "CK-DOS $ Startup Menu$"
+0032 U 0000 "Enter a choice: $"
+0033 U 0000 "Time remaining: $"
+0034 U 0000 "F5=Bypass startup files F8=Confirm each line of CONFIG.SYS and AUTOEXEC.BAT [$"
 BOOT     58c1 0001
 0001 U 0000 13,10,"Non-System disk or disk error",13,10
 	"Replace and press any key when ready",13,10,0

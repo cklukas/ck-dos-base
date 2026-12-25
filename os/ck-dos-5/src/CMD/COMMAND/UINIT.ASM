@@ -54,8 +54,7 @@ INIT		SEGMENT PUBLIC PARA		;AC000;
 	public	lcasez
 	public	comspstring
 	public	args_seen
-	public	def_env
-	public	def_env_end
+	public	firstenv
 	public	EnvSiz
 	public	EnvMax
 	public	initend
@@ -109,9 +108,7 @@ bslash		db	"\"
 space		db	" "
 ucasea		db	"A"
 
-def_env 	DB	"C:\DOS",0			; MS-DOS 6.22: what follows PATH= in
-		DB	"PROMPT=$P$G"			;  the first environment
-def_env_end	LABEL	BYTE
+firstenv	DW	0				; environment from SYSINIT
 
 EnvSiz		DW	0				; size user wants to allocate
 EnvMax		DW	0				; maximum size allowed.

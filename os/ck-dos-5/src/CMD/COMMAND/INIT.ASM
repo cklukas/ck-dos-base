@@ -162,8 +162,7 @@ INIT	SEGMENT PUBLIC PARA
 	EXTRN	comspstring:byte
 	EXTRN	dswitch:byte		;AN018;
 	EXTRN	args_seen:byte
-	EXTRN	def_env:byte
-	EXTRN	def_env_end:byte
+	EXTRN	firstenv:word
 	EXTRN	ECOMLOC:word
 	EXTRN	EnvMax:WORD
 	EXTRN	EnvSiz:WORD
@@ -412,7 +411,19 @@ TPASET:
 	MOV	AX,DS:[PDB_environ]		; ax = environment segment
 	OR	AX,AX				; If there is no environment segment,
 	JZ	BUILDENV			;  go compute one.
+	MOV	ES,[PARENT]
+	CMP	WORD PTR ES:[PDB_environ],0	; SYSINIT has none itself and leaves
+	JNE	KEEPENV 			;  COMSPEC= to us
+	MOV	[ENVIRSEG],AX
+	MOV	SI,OFFSET RESGROUP:COMSPSTRING
+	CALL	IFINDE
+	JNC	KEEPENV
+	MOV	AX,[ENVIRSEG]
+	MOV	[FIRSTENV],AX
+	JMP	SHORT BUILDENV
+KEEPENV:
 	INC	BYTE PTR [CHUCKENV]		; Flag no new ENVIRONSEG to set up
+	MOV	AX,DS:[PDB_environ]
 	JMP	SHORT ENVIRONPASSED		; Otherwise one was passed to us.
 
 BUILDENV:	; (this label isn't very accurate)
@@ -1082,7 +1093,10 @@ Trans_Loaded:
 	MOV	BATCH,AX			;eg save batch segment
 
 NOBATCHSEG:
-	CALL	DEFAULT_ENV
+	CMP	[FIRSTENV],0
+	JZ	NOFIRSTENV
+	CALL	FIRST_ENV
+NOFIRSTENV:
 	MOV	BX, 0FFFFH			; Get size of largest block for env
 	MOV	AH, ALLOC
 	INT	int_command
@@ -1329,54 +1343,39 @@ DRV0:						; Reset APPEND state
 	JMP	DWORD PTR [ENDINIT_VEC] 	;G Finish initializing
 
 ;
-; MS-DOS 6.22 starts its first COMMAND.COM with PROMPT=$P$G, and with
-; PATH=C:\DOS if that directory exists.  From version 6.20 on insert def_env
-; into the default environment.
+; FIRSTENV: the variables that SYSINIT set, and then our COMSPEC=.
 ;
-DEFAULT_ENV:
+FIRST_ENV:
 	ASSUME	DS:RESGROUP
-	CMP	WORD PTR DS:[PDB_environ],0	; Is this the first one?
-	JNZ	DEFAULT_RET
-	MOV	AH,GET_VERSION
-	INT	int_command
-	XCHG	AL,AH
-	CMP	AX,6*256+20
-	JB	DEFAULT_RET
-
-	MOV	SI,OFFSET RESGROUP:def_env
-	MOV	DX,SI
-	MOV	AX,CHMOD SHL 8			; Get the attributes
-	INT	int_command
-	JC	DEFAULT_NOPATH
-	TEST	CL,ATTR_DIRECTORY
-	JNZ	DEFAULT_INSERT
-
-DEFAULT_NOPATH:
-	ADD	SI,6				; No path
-
-DEFAULT_INSERT:
-	MOV	BX,OFFSET RESGROUP:def_env_end	; BX = its length
-	SUB	BX,SI
 	MOV	ES,[ENVIRSEG]
 	PUSH	DS
-	PUSH	SI
+	MOV	DS,[FIRSTENV]
+	ASSUME	DS:NOTHING
+	XOR	SI,SI
+	MOV	DI,SI
+FIRST_COPY:
+	LODSB
+	STOSB
+	OR	AL,BYTE PTR [SI]		; up to the double NUL
+	JNZ	FIRST_COPY
 	PUSH	ES
+	PUSH	DS
+	POP	ES
+	MOV	AH,DEALLOC
+	INT	int_command
+	POP	ES
 	POP	DS
-	MOV	DI,ENVIRONSIZ-1 		; Make room
-	MOV	SI,DI
-	SUB	SI,BX
-	MOV	CX,ENVIRONSIZ-OFFSET ENVIRONMENT:USERPATH
-	SUB	CX,BX
-	STD
+	ASSUME	DS:RESGROUP
+	MOV	SI,OFFSET RESGROUP:COMSPSTRING
+	MOV	CX,8
 	REP	MOVSB
-	CLD
-	POP	SI
-	POP	DS
-	MOV	DI,OFFSET ENVIRONMENT:USERPATH
-	MOV	CX,BX
-	REP	MOVSB				; The null path's NUL ends it
-
-DEFAULT_RET:
+	MOV	SI,OFFSET RESGROUP:COMSPEC
+FIRST_SPEC:
+	LODSB
+	STOSB
+	OR	AL,AL
+	JNZ	FIRST_SPEC
+	STOSB
 	RET
 
 ;
