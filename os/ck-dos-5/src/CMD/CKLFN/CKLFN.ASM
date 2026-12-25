@@ -1634,12 +1634,18 @@ bsc_copy_ext:
         ret
 build_sfn_cand  endp
 
+; sfn_work as a directory entry has it: 05h for a first character E5h
+sfn_to_entry    proc    near
+        cmp     byte ptr [sfn_work], 0E5h
+        jne     ste_ret
+        mov     byte ptr [sfn_work], 05h
+ste_ret:
+        ret
+sfn_to_entry    endp
+
 ; Check if 11-byte FCB name in sfn_work already exists in dir DX:AX -> CF=1 exists
 sfn_exists_in_dir proc  near
-        cmp     byte ptr [sfn_work], 0E5h
-        jne     seid_name
-        mov     byte ptr [sfn_work], 05h ; as in a directory entry
-seid_name:
+        call    sfn_to_entry
         push    ax
         push    dx
         call    dir_init
@@ -2120,6 +2126,17 @@ sync_phys       proc    near
         mov     di, offset phys_path
         call    dos_call
         jc      sp_bad
+        mov     si, offset phys_path    ; "\", 05h stands for "\", 0E5h
+sp_e5:
+        lodsb
+        cmp     al, '\'
+        jne     sp_e5_next
+        cmp     byte ptr [si], 05h
+        jne     sp_e5_next
+        mov     byte ptr [si], 0E5h
+sp_e5_next:
+        or      al, al
+        jnz     sp_e5
         mov     si, offset path_sfn
         mov     di, offset phys_path
         call    strcmpi
@@ -3497,6 +3514,7 @@ f7156_name:
         call    parse_lfn_basis
         xor     ax, ax
         call    build_sfn_cand
+        call    sfn_to_entry
         mov     si, offset ren_src_ent
         mov     di, offset sfn_work
         mov     cx, 11

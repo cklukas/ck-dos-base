@@ -752,7 +752,7 @@ TLFN_REN        proc    near
         jc      tren_legacy
         mov     si, offset TRANGROUP:tlfn_arg1
         call    tlfn_name_lfn
-        jc      tren_ret
+        jc      tren_legacy
         call    tlfn_has_wild
         je      tren_legacy
         mov     si, offset TRANGROUP:tlfn_arg2
@@ -795,7 +795,7 @@ TLFN_MD         proc    near
         mov     [parse_last], si
         mov     si, offset TRANGROUP:tlfn_arg1
         call    tlfn_name_lfn
-        jc      tmd_ret
+        jc      tmd_legacy
         call    tlfn_needs_case
         jnc     tmd_legacy
         cmp     byte ptr [si], '/'
