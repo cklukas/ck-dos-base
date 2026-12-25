@@ -81,38 +81,37 @@ cp_len	    equ     ($ - cp_list)	 ;AN001;
 
 
 START1:
-	; Check for /? in PSP command tail (DS:0081h)
+	; Look at the PSP command tail (DS:0081h): /? is the only argument
+	CLD
 	MOV	SI,0081h
 	MOV	CL,DS:[0080h]
 	XOR	CH,CH
-MORE_CHK_HELP:
-	JCXZ	MORE_NO_HELP
-	CMP	BYTE PTR DS:[SI],'/'
-	JNE	MORE_NEXT_CH
-	CMP	CX,2
-	JB	MORE_NO_HELP
-	CMP	BYTE PTR DS:[SI+1],'?'
-	JE	MORE_DO_HELP
-MORE_NEXT_CH:
-	INC	SI
+	XOR	BX,BX			; BL = an argument was seen
+MORE_CHK_ARG:
+	JCXZ	MORE_ARG_END
+	LODSB
 	DEC	CX
-	JMP	MORE_CHK_HELP
-MORE_NO_HELP:
-	JMP	MORE_AFTER_HELP
-MORE_DO_HELP:
-	CALL	MORE_HELP_TXT
-	DB	'Displays output one screen at a time.',13,10,13,10
-	DB	'MORE < [drive:][path]filename',13,10
-	DB	'command-name | MORE',13,10,'$'
-MORE_HELP_TXT:
-	POP	DX
-	PUSH	CS
-	POP	DS
-	MOV	AH,09h
-	INT	21h
-	MOV	AX,4C00h
-	INT	21h
-MORE_AFTER_HELP:
+	CMP	AL,' '
+	JE	MORE_CHK_ARG
+	CMP	AL,9
+	JE	MORE_CHK_ARG
+	MOV	BL,1
+	CMP	AL,'/'
+	JNE	MORE_CHK_ARG
+	CMP	BYTE PTR DS:[SI],'?'
+	JNE	MORE_CHK_ARG
+	JMP	MORE_HELP
+MORE_ARG_END:
+	OR	BL,BL
+	JZ	MORE_NO_ARG
+	MOV	DX,OFFSET TOO_MANY	; do not wait for input: it is a file name
+	MOV	CX,TOO_MANY_LEN 	;  without the "<"
+	MOV	BX,STDERR
+	MOV	AH,WRITE
+	INT	21H
+	MOV	AX,EXIT*256+1
+	INT	21H
+MORE_NO_ARG:
 	CALL	SYSLOADMSG		 ;AN000;
 	.IF C				 ;AN000;
 	  CALL	  SYSDISPMSG		 ;AN000;
@@ -273,7 +272,7 @@ NOT_EXTENDED:
 	POP	BP			;AN000; ;restore file handle
 
 	MOV	BYTE PTR CURCOL,1
-	MOV	BYTE PTR CURROW,1
+	MOV	BYTE PTR CURROW,2
 
 CHARLOOP:
 	DEC	CX
@@ -281,9 +280,23 @@ CHARLOOP:
 	JMP	TLOOP
 GOBIG:	JMP	ALOOP
 
+MORE_HELP:
+	CALL	MORE_HELP_TXT
+	DB	'Displays output one screen at a time.',13,10,13,10
+	DB	'MORE < [drive:][path]filename',13,10
+	DB	'command-name | MORE',13,10,'$'
+MORE_HELP_TXT:
+	POP	DX
+	PUSH	CS
+	POP	DS
+	MOV	AH,09h
+	INT	21h
+	MOV	AX,4C00h
+	INT	21h
+
 MAXROW	DB	25
 MAXCOL	DB	80
-CURROW	DB	1
+CURROW	DB	2			; row 1 is the empty line before the text
 CURCOL	DB	1
 
 ANSI_BUF ANSI_STR <>			;AN000; ;buffer for IOCTL call
@@ -296,6 +309,8 @@ MSG_SERVICES <MORE.CL2> 		;AN000;
 MSG_SERVICES <MORE.CLA> 		;AN000;
 .LIST					;AN000;
 
+TOO_MANY    DB	   'Too many arguments in command line',13,10
+TOO_MANY_LEN EQU   $ - TOO_MANY
 CRLF	    DB	   13,10		   ;AC000;
 CRLF_LEN    DW	   $ - CRLF		   ;AC000;
 CRLF2	    DB	   13,10,13,10		   ;AN003;
