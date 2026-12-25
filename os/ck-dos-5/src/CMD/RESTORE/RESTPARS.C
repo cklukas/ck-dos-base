@@ -333,11 +333,12 @@ void	parse_init()					/*;AN000;4 */
 	sw3.p_function_flag = 0;			/*;AN000;4 */
 	sw3.p_result_buf = (WORD)&sw_buff;		/*;AN000;4 */
 	sw3.p_value_list = (WORD)&noval;		/*;AN000;4 */
-	sw3.p_nid = 4;					/*;AN000;4 */
+	sw3.p_nid = 5;					/*;AN000;4 */
 	strcpy(sw3.switch1,"/S");                       /*;AN000;4 */
 	strcpy(sw3.switch2,"/P");                       /*;AN000;4 */
 	strcpy(sw3.switch3,"/M");                       /*;AN000;4 */
 	strcpy(sw3.switch4,"/N");                       /*;AN000;4 */
+	strcpy(sw3.switch5,"/D");
 
    /*********************************************/
    /* Also initialize all time and date values	*/
@@ -573,12 +574,12 @@ char	*argv[];						      /*;AN000;4*/
 	BYTE  tdestddir[MAXPATH+3];
 	BYTE  ttdestddir[MAXPATH+3];
 	BYTE  srcf[MAXPATHF];
-	BYTE  argv2_has_switch;
+	BYTE  argv2_has_switch = FALSE;
 	BYTE  search_string[MAXPATHF+2];
 	BYTE  tempp[MAXPATH];
 	WORD  j,k,z;
 	BYTE *c;
-	BYTE  backdir;
+	BYTE  backdir = FALSE;
 	WORD  dnumwant = 1;
 	union REGS qregs;					      /*;AN000;8*/
 
@@ -914,7 +915,7 @@ char	*argv[];						      /*;AN000;4*/
 /*
 /* FUNCTION:
 /*
-/*	Identify the switch (/S,/P,/M,/N,/B:,/A:,/E:,/L:)
+/*	Identify the switch (/S,/P,/M,/N,/D,/B:,/A:,/E:,/L:)
 /*	 entered and handle it
 /*
 /**************************************************/
@@ -946,6 +947,9 @@ char *ptr;							      /*;AN002;*/
 	      set_reset_test_flag(&rtswitch, NOTEXIST, SET);	      /*;AN000;4*/
 	      set_reset_test_flag(&control_flag, SWITCHES, SET);      /*;AN000;4*/
 	     }							      /*;AN000;4*/
+
+	   if (sw_buff.sw_synonym_ptr == (WORD)&sw3.switch5[0])       /*	   /D */
+	      set_reset_test_flag(&control_flag2, LISTONLY, SET);
 	 }							      /*;AN000;4*/
 
 

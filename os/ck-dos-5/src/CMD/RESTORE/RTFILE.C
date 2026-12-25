@@ -113,6 +113,13 @@ void restore_a_file(finfo,dinfo,bufsize,control_bufsize,	 /* wrw! */
     int    x;							      /*;AN000;8*/
     union REGS qregs;						      /*;AN000;8*/
 
+	/* /D: the caller has shown the name of the file, that is all */
+	if (set_reset_test_flag(&control_flag2,LISTONLY,TEST) == TRUE)
+	 {
+	    set_reset_test_flag(&control_flag,FOUND,SET);
+	    return;
+	 }
+
 	/*build a string of destination file specification*/
 	dest_file_spec[0] = destd;
 	dest_file_spec[1] = ':';

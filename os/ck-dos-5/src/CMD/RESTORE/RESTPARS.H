@@ -30,7 +30,7 @@ struct	p_parmsx								/*;AN000;4*/
 	 BYTE  p_maxpos;       /* THERE ARE 2 REQUIRED POSITIONAL PARMS*/	/*;AN000;4*/
 	 WORD  pos1_ptr;       /* POINTER TO SOURCE FILESPEC DEF AREA*/ 	/*;AN000;4*/
 	 WORD  pos2_ptr;       /* POINTER TO TARGET DRIVE DEF AREA*/		/*;AN000;4*/
-	 BYTE  num_sw;	       /* THERE ARE 8 SWITCHES (/S, /P, /M, /N, /E:, /L:, /B:, /A:)  */ /*;AN000;4*/
+	 BYTE  num_sw;	       /* THERE ARE 9 SWITCHES (/S, /P, /M, /N, /D, /E:, /L:, /B:, /A:)  */ /*;AN000;4*/
 	 WORD  sw1_ptr;        /* POINTER TO SWITCH DEFINITION AREA*/		/*;AN000;4*/
 	 WORD  sw2_ptr;        /* POINTER TO SWITCH DEFINITION AREA*/		/*;AN000;4*/
 	 WORD  sw3_ptr;        /* POINTER TO SWITCH DEFINITION AREA*/		/*;AN000;4*/
@@ -63,6 +63,7 @@ struct p_sw_blk 							/*;AN000;4*/
 	 BYTE	switch2[3];		/* Save area for switches */	/*;AN000;4*/
 	 BYTE	switch3[3];		/* Save area for switches */	/*;AN000;4*/
 	 BYTE	switch4[3];		/* Save area for switches */	/*;AN000;4*/
+	 BYTE	switch5[3];		/* Save area for switches */
 	};								/*;AN000;4*/
 /**/
 /*---------------------------------------------------------------------------*/

@@ -73,6 +73,7 @@
 #define SRC_HDISK	16  /* bit = 1 when the source disk is harddisk     */
 #define TAR_HDISK	32  /* bit = 1 when the target disk is harddisk     */
 #define OUTOF_SEQ	64  /* bit = 1 when the disk is out of sequence     */
+#define LISTONLY       128  /* /D: list the matching files, restore nothing */
 /****************************************************************************/
 /*  Miscelleneous definitions						    */
 /****************************************************************************/
