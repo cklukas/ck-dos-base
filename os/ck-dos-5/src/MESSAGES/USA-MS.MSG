@@ -628,7 +628,7 @@ COMP     60f5 0013
 0023 U 0000 "Files compare OK",CR,LF
 DISKCOMP 6326 0016
 0004 U 0000 "Do not specify filename(s)",CR,LF
-	"Command format: DISKCOMP d: d: [/1][/8]",LF,CR
+	"Command format: DISKCOMP [drive1: [drive2:]] [/1] [/8]",LF,CR
 0005 U 0000 CR,LF,"Invalid drive specification",CR,LF
 	"Specified drive does not exist",CR,LF
 	"or is non-removable",CR,LF
@@ -651,10 +651,10 @@ DISKCOMP 6326 0016
 0020 U 0000 CR,LF,"Compare process ended",CR,LF
 0021 U 0000 CR,LF,"Compare OK",CR,LF
 0022 U 0000 CR,LF
-DISKCOPY 67b8 0018
+DISKCOPY 67b8 0019
 0002 U 0000 CR,LF
 0004 U 0000 "Do not specify filename(s)",CR,LF
-	"Command Format: DISKCOPY d: d: [/1]",CR,LF
+	"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V]",CR,LF
 0005 U 0000 CR,LF,"Invalid drive specification",CR,LF
 	"Specified drive does not exist",CR,LF
 	"or is non-removable",CR,LF
@@ -669,7 +669,7 @@ DISKCOPY 67b8 0018
 0012 U 0000 CR,LF,"Target diskette unusable",CR,LF
 0016 U 0000 CR,LF,"Copy another diskette (Y/N)? "
 0017 U 0000 CR,LF,"Copying %1 tracks",CR,LF
-	"%2 Sectors/Track, %3 Side(s)",CR,LF
+	"%2 sectors per track, %3 side(s)",CR,LF
 0018 U 0000 CR,LF,"Drive types or diskette types",CR,LF
 	"not compatible",CR,LF
 0019 U 0000 CR,LF,"Unrecoverable read error on drive %1",CR,LF
@@ -679,6 +679,8 @@ DISKCOPY 67b8 0018
 0021 U 0000 CR,LF,"Copy process ended",CR,LF
 0022 U 0000 CR,LF,"SOURCE diskette bad or incompatible"
 0023 U 0000 CR,LF,"TARGET diskette bad or incompatible"
+0024 U 0000 "Do not specify filename(s)",CR,LF
+	"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V] [/M]",CR,LF
 LABL     6cc4 0004
 0002 U 0000 "Cannot label a JOINed, SUBSTed or ASSIGNed drive",CR,LF
 0009 U 0003 CR,LF,"Delete current volume label (Y/N)? "

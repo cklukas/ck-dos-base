@@ -7,7 +7,7 @@
 :use 3 PARSE10             ;AN000;CR,LF,"Invalid parameter",CR,LF
 
 :def 4 "Do not specify filename(s)",CR,LF                                       ;AN000;
-"Command Format: DISKCOPY d: d: [/1]",CR,LF                                     ;AN000;
+"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V]",CR,LF                                     ;AN000;
 
 :def 5 CR,LF,"Invalid drive specification",CR,LF                                ;AN000;
 "Specified drive does not exist",CR,LF                                          ;AN000;
@@ -38,7 +38,7 @@
 :def 16 CR,LF,"Copy another diskette (Y/N)? "                                   ;AN000;
 
 :def 17 CR,LF,"Copying %1 tracks",CR,LF                                         ;AN000;
-"%2 Sectors/Track, %3 Side(s)",CR,LF                                            ;AN000;
+"%2 sectors per track, %3 side(s)",CR,LF                                            ;AN000;
 
 :def 18 CR,LF,"Drive types or diskette types",CR,LF                             ;AN000;
 "not compatible",CR,LF                                                          ;AN000;
@@ -55,6 +55,8 @@
 
 :def 23 CR,LF,"TARGET diskette bad or incompatible",CR,LF                       ;AC008;
 
+:def 24 "Do not specify filename(s)",CR,LF
+"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V] [/M]",CR,LF
 :use 25 EXTEND8            ;AN000;"Insufficient memory",CR,LF
 
 :use 26 COMMON36           ;AN001;"Volume Serial Number is %1-%2",CR,LF

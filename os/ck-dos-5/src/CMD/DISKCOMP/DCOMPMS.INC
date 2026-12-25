@@ -22,7 +22,7 @@
 ;:use 3 PARSE10 	    ;"Invalid parameter"
 ;;
 ;:def 4 "Do not specify filename(s)",CR,LF
-;"Command format: DISKCOMP d: d: [/1][/8]",LF,CR
+;"Command format: DISKCOMP [drive1: [drive2:]] [/1] [/8]",LF,CR
 ;
 ;:def 5 CR,LF,"Invalid drive specification",CR,LF
 ;"Specified drive does not exist",CR,LF
@@ -102,7 +102,7 @@ MSGNUM_INVALID_PARM MSG_DESC <3> ;AN000;
 	PUBLIC MSGNUM_INVALID_PARM ;AN000;
 
 		     ;"Do not specify filename(s)",CR,LF
-		     ;"Command format: DISKCOMP d: d: [/1][/8]",CR,LF
+		     ;"Command format: DISKCOMP [drive1: [drive2:]] [/1] [/8]",CR,LF
 MSGNUM_INVALID_PARM2 MSG_DESC <4> ;AN000;
 	    PUBLIC MSGNUM_INVALID_PARM2 ;AN000;
 
