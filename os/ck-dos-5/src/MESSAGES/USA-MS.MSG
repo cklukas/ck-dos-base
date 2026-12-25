@@ -247,6 +247,7 @@ COMMAND  14c8 0103
 1087 U 0000 "DOS is in HMA",CR,LF
 1088 U 0000 "LoadHigh: Invalid filename",CR,LF
 1089 U 0000 "Unrecognized switch",CR,LF
+1090 U 0000 "Cannot open specified country information file",CR,LF
 ATTRIB   2290 0016
 0004 U 0000 "Invalid number of parameters",CR,LF
 0005 U 0000 "Invalid path or file not found",CR,LF
