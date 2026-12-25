@@ -106,6 +106,7 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	PUBLIC Cntry_Drv,Cntry_Root,Cntry_Path
 	PUBLIC Delim
 	public PathString				;AN014;
+	public COMTAB
 	public LShare					;AN014;
 
 ;
@@ -446,12 +447,15 @@ FINDCOM:
 	je	GotCom0 		;AN011; such as in "REM",CR,LF case.
 	cmp	byte ptr es:[di], LF	;AN011;
 	je	GotCom0 		;AN011;
+	cmp	byte ptr es:[di], '?'	; COMMAND?= (MS-DOS 6)
+	je	GotCom0
 	push	ax			;AN010;
 	mov	al, byte ptr es:[di]	;AN010;Now the next char. should be a delim.
 	call	delim			;AN010;
 	pop	ax			;AN010;
 	jnz	findcom 		;AN010;
 GotCom0:
+	mov	ah, es:[di]
 	POP	DI
 	POP	SI
 	POP	CX
@@ -469,7 +473,12 @@ Skip_Line:				;AN000;
 	jne	Skip_Line		;AN000;
 	jmp	End_Commd_Line		;AN000; handle next command line
 
-GOTCOM: STOSB				;SAVE INDICATOR CHAR IN BUFFER
+GOTCOM: cmp	ah, '?'
+	jne	Org_Cmd
+	mov	byte ptr es:[di], ah	; mark COMMAND?= for SYSCONF
+	inc	di
+Org_Cmd:
+	STOSB				;SAVE INDICATOR CHAR IN BUFFER
 	mov	Cmd_Indicator, al	;AN000; save it for the future use.
 
 ORG2:	CALL	GET2			;SKIP the commad name UNTIL DELIMITER
@@ -504,7 +513,9 @@ Org3:
 	cmp	Cmd_Indicator, 'D'      ;AN000; Device= command?
 	je	Org_file		;AN000;
 	cmp	Cmd_Indicator, 'U'      ; DeviceHigh= command?
-	je	Org_file		;
+	jne	Org_Not_High
+	jmp	Org_High
+Org_Not_High:
 	cmp	Cmd_Indicator, 'S'      ;AN000; Shell= is a special one!!!
 	je	Org_file		;AN000;
 	cmp	Cmd_Indicator, '1'      ;AN013; SWITCHES= command?
@@ -524,6 +535,7 @@ Org_file:				;AN000; Get the filename and put 0 at end,
 	call	Get2			;AN000; Not a comment
 	call	Delim			;AN000;
 	jz	Org_file		;AN000; Skip the possible delimeters
+Org_Name:
 	stosb				;AN000; copy the first non delim char found in buffer
 Org_Copy_File:				;AN000;
 	call	Skip_Comment		;AN000; comment char in the filename?
@@ -613,6 +625,66 @@ At_Quote:				;AN000;
 Up_Level:				;AN000;
 	inc	COM_level		;AN000; set it.
 	jmp	Org5			;AN000;
+
+; DEVICEHIGH= has options in front of the file name: /switch and SIZE=n.  They
+; are copied up to the next blank for Devhigh_Options.
+Org_High:
+	call	Skip_Comment
+	jnz	OH_Get
+	jmp	Org_Put_Zero
+OH_Get:
+	call	Get2
+	call	Org_Delim
+	jz	Org_High
+	mov	dl, al
+	cmp	al, '/'
+	je	OH_Token
+	cmp	al, 'S'
+	jne	OH_Name
+	cmp	word ptr es:[si], 5A49h ; 'IZ'
+	jne	OH_Name
+	cmp	byte ptr es:[si+2], 'E'
+	jne	OH_Name
+	mov	al, es:[si+3]
+	call	Delim
+	mov	al, 'S' 		; (flags stay)
+	jnz	OH_Name
+	mov	ax, 4953h		; 'SI'
+	stosw
+	mov	ax, 455Ah		; 'ZE'
+	stosw
+	mov	al, '='
+	stosb
+	add	si, 3
+	sub	cx, 3
+OH_Size:
+	call	Get2
+	call	Org_Delim
+	jz	OH_Size
+	cmp	al, ' '
+	jb	OH_Name 		; end of the line
+OH_Token:
+	stosb
+	call	Get2
+	call	Org_Delim
+	jz	OH_Delim
+	cmp	al, '/'
+	je	OH_Token
+	cmp	al, ' '
+	ja	OH_Token
+OH_Name:
+	jmp	Org_Name		; end of the options
+OH_Delim:
+	cmp	dl, '/'                 ; a list as in /L:1,1000;2
+	jne	OH_End
+	cmp	al, ','
+	je	OH_Token
+	cmp	al, ';'
+	je	OH_Token
+OH_End:
+	mov	al, ' '
+	stosb
+	jmp	Org_High
 
 
 ;ORG5:	 CALL	 GET2
@@ -739,6 +811,7 @@ MAPCASE:
 	PUSH	ES
 	POP	DS
 	XOR	SI,SI
+	MOV	DI,SI			; DI -> start of this line's command
 CONVLOOP:
 	LODSB
 
@@ -758,7 +831,32 @@ NORMCONV:
 	JA	NOCONV
 	SUB	AL,20H
 	MOV	[SI-1],AL
+	JMP	SHORT CONVNEXT
 NOCONV:
+	CMP	AL,LF
+	JE	CONVLINE
+	MOV	BX,SI
+	SUB	BX,DI			; length of the line up to here
+	CMP	AL,' '
+	JA	CONVSET
+	CMP	BX,1
+	JE	CONVLINE		; a blank before the command
+CONVSET:
+	CMP	BX,4			; SET NAME=value keeps the case of the
+	JNE	CONVNEXT		;  value
+	CMP	WORD PTR [DI],4553h	; 'SE'
+	JNE	CONVNEXT
+	CMP	WORD PTR [DI+1],5445h	; 'ET'
+	JNE	CONVNEXT
+CONVSKIP:
+	DEC	CX
+	JZ	CONVDONE
+	LODSB
+	CMP	AL,LF
+	JNE	CONVSKIP
+CONVLINE:
+	MOV	DI,SI
+CONVNEXT:
 	LOOP	CONVLOOP
 CONVDONE:
 	POP	DS
@@ -1526,6 +1624,8 @@ COMTAB	LABEL	BYTE
 	db	3,"REM",      '0'       ;AN004;
 	db	8,"SWITCHES", '1'       ;AN013;
 	db	7,"VERSION",  'V'       ;CK-DOS 5 (Variant 2C): VERSION=x.yy
+	db	3,"SET",      'E'       ; MS-DOS 6
+	db	7,"NUMLOCK",  'N'       ; MS-DOS 6
 	DB	0
 
 public DeviceParameters

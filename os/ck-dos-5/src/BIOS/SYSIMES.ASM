@@ -25,6 +25,7 @@ SYSINITSEG	SEGMENT PUBLIC BYTE 'SYSTEM_INIT'
 	public	BadOrder,Errorcmd		;AN000;
 	public	BadParm 			;AN001;
 	public	SHAREWARNMSG			;AN003;
+	public	ASKLINE,NOHMA
 
 
 ;include sysimes.inc
