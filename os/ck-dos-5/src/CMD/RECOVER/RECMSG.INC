@@ -246,6 +246,15 @@ Function	= NO_INPUT			; AN000;SM
 Input		= N_A				; AN000;SM
 	Define_Msg   askmsg			; AN000;SM Press any key...		  ;AN000;
 ;---------------------- 			;
+Message_Number	= 15				;
+Handle		= STDout			;
+Sublist 	= None				;
+Count		= N_A				;
+Class		= UTILITY_MSG_CLASS		;
+Function	= NO_INPUT			;
+Input		= N_A				;
+	Define_Msg   suremsg			; Are you sure (Y/N)?
+;---------------------- 			;
 Message_Number	= 11				; AN000;SM
 Handle		= STDERR			; AN000;SM
 Sublist 	= None				; AN000;SM

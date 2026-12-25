@@ -23,6 +23,7 @@ TITLE	RECOVER.SAL - MS-DOS File/Disk Recovery Utility
 ;*****************************************************************************
 data	segment public para 'DATA'	;An000;bgb
 	extrn	Askmsg:Byte
+	extrn	Suremsg:Byte
 	extrn	Baddrv:Byte
 	extrn	FatErrRead:Byte
 	extrn	FATErrWrite:Byte
@@ -793,6 +794,28 @@ $$IF39:
 
 	call	copy_fname
 
+;save current disk								;an008;bgb
+	mov	ah,19h								;an008;bgb
+	int	21h								;an008;bgb
+	mov	old_drive,al							;an008;bgb
+
+;only a single file can be recovered by name
+	lea	si,fname_buffer
+wild_scan:
+	lodsb
+	cmp	al,'*'
+	je	wild_name
+	cmp	al,'?'
+	je	wild_name
+	or	al,al
+	jnz	wild_scan
+	jmp	short name_ok
+wild_name:
+	lea	dx,opnerr
+	call	display_interface
+	jmp	int_23
+name_ok:
+
 ;check for dbcs double byte chars
 	push	di								;an019;bgb
 	push	cx								;an019;bgb
@@ -837,10 +860,6 @@ $$IF43:
 ;   $ENDDO									;an024;bgb
     JMP SHORT $$DO41
 $$EN41:
-;save current disk								;an008;bgb
-	mov	ah,19h								;an008;bgb
-	int	21h								;an008;bgb
-	mov	old_drive,al							;an008;bgb
 	jmp	same_dir		; no dir separator char. found, the
 					; file is in the current directory
 					; of the corresponding drive. Ergo,
@@ -866,10 +885,6 @@ not_root:
 ;	push	di			; save pointer to file name
 	mov	[fudge],01h		; remember that the current directory
 					; has been changed.
-;save current disk								;an008;bgb
-	mov	ah,19h								;an008;bgb
-	int	21h								;an008;bgb
-	mov	old_drive,al							;an008;bgb
 ;----- Save current directory for exit ---------------------------------;
 	mov	dl, drive		; get specified drive if any
 ;;;;;;; or	dl,dl			; default disk? 			;an021;bgb
@@ -944,6 +959,18 @@ noname: 				;AC000;bgb
 ;****************************************************************************
 ; we're finished with parsing here, do the main function of recover.
 drvok:
+	cmp	word ptr fname_buffer+1,':'	;only a drive ('d:',0)?
+	jne	go_ahead
+	lea	dx,suremsg		;the whole disk is rebuilt: ask first
+	call	display_interface
+	mov	ax,(Std_CON_Input_Flush shl 8) + Std_CON_Input
+	int	21h
+	mov	dl,al
+	mov	ax,(GetExtCntry shl 8) + 23h	;ax = 1 for yes
+	int	21h
+	dec	ax
+	jnz	int_23
+go_ahead:
 	CALL	Prompt			;wait for user keystroke to begin ;AN000;bgb
 	call	get_dpb_info		;get device info		  ;AN000;bgb
 	call	fill_fat		; fill fat table w/ null	  ;AN000;bgb

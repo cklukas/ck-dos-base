@@ -25,5 +25,8 @@
 :def  12 CR,LF,"Can not write file allocation table",CR,LF
 :def  13 CR,LF
 :use  14 extend8			 ;insufficent memory			 ;an013;bgb
+:def  15 "The entire drive will be reconstructed,",CR,LF
+	 "directory structures will be destroyed.",CR,LF
+	 "Are you sure (Y/N)? "
 :end						;END UTIL
 

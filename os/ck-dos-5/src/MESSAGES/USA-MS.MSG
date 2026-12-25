@@ -503,7 +503,7 @@ PRINT    4b51 0021
 0025 U 0001 "Pathname too long",CR,LF
 0026 U 0001 "File not in PRINT queue",CR,LF
 0027 U 0000 "Name of list device [PRN]: "
-RECOVER  4f31 0011
+RECOVER  4f31 0012
 0002 U 0000 CR,LF,"File not found",CR,LF
 0003 U 0000 CR,LF,"Cannot RECOVER an ASSIGNed or SUBSTed drive",CR,LF
 0004 U 0000 CR,LF,"Invalid drive or file name",CR,LF
@@ -515,6 +515,9 @@ RECOVER  4f31 0011
 0011 U 0000 CR,LF,"Cannot read file allocation table",CR,LF
 0012 U 0000 CR,LF,"Cannot write file allocation table",CR,LF
 0013 U 0000 CR,LF
+0015 U 0000 "The entire drive will be reconstructed,",CR,LF
+	"directory structures will be destroyed.",CR,LF
+	"Are you sure (Y/N)? "
 SORT     51b1 0001
 0005 U 0000 "SORT: "
 SUBST    51db 0001
