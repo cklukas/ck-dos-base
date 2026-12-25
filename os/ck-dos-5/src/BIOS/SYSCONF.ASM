@@ -422,7 +422,7 @@ FCBS_Parms	label	byte	;AN000;
 	db	SEMICOLON	;AN000;
 
 FCBS_Parmsx	label	byte	;AN000;
-	db	2,2		;AN000; Min 2, Max 2 positional
+	db	1,2		; the 2nd is obsolete (MS-DOS 5)
 	dw	FCBS_Pos_1	;AN000;
 	dw	FCBS_Pos_2	;AN000;
 	db	0		;AN000; no switches
