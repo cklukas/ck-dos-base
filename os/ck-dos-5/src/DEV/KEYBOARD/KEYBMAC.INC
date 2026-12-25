@@ -26,7 +26,15 @@ DIARESIS	    EQU   20H	       ;;
 CIRCUMFLEX	    EQU   10H	       ;;
 CEDILLA 	    EQU   08H	       ;;
 TILDE		    EQU   04H	       ;;
-				       ;; NLS_FLAG_2 : nothing defined yet
+CARON		    EQU   02H
+OGONEK		    EQU   01H
+BREVE		    EQU   80H	       ;; NLS_FLAG_2
+RING		    EQU   40H
+DOT_ABOVE	    EQU   20H
+DOUBLE_ACUTE	    EQU   10H
+
+ANY_ACCENT_1	    EQU   0FFH	       ;; Any dead key in NLS_FLAG_1,
+ANY_ACCENT_2	    EQU   0FFH	       ;;  in NLS_FLAG_2
 				       ;;
 				       ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -74,6 +82,24 @@ BOTLH_CAPS	    EQU   38	       ;;
 BOTRH_CAPS	    EQU   39	       ;;
 BOTLH_F_CAPS	    EQU   40	       ;;
 BOTRH_F_CAPS	    EQU   41	       ;;
+CARON_LOWER	    EQU   42
+CARON_UPPER	    EQU   43
+OGONEK_LOWER	    EQU   44
+OGONEK_UPPER	    EQU   45
+BREVE_LOWER	    EQU   46
+BREVE_UPPER	    EQU   47
+RING_LOWER	    EQU   48
+RING_UPPER	    EQU   49
+DOT_ABOVE_LOWER	    EQU   50
+DOT_ABOVE_UPPER	    EQU   51
+DOUBLE_ACUTE_LOWER  EQU   52
+DOUBLE_ACUTE_UPPER  EQU   53
+SPACE_BAR	    EQU   54
+ACUTE_AGAIN	    EQU   55
+GRAVE_AGAIN	    EQU   56
+CIRCUMFLEX_AGAIN    EQU   57
+DIARESIS_AGAIN	    EQU   58
+TILDE_AGAIN	    EQU   59
 				       ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Logic Macros
@@ -137,10 +163,42 @@ FIND_FLAG MACRO  FLAG_MASK
        IFIDN <FLAG_MASK>,<CIRCUMFLEX>
 	  FLAG_ID = NLS_FLAG_1_ID
        ELSE
+       IFIDN <FLAG_MASK>,<CARON>
+	  FLAG_ID = NLS_FLAG_1_ID
+       ELSE
+       IFIDN <FLAG_MASK>,<OGONEK>
+	  FLAG_ID = NLS_FLAG_1_ID
+       ELSE
+       IFIDN <FLAG_MASK>,<ANY_ACCENT_1>
+	  FLAG_ID = NLS_FLAG_1_ID
+       ELSE
+       IFIDN <FLAG_MASK>,<BREVE>
+	  FLAG_ID = NLS_FLAG_2_ID
+       ELSE
+       IFIDN <FLAG_MASK>,<RING>
+	  FLAG_ID = NLS_FLAG_2_ID
+       ELSE
+       IFIDN <FLAG_MASK>,<DOT_ABOVE>
+	  FLAG_ID = NLS_FLAG_2_ID
+       ELSE
+       IFIDN <FLAG_MASK>,<DOUBLE_ACUTE>
+	  FLAG_ID = NLS_FLAG_2_ID
+       ELSE
+       IFIDN <FLAG_MASK>,<ANY_ACCENT_2>
+	  FLAG_ID = NLS_FLAG_2_ID
+       ELSE
        IFIDN <FLAG_MASK>,<LC_E0>
 	  FLAG_ID = KB_FLAG_3_ID
        ELSE
 	  FLAG_ID = UNKNOWN
+       ENDIF
+       ENDIF
+       ENDIF
+       ENDIF
+       ENDIF
+       ENDIF
+       ENDIF
+       ENDIF
        ENDIF
        ENDIF
        ENDIF
@@ -320,4 +378,76 @@ CHECK_FOR_CORE_KEY MACRO
        ENDM
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Translate Section Macros
+;;
+;; A section has states, a state has one or more tables:
+;;
+;;   BEGIN_SECTION  name,codepage		  -1: Common
+;;     BEGIN_FLAGS  name,state,keyboards	  dead keys
+;;	 DB   scan
+;;	 FLAG accent
+;;     END_FLAGS    name
+;;     BEGIN_STATE  name,state,keyboards,accent   accent: the character of a
+;;	 BEGIN_KEYS name,options		   dead key by itself, or -1
+;;	 DB   scan,character
+;;	 END_KEYS   name
+;;     END_STATE    name
+;;   END_SECTION    name
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+BEGIN_SECTION MACRO N,CP
+N:
+	DW  N&_END-$
+	DW  CP
+	ENDM
+
+END_SECTION MACRO N
+	DW  0
+N&_END:
+	ENDM
+
+BEGIN_FLAGS MACRO N,ID,KBD
+	DW  N&_END-$
+	DB  ID
+	DW  KBD
+	DB  -1,-1
+	DW  (N&_END-$-2)/3
+	ENDM
+
+END_FLAGS MACRO N
+N&_END:
+	ENDM
+
+BEGIN_STATE MACRO N,ID,KBD,ACCENT
+	DW  N&_END-$
+	DB  ID
+	DW  KBD
+	IF  ACCENT EQ -1
+	  DB  -1,-1
+	ELSE
+	  DB  ACCENT,0
+	ENDIF
+	ENDM
+
+END_STATE MACRO N
+	DW  0
+N&_END:
+	ENDM
+
+BEGIN_KEYS MACRO N,OPTIONS
+	DW  N&_KEYS_END-$
+	DB  TYPE_2_TAB+OPTIONS
+	IF  OPTIONS
+	  DB  (N&_KEYS_END-$-1)/2      ;; scan code, character
+	ELSE
+	  DB  (N&_KEYS_END-$-1)/3      ;; scan code, character, scan code
+	ENDIF
+	ENDM
+
+END_KEYS MACRO N
+N&_KEYS_END:
+	ENDM
+
 .LIST

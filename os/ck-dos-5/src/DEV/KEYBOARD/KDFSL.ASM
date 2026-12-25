@@ -1,0 +1,129 @@
+	PAGE	,132
+	TITLE	DOS - Keyboard Definition File
+
+;;
+;; DOS - NLS Support - Keyboard Definition File
+;;
+;; This file contains the keyboard tables for Slovakia.
+;;
+
+	INCLUDE KEYBSHAR.INC
+	INCLUDE POSTEQU.INC
+	INCLUDE KEYBMAC.INC
+GRAVE_IS_A_KEY EQU 1		       ;; AltGr-7 is ` and not a dead key
+	INCLUDE KDFCE.INC
+
+	PUBLIC SL_LOGIC,SL_850_XLAT,SL_852_XLAT
+
+CODE	SEGMENT PUBLIC 'CODE'
+	ASSUME CS:CODE,DS:CODE
+
+	DEAD_KEY_LOGIC SL_LOGIC
+
+	BEGIN_SECTION SL_COMMON_XLAT,-1
+	BEGIN_FLAGS DEAD_UP,DEAD_UPPER,ANY_KB
+	  DB  13
+	  FLAG CARON
+	  DB  41
+	  FLAG RING
+	END_FLAGS DEAD_UP
+	BEGIN_STATE NON_ALPHA_LO,NON_ALPHA_LOWER,ANY_KB,-1
+	  BEGIN_KEYS NON_ALPHA_LO,ASCII_ONLY
+	  DB  2,"+"
+	  DB  8,0ECH	;; y acute
+	  DB  9,0A0H	;; a acute
+	  DB  10,0A1H	;; i acute
+	  DB  11,082H	;; e acute
+	  DB  12,"="
+	  DB  13,"'"
+	  DB  26,0A3H	;; u acute
+	  DB  27,084H	;; a diaeresis
+	  DB  39,093H	;; o circumflex
+	  DB  40,0F5H	;; section sign
+	  DB  41,";"
+	  DB  53,"-"
+	  DB  86,"&"
+	  END_KEYS NON_ALPHA_LO
+	END_STATE NON_ALPHA_LO
+	BEGIN_STATE NON_ALPHA_UP,NON_ALPHA_UPPER,ANY_KB,-1
+	  BEGIN_KEYS NON_ALPHA_UP,ASCII_ONLY
+	  DB  2,"1"
+	  DB  3,"2"
+	  DB  4,"3"
+	  DB  5,"4"
+	  DB  6,"5"
+	  DB  7,"6"
+	  DB  8,"7"
+	  DB  9,"8"
+	  DB  10,"9"
+	  DB  11,"0"
+	  DB  12,"%"
+	  DB  26,"/"
+	  DB  27,"("
+	  DB  39,'"'
+	  DB  40,"!"
+	  DB  43,")"
+	  DB  51,"?"
+	  DB  52,":"
+	  DB  53,"_"
+	  DB  86,"*"
+	  END_KEYS NON_ALPHA_UP
+	END_STATE NON_ALPHA_UP
+	BEGIN_STATE ALPHA_LO,ALPHA_LOWER,ANY_KB,-1
+	  CE_YZ YZ_LO,"y","z"
+	END_STATE ALPHA_LO
+	BEGIN_STATE ALPHA_UP,ALPHA_UPPER,ANY_KB,-1
+	  CE_YZ YZ_UP,"Y","Z"
+	END_STATE ALPHA_UP
+	CE_THIRD_SHIFT
+	  BEGIN_KEYS SL_THIRD,ASCII_ONLY
+	  DB  8,"`"
+	  DB  27,09EH	;; multiplication sign
+	  DB  32,0D1H	;; D stroke
+	  DB  39,"$"
+	  DB  43,0CFH	;; currency sign
+	  DB  44,">"
+	  DB  45,"#"
+	  DB  86,"<"
+	  END_KEYS SL_THIRD
+	END_STATE THIRD
+	CE_COMMON_STATES
+	END_SECTION SL_COMMON_XLAT
+
+	BEGIN_SECTION SL_850_XLAT,850
+	BEGIN_STATE LO_850,NON_ALPHA_LOWER,ANY_KB,-1
+	  BEGIN_KEYS LO_850,ASCII_ONLY
+	  DB  3,-1
+	  DB  4,-1
+	  DB  5,-1
+	  DB  6,-1
+	  DB  7,-1
+	  DB  43,-1
+	  END_KEYS LO_850
+	END_STATE LO_850
+	CE_LETTERS_850
+	END_SECTION SL_850_XLAT
+
+	BEGIN_SECTION SL_852_XLAT,852
+	BEGIN_STATE LO_852,NON_ALPHA_LOWER,ANY_KB,-1
+	  BEGIN_KEYS LO_852,ASCII_ONLY
+	  DB  3,096H	;; l caron
+	  DB  4,0E7H	;; s caron
+	  DB  5,09FH	;; c caron
+	  DB  6,09CH	;; t caron
+	  DB  7,0A7H	;; z caron
+	  DB  43,0E5H	;; n caron
+	  END_KEYS LO_852
+	END_STATE LO_852
+	BEGIN_STATE THIRD_852,THIRD_SHIFT,ANY_KB,-1
+	  BEGIN_KEYS THIRD_852,ASCII_ONLY
+	  DB  31,0D0H	;; d stroke
+	  DB  37,088H	;; l stroke
+	  DB  38,09DH	;; L stroke
+	  END_KEYS THIRD_852
+	END_STATE THIRD_852
+	CE_LETTERS_852
+	END_SECTION SL_852_XLAT
+
+CODE	ENDS
+	END
