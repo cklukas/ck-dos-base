@@ -85,7 +85,7 @@ DSEG	SEGMENT PARA	PUBLIC
 EXTRN	ERRORLEVEL:BYTE
 COPYCMD	DB	'COPYCMD='
 EXTRN	COPY_ASK:BYTE
-EXTRN	SHOW_PROMPTED:BYTE
+EXTRN	FROM_620:BYTE
 EXTRN	T_ROOT_END:WORD
 EXTRN	PSP_SEG:WORD			;PSP segment ** USE OF ES SHOULD BE EXAMINED FURTHER
 EXTRN	SAV_DEFAULT_DRV:BYTE		;1 = A, 2 = B ...
@@ -425,12 +425,12 @@ BELOW_620 PROC NEAR
 	RET
 BELOW_620 ENDP
 
-;/E needs /S in MS-DOS 5 and implies it in 6.22, which also shows the names
-;of the files that were asked for with /P.
+;/E needs /S in MS-DOS 5 and implies it in 6.22, which also shows the name of
+;a file later: after /P, and not when it would be copied onto itself.
 CHK_VERSION PROC NEAR
 	CALL	BELOW_620
 	JB	CV_5
-	INC	SHOW_PROMPTED
+	INC	FROM_620
 	TEST	OPTION_FLAG, SLASH_E
 	JZ	CV_RET
 	OR	OPTION_FLAG, SLASH_S
