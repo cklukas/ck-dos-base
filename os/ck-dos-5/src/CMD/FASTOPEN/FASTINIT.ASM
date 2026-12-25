@@ -932,7 +932,7 @@ SETUP_STACK:
 	nop										   ;AN000;
 	CLI				;no interrupts allowed during stach change	   ;AN000;
 	mov	SS,Stack_Seg_Start	;set up new stack				   ;AN000;
-	mov	SP,0			;						   ;AN000;
+	mov	SP,200h			;						   ;AN000;
 	STI				;interrupts ok now				   ;AN000;
 	jmp	INIT_VECTOR		;Jump to Cseg_Main to do second
 					;phase of the initialization
@@ -1215,9 +1215,7 @@ Set_Stack:
 	LODSW				    ;get total memory size
 	pop	ds
 	sub	ax,Stack_Seg_End	    ;see if there is enough for us
-	jc	Not_Enough_Memory	    ;no - error exit
-	sub	ax,1000h		    ;will there still be 64K ??
-	jnc	Check_Reloc_Size	    ;and return
+	jnc	Check_Reloc_Size	    ;yes, also in a small upper memory block
 
 Not_Enough_Memory:
 	MOV	AX,NOT_ENOUGH_MEM	    ;message number					   ;AN000;
