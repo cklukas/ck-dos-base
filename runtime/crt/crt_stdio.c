@@ -30,21 +30,27 @@ struct _iobuf _iob[20] = {
 };
 
 /* getc and putc count _cnt down before they come here.  Input is buffered:
- * _cnt characters at _ptr are read ahead.  Output is not, so there it goes
- * back to 0: left alone, it wraps after 32768 characters. */
+ * _cnt characters at _ptr are read ahead, or none when there is no memory for
+ * the buffer.  Output is not, so there it goes back to 0: left alone, it wraps
+ * after 32768 characters. */
 int _filbuf(struct _iobuf *f) {
+    unsigned char one;
     int n;
     if (f->_base == (char *)0) {
         f->_base = (char *)malloc(READ_AHEAD);
     }
-    n = f->_base == (char *)0 ? -1 : read((int)f->_file, f->_base, READ_AHEAD);
+    n = f->_base == (char *)0 ? read((int)f->_file, &one, 1)
+                              : read((int)f->_file, f->_base, READ_AHEAD);
     if (n <= 0) {
         f->_cnt = 0;
         f->_flag |= n < 0 ? 0x20 : 0x10;
         return -1;
     }
-    f->_ptr = f->_base;
     f->_cnt = n - 1;
+    if (f->_base == (char *)0) {
+        return (int)one;
+    }
+    f->_ptr = f->_base;
     return (int)(unsigned char)*f->_ptr++;
 }
 
