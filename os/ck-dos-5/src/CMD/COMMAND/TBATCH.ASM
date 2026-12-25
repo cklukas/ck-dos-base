@@ -497,9 +497,11 @@ GETENV1:
 	JZ	GETENV12
 	CMP	DI,OFFSET TRANGROUP:ID+COMBUFLEN+1 ; more than a line can hold?
 	JB	GETENV1 			; no, go suck out more characters
+	DEC	DI				; no variable's name: keep its beginning
+	JMP	GETENV1
 ;
 ; The user entered a string with a % but no trailing %.  We copy the string.
-; If it is too long, AL still tells TooLong whether the EOL was read.
+; If it is too long, AL tells TooLong that the EOL was read.
 ;
 GETENV12:
 	mov	byte ptr es:[di-1],0		; nul terminate the string
