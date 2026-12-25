@@ -4341,8 +4341,7 @@ private:
 
     void emit_widen_to_32(const ExprPtr& src, const TypePtr& dst_type) {
         if (!src || produces_dxax(src->type)) return;
-        if (opts_.model != MemoryModel::small_model && dst_type && dst_type->kind == TypeKind::t_ptr &&
-            dst_type->is_far && src->type) {
+        if (dst_type && dst_type->kind == TypeKind::t_ptr && dst_type->is_far && src->type) {
             if (is_null_ptr_expr(src)) {
                 emit_u8(0x33); emit_u8(0xD2);  // xor dx, dx
                 return;

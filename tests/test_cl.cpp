@@ -842,6 +842,24 @@ DOSBASE_TEST(cl_small_model_address_through_far_pointer_is_far) {
     DOSBASE_TEST_EXPECT(!contains_seq(code, {0x33, 0xD2}));  // no xor dx, dx
 }
 
+DOSBASE_TEST(cl_small_model_near_pointer_becomes_far_with_its_segment) {
+    // A near pointer passed, assigned or returned as a far pointer got
+    // segment 0 in the small model, so FC and ATTRIB read low memory.
+    const char* src =
+        "void use(char far *p);\n"
+        "void pass(char *p) { use(p); }\n"
+        "char far *ret(char *p) { return p; }\n"
+        "void set(char *p) { char far *q; q = p; use(q); }\n";
+    const auto obj = compile_c_to_omf(src, CompileOptions{});
+    const auto code = extract_code_bytes(parse_omf_records(obj, 0, true));
+    std::size_t with_ds = 0;
+    for (std::size_t i = 0; i + 1 < code.size(); ++i)
+        if (code[i] == 0x8C && code[i + 1] == 0xDA) ++with_ds;  // mov dx, ds
+    DOSBASE_TEST_EXPECT(with_ds == 3);
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0x33, 0xD2}));  // no xor dx, dx
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0x99}));        // no cwd
+}
+
 DOSBASE_TEST(cl_local_char_array_takes_its_string_literal_initializer) {
     // A local char array initialized from a string literal was zero-filled
     // and the literal's bytes were never stored, so CK Basic's printer_open
