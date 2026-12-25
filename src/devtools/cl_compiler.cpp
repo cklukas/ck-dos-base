@@ -7432,8 +7432,7 @@ private:
                     break;
                 }
                 if (e->op == Tok::minus) {
-                    if ((opts_.model != MemoryModel::small_model || enable_fp_) &&
-                        is_32bit_scalar(e->type)) {
+                    if (is_32bit_scalar(e->type)) {
                         emit_u8(0xF7); emit_u8(0xDA);                    // neg dx
                         emit_u8(0xF7); emit_u8(0xD8);                    // neg ax
                         emit_u8(0x83); emit_u8(0xDA); emit_u8(0x00);     // sbb dx, 0
@@ -7442,8 +7441,7 @@ private:
                     }
                 } else if (e->op == Tok::tilde) {
                     emit_u8(0xF7); emit_u8(0xD0);  // not ax
-                    if ((opts_.model != MemoryModel::small_model || enable_fp_) &&
-                        is_32bit_scalar(e->type)) {
+                    if (is_32bit_scalar(e->type)) {
                         emit_u8(0xF7); emit_u8(0xD2);  // not dx
                     }
                 } else if (e->op == Tok::bang) {
