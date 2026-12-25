@@ -1005,15 +1005,7 @@ ALLOCATE32:
         MOV     [ALLOC_FIR_HI],AX
         MOV     [ALLOC_WRAP],AL
 
-        ; Load FSInfo hint if free count is currently unknown
-        CMP     ES:[BP.dpb_free_cnt],-1
-        JNE     al32_hint_ok
-        CMP     ES:[BP.dpb_x_free_cnt_hi],-1
-        JNE     al32_hint_ok
-        PUSH    CX
-        invoke  FAT32_LOAD_FSINFO
-        POP     CX
-al32_hint_ok:
+        invoke  FAT32_NEED_FSINFO
         MOV     BX,WORD PTR ES:[BP.dpb_x_next_free]
         MOV     DX,WORD PTR ES:[BP.dpb_x_next_free+2]
         AND     DH,0Fh
@@ -1262,6 +1254,7 @@ ret12:  return
 
 ; CK-DOS 5 clean-room pure-8086 28-bit FAT32 RELEASE / RELBLKS
 RELBLKS32:
+        invoke  FAT32_NEED_FSINFO
         XOR     AX,AX
         OR      DX,DX
         JZ      rb32_lp
