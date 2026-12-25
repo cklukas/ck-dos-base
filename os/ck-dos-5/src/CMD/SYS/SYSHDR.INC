@@ -6,7 +6,7 @@
 ; DESCRIPTIVE NAME:     SYS
 ;
 ; FUNCTION:             Copies system programs IBMBIO.COM and
-;                       IBMDOS.COM onto a specified media.
+;                       IBMDOS.COM and COMMAND.COM onto a specified media.
 ;
 ; ENTRY POINT:
 ;
@@ -372,6 +372,8 @@ open_mode               equ  MODE_NO24+MODE_NOCP+MODE_NOINH+MODE_SH_D_RW+ MODE_A
 ;def 11 "Can not specify default drive",CR,LF                  ; New
 ;def 12 "Write failure, diskette unusable",CR,LF               ; New
 ;use 19 COMMON25                 ; Invalid path                ; New
+;def 20 CR,LF,"Could not copy COMMAND.COM onto target disk",CR,LF
+;def 21 "Source path and target drive cannot be the same",CR,LF
 
 ;class  C
 
@@ -412,6 +414,8 @@ no_sys_on_def           equ  10         ; No system on default drive            
 not_on_default          equ  11         ; Can not specify default drive            New
 write_fail              equ  12         ; Write failure, diskette unusable         New
 bad_path                equ  19         ; Invalid path
+no_command              equ  20         ; Could not copy COMMAND.COM onto target disk
+same_drive              equ  21         ; Source path and target drive cannot be the same
                                         ; CLASS C
 
 cant_network            equ  13         ; Cannot %1 to a Network drive             Old

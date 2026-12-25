@@ -13,7 +13,7 @@ COMMON   0006 0038
 0011 U 0000 "%1 not installed",CR,LF
 0012 U 0000 "Cannot %1 a network drive",CR,LF
 0013 U 0000 "",
-0014 U 0000 "Cannot %1 a JOINed, SUBSTed or ASSIGNed drive",CR,LF
+0014 U 0000 "Cannot %1 a SUBSTed or ASSIGNed drive",CR,LF
 0015 U 0000 "Cannot execute %1",CR,LF
 0016 U 0000 "Expanded Memory not available",CR,LF
 0017 U 0000 "File allocation table bad, drive %1",CR,LF
@@ -519,7 +519,7 @@ SORT     51b1 0001
 0005 U 0000 "SORT: "
 SUBST    51db 0001
 0002 U 0001 "Incorrect number of parameters",CR,LF
-SYS      5223 0008
+SYS      5223 0010
 0004 U 0000 "Invalid drive specification",CR,LF
 0007 U 0000 "No room for system on destination disk",CR,LF
 0008 U 0001 "Invalid path or System files not found",CR,LF
@@ -528,6 +528,8 @@ SYS      5223 0008
 0012 U 0000 "Write failure, diskette unusable",CR,LF
 0014 U 0000 "Insert system disk in drive %1",CR,LF
 0016 U 0000 "Not able to SYS to %1 file system",CR,LF
+0020 U 0000 CR,LF,"Could not copy COMMAND.COM onto target disk",CR,LF
+0021 U 0000 "Source path and target drive cannot be the same",CR,LF
 SHARE    53e3 0000
 NLSFUNC  53f7 0000
 ANSI     540b 0001
@@ -666,7 +668,8 @@ DISKCOPY 67b8 0018
 0021 U 0000 CR,LF,"Copy process ended",CR,LF
 0022 U 0000 CR,LF,"SOURCE diskette bad or incompatible"
 0023 U 0000 CR,LF,"TARGET diskette bad or incompatible"
-LABL     6cc4 0003
+LABL     6cc4 0004
+0002 U 0000 "Cannot label a JOINed, SUBSTed or ASSIGNed drive",CR,LF
 0009 U 0003 CR,LF,"Delete current volume label (Y/N)? "
 0011 U 0000 "Multiple drive letters specified",CR,LF
 0012 U 0000 "Too many characters in volume label",CR,LF

@@ -64,7 +64,7 @@
 ;*	SETUP_NOLABEL - "Volume in drive %1 has no label"		     *
 ;*	SETUP_NOROOM - "Cannot make directory entry"			     *
 ;*	SETUP_SERIALNUM - "Volume Serial Number is %1-%2"		     *
-;*	SETUP_SUBSTASGN - "Cannot %1 a JOINed, SUBSTed or ASSIGNed drive"	     *
+;*	SETUP_SUBSTASGN - "Cannot label a JOINed, SUBSTed or ASSIGNed drive"	     *
 ;*	SETUP_TOOMANY - "Too many files open"				     *
 ;*									     *
 ;*    Data Areas:							     *
@@ -255,7 +255,7 @@ FCB_Drive_Char	   db	" "	   ;AN000;K printable version of FCB_Drive above
 
 TranSrc 	   db	"A:CON",0,0 ;AN000;A Device so we don't hit the drive
 TranDst 	   db	64 dup(' ') ;AN000;A
-Label_Word	   db	"label",0  ;AN000;M Message substitution parm
+Label_Word	   db	"LABEL",0  ;AN000;M Message substitution parm
 
 Del_FCB 	   db	0FFh	   ;Extended FCB
 		   db	0,0,0,0,0
@@ -1157,7 +1157,7 @@ Setup_NetDrive PROC NEAR	   ;AN000;M
    ret				   ;AN000;M
 Setup_NetDrive ENDP		   ;AN000;M
 
-   HEADER <SETUP_SUBSTASGN - "Cannot %1 a JOINed, SUBSTed or ASSIGNed drive">
+   HEADER <SETUP_SUBSTASGN - "Cannot label a JOINed, SUBSTed or ASSIGNed drive">
 ;*****************************************************************************
 ;  Setup for utility messages
 ;*****************************************************************************
@@ -1166,16 +1166,9 @@ Setup_NetDrive ENDP		   ;AN000;M
 
    PUBLIC SETUP_SUBSTASGN
 Setup_SubstAsgn PROC NEAR	   ;AN000;M
-   mov	s1_offset,offset Label_Word ;AN000;M Cannot LABEL a SUBSTed...
-   mov	s1_segment,ds		   ;AN000;M Setup segment
-   mov	s1_flags,STR_INPUT	   ;AN000;M Set up the parm formatting
-   mov	s1_maxwidth,MAXWIDTH	   ;AN000;M 0 ensures no padding
-   mov	s1_minwidth,MINWIDTH	   ;AN000;M At least 1 char to insert
-   mov	s1_padchar,BLANK	   ;AN000;M In case, pad with blanks
    mov	ax,2			   ;AN000;M Utility's message number
    mov	bx,STDERR		   ;AN000;M Error msg, so stderr
-   lea	si,sublist1		   ;AN000;M Display SUBST/ASSIGN drive ,dh
-   mov	cx,1			   ;AN000;M Substitution count
+   mov	cx,0			   ;AN000;M Substitution count
    mov	dl,NO_INPUT		   ;AN000;M No input characters
    mov	dh,UTILITY_MSG_CLASS	   ;AN000;M Utility message class
    ret				   ;AN000;M

@@ -27,6 +27,7 @@ ELSE
 BIOSName		DB   "A:\IO.SYS",0
 DOSName 		DB   "A:\MSDOS.SYS",0
 ENDIF
+BIOSNameSize		equ  DOSName - BIOSName
 
 SourceBIOSName		LABEL WORD
 SourceSpec		DB   "A:"
@@ -274,7 +275,8 @@ DATA			ENDS
 CODE			SEGMENT PARA PUBLIC
 
 			EXTRN SYSLOADMSG:near, SYSDISPMSG:near, SYSPARSE:near
-			EXTRN Data_Space:WORD, Find_DPB:near, SYS_TRY_FAT32:near
+			EXTRN Data_Space:WORD, Find_DPB:near
+			EXTRN SYS_TRY_FAT32:near, SYS_COPY_COMMAND:near
 			EXTRN Move_DIR_Entry:near, Free_Cluster:near, Direct_Access:near
 
 			BREAK <SYS - Main>
@@ -341,9 +343,14 @@ CODE			SEGMENT PARA PUBLIC
 ;	if no error and
 ;		clean up loose ends (CALL Do_End)
 ;	if no error
+;		copy COMMAND.COM (CALL SYS_COPY_COMMAND)
 ;		load return code (System transfered)
+;		if COMMAND.COM not copied
+;			DOS 5: display it and load return code (no COMMAND.COM)
+;			DOS 6.20: load return code (no COMMAND.COM), set fail flag
 ;	endif
 ;	display message (CALL Message)
+;	set ERRORLEVEL 1 if the fail flag is set
 ;	ret
 ;
 ;	END  Main
@@ -370,7 +377,7 @@ EOS			EQU  BYTE PTR $
 			DW   0		; RETURN OFFSET
 
 
-public			Begin
+public			Begin, System_Copied
 
 BEGIN			PROC NEAR
 
@@ -431,12 +438,31 @@ BEGIN			PROC NEAR
 ;  $if	nc				; no error			       ;AN000;
    JC $$IF1
 
+System_Copied:				; SYS_TRY_FAT32 ends here
+       call SYS_COPY_COMMAND
        mov  ax,(util_B shl 8) + done	; load return code (System transfered) ;AN000;
+       jnc  $$IF1
+       mov  ah,GET_VERSION
+       int  21h
+       xchg al,ah
+       cmp  ax,(6 shl 8) + 20		; from DOS 6.20 on it is an error
+       cmc
+       jc   No_Command_Copied
+       mov  ax,(util_B shl 8) + done
+       call Message
+       clc
+No_Command_Copied:
+       mov  ax,(util_B shl 8) + no_command
 
 ;  $endif				;				       ;AN000;
 $$IF1:
 
+   pushf
    call Message 			; display message		       ;AN000;
+   popf
+   jnc	Exit_SYS
+   mov	al,return_error 		; an error has been displayed
+Exit_SYS:
 
    mov	ah,exit 			; just set function - RC set by MAIN
    int	21h				; if version is < DOS 2.0 the int 21
@@ -771,6 +797,10 @@ $$IF35:
 ;  $endloop z				;				       ;AN021;
    JNZ $$DO35
        dec  bl				;				       ;AN021;
+       cmp  byte ptr es:[di-2],'\'	; "C:\" is given as "C:"
+       jne  Source_Moved
+       dec  bl
+Source_Moved:
        clc				;				       ;AN021;
 ;  $endsrch				;				       ;AN021;
 $$SR35:
@@ -956,10 +986,17 @@ public Check_Default_Drive
        lea  si,SourceSpec		; copy source for IBMDOS.COM	       ;AN021;
        mov  al,[si]			; get the drive ID		       ;AN025;
        sub  al,num_2_letter		; convert it to a 1 base number        ;AN025;
+       cmp  byte ptr [si+1],':'
+       je   Source_Drive_Known
+       mov  ah,Get_Default_Drive	; path without a drive
+       int  21h
+       inc  al
+Source_Drive_Known:
        mov  DEFALT,al			; save it in case its removable        ;AN025;
        lea  di,SourceDOSName		;				       ;AN021;
        mov  cx,SourceSize		; set up size to move		       ;AN021;
        rep  movsb			; move it!			       ;AN021;
+       clc
 
 ;  $else				; figure out what the default is       ;AN021;
    JMP SHORT $$EN42
@@ -1064,7 +1101,13 @@ $$IF48:
 ;			set return code
 ;			set fail flag
 ;		else
-;			clear fail flag
+;			set up drive letter in destination filespecs
+;			if source file is the target file
+;				set return code
+;				set fail flag
+;			else
+;				clear fail flag
+;			endif
 ;	else
 ;		reset fail flag
 ;	endif
@@ -1114,7 +1157,20 @@ $$IF50:
 ;	   $else			; - its ok			       ;AN012;
 	   JMP SHORT $$EN53
 $$IF53:
+	       mov  BIOSName,bl 	; point names at destination drive
+	       mov  DOSName,bl
+	       mov  si,offset SourceBIOSName ; the source must not be the
+	       mov  di,offset DIR_SECTOR ;  target file itself
+	       mov  ah,xNameTrans
+	       int  21h
+	       mov  si,offset BIOSName
+	       mov  di,offset DIR_SECTOR
+	       mov  cx,BIOSNameSize
+	       repe cmpsb
 	       clc			; keep going			       ;AN012;
+	       jne  $$EN53
+	       mov  ax,(util_B shl 8) + same_drive
+	       stc
 ;	   $endif			;				       ;AN012;
 $$EN53:
 ;      $else				; - its a critical error	       ;AN012;
@@ -2109,10 +2165,6 @@ $$EN104:
    public Read_Directory
 
    Read_Directory PROC NEAR
-
-   mov	al,TargDrv			; set up drive letter in destignation filespecs
-   mov	BIOSName,al			; point names at destination drive
-   mov	DOSName,al			;
 
    MOV	DL,TargDrvNum			; load drive
    PUSH DS				; save register

@@ -12,7 +12,7 @@
 :class A                                ;COMMON & DEFINED MSGS          ;AN000;
 ;-------                                 ------------
 :use 01 COMMON1                         ;Incorrect DOS version
-:use 02 COMMON14                        ;Cannot %1 a JOINed, SUBSTed or ASSIGNed drive
+:def 02 "Cannot label a JOINed, SUBSTed or ASSIGNed drive",CR,LF
 :use 03 COMMON21                        ;Invalid characters in volume label
 :use 04 COMMON33                        ;Volume in drive %1 has no label
 :use 05 COMMON34                        ;Volume in drive %1 is %2
