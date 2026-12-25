@@ -43,6 +43,8 @@ SHARED_DATA_AREA_STR STRUC		;					;AN000;
   NUM_PRT_BANDS       DB    ?		; Number of selectable print bands	;AN000;
   COLORSELECT_PTR     DW    ?		; Pointer to COLORSELECT info		;AN000;
 					;  bands				;AN000;
+  DATA_ROW	      DB    ?		; YES: data goes to the printer in rows
+					;  of dots, NO: in columns of 8 dots
   DISPLAYMODE_PTR     DW  ?		; Pointer to start of DISPLAYMODE	;AN000;
 					;  info 				;AN000;
 SHARED_DATA_AREA_STR ENDS	       ;;					;AN000;
@@ -92,6 +94,8 @@ DISPLAYMODE_STR STRUC			;  DISPLAYMODE statement is		;AN000;
   HGH_BYT_COUNT_PTR DW	?		;  to the printer (1 word holds this	;AN000;
 					;    number but, must be send 1 byte	;AN000;
 					;     at a time).			;AN000;
+					; HGH = -1: the count is sent in decimal
+					;  in place of the byte LOW points to
   NUM_SETUP_ESC     DB	?		; # of escape byte for SETUP		;AN000;
   SETUP_ESC_PTR     DW	?		; pointer to SETUP escape seq		;AN000;
 					;  for this display mode		;AN000;

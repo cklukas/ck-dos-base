@@ -222,10 +222,8 @@ PRINT_BW_APA PROC NEAR								;AN000;
        .ENDIF									;AN000;
 ;										;AN000;
 ;-------Get the Print Orientation from the DISPLAYMODE info record		;AN000;
-       .IF <[BX].PRINT_OPTIONS EQ ROTATE>; If printing sideways 		;AN000;
-       .THEN				;  then:				;AN000;
-	  MOV	  ROTATE_SW,ON		;    Rotate switch := "ON"              ;AN000;
-       .ENDIF									;AN000;
+	MOV	AL,[BX].PRINT_OPTIONS	; ROTATE is the only option: ON or OFF
+	MOV	ROTATE_SW,AL
 										;AN000;
 ;										;AN000;
 ;-------Initialize print variables and the printer:				;AN000;
@@ -244,6 +242,12 @@ PRINT_BW_APA PROC NEAR								;AN000;
 ;-------------------------------------------------------------------------------;AN000;
 PRINT_1_SCAN_LINE:								;AN000;
 	CALL	DET_CUR_SCAN_LNE_LENGTH ; Determine how many non-blanks on line ;AN000;
+       .IF <DS:[BP].DATA_ROW EQ YES>	; If the printer takes rows of dots
+       .THEN				;
+	  CALL	  PRINT_DOT_ROWS	; then, send the rows of this scan line
+	  JNC	  NEXT_SCAN_LINE	;
+	  JMP	  PRINT_BW_APA_END	; Printer error: quit
+       .ENDIF				;
 .IF <CUR_SCAN_LNE_LENGTH NE 0>		; If line is not empty			;AN000;
 .THEN					; then, 				;AN000;
 	CALL	NEW_PRT_LINE		;  Send escape sequence to the printer	;AN000;
@@ -273,13 +277,7 @@ PRINT_1_SCAN_COLUMN:								;AN000;
        .ENDIF									;AN000;
 										;AN000;
 										;AN000;
-;-------Get coordinates of next "column":                                       ;AN000;
-       .IF <ROTATE_SW EQ ON>		; If printing sideways			;AN000;
-       .THEN				;					;AN000;
-	  DEC CUR_ROW			; then, get row above on screen 	;AN000;
-       .ELSE				;					;AN000;
-	  INC CUR_COLUMN		; else, get column next right		;AN000;
-       .ENDIF				;					;AN000;
+	CALL	NEXT_COLUMN		; Get coordinates of next "column"
 										;AN000;
 	LOOP	PRINT_1_SCAN_COLUMN	; Print next column			;AN000;
 										;AN000;
@@ -296,6 +294,7 @@ PRINT_1_SCAN_COLUMN:								;AN000;
 	MOV	AL,LF								;AN000;
 	CALL	PRINT_BYTE		; Send LF				;AN000;
 	JC	PRINT_BW_APA_END	; If printer error, leave		;AN000;
+NEXT_SCAN_LINE:
 ;-------------------------------------------------------------------------------;AN000;
 ;										;AN000;
 ; Get coordinates of next scan line:						;AN000;
@@ -315,7 +314,10 @@ PRINT_1_SCAN_COLUMN:								;AN000;
 	  ADD	  CUR_ROW,AX		;   CUR_ROW + Number of pels read	;AN000;
 	  MOV	  CUR_COLUMN,0		;   CUR_COLUMN := 0			;AN000;
        .ENDIF				;					;AN000;
-	LOOP	PRINT_1_SCAN_LINE	;					;AN000;
+	DEC	CX
+	JZ	SCREEN_PRINTED
+	JMP	PRINT_1_SCAN_LINE
+SCREEN_PRINTED:
 										;AN000;
 ;-------------------------------------------------------------------------------;AN000;
 ;										;AN000;
@@ -329,6 +331,97 @@ PRINT_BW_APA_END:								;AN000;
 	POP	AX								;AN000;
 	RET									;AN000;
 PRINT_BW_APA ENDP								;AN000;
+
+	PAGE
+;===============================================================================
+;
+; PRINT_DOT_ROWS : PRINT ONE LINE OF PIXELS AS ROWS OF DOTS
+;
+;-------------------------------------------------------------------------------
+;
+;	INPUT:	CUR_ROW,
+;		CUR_COLUMN	    = Coordinates of the first pixel of the line
+;		CUR_SCAN_LNE_LENGTH = Number of pixels up to the last non-blank
+;
+;	OUTPUT: PRINTER
+;		Carry flag is set in case of a printer error.
+;
+;	DESCRIPTION: A line of pixels is BOX_H rows of dots.  Each row is a
+;	graphic line of its own: 8 dots a byte, the leftmost one in bit 7.
+;	A blank line is sent as BOX_H rows of no bytes, so that it takes its
+;	place on the paper.
+;
+PRINT_DOT_ROWS PROC NEAR
+	PUSH	AX
+	PUSH	BX
+	PUSH	CX
+	PUSH	DX
+	MOV	CL,BOX_H
+	DEC	CL
+	MOV	DL,1
+	SHL	DL,CL			; DL := Bit of the top row in PRT_BUF
+PRINT_1_DOT_ROW:
+	CALL	NEW_PRT_LINE
+	JC	PRINT_DOT_ROWS_END
+	PUSH	CUR_ROW
+	PUSH	CUR_COLUMN
+	MOV	DH,1			; DH := Dots of the current byte; it is
+					;  full when this bit leaves it
+	MOV	CX,CUR_SCAN_LNE_LENGTH
+	JCXZ	DOT_ROW_DONE
+ADD_1_PIXEL:
+	CALL	FILL_BUFFER		; PRT_BUF := Box of one pixel
+	XOR	BX,BX
+ADD_1_DOT:
+	TEST	PRT_BUF[BX],DL		; (clears the carry flag)
+	JZ	INSERT_DOT
+	STC
+INSERT_DOT:
+	RCL	DH,1
+	JNC	NEXT_DOT
+	MOV	AL,DH
+	CALL	PRINT_BYTE
+	JC	DOT_ROW_DONE
+	MOV	DH,1
+NEXT_DOT:
+	INC	BX
+	CMP	BL,BOX_W
+	JB	ADD_1_DOT
+	CALL	NEXT_COLUMN
+	LOOP	ADD_1_PIXEL
+	CMP	DH,1			; (no carry if equal)
+	JE	DOT_ROW_DONE
+FILL_LAST_BYTE:
+	SHL	DH,1
+	JNC	FILL_LAST_BYTE
+	MOV	AL,DH
+	CALL	PRINT_BYTE
+DOT_ROW_DONE:				; Carry flag: printer error
+	POP	CUR_COLUMN
+	POP	CUR_ROW
+	JC	PRINT_DOT_ROWS_END
+	SHR	DL,1			; Next row of the box
+	JNC	PRINT_1_DOT_ROW
+	CLC
+PRINT_DOT_ROWS_END:
+	POP	DX
+	POP	CX
+	POP	BX
+	POP	AX
+	RET
+PRINT_DOT_ROWS ENDP
+
+;-------Get coordinates of the next "column" of the scan line:
+
+NEXT_COLUMN PROC NEAR
+       .IF <ROTATE_SW EQ ON>		; If printing sideways
+       .THEN				;
+	  DEC	  CUR_ROW		; then, get row above on screen
+       .ELSE				;
+	  INC	  CUR_COLUMN		; else, get column next right
+       .ENDIF				;
+	RET
+NEXT_COLUMN ENDP
 PAGE										;AN000;
 ;===============================================================================;AN000;
 ;										;AN000;

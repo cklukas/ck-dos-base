@@ -74,7 +74,8 @@ CODE	SEGMENT PUBLIC 'CODE' BYTE     ;;                                       ;AN
    PUBLIC PARSE_GRAPHICS	       ;;					;AN000;
    PUBLIC PARSE_COLORSELECT	       ;;					;AN000;
    PUBLIC PARSE_COLORPRINT	       ;;					;AN000;
-   PUBLIC PARSE_DARKADJUST	       ;;					;AN000;
+   PUBLIC PARSE_DARKADJUST	       ;;
+   PUBLIC PARSE_DEFINE
    PUBLIC LIMIT 		       ;;					;AN000;
 				       ;;					;AN000;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;					;AN000;
@@ -127,25 +128,27 @@ GRAPHICS_P1 DW	 0A000H 	       ;; Numeric OR string			;AN000;
 	    DB	 0		       ;; Synomyms				;AN000;
 				       ;;					;AN000;
 				       ;;					;AN000;
-GRAPHICS_P1V	DB   3		       ;; # of value lists			;AN000;
-	    DB	 1		       ;; # of range numerics			;AN000;
-	    DB	 1		       ;; tag					;AN000;
-	    DD	 0,255		       ;; range 0..255				;AN000;
-	    DB	 0		       ;; 0 - no actual numerics		;AN000;
-	    DB	 2		       ;; 2 STRING VALUES			;AN000;
-	    DB	 2		       ;; tag					;AN000;
-	    DW	 LOWCOUNT_STR	       ;; ptr					;AN000;
-	    DB	 3		       ;; tag					;AN000;
-	    DW	 HIGHCOUNT_STR	       ;; ptr					;AN000;
-				       ;;					;AN000;
-lowcount_str  db  'LOWCOUNT',0         ;;                                       ;AN000;
-HIGHcount_str  db  'HIGHCOUNT',0       ;;                                       ;AN000;
-				       ;;					;AN000;
-				       ;;					;AN000;
-LOWCOUNT_FOUND	 DB  NO 	       ;;					;AN000;
-HIGHCOUNT_FOUND  DB  NO 	       ;;					;AN000;
-				       ;;					;AN000;
-				       ;;					;AN000;
+GRAPHICS_P1V DB   3		       ;; # of value lists
+	    DB	 1		       ;; # of range numerics
+	    DB	 0		       ;; tag
+	    DD	 0,255		       ;; range 0..255
+	    DB	 0		       ;; 0 - no actual numerics
+	    DB	 3		       ;; 3 STRING VALUES
+	    DB	 LOW_BYTE	       ;; tag
+	    DW	 LOWCOUNT_STR	       ;; ptr
+	    DB	 HIGH_BYTE	       ;; tag
+	    DW	 HIGHCOUNT_STR	       ;; ptr
+	    DB	 DECIMAL	       ;; tag
+	    DW	 COUNT_STR	       ;; ptr
+LOWCOUNT_STR   DB  'LOWCOUNT',0
+HIGHCOUNT_STR  DB  'HIGHCOUNT',0
+COUNT_STR      DB  'COUNT',0
+				       ;; Tags of the count parms, and which of
+LOW_BYTE       EQU 1		       ;;  them the statement has: either both
+HIGH_BYTE      EQU 2		       ;;  bytes or the decimal count, each once
+DECIMAL        EQU 4
+COUNTS_FOUND   DB  0
+
 PARSE_GRAPHICS	PROC		       ;;					;AN000;
 				       ;;					;AN000;
   MOV  CUR_STMT,GR		       ;;					;AN000;
@@ -162,9 +165,7 @@ PARSE_GRAPHICS	PROC		       ;;					;AN000;
      MOV  [BP+DI].NUM_GRAPHICS_ESC,0   ;; Init sequence size			;AN000;
  .ENDIF 			       ;;					;AN000;
 				       ;;					;AN000;
-  MOV  LOWCOUNT_FOUND,NO	       ;; Flags to indicate whether the LOW	;AN000;
-  MOV  HIGHCOUNT_FOUND,NO	       ;;  and HIGHCOUNT parms were found	;AN000;
-				       ;;					;AN000;
+  MOV  COUNTS_FOUND,0
   OR   STMTS_DONE,GR		       ;; Indicate GRAPHICS found		;AN000;
 				       ;;					;AN000;
   MOV  AX,PREV_STMT		       ;; Terminate any preceeding groups	;AN000;
@@ -179,69 +180,38 @@ PARSE_GRAPHICS	PROC		       ;;					;AN000;
 				       ;;					;AN000;
    .IF <AX EQ 0> NEAR		       ;; If PARM is valid			;AN000;
 	MOV  BL,RESULT_TAG	       ;;					;AN000;
-       .SELECT			       ;;					;AN000;
-       .WHEN <BL EQ 1>		       ;; Escape byte				;AN000;
-	  PUSH AX		       ;;					;AN000;
-	  MOV	AX,1		       ;; Add a byte to the sequence		;AN000;
-	  CALL	GROW_SHARED_DATA       ;; Update block end			;AN000;
-	 .IF <BUILD_STATE EQ YES>      ;;					;AN000;
-	     PUSH DI		       ;;					;AN000;
-	     MOV  DI,BLOCK_START       ;;					;AN000;
-	     INC  [BP+DI].NUM_GRAPHICS_ESC ;; Bump number of bytes in sequence	;AN000;
-	     MOV  DI,BLOCK_END	       ;;					;AN000;
-	     MOV  AL,RESULT_VAL        ;; Get esc byte from result buffer	;AN000;
-	     MOV  [BP+DI-1],AL	       ;; Store at end of sequence		;AN000;
-	     POP  DI		       ;;					;AN000;
-	 .ENDIF 		       ;;					;AN000;
-	  POP  AX		       ;;					;AN000;
-       .WHEN <BL EQ 2>		       ;; LOWCOUNT				;AN000;
-	  .IF <LOWCOUNT_FOUND EQ NO>   ;;					;AN000;
-	       MOV   LOWCOUNT_FOUND,YES ;;					;AN000;
-	       PUSH AX		       ;;					;AN000;
-	       MOV   AX,1	       ;; Add a byte to the sequence		;AN000;
-	       CALL  GROW_SHARED_DATA  ;; Update block end			;AN000;
-	      .IF <BUILD_STATE EQ YES> ;;					;AN000;
-		  PUSH DI	       ;;					;AN000;
-		  MOV  DI,BLOCK_START  ;;					;AN000;
-		  INC  [BP+DI].NUM_GRAPHICS_ESC ;; Bump number of bytes in seq. ;AN000;
-		  MOV  AX,BLOCK_END    ;; Save pointer to low byte		;AN000;
-		  DEC  AX	       ;;					;AN000;
-		  MOV  [BP+DI].LOW_BYT_COUNT_PTR,AX				;AN000;
-		  MOV  DI,AX	       ;;					;AN000;
-		  MOV  BYTE PTR[BP+DI],0 ;; Store 0 in place of count		;AN000;
-		  POP  DI	       ;;					;AN000;
-	      .ENDIF		       ;;					;AN000;
-	       POP  AX		       ;;					;AN000;
-				       ;;					;AN000;
-	  .ELSE 		       ;;					;AN000;
-	       OR  STMT_ERROR,INVALID  ;; Duplicate LOWCOUNT parms		;AN000;
-	       MOV  PARSE_ERROR,YES    ;;					;AN000;
-	       MOV  BUILD_STATE,NO     ;;					;AN000;
-	  .ENDIF		       ;;					;AN000;
-       .WHEN <BL EQ 3>		       ;; HIGHCOUNT				;AN000;
-	  .IF <HIGHCOUNT_FOUND EQ NO>  ;;					;AN000;
-	      MOV   HIGHCOUNT_FOUND,YES ;;					;AN000;
-	      PUSH AX		       ;;					;AN000;
-	      MOV   AX,1	       ;; Add a byte to the sequence		;AN000;
-	      CALL  GROW_SHARED_DATA   ;; Update block end			;AN000;
-	     .IF <BUILD_STATE EQ YES>  ;;					;AN000;
-		 PUSH DI	       ;;					;AN000;
-		 MOV  DI,BLOCK_START   ;;					;AN000;
-		 INC  [BP+DI].NUM_GRAPHICS_ESC ;; Bump number of bytes in sequen;AN000;
-		 MOV  AX,BLOCK_END     ;; Save pointer to high byte		;AN000;
-		 DEC  AX	       ;; Block end always points 1 ahead	;AN000;
-		 MOV  [BP+DI].HGH_BYT_COUNT_PTR,AX				;AN000;
-		 MOV  DI,AX	       ;;					;AN000;
-		 MOV  BYTE PTR[BP+DI],0 ;; Store 0 in place of count		;AN000;
-		 POP  DI	       ;;					;AN000;
-	     .ENDIF		       ;;					;AN000;
-	      POP  AX		       ;;					;AN000;
-	  .ELSE 		       ;;					;AN000;
-	       OR  STMT_ERROR,INVALID  ;; Duplicate HIGHCOUNT parms		;AN000;
-	       MOV  PARSE_ERROR,YES    ;;					;AN000;
-	       MOV  BUILD_STATE,NO     ;;					;AN000;
-	  .ENDIF		       ;;					;AN000;
-       .ENDSELECT		       ;;					;AN000;
+	 TEST  COUNTS_FOUND,BL	       ;; A count parm may be there only once
+	 JZ    ADD_GRAPHICS_BYTE
+	 OR    STMT_ERROR,INVALID
+	 MOV   PARSE_ERROR,YES
+	 MOV   BUILD_STATE,NO
+ADD_GRAPHICS_BYTE:
+	 OR    COUNTS_FOUND,BL
+	 PUSH  AX
+	 MOV   AX,1		       ;; Add a byte to the sequence
+	 CALL  GROW_SHARED_DATA        ;; Update block end
+	.IF <BUILD_STATE EQ YES>
+	    PUSH  DI
+	    MOV   DI,BLOCK_START
+	    INC   [BP+DI].NUM_GRAPHICS_ESC ;; Bump number of bytes in sequence
+	    MOV   AX,BLOCK_END	       ;; AX => the new byte
+	    DEC   AX
+	   .SELECT
+	   .WHEN <BL EQ LOW_BYTE>
+	       MOV   [BP+DI].LOW_BYT_COUNT_PTR,AX
+	   .WHEN <BL EQ HIGH_BYTE>
+	       MOV   [BP+DI].HGH_BYT_COUNT_PTR,AX
+	   .WHEN <BL EQ DECIMAL>
+	       MOV   [BP+DI].LOW_BYT_COUNT_PTR,AX
+	       MOV   [BP+DI].HGH_BYT_COUNT_PTR,-1
+	   .OTHERWISE
+	       MOV   DI,AX
+	       MOV   AL,RESULT_VAL     ;; Store the esc byte
+	       MOV   [BP+DI],AL
+	   .ENDSELECT
+	    POP   DI
+	.ENDIF
+	 POP   AX
    .ELSE NEAR			       ;;					;AN000;
       .IF <AX NE -1>		       ;;					;AN000;
 	  OR   STMT_ERROR,INVALID      ;; parm is invalid			;AN000;
@@ -251,8 +221,8 @@ PARSE_GRAPHICS	PROC		       ;;					;AN000;
    .ENDIF			       ;;					;AN000;
  .UNTIL <AX EQ -1> NEAR 	       ;;					;AN000;
 				       ;;					;AN000;
- .IF  <LOWCOUNT_FOUND EQ NO> OR        ;;					;AN000;
- .IF  <HIGHCOUNT_FOUND EQ NO>	       ;; Missing LOWCOUNT/HIGHCOUNT parms	;AN000;
+ .IF  <COUNTS_FOUND NE LOW_BYTE+HIGH_BYTE> AND
+ .IF  <COUNTS_FOUND NE DECIMAL>        ;; Missing or mixed count parms
       OR   STMT_ERROR,INVALID	       ;;					;AN000;
       MOV  PARSE_ERROR,YES	       ;;					;AN000;
       MOV  BUILD_STATE,NO	       ;;					;AN000;
@@ -723,6 +693,80 @@ PARSE_DARKADJUST  PROC		       ;;					;AN000;
   RET				       ;;					;AN000;
 				       ;;					;AN000;
 PARSE_DARKADJUST  ENDP		       ;;					;AN000;
+
+
+;; DEFINE DATA,ROW | DEFINE DATA,COLUMN : how the printer takes the dots.
+
+DEFINE_PARSE_PARMS LABEL WORD
+	    DW	 DEFINE_P
+	    DB	 2		       ;; # of lists
+	    DB	 0		       ;; # items in delimeter list
+	    DB	 1		       ;; # items in end-of-line list
+	    DB	 ';'                   ;; ';' used for comments
+DEFINE_P    DB	 2,2		       ;; Required, max parms
+	    DW	 DEFINE_P0
+	    DW	 DEFINE_P1
+	    DB	 0		       ;; # Switches
+	    DB	 0		       ;; # keywords
+DEFINE_P0   DW	 2000H		       ;; String
+	    DW	 2		       ;; Capitalize
+	    DW	 RESULT_BUFFER
+	    DW	 DEFINE_P0V
+	    DB	 0		       ;; Synonyms
+DEFINE_P0V  DB	 3,0,0,1	       ;; Value lists: one string
+	    DB	 0
+	    DW	 DATA_STR
+DEFINE_P1   DW	 2000H
+	    DW	 2
+	    DW	 RESULT_BUFFER
+	    DW	 DEFINE_P1V
+	    DB	 0
+DEFINE_P1V  DB	 3,0,0,2	       ;; Value lists: two strings, whose tags
+	    DB	 YES		       ;;  are the values of DATA_ROW
+	    DW	 ROW_STR
+	    DB	 NO
+	    DW	 COLUMN_STR
+DATA_STR    DB	 'DATA',0
+ROW_STR     DB	 'ROW',0
+COLUMN_STR  DB	 'COLUMN',0
+
+PARSE_DEFINE PROC
+  MOV  CUR_STMT,DEFN
+  MOV  BL,0			       ;; BL := Errors found
+ .IF <BIT STMTS_DONE NAND PRT>
+     OR  BL,MISSING
+ .ENDIF
+ .IF <BIT STMTS_DONE AND DISP>	       ;; It goes before the DISPLAYMODEs,
+     OR  BL,SEQUENCE
+ .ENDIF
+ .IF <BIT STMTS_DONE AND DEFN>	       ;;  once
+     OR  BL,INVALID
+ .ENDIF
+  OR   STMTS_DONE,DEFN
+  MOV  AX,PREV_STMT		       ;; Terminate any preceeding groups
+  OR   GROUPS_DONE,AX
+  MOV  DI,OFFSET DEFINE_PARSE_PARMS
+  XOR  DX,DX
+  XOR  CX,CX
+  PUSH BX
+ .REPEAT			       ;; The last parm leaves its tag
+    CALL SYSPARSE
+ .UNTIL <AX NE 0>
+  POP  BX
+ .IF <AX NE -1>
+     OR  BL,INVALID
+ .ENDIF
+ .IF <BL NE 0>
+     OR   STMT_ERROR,BL
+     MOV  PARSE_ERROR,YES
+     MOV  BUILD_STATE,NO
+ .ENDIF
+ .IF <BUILD_STATE EQ YES>
+     MOV  AL,RESULT_TAG
+     MOV  [BP].DATA_ROW,AL
+ .ENDIF
+  RET
+PARSE_DEFINE ENDP
 										;AN000;
 LIMIT	LABEL NEAR		       ;;					;AN000;
 CODE	ENDS			       ;;					;AN000;

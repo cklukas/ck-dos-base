@@ -345,6 +345,10 @@ GET_SCREEN_INFO PROC NEAR							;AN000;
 	MOV	AX,8			; Num := 8 bits / Box heigth		;AN000;
 	MOV	DL,[BX].BOX_HEIGHT						;AN000;
 	DIV	DL								;AN000;
+       .IF <DS:[BP].DATA_ROW EQ YES>	; In rows of dots, one line of
+       .THEN				;  pixels is printed at a time
+	  MOV	  AL,1			;
+       .ENDIF				;
 	MOV	NB_BOXES_PER_PRT_BUF,AL 					;AN000;
 ;-------------------------------------------------------------------------------;AN000;
 ;										;AN000;
@@ -693,37 +697,55 @@ NEW_PRT_LINE PROC NEAR								;AN000;
 										;AN000;
 	MOV	BX,CUR_MODE_PTR 	; BX := Displaymode info record.	;AN000;
 										;AN000;
-;-------------------------------------------------------------------------------;AN000;
-; Set up the 2 bytes containing the number of bytes to send in the GRAPHICS seq.;AN000;
-; NOTE: number of bytes to send is "CUR_SCAN_LNE_LENGTH * BOX_W"                ;AN000;
-;-------------------------------------------------------------------------------;AN000;
-	MOV	AL,BOX_W		;   cur_scan_lne_length *		;AN000;
-	CBW				;   printer box width = nb bytes to send;AN000;
-	MUL	CUR_SCAN_LNE_LENGTH	;     (result in DX AX) 		;AN000;
-					;					;AN000;
-;-------AX := Number of bytes to print						;AN000;
-	MOV	DI,[BX].LOW_BYT_COUNT_PTR; DI := Offset of LOW byte of		;AN000;
-	ADD	DI,BP			;	 byte count			;AN000;
-	MOV	[DI],AL 		; Store low byte			;AN000;
-	MOV	DI,[BX].HGH_BYT_COUNT_PTR; DI := Offset of HIGH byte of 	;AN000;
-	ADD	DI,BP			;	 byte count			;AN000;
-	MOV	[DI],AH 		; Store high byte			;AN000;
-										;AN000;
-;-------------------------------------------------------------------------------;AN000;
-; Send the GRAPHICS escape sequence to the printer:				;AN000;
-;-------------------------------------------------------------------------------;AN000;
-	XOR	CX,CX				; CX := Length of the escape seq;AN000;
-	MOV	CL,[BX].NUM_GRAPHICS_ESC					;AN000;
-	MOV	BX,[BX].GRAPHICS_ESC_PTR	; BX := Offset sequence to send ;AN000;
-	ADD	BX,BP								;AN000;
-										;AN000;
-SEND_1_GRAPHICS_BYTE:								;AN000;
-	MOV	AL,[BX] 		; AL := byte to print			;AN000;
-	CALL	PRINT_BYTE		; Send it to the printer		;AN000;
-	JC	NEW_PRT_LINE_ENDP	; If printer error, quit the loop	;AN000;
-	INC	BX			; Get next byte 			;AN000;
-	LOOP	SEND_1_GRAPHICS_BYTE						;AN000;
-										;AN000;
+;-------------------------------------------------------------------------------
+; Calculate the number of data bytes: "CUR_SCAN_LNE_LENGTH * BOX_W" dots along
+; the line, which are as many columns of 8 dots, or 1/8 as many bytes of a row.
+;-------------------------------------------------------------------------------
+	MOV	AL,BOX_W
+	CBW
+	MUL	CUR_SCAN_LNE_LENGTH	; (result in DX AX)
+       .IF <DS:[BP].DATA_ROW EQ YES>
+       .THEN
+	  ADD	  AX,7
+	  MOV	  CL,3
+	  SHR	  AX,CL
+       .ENDIF
+;-------------------------------------------------------------------------------
+; Store the count in its 2 bytes of the GRAPHICS sequence, or keep the place
+; where it goes in decimal:
+;-------------------------------------------------------------------------------
+	MOV	DX,AX			; DX := Number of data bytes
+	MOV	DI,[BX].LOW_BYT_COUNT_PTR
+	ADD	DI,BP
+	CMP	[BX].HGH_BYT_COUNT_PTR,-1
+	JE	SEND_GRAPHICS		; DI := Offset of a decimal count
+	MOV	[DI],DL 		; Store low byte
+	MOV	DI,[BX].HGH_BYT_COUNT_PTR
+	ADD	DI,BP
+	MOV	[DI],DH 		; Store high byte
+	XOR	DI,DI			; DI := No decimal count
+;-------------------------------------------------------------------------------
+; Send the GRAPHICS escape sequence to the printer:
+;-------------------------------------------------------------------------------
+SEND_GRAPHICS:
+	XOR	CX,CX				; CX := Length of the escape seq
+	MOV	CL,[BX].NUM_GRAPHICS_ESC
+	MOV	BX,[BX].GRAPHICS_ESC_PTR	; BX := Offset sequence to send
+	ADD	BX,BP
+SEND_1_GRAPHICS_BYTE:
+	CMP	BX,DI
+	JNE	SEND_ESC_BYTE
+	MOV	AX,DX
+	CALL	PRINT_DECIMAL
+	JMP	SHORT GRAPHICS_BYTE_SENT
+SEND_ESC_BYTE:
+	MOV	AL,[BX] 		; AL := byte to print
+	CALL	PRINT_BYTE		; Send it to the printer
+GRAPHICS_BYTE_SENT:
+	JC	NEW_PRT_LINE_ENDP	; If printer error, quit the loop
+	INC	BX			; Get next byte
+	LOOP	SEND_1_GRAPHICS_BYTE
+
 NEW_PRT_LINE_ENDP:								;AN000;
 	POP	DI								;AN000;
 	POP	DX								;AN000;
@@ -732,6 +754,31 @@ NEW_PRT_LINE_ENDP:								;AN000;
 	POP	AX								;AN000;
 	RET									;AN000;
 NEW_PRT_LINE ENDP								;AN000;
+
+;===============================================================================
+;
+; PRINT_DECIMAL : SEND A NUMBER TO THE PRINTER IN DECIMAL DIGITS
+;
+;	INPUT:	AX = Number
+;	OUTPUT: PRINTER; the carry flag is set in case of error. AX is lost.
+;
+PRINT_DECIMAL PROC NEAR
+	PUSH	BX
+	PUSH	DX
+	XOR	DX,DX
+	MOV	BX,10
+	DIV	BX
+	OR	AX,AX
+	JZ	PRINT_DIGIT
+	CALL	PRINT_DECIMAL		; First the digits before the last one
+PRINT_DIGIT:
+	MOV	AL,DL
+	ADD	AL,"0"
+	CALL	PRINT_BYTE
+	POP	DX
+	POP	BX
+	RET
+PRINT_DECIMAL ENDP
 PAGE										;AN000;
 ;===============================================================================;AN000;
 ;										;AN000;
