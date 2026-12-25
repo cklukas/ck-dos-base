@@ -47,7 +47,8 @@ int dos_name(unsigned ax, unsigned bx, unsigned cx, unsigned dx, char *si, char 
     return have_lfn ? error : dos_call(ax, bx, cx, dx, si, di);
 }
 
-/* AX = 3900h: make, 3A00h: remove a directory, 4100h: delete a file */
+/* AX = 3900h: make, 3A00h: remove, 3B00h: change to a directory, 4100h:
+ * delete a file */
 int dos_path(unsigned ax, char *path)
 {
     return dos_name(ax, 0, 0, (unsigned)path, 0, 0);
@@ -115,39 +116,24 @@ int full_path(char *out, char *path)
     return 0;
 }
 
-/* The names on disk of PATH, which exists: CX = 1 the 8.3, 2 the long ones */
-static void name_on_disk(char *path, int cx)
+/* Make PATH, which exists, that of the names on disk: SHORT_NAME or LONG_NAME */
+void name_on_disk(char *path, int kind)
 {
     static char found[PATH_SIZE];
 
-    if (dos_call(0x7160, 0, cx, 0, path, found) == 0 && dos.x.ax != NO_LFN)
+    if (dos_call(0x7160, 0, kind, 0, path, found) == 0 && dos.x.ax != NO_LFN)
         strcpy(path, found);
 }
 
-void long_name(char *path)
+/* The 8.3 path of PATH, which exists, on the drive it is really on (SUBST) */
+void physical_path(char *out, char *path)
 {
-    name_on_disk(path, 2);
-}
+    static char name[PATH_SIZE];
 
-void short_name(char *path)
-{
-    name_on_disk(path, 1);
-}
-
-/* Are A and B, which exist, the same entry, whatever the names and drives
- * (SUBST) that lead there? */
-int same_name(char *a, char *b)
-{
-    static char name[2][PATH_SIZE], physical[2][PATH_SIZE];
-    int i;
-
-    for (i = 0; i < 2; ++i) {
-        strcpy(name[i], i ? b : a);
-        short_name(name[i]);
-        if (dos_call(0x6000, 0, 0, 0, name[i], physical[i]))
-            strcpy(physical[i], name[i]);
-    }
-    return strcmpi(physical[0], physical[1]) == 0;
+    strcpy(name, path);
+    name_on_disk(name, SHORT_NAME);
+    if (dos_call(0x6000, 0, 0, 0, name, out))
+        strcpy(out, name);
 }
 
 /* The last name in PATH */
@@ -186,9 +172,10 @@ static int entry_fits(struct search *s)
     return !s->no_dot || is_dots(s->name) || strchr(s->name, '.') == 0;
 }
 
-static int find(struct search *s, unsigned ax, char *pattern)
+/* AX = 4E00h, 4F00h: the first, the next entry for the 8.3 PATTERN */
+int find_short(char *dta, unsigned ax, char *pattern)
 {
-    dos_call(0x1A00, 0, 0, (unsigned)s->data, 0, 0);
+    dos_call(0x1A00, 0, 0, (unsigned)dta, 0, 0);
     return dos_call(ax, 0, A_ANY, (unsigned)pattern, 0, 0);
 }
 
@@ -205,7 +192,7 @@ int find_first(struct search *s, char *pattern)
     have_lfn = s->handle != NO_LFN;
     if (!have_lfn) {
         s->handle = 0;
-        error = find(s, 0x4E00, pattern);
+        error = find_short(s->data, 0x4E00, pattern);
     }
     if (error)
         return error;
@@ -218,7 +205,7 @@ int find_next(struct search *s)
 
     do {
         error = s->handle ? dos_call(0x714F, s->handle, 0, 0, 0, s->data)
-                          : find(s, 0x4F00, 0);
+                          : find_short(s->data, 0x4F00, 0);
         if (error) {
             find_close(s);
             return error;
@@ -307,6 +294,15 @@ void say(int handle, char *text)
     write(handle, text, strlen(text));
 }
 
+/* Complain about NAME; the errorlevel for it */
+int fail(char *message, char *name)
+{
+    say(1, message);
+    say(1, name);
+    say(1, "\r\n");
+    return 1;
+}
+
 /* The answer to a question, one of the letters CHOICES: the last one typed
  * before Enter.  Input that ends without one (a file, NUL) means no. */
 int ask(char *choices)
@@ -319,6 +315,8 @@ int ask(char *choices)
         if ((dos.x.dx & 0x81) == 0x81) {        /* the keyboard */
             dos_call(0x0800, 0, 0, 0, 0, 0);
             echo[0] = (char)tolower(dos.h.al);
+            if (echo[0] == '\0')                /* F7 and such: not a letter */
+                dos_call(0x0800, 0, 0, 0, 0, 0);
         } else if (read(0, echo, 1) == 1) {
             echo[0] = (char)tolower(echo[0]);
         } else {

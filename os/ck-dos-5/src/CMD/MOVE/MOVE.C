@@ -14,10 +14,13 @@
 #include <string.h>
 #include "longname.h"
 
+#define ACCESS_DENIED   5       /* rename_file: RESULT exists */
 #define NOT_SAME_DRIVE  17
+#define MAX_DIR         66      /* the longest path MKDIR makes, "C:" included */
 #define BUFFER_SIZE     16384
 
 extern unsigned _psp;
+extern int tolower(int c);
 
 static char buffer[BUFFER_SIZE];
 static char target[PATH_SIZE];          /* the destination, from the root */
@@ -58,19 +61,52 @@ static void cannot_move(char *name, char *reason)
     errorlevel = 1;
 }
 
-static int fail(char *message, char *name)
-{
-    say(1, message);
-    say(1, name);
-    say(1, "\r\n");
-    return 1;
-}
-
 static int is_dir(char *path)
 {
     int attr = get_attr(path);
 
     return path[3] == '\0' || (attr != -1 && (attr & A_SUBDIR));
+}
+
+/* Is PATH below the directory DIR? */
+static int is_below(char *dir, char *path)
+{
+    while (*dir != '\0' && tolower(*dir) == tolower(*path)) {
+        ++dir;
+        ++path;
+    }
+    return *dir == '\0' && *path == '\\';
+}
+
+/* The length of the longest path of a directory from PATH down */
+static int deepest(char *path)
+{
+    char dta[43];
+    int length = strlen(path), longest = length, below, error;
+
+    strcpy(path + length, "\\*.*");
+    for (error = find_short(dta, 0x4E00, path); !error; error = find_short(dta, 0x4F00, 0))
+        if ((dta[0x15] & A_SUBDIR) && dta[0x1E] != '.') {
+            strcpy(path + length + 1, dta + 0x1E);
+            below = deepest(path);
+            if (below > longest)
+                longest = below;
+        }
+    path[length] = '\0';
+    return longest;
+}
+
+/* Would the directory at PATH, or one below it, get too long a path for DOS
+ * with the name NAME? */
+static int is_too_deep(char *path, char *name)
+{
+    static char short_name[PATH_SIZE];
+    int longer;
+
+    strcpy(short_name, name);
+    dos_call(0x71A8, 0, 0, 0x0100, name, short_name);
+    longer = strlen(short_name) - strlen(base_name(path));
+    return longer > 0 && deepest(path) + longer > MAX_DIR;
 }
 
 /* Without /Y and /-Y: COPYCMD says whether to ask (/Y: no), else it is asked
@@ -192,22 +228,26 @@ static char *move_entry(int attr, int old)
 {
     static char aside[PATH_SIZE];
     char *digit;
-    int error = rename_file(source, result);
+    int is_aside, error = rename_file(source, result);
 
     if (error == NOT_SAME_DRIVE && !(attr & A_SUBDIR))
         return move_by_copy(attr, old);
-    if (error && old != -1) {
+    if (error == ACCESS_DENIED && old != -1) {
         strcpy(aside, result);
         strcpy(base_name(aside), "~MOVE~.0");
         digit = aside + strlen(aside) - 1;
         while (rename_file(result, aside) && *digit < '9')
             ++*digit;
-        if (get_attr(result) == -1) {
+        is_aside = get_attr(result) == -1;
+        if (is_aside)
             error = rename_file(source, result);
-            if (error)
-                rename_file(aside, result);
-            else
-                dos_path(0x4100, aside);
+        if (!error) {
+            dos_path(0x4100, aside);
+        } else if (!(attr & A_SUBDIR)) {        /* a full directory: use its entry */
+            dos_path(0x4100, is_aside ? aside : result);
+            error = rename_file(source, result);
+        } else if (is_aside) {
+            rename_file(aside, result);
         }
     }
     if (!error)
@@ -218,32 +258,32 @@ static char *move_entry(int attr, int old)
 /* Move SOURCE, which has the attributes ATTR */
 static void move_one(int attr)
 {
-    int old, length, inside = 0;
+    static char from[PATH_SIZE], other[PATH_SIZE];      /* physical paths */
+    static char current[] = "C:.";
+    int old, inside;
     char *error;
 
-    length = strlen(source);
-    if (strlen(target) > length && target[length] == '\\') {
-        target[length] = '\0';
-        inside = strcmpi(source, target) == 0;
-        target[length] = '\\';
-    }
-    if (inside || (attr & (A_HIDDEN | A_SYSTEM))) {
-        cannot_move(shown(base_name(source)), "Permission denied");
-        return;
-    }
     strcpy(result, target);
     if (target_is_dir) {
         if (result[3] != '\0')
             strcat(result, "\\");
         strcat(result, base_name(source));
     }
-    old = get_attr(result);
-    if (old != -1 && same_name(source, result)) {
-        errorlevel = fail("Source and destination are the same, ", shown(source));
+    physical_path(from, source);
+    if (is_below(source, target) || (attr & (A_HIDDEN | A_SYSTEM))
+        || ((attr & A_SUBDIR) && is_too_deep(from, base_name(result)))) {
+        cannot_move(shown(base_name(source)), "Permission denied");
         return;
     }
-    if (old != -1)
-        long_name(result);
+    old = get_attr(result);
+    if (old != -1) {
+        physical_path(other, result);
+        if (strcmpi(from, other) == 0) {
+            errorlevel = fail("Source and destination are the same, ", shown(source));
+            return;
+        }
+        name_on_disk(result, LONG_NAME);
+    }
     if (old != -1 && !(old & A_SUBDIR) && ask_first) {
         say(2, "Overwrite ");
         say(2, shown(result));
@@ -255,6 +295,10 @@ static void move_one(int attr)
             ask_first = 0;
         }
     }
+    current[0] = source[0];
+    current[2] = '.';
+    physical_path(other, current);
+    inside = is_below(from, other);
     say(1, shown(source));
     say(1, " => ");
     say(1, shown(result));
@@ -265,8 +309,12 @@ static void move_one(int attr)
         error = move_entry(attr, old);
     say(1, error ? error : "ok");
     say(1, "]\r\n");
-    if (error)
+    if (error) {
         errorlevel = 1;
+    } else if (inside) {        /* the current directory is not there any more */
+        current[2] = '\\';
+        dos_path(0x3B00, current);
+    }
 }
 
 /* Move everything NAME stands for */

@@ -3472,6 +3472,20 @@ f7156_src_ent:
         mov     cx, 60
         rep     movsw
 
+        ; The current directory of a drive keeps its name: DOS holds it by its
+        ; path.  AH=56h finds that out first, and never renames a directory to
+        ; the name it has.
+        test    byte ptr [ren_src_ent + 11], 10h
+        jz      f7156_dst
+        mov     ah, 56h
+        mov     dx, offset path_sfn
+        mov     di, dx
+        call    dos_call
+        cmp     ax, 16                  ; ERROR_CURRENT_DIRECTORY
+        jne     f7156_dst
+        jmp     ret_err
+
+f7156_dst:
         ; 2. Resolve destination parent (target must NOT exist, unless case-only rename of SAME entry!)
         mov     si, offset path_in2
         mov     al, 1

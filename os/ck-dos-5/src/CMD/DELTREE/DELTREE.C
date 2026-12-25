@@ -35,16 +35,11 @@ static void delete_tree(int attr)
         return;
     }
     strcpy(path + length, "\\*.*");
-    dos_call(0x1A00, 0, 0, (unsigned)dta, 0, 0);
-    error = dos_call(0x4E00, 0, A_ANY, (unsigned)path, 0, 0);
-    while (!error) {
+    for (error = find_short(dta, 0x4E00, path); !error; error = find_short(dta, 0x4F00, 0))
         if (dta[0x1E] != '.') {
             strcpy(path + length + 1, dta + 0x1E);
             delete_tree(dta[0x15]);
         }
-        dos_call(0x1A00, 0, 0, (unsigned)dta, 0, 0);
-        error = dos_call(0x4F00, 0, 0, 0, 0, 0);
-    }
     path[length] = '\0';
     dos_call(0x3A00, 0, 0, (unsigned)path, 0, 0);
 }
@@ -85,7 +80,7 @@ static void delete_all(char *name, int ask_first)
         memcpy(path, name, length);
         path[length] = '\0';
         strcat(path, s.name);
-        short_name(path);
+        name_on_disk(path, SHORT_NAME);
         delete_tree(s.attr);
     }
 }
@@ -101,18 +96,12 @@ int main(void)
             say(1, usage);
             return 1;
         }
-        if (strcmpi(name + 1, "Y") != 0) {
-            say(1, "Invalid switch - ");
-            say(1, name + 1);
-            say(1, "\r\n");
-            return 1;
-        }
+        if (strcmpi(name + 1, "Y") != 0)
+            return fail("Invalid switch - ", name + 1);
         ask_first = 0;
     }
-    if (!next_word(&text, 0, name)) {
-        say(1, "Required parameter missing\r\n");
-        return 1;
-    }
+    if (!next_word(&text, 0, name))
+        return fail("Required parameter missing", "");
     do
         delete_all(name, ask_first);
     while (next_word(&text, 0, name));

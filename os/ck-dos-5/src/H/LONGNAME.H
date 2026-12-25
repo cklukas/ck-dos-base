@@ -13,6 +13,9 @@
 #define A_SUBDIR    0x10
 #define A_ANY       (A_HIDDEN | A_SYSTEM | A_SUBDIR)
 
+#define SHORT_NAME  1           /* name_on_disk */
+#define LONG_NAME   2
+
 struct search {
     unsigned char attr;         /* the entry found */
     char *name;                 /*   its long name, or its 8.3 name */
@@ -31,12 +34,12 @@ int get_attr(char *path);
 int set_attr(char *path, int attr);
 int rename_file(char *from, char *to);
 int full_path(char *out, char *path);
-void long_name(char *path);
-void short_name(char *path);
-int same_name(char *a, char *b);
+void name_on_disk(char *path, int kind);
+void physical_path(char *out, char *path);
 char *base_name(char *path);
 int is_dots(char *name);
 int has_wildcard(char *name);
+int find_short(char *dta, unsigned ax, char *pattern);
 int find_first(struct search *s, char *pattern);
 int find_next(struct search *s);
 void find_close(struct search *s);
@@ -46,4 +49,5 @@ char *command_tail(void);
 int next_word(char **text, int commas, char *word);
 int next_switch(char **text, char *word);
 void say(int handle, char *text);
+int fail(char *message, char *name);
 int ask(char *choices);
