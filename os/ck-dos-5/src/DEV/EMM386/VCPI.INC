@@ -108,7 +108,7 @@ V01_PT_LP:
 
 ; --- DE02h: Get Maximum Physical Memory Address ---
 VCPI_V_02_MAXPHYS:
-        MOV     EAX,[POOL_PHYS_END]
+        MOV     EAX,[RAM_PHYS_END]
         SUB     EAX,1000h
         MOV     SS:[BP+FR_EDX],EAX
         JMP     VCPI_V86_OK

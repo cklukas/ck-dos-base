@@ -812,7 +812,8 @@ ALLOC_XMS_POOL  PROC    NEAR
         JMP     SHORT AXP_CAP_32M
 AXP_AUTO_SIZE:
         ; NOEMS: only what MIN= keeps for VCPI. A DOS extender takes XMS
-        ; memory if VCPI has none; MS-DOS 5's EMM386 leaves it none either.
+        ; memory (below VCPI's DE02h address) if VCPI has none; MS-DOS 5's
+        ; EMM386 leaves it none either.
         XOR     DX,DX
         CMP     BYTE PTR [OPT_NOEMS],0
         JNE     AXP_MIN
@@ -864,7 +865,6 @@ AXP_ALIGN16:
         MOVZX   EAX,DX
         SHL     EAX,16
         MOV     AX,BX
-        MOV     [EMB_RAW_PHYS],EAX
         ADD     EAX,0FFFh
         AND     EAX,0FFFFF000h
         MOV     [POOL_PHYS_BASE],EAX
@@ -908,13 +908,12 @@ AXP_ALIGN16:
         ADD     EAX,EDX
         MOV     [POOL_FREE_BASE],EAX
 
-        ; Compute usable pool size (after alignment slack and overhead)
+        ; Compute usable pool size (without the page for the alignment)
         MOVZX   ECX,WORD PTR [EMB_SIZE_KB]
         SHL     ECX,10                  ; total EMB bytes
         MOV     [EMB_SIZE_BYTES],ECX
-        ADD     ECX,[EMB_RAW_PHYS]
-        AND     ECX,0FFFFF000h          ; aligned physical end
-        MOV     [POOL_PHYS_END],ECX
+        SUB     ECX,1000h
+        ADD     ECX,[POOL_PHYS_BASE]    ; aligned physical end
         SUB     ECX,[POOL_FREE_BASE]
         SHR     ECX,12                  ; total 4 KB pages in pool
         CMP     ECX,MAX_POOL_4K
@@ -944,23 +943,34 @@ AXP_FAIL:
 ALLOC_XMS_POOL  ENDP
 
 ; ---------------------------------------------------------------------------
-; ID_TABLE_COUNT: [ID_XTRA_TABLES] = identity page tables the RAM above
-; 64 MB needs (INT 15h AX=E801h; without it XMS 2.0's 1 MB + 64 MB)
+; ID_TABLE_COUNT: [RAM_PHYS_END] = end of the RAM (INT 15h AX=E801h; without
+; it XMS 2.0's 1 MB + 64 MB), [ID_XTRA_TABLES] = identity page tables the RAM
+; above 64 MB needs
 ; ---------------------------------------------------------------------------
 ID_TABLE_COUNT  PROC    NEAR
         MOV     AX,0E801h
         INT     15h
-        MOV     AX,MAX_ID_TABLES + 1
+        MOV     ESI,1024 + 65536        ; in KB
         JC      ITC_SET
+        MOV     SI,AX                   ; KB from 1 MB to 16 MB
+        OR      SI,BX
+        JNZ     ITC_AXBX
+        MOV     AX,CX                   ; (some BIOSes answer in CX/DX)
+        MOV     BX,DX
+ITC_AXBX:
+        MOVZX   ESI,AX
+        ADD     ESI,1024
         OR      BX,BX                   ; 64 KB blocks above 16 MB
-        JNZ     ITC_ABOVE
-        MOV     BX,DX                   ; (some BIOSes answer in CX/DX)
-ITC_ABOVE:
-        MOVZX   EAX,BX
-        ADD     EAX,63
-        SHR     EAX,6                   ; 4 MB tables above 16 MB
-        ADD     AX,4
+        JZ      ITC_SET
+        MOVZX   ESI,BX
+        SHL     ESI,6
+        ADD     ESI,16384
 ITC_SET:
+        MOV     EAX,ESI
+        SHL     EAX,10
+        MOV     [RAM_PHYS_END],EAX
+        LEA     EAX,[ESI+4095]
+        SHR     EAX,12                  ; 4 MB tables
         SUB     AX,MAX_ID_TABLES
         JA      ITC_STORE
         XOR     AX,AX
