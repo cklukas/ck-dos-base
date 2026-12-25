@@ -28,10 +28,19 @@ char fSwitch;				/* there was a switch		     */
 unsigned lines;				/* /N, or 0			     */
 
 
-fail (msg, arg)
-char *msg, *arg;
+/* error rings the bell and prints a message */
+error (format, arg1, arg2)
+char *format;
+int arg1, arg2;
 {
-    printf ("%s%s\n", msg, arg);
+    fputc ('\007', stderr);
+    printf (format, arg1, arg2);
+}
+
+fail (format, arg)
+char *format, *arg;
+{
+    error (format, arg);
     exit (SYNTAX);
 }
 
@@ -65,14 +74,14 @@ char *p;
 	    break;
 	case 'N':
 	    if (p[2] != '=')
-		printf ("Format for /n switch is /n=XXXX\n");
+		error ("Format for /n switch is /n=XXXX\n");
 	    else if (p[3] && !digits (p + 3))
-		fail ("Bad numeric argument : \n", p);
+		fail ("Bad numeric argument : \n%s\n", p);
 	    else
 		lines = atoi (p + 3);
 	    break;
 	default:
-	    fail ("Invalid switch -  ", p);
+	    fail ("Invalid switch -  %s\n", p);
 	}
 }
 
@@ -153,7 +162,7 @@ char *name;
     FILE *fh;
 
     if ((fh = fopen (name, "rb")) == NULL)
-	printf ("Can't find/open file:  %s\n", name);
+	error ("Can't find/open file:  %s\n", name);
     return fh;
 }
 
@@ -180,7 +189,7 @@ FILE *fh1, *fh2;
     int diffs;
 
     if (!lines && size (fh1) != size (fh2)) {
-	printf ("Files are different sizes\n\n");
+	error ("Files are different sizes\n\n");
 	return;
 	}
     diffs = 0;
@@ -190,7 +199,7 @@ FILE *fh1, *fh2;
 	c2 = getc (fh2);
 	if (c1 == EOF || c2 == EOF) {
 	    if (c1 != c2) {
-		printf ("\nFile%c Only Has %u Lines\n\n", c1 == EOF ? '1' : '2', line - 1);
+		error ("\nFile%c Only Has %u Lines\n\n", c1 == EOF ? '1' : '2', line - 1);
 		return;
 		}
 	    break;
@@ -227,7 +236,7 @@ char *name1, *name2;
     wild (strupr (name1));
     wild (strupr (name2));
     if (_dos_findfirst (name1, 0, &f)) {
-	printf ("Can't find/open file:  %s\n", name1);
+	error ("Can't find/open file:  %s\n", name1);
 	return;
 	}
     do {
@@ -258,7 +267,7 @@ char **v;
 	if (*p == '/')
 	    setswitch (p);
 	else if (files == 2)
-	    fail ("Bad command line syntax\n", "");
+	    fail ("Bad command line syntax\n\n");
 	else
 	    strcpy (names[files++], p);
 
