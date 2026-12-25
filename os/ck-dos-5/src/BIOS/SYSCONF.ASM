@@ -470,7 +470,7 @@ FCBS_Parms	label	byte	;AN000;
 	db	SEMICOLON	;AN000;
 
 FCBS_Parmsx	label	byte	;AN000;
-	db	2,2		;AN000; Min 2, Max 2 positional
+	db	1,2		; Min 1, Max 2 positional
 	dw	FCBS_Pos_1	;AN000;
 	dw	FCBS_Pos_2	;AN000;
 	db	0		;AN000; no switches
@@ -2485,6 +2485,7 @@ TRYX:
 	mov	di, offset FCBS_Parms	;AN000;
 	xor	cx, cx			;AN000;
 	mov	dx, cx			;AN000;
+	mov	P_Keep, cl
 
 ;	$SEARCH 			;AN000;
 $$DO95:
@@ -2516,9 +2517,7 @@ $$EN95:
 	    cmp    al, P_Keep		;AN005;
 ;	    $IF    B			;AN005;
 	    JNB $$IF103
-;		 call  Badop_p		 ;AN005;
 		call  Badparm_p 	;AN011;show "Bad parameter -" msg.
-		mov   P_Keep, 0 	;AN005;
 ;	    $ELSE			;AN005;
 	    JMP SHORT $$EN103
 $$IF103:
@@ -3678,6 +3677,8 @@ DHO_S:
 	call	PVC_Number
 	or	dl, dl
 	jz	DHO_Bad
+	cmp	cl, 15			; the last region of MS-DOS 6
+	ja	DHO_Bad
 	or	cl, cl
 	jnz	DHO_List
 	mov	cs:[High_Low], 1

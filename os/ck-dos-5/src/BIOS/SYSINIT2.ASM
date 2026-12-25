@@ -488,7 +488,10 @@ ORG2:	CALL	GET2			;SKIP the commad name UNTIL DELIMITER
 	je	Org21			;AN011;
 	CALL	DELIM			;
 	JNZ	ORG2
-	jmp	short	Org3		;AN011;
+	cmp	Cmd_Indicator, 'U'	; DEVICEHIGH/L: keeps its switch
+	jne	Org3
+	cmp	al, '/'
+	jne	Org3
 Org21:					;AN011;if CR or LF then
 	dec	si			;AN011; undo SI, CX register
 	inc	cx			;AN011;  and continue
