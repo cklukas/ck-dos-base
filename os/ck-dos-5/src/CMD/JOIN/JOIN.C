@@ -150,7 +150,6 @@ extern char *strbscan() ;                                                      /
 char cmdln_drive[64]   = {0} ;                                                 /* ;AN002; Save user's input in   */
 char cmdln_flspec[64]  = {0} ;                                                 /* ;AN002; order to pass to error */
 char cmdln_invalid[64] = {0} ;                                                 /* ;AN002; */
-char cmdln_switch[64]  = {0} ;                                                 /* ;AN002; message, if needed     */
 char fix_es_reg[1] ;                                                           /* ;AN000;P Corrects es reg after type-"far" */
 char p_drive[3]        = {0} ;                                                 /* ;AN000;P Recvs drive ltr from parser */
 char p_filespec[64]    = {0} ;                                                 /* ;AN000;P Recvs filespec from parser */
@@ -265,15 +264,10 @@ char *v[] ;
         }                                                                      /* ;AN000;P */
         else                                                                   /* ;AN000;P */
         {                                                                      /* ;AN000;P */
-          for (inregs.x.si ; inregs.x.si < outregs.x.si ; inregs.x.si++)       /* ;AN002; Copy whatever */
-          {                                                                    /* ;AN002; parser just parsed */
-            cmdln_switch[index] = *(char *)inregs.x.si ;                       /* ;AN002; */
-            index++ ;                                                          /* ;AN002; */
-          }                                                                    /* ;AN002; */
           if (!delflag)                                                        /* ;AN000;P Check for dup switch */
             delflag = TRUE ;                                                   /* ;AN000;P it's /D switch */
           else                                                                 /* ;AN000;P else it's a dup switch */
-            dispmsg_terminate(MSG_INVSWTCH,cmdln_switch) ;                     /* ;AN000;P display msg & end */
+            dispmsg_terminate(MSG_INVSWTCH,D_SWITCH) ;                         /* ;AN000;P display msg & end */
         }                                                                      /* ;AN000;P */
     }                                                                          /* ;AN000;P */
     else                                                                       /* ;AN000;P */
@@ -314,10 +308,10 @@ char *v[] ;
     dispmsg_terminate(MSG_BADPARM,cmdln_flspec) ;                              /* ;AN000;P display error msg & exit utility */
 
   if (delflag && !pdrive_flg)                                                  /* ;AN000;P delete & no drive ? */
-    dispmsg_terminate(MSG_BADPARM,cmdln_switch) ;                              /* ;AN000;P display error msg & exit utility */
+    dispmsg_terminate(MSG_BADPARM,D_SWITCH) ;                                  /* ;AN000;P display error msg & exit utility */
 
   if (pdrive_flg && pflspec_flg && delflag)                                    /* ;AN000;P drive, filespec & /D ? */
-    dispmsg_terminate(MSG_PARMNUM,cmdln_switch) ;                              /* ;AN000;P display error msg & exit utility */
+    dispmsg_terminate(MSG_PARMNUM,D_SWITCH) ;                                  /* ;AN000;P display error msg & exit utility */
 
   GetVars(&SysVars) ;                                                          /* Access to DOS data structures */
   strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
@@ -334,7 +328,7 @@ char *v[] ;
     if (delflag == TRUE)                                                       /* Deassigning perhaps? */
     {
       if (!TESTFLAG(CDS.flags, CDSSPLICE))
-        dispmsg_terminate(MSG_BADPARM,cmdln_switch) ;                          /* ;AC000;M If NOT spliced */
+        dispmsg_terminate(MSG_BADPARM,D_SWITCH) ;                              /* ;AC000;M If NOT spliced */
 
       if (fPathErr(CDS.text))
         dispmsg_terminate(MSG_BADPARM,cmdln_drive) ;                           /* ;AC000;M If prefix of curdir */

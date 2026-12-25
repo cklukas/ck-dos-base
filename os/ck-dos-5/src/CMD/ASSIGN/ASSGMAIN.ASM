@@ -1449,6 +1449,7 @@ $$IF63:
 	    mov     PARMS_AVAIL,'y'		;AN000; and report that a valid parameter
 	    mov     byte ptr SW_Syn1,20h	;an000; remove switch from list
 	    mov     byte ptr SW_Syn2,20h	;an000; remove switch from list
+	    mov     byte ptr SW_Syn3,20h
 	    mov     Parm_Ptr1,si		;an002; dms;ptr to 1st. parm
 ;	$ENDIF					;AN000; was on the command line
 $$IF65:

@@ -517,8 +517,9 @@ RECOVER  4f31 0011
 0013 U 0000 CR,LF
 SORT     51b1 0001
 0005 U 0000 "SORT: "
-SUBST    51db 0001
+SUBST    51db 0002
 0002 U 0001 "Incorrect number of parameters",CR,LF
+0003 U 0000 "Drive already SUBSTed",CR,LF
 SYS      5223 0008
 0004 U 0000 "Invalid drive specification",CR,LF
 0007 U 0000 "No room for system on destination disk",CR,LF

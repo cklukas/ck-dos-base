@@ -1542,6 +1542,13 @@ ccn_30: 				;				    @@12
 	chkchar "E"			;				    @@12
 	chkchar "N"			;				    @@12
 	chkchar "D"			;				    @@12
+ccn_args:				; /? is for APPEND.EXE: no match
+	mov	ax,[si]
+	inc	si
+	cmp	ax,"?/"
+	je	ccn_help
+	cmp	al,cr
+	jne	ccn_args
 					; exit with z set for match	    @@12
 ccn_ret:				;				    @@12
 	pop	es			;				    @@12
@@ -1550,6 +1557,9 @@ ccn_ret:				;				    @@12
 	pop	si			;				    @@12
 	pop	ax			;				    @@12
 	ret				;				    @@12
+ccn_help:
+	or	al,al			; reset z for no match
+	jmp	ccn_ret
 
 page
 ;-------------------------------------------------------------------	 ;AN000;
@@ -2464,6 +2474,7 @@ main_begin:				; DOS entry point
 	push	cs			; make ES point to CS
 	pop	es
 
+	call	$P_Check_Help_Switch	; /?: print the help and exit
 
 ;	find out if append has been loaded				  ; @@04
 									  ; @@04

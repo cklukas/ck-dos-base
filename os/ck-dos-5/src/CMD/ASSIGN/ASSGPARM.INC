@@ -37,10 +37,11 @@
 				    ;character table
 		dw	  Result_Valsw ;tbl
 		dw	  0	       ; ;value list
-		db	  2	       ;switch or
+		db	  3	       ;switch or
 				       ;keyword synonyms
  SW_Syn1	db	  "/STATUS",0  ;alternate keyword
  SW_Syn2	db	  "/STA",0     ;alternate keyword
+ SW_Syn3	db	  "/S",0       ;alternate keyword
 
 
  Res_CTLVAL	label  word

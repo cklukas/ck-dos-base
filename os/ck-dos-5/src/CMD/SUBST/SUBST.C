@@ -117,6 +117,7 @@
 #define MSG_BADPARM       4                                                    /* ;AN000;M Invalid parameter */
 #define MSG_NETERR        5                                                    /* ;AN000;M Cannot %1 a network drv */
 #define MSG_INVSWTCH      6                                                    /* ;AN000;M Invalid switch */
+#define MSG_ALREADY       7                                                    /* Drive already SUBSTed */
 
 #define BLNK              ' '                                                  /* ;AN000;M For sublist.pad_char */
 #define CARRY             0x0001                                               /* ;AN000;M To test carry from msg hndlr */
@@ -428,15 +429,18 @@ char *s, *d ;
 
   /* If src or dest invalid; or dest too long; or drives the same; or can't */
   /* get CDS for source; or source is current drive; or drive is net,       */
-  /* splices or substed already; or destination is not physical             */
+  /* spliced already; or destination is not physical                        */
 
   strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
   if (drives < 0 || drives >= SysVars.cCDS ||
      drives == drived                      ||
      !fGetCDS(drives, &CDS)                ||
      drives == getdrv()                    ||
-     TESTFLAG(CDS.flags,CDSNET|CDSSPLICE|CDSLOCAL))
+     TESTFLAG(CDS.flags,CDSNET|CDSSPLICE))
     dispmsg_terminate(MSG_BADPARM,cmdln_drive) ;                               /* ;AC000;M */
+
+  if (TESTFLAG(CDS.flags,CDSLOCAL))
+    dispmsg_terminate(MSG_ALREADY) ;
 
   strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
   if (drived < 0 || drived >= SysVars.cCDS ||
@@ -584,12 +588,19 @@ char *outline ;                                                                /
                         sub_cnt   = SUBCNT1 ;                                  /* ;AN000;M Number of substitutions? */
                         handle    = STDERR ;                                   /* ;AN000;M Display where? */
                         break ;                                                /* ;AN000;M */
+    case MSG_ALREADY :  function  = NO_INPUT ;
+                        message   = 3 ;
+                        msg_class = UTILITY_CLASS ;
+                        sub_cnt   = SUBCNT0 ;
+                        handle    = STDERR ;
+                        break ;
     default          :  exit(ERRORLEVEL1) ;                                    /* ;AN000;M */
                         break ;                                                /* ;AN000;M */
   }                                                                            /* ;AN000;M */
 
   switch (msg_num)                                                             /* ;AN000;M */
   {                                                                            /* ;AN000;M */
+    case MSG_ALREADY :                                                         /* Drive already SUBSTed */
     case MSG_NOMEM   :  inregs.x.ax       = message ;                          /* ;AN000;M Insufficient memory */
                         inregs.x.bx       = handle ;                           /* ;AN000;M STDERR */
                         inregs.x.cx       = sub_cnt ;                          /* ;AN000;M SUBCNT0 */
