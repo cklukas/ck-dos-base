@@ -16,7 +16,7 @@ OPT_FRAME_NONE  DB      0               ; 1 if FRAME=NONE or NOEMS
 OPT_HIGHSCAN    DB      0
 OPT_VERBOSE     DB      0
 OPT_BAD         DB      0               ; an unknown parameter was given
-OPT_MIN_KB      DW      0               ; MIN=
+OPT_MIN_KB      DW      256             ; MIN=
 OPT_MAX_KB      DW      0               ; 0 = auto (half of free XMS, max 8MB;
                                         ;  NOEMS: MIN=)
 
@@ -811,9 +811,8 @@ ALLOC_XMS_POOL  PROC    NEAR
         MOV     DX,AX
         JMP     SHORT AXP_CAP_32M
 AXP_AUTO_SIZE:
-        ; NOEMS: only what MIN= keeps for VCPI. A DOS extender takes XMS
-        ; memory (below VCPI's DE02h address) if VCPI has none; MS-DOS 5's
-        ; EMM386 leaves it none either.
+        ; NOEMS: only what MIN= keeps for VCPI. DOS/4GW takes the page tables
+        ; for the XMS memory it uses from there, one page for 4 MB.
         XOR     DX,DX
         CMP     BYTE PTR [OPT_NOEMS],0
         JNE     AXP_MIN
@@ -969,7 +968,8 @@ ITC_SET:
         MOV     EAX,ESI
         SHL     EAX,10
         MOV     [RAM_PHYS_END],EAX
-        LEA     EAX,[ESI+4095]
+        MOV     EAX,ESI
+        ADD     EAX,4095
         SHR     EAX,12                  ; 4 MB tables
         SUB     AX,MAX_ID_TABLES
         JA      ITC_STORE
