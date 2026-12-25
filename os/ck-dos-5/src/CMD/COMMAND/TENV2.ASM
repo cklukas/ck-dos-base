@@ -41,7 +41,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	DESTINFO:BYTE
 	EXTRN	DESTTAIL:WORD
 	EXTRN	DIRCHAR:BYTE
-	EXTRN	dirflag:byte		;AN015;
 	EXTRN	KPARSE:BYTE		;AC000;  3/3/KK
 	EXTRN	msg_numb:word		;AN022;
 	EXTRN	parse1_addr:dword	;AC000;
@@ -664,12 +663,9 @@ CDSUCC:
 	INC	SI				; Reset zero
 	MOV	[DESTTAIL],SI
 	pushf					;AN015; save flags
-	cmp	dirflag,-1			;AN015; don't do parse if in DIR
-	jz	pcrunch_end			;AN015;
 	MOV	DI,FCB
 	MOV	AX,(PARSE_FILE_DESCRIPTOR SHL 8) OR 02H ; Parse with default drive
 	INT	int_command
-pcrunch_end:
 	popf					;AN015; get flags back
 	return
 

@@ -210,6 +210,7 @@
 :def 1079 " bytes"
 :def 1080 "Total files listed:"
 :def 1081 "(continuing %1)",CR,LF
+:def 1082 "(Error occurred in environment variable)",CR,LF,CR,LF
 
 :end				;AC000;
 

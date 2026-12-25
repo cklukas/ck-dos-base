@@ -35,6 +35,7 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 TRANDATA	ENDS
 
 TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
+	EXTRN	tlfn_arg2:byte
 	EXTRN	DESTINFO:BYTE
 	EXTRN	DESTISDIR:BYTE
 	EXTRN	KPARSE:BYTE		;AC000;
@@ -56,6 +57,8 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 TRANSPACE	ENDS
 
 TRANCODE	SEGMENT PUBLIC byte
+
+	EXTRN	tlfn_redir:near
 
 ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
@@ -221,9 +224,13 @@ ASSUME	DS:RESGROUP
 	PUSH	CS
 	POP	DS
 	MOV	DX,OFFSET tranGROUP:RE_INSTR
-	MOV	AX,(OPEN SHL 8)
-	MOV	BX,AX
+	xor	al,al
+	call	tlfn_redir			; a long name: its 8.3 one
+	MOV	BX,(OPEN SHL 8)
+	jc	rein_opened
+	MOV	AX,BX
 	INT	int_command
+rein_opened:
 	POP	DS
 	JC	REDIRERR
 	MOV	BX,AX
@@ -278,16 +285,22 @@ ASSUME	DS:RESGROUP
 	JMP	NOREOUT 			;AN017;
 
 REOUTEXISTS:
+	mov	dx,offset resgroup:re_outstr
+	mov	al,1
+	call	tlfn_redir			; a long name: its 8.3 one
+	mov	bx,(CREAT shl 8)
+	jnc	reout_named
+	jmp	REDIRERR
+reout_named:
 	CMP	[RE_OUT_APP],0
 	JZ	REOUTCRT
 ;
 ; The output redirection was for append.  We open for write and seek to the
 ; end.
 ;
-	MOV	DX,OFFSET RESGROUP:RE_OUTSTR
 	MOV	AX,(OPEN SHL 8) OR 2		;AC011; Open for read/write
 	PUSH	AX
-	INT	int_command
+	call	reout_call
 	POP	BX
 	JC	OpenWriteError
 
@@ -338,11 +351,10 @@ OpenWriteError:
 	JMP	REDIRERR			;AN017;
 
 REOUTCRT:
-	MOV	DX,OFFSET RESGROUP:RE_OUTSTR
 	XOR	CX,CX
 	MOV	AH,CREAT
 	PUSH	AX
-	INT	int_command
+	call	reout_call
 	POP	BX
 	JNC	NOREDIRERR			;AC011;
 	JMP	REDIRERR			;AC011;
@@ -360,6 +372,16 @@ SET_REOUT:
 	MOV	DS:[PDB_JFN_Table+1],AL
 
 NOREOUT:
+	return
+
+; System call AX for the file tlfn_redir named
+reout_call:
+	push	ds
+	push	cs
+	pop	ds
+	mov	dx,offset trangroup:tlfn_arg2
+	int	int_command
+	pop	ds
 	return
 
 ;

@@ -124,6 +124,11 @@ BytMes_Ptr	dw	1079				;message number
 TotMes_Ptr	dw	1080				;message number
 		db	no_subst			;number of subst
 
+;  "(Error occurred in environment variable)",13,10,13,10
+;
+EnvMes_Ptr	dw	1082				;message number
+		db	no_subst			;number of subst
+
 ;  "Invalid drive specification",13,10
 ;
 BadDrv_Ptr	dw	1021				;AN000;message number

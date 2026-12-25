@@ -99,12 +99,12 @@ lfn_text        db      264 dup (0)     ; assembled OEM LFN string
 ; Resolved path / target entry results
 res_drv         db      0               ; 1-based drive
 res_found       db      0               ; 1 if target exists
-res_is_root     db      0               ; 1 if target is root directory itself
 res_par_lo      dw      0               ; parent directory cluster
 res_par_hi      dw      0
 res_ent_sec_lo  dw      0               ; volume sector of matched 8.3 entry
 res_ent_sec_hi  dw      0
-res_ent_idx     db      0               ; entry index (0..15)
+res_ent_idx     db      0               ; entry index (0..15), 0FFh = no entry:
+                                        ;  the root, "." or ".."
 res_ent_copy    db      32 dup (0)      ; exact 32-byte 8.3 directory entry
 res_lfn_cnt     db      0               ; number of LFN entries belonging to target
 res_lfn_locs    db      120 dup (0)     ; copy of lfn_slot_locs for target
@@ -112,8 +112,10 @@ res_lfn_locs    db      120 dup (0)     ; copy of lfn_slot_locs for target
 ; Path buffers
 path_in         db      264 dup (0)     ; raw input path copied from caller
 path_in2        db      264 dup (0)     ; second path (for 7156h RENAME)
-path_sfn        db      160 dup (0)     ; resolved 8.3 path ("C:\DIR~1\FILE~1.TXT")
-path_lfn        db      264 dup (0)     ; resolved canonical LFN path
+PATH_SFN_SZ     equ     128             ; what AX=7160h returns, with the NUL
+PATH_LFN_SZ     equ     260
+path_sfn        db      PATH_SFN_SZ dup (0) ; resolved 8.3 path ("C:\DIR~1\FILE~1.TXT")
+path_lfn        db      PATH_LFN_SZ dup (0) ; resolved canonical LFN path
 comp_buf        db      264 dup (0)     ; single path component
 sfn_work        db      16 dup (0)      ; 11-byte FCB name + NUL
 sfn_dot_buf     db      16 dup (0)      ; "NAME.EXT",0
@@ -1271,6 +1273,7 @@ strcat_at       endp
 ; wildcard_match: Case-insensitive LFN glob match (* and ?)
 ; Input:  SI -> pattern ASCIIZ, DI -> filename ASCIIZ
 ;         Note: "*.*" matches ALL filenames (standard Win95/DOS 7 LFN rule!)
+;         A name without a dot matches as if one followed it (README.*, *.)
 ; Output: ZF=1 if match, ZF=0 if no match
 ;------------------------------------------------------------------------------
 wildcard_match  proc    near
@@ -1293,6 +1296,7 @@ wm_go:
         push    dx
         xor     bx, bx                  ; BX = saved star pattern ptr (0 = none)
         xor     dx, dx                  ; DX = saved star text ptr
+        mov     ch, '.'                 ; the dot to assume, 0 once seen
 
 wm_lp:
         mov     al, [si]
@@ -1301,6 +1305,10 @@ wm_lp:
         mov     ah, [di]
         or      ah, ah
         jz      wm_text_end
+        cmp     ah, '.'
+        jne     wm_char
+        mov     ch, 0
+wm_char:
         cmp     al, '?'
         je      wm_adv
         call    upcase_al
@@ -1330,14 +1338,17 @@ wm_adv:
         jmp     short wm_lp
 
 wm_text_end:
-        ; Skip any trailing '*' in pattern
-        cmp     byte ptr [si], '*'
-        jne     wm_chk_end
-        inc     si
-        jmp     short wm_text_end
-wm_chk_end:
-        cmp     byte ptr [si], 0
-        jne     wm_no_pop
+        ; Skip any trailing '*' in pattern, and one dot the name lacks
+        lodsb
+        cmp     al, '*'
+        je      wm_text_end
+        or      al, al
+        jz      wm_match
+        cmp     al, ch
+        mov     ch, 0
+        je      wm_text_end
+        jmp     short wm_no_pop
+wm_match:
         pop     dx
         pop     cx
         pop     bx
@@ -1681,12 +1692,13 @@ generate_unique_sfn endp
 ; Output: CF=0 -> g_drv / res_drv loaded, res_par_lo/hi = parent dir cluster,
 ;                 path_sfn = resolved 8.3 path, path_lfn = resolved LFN path,
 ;                 res_found = 1 if target found (with res_ent_copy/res_lfn_locs).
+;                 A path too long for its buffer is empty: DOS and AX=7160h
+;                 then fail with it, and the other one still holds.
 ;         CF=1 -> AX = DOS error code (2=not found, 3=path not found, 15=bad drv)
 ;==============================================================================
 resolve_lfn_path proc   near
         mov     byte ptr [tmp_b0], al   ; save need_parent_only flag
         mov     byte ptr [res_found], 0
-        mov     byte ptr [res_is_root], 0
         mov     byte ptr [res_lfn_cnt], 0
 
         ; 1. Extract drive letter ("X:...") or default drive
@@ -1794,10 +1806,16 @@ rlp_sl_inc:
 rlp_chk_end:
         or      al, al
         jnz     rlp_next_comp
-        ; Reached end at root or current directory!
-        mov     byte ptr [res_found], 1
-        mov     byte ptr [res_is_root], 1
         mov     byte ptr [comp_buf], 0
+rlp_self:
+        ; The path ends in the directory res_par itself: no entry to change
+        mov     byte ptr [res_found], 1
+        mov     byte ptr [res_ent_idx], 0FFh
+        mov     di, offset res_ent_copy
+        mov     cx, 16
+        xor     ax, ax
+        rep     stosw
+        mov     byte ptr [res_ent_copy + 11], 10h
         clc
         ret
 
@@ -1842,10 +1860,7 @@ rlp_tr_done:
         jne     rlp_chk_ddot
         cmp     byte ptr [si], 0
         jne     rlp_next_comp
-        mov     byte ptr [res_found], 1
-        mov     byte ptr [res_is_root], 1
-        clc
-        ret
+        jmp     short rlp_self
 
 rlp_chk_ddot:
         cmp     byte ptr [comp_buf + 1], '.'
@@ -1869,13 +1884,10 @@ rlp_dd_ok:
         call    enter_entry_dir
         jc      rlp_bad_path_j
         cmp     byte ptr [si], 0
-        je      rlp_dd_end
+        jne     rlp_dd_more
+        jmp     rlp_self
+rlp_dd_more:
         jmp     rlp_next_comp
-rlp_dd_end:
-        mov     byte ptr [res_found], 1
-        mov     byte ptr [res_is_root], 1
-        clc
-        ret
 
 rlp_not_dot:
         ; Check if there are MORE components after comp_buf
@@ -2104,39 +2116,57 @@ append_matched_to_paths proc near
         mov     si, offset res_ent_copy
         mov     di, offset sfn_dot_buf
         call    sfn11_to_dot
-        mov     di, offset path_sfn
-        call    append_comp_path
+        call    append_path_sfn
         ; Append to path_lfn
         mov     si, offset lfn_text
-        mov     di, offset path_lfn
-        call    append_comp_path_si
+        call    append_path_lfn
         pop     di
         pop     si
         pop     ax
         ret
 append_matched_to_paths endp
 
-append_comp_path proc   near
+; path_sfn + '\' + sfn_dot_buf, or path_lfn + '\' + the component at SI; a path
+; that does not fit its buffer becomes, and stays, empty
+append_path_sfn proc    near
         mov     si, offset sfn_dot_buf
-append_comp_path_si:
-        ; Find end of DI; add '\' unless already ends with '\'
-acp_end:
+        mov     di, offset path_sfn
+        mov     cx, PATH_SFN_SZ
+        jmp     short append_path
+append_path_sfn endp
+
+append_path_lfn proc    near
+        mov     di, offset path_lfn
+        mov     cx, PATH_LFN_SZ
+append_path:
+        push    di
         cmp     byte ptr [di], 0
-        je      acp_chk
-        inc     di
-        jmp     short acp_end
-acp_chk:
+        je      acp_done
+acp_end:
+        inc     di                      ; the NUL is always within CX bytes
+        dec     cx
+        cmp     byte ptr [di], 0
+        jne     acp_end
         cmp     byte ptr [di - 1], '\'
         je      acp_cp
         mov     al, '\'
         stosb
+        dec     cx
+        jz      acp_long
 acp_cp:
         lodsb
         stosb
         or      al, al
-        jnz     acp_cp
+        jz      acp_done
+        loop    acp_cp
+acp_long:
+        pop     di
+        mov     byte ptr [di], 0
         ret
-append_comp_path endp
+acp_done:
+        pop     di
+        ret
+append_path_lfn endp
 
 ; Remove last path component from DI (keeping "X:\" minimum)
 trim_last_comp  proc    near
@@ -2731,7 +2761,11 @@ f7147_cp:
         mov     si, offset path_in
         xor     al, al
         call    resolve_lfn_path
-        jnc     f7147_copy_out
+        jc      f7147_err
+        mov     ax, 3
+        cmp     byte ptr [path_lfn], 0
+        jne     f7147_copy_out
+f7147_err:
         jmp     ret_err
 f7147_copy_out:
         ; Return path_lfn + 3 (skip "X:\") to caller DS:SI!
@@ -2779,20 +2813,24 @@ f7160_can_chk:
         jne     f7160_out
         ; Append final comp_buf onto path_lfn
         mov     si, offset comp_buf
-        mov     di, offset path_lfn
-        call    append_comp_path_si
+        call    append_path_lfn
 
 f7160_out:
         mov     al, byte ptr [r_cx]
         cmp     al, 1
         je      f7160_sfn
         mov     si, offset path_lfn
-        mov     cx, 260
+        mov     cx, PATH_LFN_SZ
         jmp     short f7160_copy
 f7160_sfn:
         mov     si, offset path_sfn
-        mov     cx, 128
+        mov     cx, PATH_SFN_SZ
 f7160_copy:
+        cmp     byte ptr [si], 0
+        jne     f7160_fits
+        mov     ax, 3                   ; too long a path
+        jmp     ret_err
+f7160_fits:
         mov     ax, [r_es]
         mov     di, [r_di]
         call    copy_to_user
@@ -2880,8 +2918,7 @@ f7139_sfn_ok:
         mov     si, offset sfn_work
         mov     di, offset sfn_dot_buf
         call    sfn11_to_dot
-        mov     di, offset path_sfn
-        call    append_comp_path
+        call    append_path_sfn
 
         mov     ah, 39h
         mov     dx, offset path_sfn
@@ -3082,10 +3119,13 @@ f7143_get_ts:
 
 f7143_set_ts:
         ; Update dir entry timestamp directly via cached sector write
+        cmp     byte ptr [res_ent_idx], 0FFh
+        je      f7143_sts_no
         mov     ax, [res_ent_sec_lo]
         mov     dx, [res_ent_sec_hi]
         call    read_dir_sec
         jnc     f7143_sts_rd
+f7143_sts_no:
         mov     ax, 5
         jmp     ret_err
 f7143_sts_rd:
@@ -3143,11 +3183,12 @@ f716c_par_ok:
 
 f716c_open_ex:
         ; Delegate directly to DOS 6C00h using resolved 8.3 short path!
+        mov     dx, [r_dx]
+        and     dx, 000Fh               ; keep only exists-action (1 or 2)
+f716c_open_dev:
         mov     ax, 6C00h
         mov     bx, [r_bx]
         mov     cx, [r_cx]
-        mov     dx, [r_dx]
-        and     dx, 000Fh               ; keep only exists-action (1 or 2)
         mov     si, offset path_sfn
         call    dos_call
         jc      f716c_ex_err
@@ -3173,6 +3214,20 @@ f716c_create:
         jmp     ret_err
 
 f716c_sfn_ok:
+        mov     si, offset sfn_work
+        mov     di, offset sfn_dot_buf
+        call    sfn11_to_dot
+        call    append_path_sfn
+        ; A device (nul, con) gets no entry: DOS calls the bare name "C:/NUL"
+        mov     ah, 60h
+        mov     si, offset sfn_dot_buf
+        mov     di, offset phys_path
+        call    dos_call
+        jc      f716c_stub
+        mov     dx, 0001h
+        cmp     byte ptr [phys_path + 2], '/'
+        je      f716c_open_dev
+f716c_stub:
         ; Build zero-length 32-byte 8.3 entry in wr_ent_32
         mov     di, offset wr_ent_32
         mov     cx, 16
@@ -3200,13 +3255,7 @@ f716c_sfn_ok:
         jmp     ret_err
 
 f716c_open_new:
-        ; Build full 8.3 short path and open existing via DOS 6C00h (action = 1)!
-        mov     si, offset sfn_work
-        mov     di, offset sfn_dot_buf
-        call    sfn11_to_dot
-        mov     di, offset path_sfn
-        call    append_comp_path
-
+        ; Open the new entry via DOS 6C00h (action = 1)
         mov     ax, 6C00h
         mov     bx, [r_bx]
         mov     cx, [r_cx]
@@ -3278,6 +3327,10 @@ f7156_src_ok:
         mov     ax, [res_ent_sec_hi]
         mov     [ren_src_sec_hi], ax
         mov     al, [res_ent_idx]
+        cmp     al, 0FFh
+        jne     f7156_src_ent
+        jmp     f7156_exists            ; the root, "." or ".."
+f7156_src_ent:
         mov     [ren_src_idx], al
         mov     al, [res_lfn_cnt]
         mov     [ren_src_lfn_cnt], al
@@ -3487,17 +3540,22 @@ f714e_setup:
         mov     ax, [di_dir_hi]
         mov     word ptr [bx + 16], ax
 
-        ; Copy wildcard pattern comp_buf -> handle + 18 (max 75 chars)
+        ; Copy wildcard pattern comp_buf -> handle + 18 (max 75 chars); a
+        ; longer name is looked for by its 8.3 name, a longer wildcard fails
         mov     si, offset comp_buf
+f714e_pat:
         lea     di, [bx + 18]
-        mov     cx, 75
+        mov     cx, 76
 f714e_cp_p:
         lodsb
         stosb
         or      al, al
         jz      f714e_scan
         loop    f714e_cp_p
-        mov     byte ptr [di], 0
+        mov     si, offset sfn_dot_buf  ; of the entry found, if any
+        cmp     byte ptr [res_found], 0
+        jne     f714e_pat
+        jmp     short f714e_nomatch
 
 f714e_scan:
         call    find_step_handle

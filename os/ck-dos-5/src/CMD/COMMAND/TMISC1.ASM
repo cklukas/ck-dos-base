@@ -27,7 +27,6 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	EXTCOM:BYTE
 	EXTRN	PIPEFLAG:BYTE
 	EXTRN	PIPEPTR:WORD
-	EXTRN	PIPESTR:BYTE
 	EXTRN	RESTDIR:BYTE
 	EXTRN	RE_OUT_APP:BYTE
 	EXTRN	RE_OUTSTR:BYTE
@@ -70,6 +69,8 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 TRANSPACE	ENDS
 
 TRANCODE	SEGMENT PUBLIC byte
+
+	EXTRN	tlfn_quotes:near
 
 ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
@@ -500,8 +501,9 @@ SETREOUTSTR:					; Get the output redirection name
 	JZ	GOTRESTR
 	CMP	AL,[SWITCHAR]
 	JZ	GOTRESTR
-	CMP	AL,'"'                          ;AN033; Is the character a quote?
-	JZ	PIPEERRSYNJ5			;AN033; Yes - get out quick - or system crashes
+	call	tlfn_quotes			; a quoted part of the name
+	jz	SETREOUTSTR			; copied
+	JC	PIPEERRSYNJ5			;AN033; get out quick - or system crashes
 	CMP	AL,labracket			;AN002; Is char for input redirection
 	JZ	ABRACKET_TERM			;AN002; yes - end of string
 	CMP	AL,rabracket			;AN002; Is char for output redirection
@@ -600,7 +602,12 @@ CONTPRESCAN:
 PRESCANEND:
 	CMP	[PIPEFLAG],0
 	JZ	ISNOPIPE
-	MOV	DI,OFFSET RESGROUP:PIPESTR
+	MOV	DI,OFFSET RESGROUP:RE_OUTSTR	; The pipe goes after this name
+
+SKIPOUTSTR:
+	INC	DI
+	CMP	BYTE PTR ES:[DI-1],0
+	JNZ	SKIPOUTSTR
 	MOV	[PIPEPTR],DI
 	MOV	SI,OFFSET TRANGROUP:COMBUF+2
 	INVOKE	SCANOFF

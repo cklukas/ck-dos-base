@@ -121,7 +121,6 @@ RSTACK	LABEL	WORD
 	PUBLIC	PIPEFILES
 	PUBLIC	PIPEFLAG
 	PUBLIC	PIPEPTR
-	PUBLIC	PIPESTR
 	PUBLIC	RDIRCHAR
 	PUBLIC	RE_OUT_APP
 	PUBLIC	RE_OUTSTR
@@ -297,7 +296,6 @@ APPEND_STATE	DW	0			;AN020; current state of append (if flag = -1)
 APPEND_FLAG	DB	0			;AN020; set if APPEND state valid
 
 RE_OUT_APP	DB	0
-RE_OUTSTR	DB	64+3+13 DUP (?)
 
 ;
 ; We flag the state of COMMAND in order to correctly handle the ^Cs at
@@ -341,7 +339,8 @@ Pipe2T		db	0
 		db	"_______.___",0
 
 PIPEPTR 	DW	?
-PIPESTR 	DB	129 DUP(?)
+RE_OUTSTR	DB	1+129 DUP(?)		; name after > or >>, then the pipe: both
+						;  are parts of one command line
 INPIPEPTR	DW	OFFSET ResGroup:PIPE1
 OUTPIPEPTR	DW	OFFSET ResGroup:PIPE2
 

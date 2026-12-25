@@ -141,7 +141,7 @@ PARSE    1315 0011
 0009 U 0000 "Parameter format not correct"
 0010 U 0000 "Invalid parameter"
 0011 U 0000 "Invalid parameter combination"
-COMMAND  14c8 0095
+COMMAND  14c8 0096
 0201 U 0000 "A"
 0202 U 0000 "R"
 0203 U 0000 "I"
@@ -239,6 +239,7 @@ COMMAND  14c8 0095
 1079 U 0000 " bytes"
 1080 U 0000 "Total files listed:"
 1081 U 0000 "(continuing %1)",CR,LF
+1082 U 0000 "(Error occurred in environment variable)",CR,LF,CR,LF
 ATTRIB   2290 0016
 0004 U 0000 "Invalid number of parameters",CR,LF
 0005 U 0000 "Invalid path or file not found",CR,LF

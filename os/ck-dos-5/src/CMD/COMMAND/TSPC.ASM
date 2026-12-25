@@ -71,7 +71,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE
 	PUBLIC	DESTVARS
 	PUBLIC	DIRBUF
 	PUBLIC	DIRCHAR
-	PUBLIC	dirflag 		;AN015;
 	PUBLIC	Dir_Num
 	PUBLIC	dir_tally
 	PUBLIC	dir_total
@@ -201,7 +200,7 @@ UCOMBUF 	DB	COMBUFLEN+3 DUP(?)	; Raw console buffer
 COMBUF		DB	COMBUFLEN+3 DUP(?)	; Cooked console buffer
 USERDIR1	DB	DIRSTRLEN+3 DUP(?)	; Storage for users current directory
 EXECPATH	DB	COMBUFLEN+3 DUP(?)	; Path for external command
-RE_INSTR	DB	DIRSTRLEN+3+13 DUP (?)	; path for input to redirection
+RE_INSTR	DB	128 DUP (?)		; path for input to redirection
 
 ; Variables passed up from resident
 HEADCALL	LABEL	DWORD
@@ -259,7 +258,6 @@ PATHSW		DW	?
 FULLSCR 	DW	?
 comma		db	0			;g flag set if +,, occurs
 plus_comma	db	0			;g flag set if +,, occurs
-dirflag 	db	0			;AN015; set when pathcrunch called from DIR
 parse_last	dw	0			;AN018; used to hold parsing position
 
 system_cpage	DW	0			;AC001; used for CHCP variable

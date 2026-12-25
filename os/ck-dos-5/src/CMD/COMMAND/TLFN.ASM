@@ -10,12 +10,12 @@
 ; the 8.3 alias of the object it names (AX=7160h CL=1), and the MS-DOS 5
 ; command then runs on that tail: its prompts (DEL *.*), switches, wildcards
 ; and messages stay exactly as they are.  A command line without long names
-; reaches the MS-DOS 5 code untouched.
+; reaches the MS-DOS 5 code untouched.  DIR is one program for both cases.
 ;
 ; Only what has no 8.3 alias yet goes through the 71xxh calls directly: MD of
 ; a long name, REN of one name (to the new name as typed), COPY to a new long
-; name (created empty first, then filled by the MS-DOS 5 COPY), DEL of a long
-; wildcard, and DIR, which lists through 714Eh/714Fh with each entry's long
+; name and redirection to one (created empty first, then filled as in MS-DOS
+; 5), DEL of a long wildcard, and DIR, which lists through 714Eh/714Fh with each entry's long
 ; name.  As in Windows 95, a new name keeps its case: one that is an 8.3 name
 ; but holds a lower-case letter (MD notes, REN A.TXT ReadMe.txt, COPY X
 ; readme.txt) is created with that long name beside its upper-case 8.3 alias,
@@ -39,10 +39,12 @@ TRANDATA        SEGMENT PUBLIC BYTE
         EXTRN   badcd_ptr:word
         EXTRN   badmkd_ptr:word
         EXTRN   badrmd_ptr:word
+        EXTRN   envmes_ptr:word
         EXTRN   renerr_ptr:word
         EXTRN   totmes_ptr:word
 
 tlfn_msg_star   db      '*.*',0
+tlfn_msg_dot    db      '.',0
 tlfn_dircmd     db      'DIRCMD='
 tlfn_sw_chars   db      'BWSLPAO'
 tlfn_attr_chars db      'RHS',0FFh,'DA' ; bit n of an attribute byte
@@ -57,8 +59,10 @@ TRANSPACE       SEGMENT PUBLIC BYTE
         EXTRN   bytcnt:word
         EXTRN   dir_tally:word
         EXTRN   dir_total:word
+        EXTRN   parse_last:word
         EXTRN   tpa:word
 
+        PUBLIC  tlfn_arg2
         PUBLIC  tlfn_path
 
 tlfn_arg1       db      264 dup (?)
@@ -66,17 +70,18 @@ tlfn_arg2       db      264 dup (?)
 tlfn_tmp        db      264 + 128 dup (?)       ; a path and a pattern
 tlfn_pat        db      264 dup (?)
 tlfn_line       db      264 dup (?)     ; rewritten command tail
-tlfn_path       db      264 dup (?)     ; DIR: the directory listed, and its path
-tlfn_walk       db      264 dup (?)     ;  for DOS, below the first in 8.3 names
+tlfn_path       db      264 dup (?)     ; DIR: the directory listed, as shown,
+tlfn_walk       db      264 dup (?)     ;  and its 8.3 path, for DOS
 tlfn_dent       db      32 dup (?)      ; DIR: the entry as a directory entry
 tlfn_lname      db      264 dup (?)     ;      and its long name, right after
 tlfn_wfd        db      320 dup (?)
+tlfn_dta        equ     tlfn_wfd + 40h  ; the DTA without the LFN API: a gap in it
+tlfn_active     db      ?               ; 0: the LFN API is there (tlfn_is_active)
 tlfn_sw         db      ?               ; DIR: SW_x
 tlfn_amust      db      ?               ; DIR /A: attributes required
 tlfn_anot       db      ?               ;         and refused
 tlfn_order      db      8 dup (?)       ; DIR /O: keys, 80h = descending
 tlfn_best       db      11 dup (?)      ; DIR /S: 8.3 name of the next directory
-                                        ;  (its long name is in tlfn_arg2)
 tlfn_last       db      11 dup (?)      ;  and of the one listed before it
 tlfn_depth      db      ?               ; DIR /S: levels below the first directory
 tlfn_recs       dw      ?               ; DIR /O: end of the entries in TPA
@@ -111,6 +116,12 @@ TRANCODE        SEGMENT PUBLIC BYTE
         EXTRN   extend_setup:near
         EXTRN   find_name_in_environment:near
         EXTRN   print_char:near
+        EXTRN   restudir:near
+        EXTRN   savudir:near
+        EXTRN   savudir1:near
+        EXTRN   setrest1:near
+        EXTRN   setup_parse_error_msg:near
+        EXTRN   std_eprintf:near
         EXTRN   std_printf:near
 
         PUBLIC  TLFN_DIR
@@ -121,26 +132,41 @@ TRANCODE        SEGMENT PUBLIC BYTE
         PUBLIC  TLFN_REN
         PUBLIC  TLFN_TYPE
         PUBLIC  TLFN_COPY
+        PUBLIC  tlfn_quotes
+        PUBLIC  tlfn_redir
 
 ;==============================================================================
-; tlfn_is_active: Check if LFN driver (INT 21h 71A0h) is active -> CF=0 yes
+; tlfn_is_active: CF=0 if the LFN API answers for the current drive, or
+; (tlfn_drive_lfn) for the drive AL.  Keeps all registers; ES may be any.
 ;==============================================================================
 tlfn_is_active  proc    near
+        push    ax
+        mov     ah, 19h
+        int     21h
+        add     al, 'A'
+        call    tlfn_drive_lfn
+        pop     ax
+        ret
+tlfn_is_active  endp
+
+tlfn_drive_lfn  proc    near
         push    ax
         push    bx
         push    cx
         push    dx
         push    di
-        ; Ask the LFN API itself (CKLFN or Windows 95) for the current drive:
-        ; a loaded CKLFN passes 71xxh to DOS while Windows 3.x runs, and DOS
-        ; then answers AL=0 with the carry the caller set.
+        push    ds
+        push    es
+        push    cs
+        pop     ds
+        push    cs
+        pop     es
+        ; Ask the LFN API itself (CKLFN or Windows 95): a loaded CKLFN passes
+        ; 71xxh to DOS while Windows 3.x runs, and DOS then answers AL=0 with
+        ; the carry the caller set.
         cld
-        mov     ah, 19h
-        int     21h
-        add     al, 'A'
         mov     byte ptr [tlfn_tmp], al
-        mov     byte ptr [tlfn_tmp + 1], ':'
-        mov     byte ptr [tlfn_tmp + 2], '\'
+        mov     word ptr [tlfn_tmp + 1], '\' shl 8 + ':'
         mov     byte ptr [tlfn_tmp + 3], 0
         mov     ax, 71A0h
         mov     dx, offset TRANGROUP:tlfn_tmp
@@ -154,13 +180,17 @@ tlfn_is_active  proc    near
         je      tia_ret
         clc
 tia_ret:
+        sbb     al, al
+        mov     [tlfn_active], al
+        pop     es
+        pop     ds
         pop     di
         pop     dx
         pop     cx
         pop     bx
         pop     ax
         ret
-tlfn_is_active  endp
+tlfn_drive_lfn  endp
 
 ; ZF=1 if AL separates arguments (space, tab, comma, semicolon, plus)
 tlfn_is_delim   proc    near
@@ -349,8 +379,8 @@ tnc_ret:
 tlfn_needs_case endp
 
 ; 8.3 path of the name at SI -> tlfn_arg2 (AX=7160h CL=1).  A last component
-; that is an 8.3 name need not exist (a new file, a wildcard): then only the
-; directory in front of it is translated.  CF=1: AX = DOS error
+; that is an 8.3 name need not exist (a new file, a wildcard, a device): then
+; only the directory in front of it, if any, is translated.  CF=1: AX = DOS error
 tlfn_short      proc    near
         push    si
         mov     di, offset TRANGROUP:tlfn_arg2
@@ -362,16 +392,17 @@ tlfn_short      proc    near
         call    tlfn_strcpy
         mov     si, offset TRANGROUP:tlfn_tmp
         call    tlfn_basename_ptr
-        cmp     si, offset TRANGROUP:tlfn_tmp
-        je      tsh_fail
-        cmp     byte ptr [si - 1], '\'
-        jne     tsh_fail
         call    tlfn_needs_lfn
         jc      tsh_fail
-        mov     byte ptr [si - 1], 0
-        push    si
+        mov     bx, si
         mov     si, offset TRANGROUP:tlfn_tmp
         mov     di, offset TRANGROUP:tlfn_arg2
+        cmp     bx, si
+        je      tsh_plain
+        cmp     byte ptr [bx - 1], '\'
+        jne     tsh_plain
+        mov     byte ptr [bx - 1], 0
+        push    bx
         call    tlfn_7160_short
         pop     si
         jc      tsh_fail
@@ -382,6 +413,7 @@ tlfn_short      proc    near
         xor     al, al
         repne   scasb
         dec     di
+tsh_plain:
         call    tlfn_strcpy
         pop     ax
         clc
@@ -743,7 +775,8 @@ tren_legacy:
         jmp     tlfn_legacy
 TLFN_REN        endp
 
-; MD of a long name: AX=7139h; an 8.3 path is the MS-DOS 5 MD's
+; MD of a long name: AX=7139h; an 8.3 path, less its quotes, is the MS-DOS 5
+; MD's
 TLFN_MD         proc    near
         call    tlfn_is_active
         jc      tmd_ret
@@ -752,14 +785,17 @@ TLFN_MD         proc    near
         jc      tmd_ret
         mov     si, offset TRANGROUP:tlfn_arg1
         call    tlfn_needs_case
-        cmc
-        jc      tmd_ret
+        mov     dx, offset TRANGROUP:badmkd_ptr
+        jc      tmd_long
+        jmp     tlfn_legacy
+tmd_long:
+        push    dx
         mov     ax, 7139h
         mov     dx, si
         stc
         int     21h
+        pop     dx
         jnc     tmd_ret
-        mov     dx, offset TRANGROUP:badmkd_ptr
         jmp     tlfn_msg_err
 tmd_ret:
         ret
@@ -896,20 +932,125 @@ tcp_new:
         int     21h
 
 tcp_create:
-        mov     ax, 716Ch               ; create; an existing file is kept
-        mov     bx, 1
-        xor     cx, cx
-        mov     dx, 10h
         mov     si, offset TRANGROUP:tlfn_pat
-        stc
-        int     21h
-        jc      tcp_created
-        mov     bx, ax
-        mov     ah, 3Eh
-        int     21h
+        call    tlfn_make
+        jnc     tcp_created
+        call    tlfn_needs_lfn
+        jc      tcp_created             ; its alias, or no such name
+        jmp     tcp_plain               ; a drive without the LFN API
 tcp_created:
         jmp     tcp_legacy
 TLFN_COPY       endp
+
+; Create the file at SI, empty, unless it exists.  CF=1: AX = DOS error
+tlfn_make       proc    near
+        mov     ax, 716Ch
+        mov     bx, 1
+        xor     cx, cx
+        mov     dx, 10h + 1
+        stc
+        int     21h
+        jc      tmk_ret
+        mov     bx, ax
+        mov     ah, 3Eh
+        int     21h
+tmk_ret:
+        ret
+tlfn_make       endp
+
+;------------------------------------------------------------------------------
+; Redirection.  The command line parser takes quotes around the name while the
+; LFN API is there (tlfn_quotes), and the name is made an 8.3 one when the
+; file is about to be opened (tlfn_redir): that of '<' if it needs a long
+; name; that of '>' and '>>' also if it has a lower-case letter, creating the
+; file first, so that it keeps its name as COPY's destination does.
+;------------------------------------------------------------------------------
+; AL = the character read of the name.  A quote with the LFN API: ZF=1, the
+; part from DS:SI to the next quote copied to ES:DI and CH, the quotes still to
+; come, counted down; without: CF=1 (a syntax error, as in MS-DOS 5)
+tlfn_quotes     proc    near
+        cmp     al, '"'
+        clc
+        jne     tqu_ret
+        call    tlfn_is_active
+        inc     al                      ; ZF=0, CF kept
+        jc      tqu_ret
+        dec     ch
+tqu_ch:
+        lodsb
+        cmp     al, '"'
+        je      tqu_end
+        stosb
+        cmp     al, 0Dh
+        jne     tqu_ch
+        dec     si                      ; no closing quote: the line ends
+        dec     di
+        cmp     al, al
+        ret
+tqu_end:
+        dec     ch
+        cmp     al, al
+tqu_ret:
+        ret
+tlfn_quotes     endp
+
+; DS:DX -> the name; AL = 0 for '<'.  DX -> the name for DOS, in TRANGROUP;
+; keeps SI, DI, DS and ES.  CF=1: AX = DOS error
+tlfn_redir      proc    near
+        push    si
+        push    di
+        push    es
+        push    ds
+        push    cs
+        pop     es
+        mov     ah, al
+        mov     si, dx
+        mov     di, offset TRANGROUP:tlfn_arg1
+        call    tlfn_strcpy
+        push    cs
+        pop     ds
+        mov     si, offset TRANGROUP:tlfn_arg1
+        mov     di, offset TRANGROUP:tlfn_arg2
+        push    si
+        call    tlfn_strcpy
+        pop     si
+        call    tlfn_name_lfn
+        cmc
+        jnc     trd_ret                 ; no LFN API: the name as it is
+        or      ah, ah
+        jz      trd_in
+        call    tlfn_needs_case
+        jnc     trd_ret
+        call    tlfn_make
+        jnc     trd_alias
+trd_in:
+        call    tlfn_needs_lfn
+        jnc     trd_ret
+trd_alias:
+        call    tlfn_short              ; -> tlfn_arg2
+trd_ret:
+        mov     dx, offset TRANGROUP:tlfn_arg2
+        pop     ds
+        pop     es
+        pop     di
+        pop     si
+        ret
+tlfn_redir      endp
+
+; CF=0 if the LFN API answers for the drive of the name at SI
+tlfn_name_lfn   proc    near
+        cmp     byte ptr [si + 1], ':'
+        je      tnm_drive
+        jmp     tlfn_is_active
+tnm_drive:
+        push    ax
+        lodsb
+        dec     si
+        and     al, 0DFh
+        call    tlfn_drive_lfn
+        pop     ax
+        ret
+tlfn_name_lfn   endp
 
 ;------------------------------------------------------------------------------
 ; tlfn_find_first: AX=714Eh into tlfn_wfd (CX = attributes, DX -> pattern,
@@ -917,8 +1058,11 @@ TLFN_COPY       endp
 ; back to the prompt without ending COMMAND, so DOS never tells CKLFN (INT
 ; 2Fh AX=1122h) to free the handle: until tlfn_find_close, INT 23h closes it
 ; first and then goes on to COMMAND's own handler.  CF=1: AX = DOS error
+; Without the LFN API (DIR only), AH=4Eh/4Fh fill tlfn_wfd the same way.
 ;------------------------------------------------------------------------------
 tlfn_find_first proc    near
+        cmp     [tlfn_active], 0
+        jne     tfp_first
         mov     ax, 714Eh
         mov     si, 1
         mov     di, offset TRANGROUP:tlfn_wfd
@@ -940,7 +1084,40 @@ tff_ret:
         ret
 tlfn_find_first endp
 
+tfp_first:
+        push    dx
+        mov     ah, 1Ah
+        mov     dx, offset TRANGROUP:tlfn_dta
+        int     21h
+        pop     dx
+        mov     ah, 4Eh
+        jmp     short tfp_find
+tfp_next:
+        mov     ah, 4Fh
+tfp_find:
+        int     21h
+        jc      tff_ret
+        mov     si, offset TRANGROUP:tlfn_dta + 15h
+        lodsb
+        test    al, 40h
+        jnz     tfp_next                ; a device
+        mov     di, offset TRANGROUP:tlfn_wfd
+        stosb
+        mov     di, offset TRANGROUP:tlfn_wfd + 14h
+        movsw                           ; time and date
+        movsw
+        mov     di, offset TRANGROUP:tlfn_wfd + 20h
+        movsw                           ; size
+        movsw
+        mov     di, offset TRANGROUP:tlfn_wfd + 2Ch
+        call    tlfn_strcpy
+        mov     byte ptr [tlfn_wfd + 130h], 0
+        clc
+        ret
+
 tlfn_find_next  proc    near
+        cmp     [tlfn_active], 0
+        jne     tfp_next
         mov     ax, 714Fh
         mov     bx, [tlfn_find_h]
         mov     si, 1
@@ -950,6 +1127,8 @@ tlfn_find_next  proc    near
 tlfn_find_next  endp
 
 tlfn_find_close proc    near
+        cmp     [tlfn_active], 0
+        jne     tff_ret
         mov     ax, 71A1h
         mov     bx, [tlfn_find_h]
         int     21h
@@ -988,23 +1167,17 @@ tlfn_end_di:
 tlfn_end_pat    endp
 
 ;==============================================================================
-; TLFN_DIR: the MS-DOS 5 DIR with long names.  As in Windows 95, each line is
-; the 8.3 DIR's line followed by the long name, /B lists the long names, /W
-; the 8.3 names, and /O and the directories of /S go by the 8.3 names; header,
-; paging and summary are the 8.3 DIR's.  Switches: /P /W /B /S /L /A[[:]attributes]
-; /O[[:]sortorder], each turned off by /-x, after those in DIRCMD.  Any other
-; switch is left to the MS-DOS 5 DIR.
+; TLFN_DIR: the MS-DOS 5 DIR.  With the LFN API on the drive listed, each line
+; goes on with the long name and /B lists the long names, as in Windows 95;
+; /W, /O and the directories of /S go by the 8.3 names either way.  Switches:
+; /P /W /B /S /L /A[[:]attributes] /O[[:]sortorder], each turned off by /-x,
+; after those in DIRCMD.
 ;==============================================================================
 TLFN_DIR        proc    near
-        call    tlfn_is_active
-        jnc     tdir_go
-        ret
-
-tdir_go:
         xor     ax, ax
-        mov     [bits], ax              ; the 8.3 DIR's /P
+        mov     [bits], ax              ; the /P of the printing routines
         mov     [tlfn_sw], al
-        mov     [tlfn_arg1], al
+        mov     word ptr [tlfn_arg1], ax        ; none, and no "X:"
         mov     si, offset TRANGROUP:tlfn_dircmd
         call    find_name_in_environment
         jc      tdir_cmdline
@@ -1028,80 +1201,97 @@ tdir_env_end:
         pop     ds
         mov     si, offset TRANGROUP:tlfn_line
         call    tdir_parse
-        jc      tdir_legacy
+        jnc     tdir_cmdline
+        call    std_eprintf
+        mov     dx, offset TRANGROUP:envmes_ptr
+        call    std_eprintf
 tdir_cmdline:
         push    ds
         pop     es
         mov     si, 81h
         call    tdir_parse
         jnc     tdir_parsed
-tdir_legacy:
-        push    ds
-        pop     es
-        xor     dx, dx                  ; a long name nothing has: DOS error
-        jmp     tlfn_legacy
+        jmp     tlfn_msg_err
 
 tdir_parsed:
         test    byte ptr [tlfn_sw], SW_P
-        jz      tdir_spec
+        jz      tdir_volume
         call    dir_pause_init
-tdir_spec:
-        ; tlfn_arg2 = the argument, with "*.*" after a directory, '\' or ':'
+tdir_volume:
         mov     si, offset TRANGROUP:tlfn_arg1
-        mov     di, offset TRANGROUP:tlfn_arg2
-        call    tlfn_strcpy
-        dec     di
-        cmp     di, offset TRANGROUP:tlfn_arg2
-        je      tdir_app_star
-        mov     al, [di - 1]
-        cmp     al, '\'
-        je      tdir_app_star
-        cmp     al, ':'
-        je      tdir_app_star
-        mov     si, offset TRANGROUP:tlfn_arg2
-        call    tlfn_has_wild
-        je      tdir_canonical
-        mov     ax, 7143h
-        xor     bl, bl
-        mov     dx, si
-        stc
-        int     21h
-        jc      tdir_canonical
-        test    cl, 10h
-        jz      tdir_canonical
-        mov     al, '\'
-        stosb
-tdir_app_star:
-        mov     si, offset TRANGROUP:tlfn_msg_star
-        call    tlfn_strcpy
-
-tdir_canonical:
-        ; tlfn_path = the full long path; its last component -> tlfn_pat
-        mov     ax, 7160h
-        xor     cx, cx
-        mov     si, offset TRANGROUP:tlfn_arg2
-        mov     di, offset TRANGROUP:tlfn_path
-        stc
-        int     21h
-        jnc     tdir_split
-        jmp     tlfn_ext_err
-tdir_split:
-        mov     si, offset TRANGROUP:tlfn_path
-        call    tlfn_basename_ptr
-        mov     di, offset TRANGROUP:tlfn_pat
-        call    tlfn_strcpy
-        mov     si, offset TRANGROUP:tlfn_path
-        call    tdir_cut
-        mov     si, offset TRANGROUP:tlfn_path
-        mov     di, offset TRANGROUP:tlfn_walk
-        call    tlfn_strcpy
-
-        test    byte ptr [tlfn_sw], SW_B
-        jnz     tdir_tree_go
-        mov     al, [tlfn_path]
+        call    tlfn_name_lfn
+        mov     al, [tlfn_tmp]          ; the drive it asked for
         sub     al, '@'
         mov     ds:[5Ch], al            ; the FCB drive of the volume label
+        test    byte ptr [tlfn_sw], SW_B
+        jnz     tdir_spec
         call    dir_volume
+
+tdir_spec:
+        ; tlfn_walk = the directory, tlfn_pat = the names to list there: "*.*"
+        ; for a directory, else the last component
+        mov     si, offset TRANGROUP:tlfn_arg1
+        call    tlfn_basename_ptr
+        cmp     byte ptr [si], 0
+        je      tdir_star               ; "", "C:", "C:\"
+        call    tlfn_has_wild
+        je      tdir_split
+        push    si
+        mov     dx, offset TRANGROUP:tlfn_arg1
+        call    tdir_enter
+        pop     si
+        jnc     tdir_all
+        cmp     word ptr [si], '..'
+        je      tdir_nodir              ; ".." in the root
+tdir_split:
+        mov     di, offset TRANGROUP:tlfn_pat
+        cmp     byte ptr [si], '.'      ; .TXT is *.TXT
+        jne     tdir_base
+        mov     al, '*'
+        stosb
+tdir_base:
+        xor     bx, bx
+tdir_base_lp:
+        lodsb
+        stosb
+        cmp     al, '.'
+        jne     tdir_base_nul
+        inc     bx
+tdir_base_nul:
+        or      al, al
+        jnz     tdir_base_lp
+        or      bx, bx                  ; A is A.*, unless that is longer than
+        jnz     tdir_prefix             ;  what CKLFN takes as a pattern (75)
+        dec     di
+        cmp     di, offset TRANGROUP:tlfn_pat + 73
+        ja      tdir_prefix
+        mov     si, offset TRANGROUP:tlfn_msg_star + 1
+        call    tlfn_strcpy
+        jmp     short tdir_prefix
+tdir_star:
+        call    tdir_pat_all
+tdir_prefix:
+        mov     si, offset TRANGROUP:tlfn_arg1
+        mov     di, offset TRANGROUP:tlfn_arg2
+        call    tlfn_copy_dir_prefix
+        dec     di
+        mov     si, offset TRANGROUP:tlfn_msg_dot
+        call    tlfn_strcpy
+        mov     dx, offset TRANGROUP:tlfn_arg2
+        call    tdir_enter
+        jnc     tdir_tree_go
+        push    ax
+        mov     si, offset TRANGROUP:tlfn_arg1
+        call    tlfn_basename_ptr
+        pop     ax
+        cmp     byte ptr [si], 0
+        je      tdir_nodir              ; "NOSUCH\"
+        jmp     tlfn_ext_err
+tdir_nodir:
+        mov     dx, offset TRANGROUP:badcd_ptr
+        jmp     tlfn_msg_err
+tdir_all:
+        call    tdir_pat_all
 tdir_tree_go:
         call    tdir_tree
 
@@ -1111,6 +1301,7 @@ tdir_tree_go:
         jne     tdir_total
         test    byte ptr [tlfn_sw], SW_S
         jz      tdir_none
+        call    tdir_name               ; the first directory's
         call    tdir_head
 tdir_none:
         mov     ax, 2                   ; File not found
@@ -1125,46 +1316,123 @@ tdir_total:
         mov     si, offset TRANGROUP:dir_total
         call    dir_sum
 tdir_free:
-        mov     dl, [tlfn_path]
-        sub     dl, '@'
+        mov     dl, ds:[5Ch]
         call    dir_free
 tdir_ret:
         clc
         ret
 TLFN_DIR        endp
 
-; Switches and the argument of the CR-terminated tail at SI.  CF=1: a switch
-; this DIR does not know
+; tlfn_pat = every name
+tdir_pat_all    proc    near
+        mov     si, offset TRANGROUP:tlfn_msg_star
+        mov     di, offset TRANGROUP:tlfn_pat
+        jmp     tlfn_strcpy
+tdir_pat_all    endp
+
+; tlfn_walk = the full 8.3 path of the directory at DX.  CF=1: it is none, or
+; AX = DOS error.  Without the LFN API, going there and back tells.
+tdir_enter      proc    near
+        cmp     [tlfn_active], 0
+        jne     ten_plain
+        mov     si, dx
+        mov     di, offset TRANGROUP:tlfn_walk
+        call    tlfn_7160_short
+        jc      ten_ret
+        mov     ax, 7143h
+        xor     bl, bl
+        mov     dx, di
+        stc
+        int     21h
+        jc      ten_ret
+        and     cl, 10h                 ; CF=0
+        jnz     ten_ret
+        mov     ax, 3
+        stc
+ten_ret:
+        ret
+ten_plain:
+        push    dx
+        mov     dl, ds:[5Ch]
+        call    savudir
+        pop     dx
+        jc      ten_ret
+        mov     ah, 3Bh
+        int     21h
+        jc      ten_ret
+        call    setrest1
+        mov     dl, ds:[5Ch]
+        mov     di, offset TRANGROUP:tlfn_walk
+        call    savudir1
+        call    restudir
+        clc
+        ret
+tdir_enter      endp
+
+; tlfn_path = tlfn_walk with long names, if there are any and they fit
+tdir_name       proc    near
+        mov     si, offset TRANGROUP:tlfn_walk
+        mov     di, offset TRANGROUP:tlfn_path
+        cmp     [tlfn_active], 0
+        jne     tdn_copy
+        mov     ax, 7160h
+        mov     cx, 2
+        stc
+        int     21h
+        jnc     ten_ret
+tdn_copy:
+        jmp     tlfn_strcpy
+tdir_name       endp
+
+; Switches and the argument of the CR-terminated tail at SI.  CF=1: DX = the
+; message for what is wrong there
 tdir_parse      proc    near
-        mov     di, offset TRANGROUP:tlfn_tmp
+        xor     bp, bp                  ; no argument yet
+tpa_lp:
+        mov     [parse_last], si        ; MS-DOS 5 shows the first parameter
+        mov     di, offset TRANGROUP:tlfn_tmp   ;  with the blanks before it
         call    tlfn_next_token
         jnc     tpa_tok
         clc
         ret
 tpa_tok:
         push    si
-        cmp     byte ptr [tlfn_tmp], '/'
-        je      tpa_sw
         mov     si, offset TRANGROUP:tlfn_tmp
+        cmp     byte ptr [si], '/'
+        je      tpa_sw
+        mov     ax, 1                   ; Too many parameters
+        inc     bp
+        cmp     bp, 1
+        jne     tpa_bad
         mov     di, offset TRANGROUP:tlfn_arg1
         call    tlfn_strcpy
-        pop     si
-        jmp     short tdir_parse
+        jmp     short tpa_next
 tpa_sw:
-        mov     si, offset TRANGROUP:tlfn_tmp + 1
+        inc     si
         call    tdir_switch
+        jc      tpa_bad
+tpa_next:
         pop     si
-        jnc     tdir_parse
+        mov     al, [si]
+        call    tlfn_is_delim
+        jne     tpa_lp
+        inc     si
+        jmp     short tpa_lp
+tpa_bad:
+        pop     si
+        call    setup_parse_error_msg   ; AX, up to SI
+        stc
         ret
 tdir_parse      endp
 
-; One switch at SI (after the '/'); CF=1 if it is unknown or malformed
+; The switch at SI (after its '/'), at DX in the tail.  CF=1: AX = the parse
+; message, for [parse_last]
 tdir_switch     proc    near
         lodsb
-        xor     dx, dx
+        xor     bx, bx
         cmp     al, '-'
         jne     tsw_letter
-        inc     dx
+        inc     bx
         lodsb
 tsw_letter:
         and     al, 0DFh
@@ -1176,7 +1444,7 @@ tsw_letter:
         add     cx, 6                   ; CL = index of the letter
         mov     ah, 1
         shl     ah, cl
-        or      dx, dx
+        or      bx, bx
         jz      tsw_on
         not     ah
         and     [tlfn_sw], ah
@@ -1191,8 +1459,13 @@ tsw_end:
         cmp     byte ptr [si], 0
         je      tsw_ret                 ; CF=0
 tsw_bad:
+        mov     ax, 3                   ; Invalid switch
         stc
 tsw_ret:
+        ret
+tsw_value:
+        mov     ax, 9                   ; Parameter format not correct
+        stc
         ret
 
 tsw_attr:
@@ -1212,7 +1485,7 @@ tsa_letter:
         mov     di, offset TRANGROUP:tlfn_attr_chars
         mov     cx, 6
         repne   scasb
-        jne     tsw_bad
+        jne     tsw_value
         neg     cx
         add     cx, 5
         mov     ah, 1
@@ -1237,9 +1510,9 @@ tso_letter:
         mov     di, offset TRANGROUP:tlfn_ord_chars
         mov     cx, 5
         repne   scasb
-        jne     tsw_bad
+        jne     tsw_value
         cmp     bx, offset TRANGROUP:tlfn_order + 6
-        jae     tsw_bad
+        jae     tsw_value
         or      al, ah
         mov     [bx], al
         inc     bx
@@ -1255,11 +1528,16 @@ tso_term:
         clc
         ret
 
+; Skip a ':'; what follows is what a message about it shows
 tsw_colon:
         cmp     byte ptr [si], ':'
-        jne     tsc_ret
+        jne     tsc_value
         inc     si
-tsc_ret:
+tsc_value:
+        mov     ax, si
+        sub     ax, offset TRANGROUP:tlfn_tmp
+        add     ax, dx
+        mov     [parse_last], ax
         ret
 tdir_switch     endp
 
@@ -1268,6 +1546,7 @@ tdir_switch     endp
 tdir_tree       proc    near
         mov     [tlfn_depth], 0
 tt_dir:
+        call    tdir_name
         call    tdir_list
         test    byte ptr [tlfn_sw], SW_S
         jnz     tt_sub
@@ -1301,9 +1580,6 @@ tt_take:
         mov     si, offset TRANGROUP:tlfn_dent
         mov     cx, 11
         rep     movsb
-        mov     si, offset TRANGROUP:tlfn_lname
-        mov     di, offset TRANGROUP:tlfn_arg2
-        call    tlfn_strcpy
 tt_skip:
         call    tlfn_find_next
         jnc     tt_lp
@@ -1315,31 +1591,18 @@ tt_end:
         mov     di, offset TRANGROUP:tlfn_last
         mov     cx, 11
         rep     movsb
-        ; Go down, unless a path would grow past what DOS takes
-        mov     di, offset TRANGROUP:tlfn_arg2
-        call    tlfn_end_di
-        mov     bx, di
-        sub     bx, offset TRANGROUP:tlfn_arg2
-        mov     di, offset TRANGROUP:tlfn_path
-        call    tlfn_end_di
-        add     bx, di
-        cmp     bx, offset TRANGROUP:tlfn_path + 259
-        ja      tt_again
-        mov     si, offset TRANGROUP:tlfn_arg2
-        push    di
+        ; Go down, unless the path would grow past what DOS takes
         mov     di, offset TRANGROUP:tlfn_walk
         call    tlfn_end_di
-        mov     bx, di
-        pop     di
-        cmp     bx, offset TRANGROUP:tlfn_walk + 259 - 12
+        cmp     di, offset TRANGROUP:tlfn_walk + 128 - 14
         ja      tt_again
-        call    tdir_join
+        push    di
         mov     si, offset TRANGROUP:tlfn_best
         mov     di, offset TRANGROUP:tlfn_arg2
         call    dir_8_3
         mov     byte ptr [di], 0
+        pop     di
         mov     si, offset TRANGROUP:tlfn_arg2
-        mov     di, bx
         call    tdir_join
         inc     [tlfn_depth]
         jmp     tt_dir
@@ -1347,8 +1610,6 @@ tt_up:
         ; Back in the parent, go on after the 8.3 name of this directory
         dec     [tlfn_depth]
         js      tt_ret
-        mov     si, offset TRANGROUP:tlfn_path
-        call    tdir_cut
         mov     si, offset TRANGROUP:tlfn_walk
         call    tlfn_basename_ptr
         call    tdir_fcb
@@ -1582,11 +1843,14 @@ te_full:
         jmp     dir_wide
 te_line:
         call    dir_line
+        cmp     [tlfn_active], 0
+        jne     te_end
         mov     al, ' '
         call    tlfn_putc
         mov     si, offset TRANGROUP:tlfn_lname
 te_puts:
         call    tlfn_puts_z
+te_end:
         jmp     dir_crlf
 tdir_entry      endp
 
