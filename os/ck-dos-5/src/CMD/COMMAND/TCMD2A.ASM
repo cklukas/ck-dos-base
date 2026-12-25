@@ -95,9 +95,9 @@ VERSION:
 	xor	cx,cx
 	xor	dx,dx
 	invoke	parse_with_msg
-	inc	ax				; end_of_line?
-	jz	ver_print
-	dec	ax				; no error: /R
+	cmp	ax,end_of_line
+	je	ver_print
+	or	ax,ax				; no error: /R
 	jz	ver_print
 	jmp	cerror
 ver_print:
