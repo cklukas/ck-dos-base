@@ -16,8 +16,9 @@ OPT_FRAME_NONE  DB      0               ; 1 if FRAME=NONE or NOEMS
 OPT_HIGHSCAN    DB      0
 OPT_VERBOSE     DB      0
 OPT_BAD         DB      0               ; an unknown parameter was given
-OPT_MIN_KB      DW      256
-OPT_MAX_KB      DW      0               ; 0 = auto (half of free XMS, max 8MB)
+OPT_MIN_KB      DW      0               ; MIN=
+OPT_MAX_KB      DW      0               ; 0 = auto (half of free XMS, max 8MB;
+                                        ;  NOEMS: MIN=)
 
 TOTAL_UMB_4K    DW      0
 UMB_TEMP_IDX    DW      0
@@ -810,19 +811,24 @@ ALLOC_XMS_POOL  PROC    NEAR
         MOV     DX,AX
         JMP     SHORT AXP_CAP_32M
 AXP_AUTO_SIZE:
-        ; Auto: take half of remaining XMS (at least OPT_MIN_KB, up to 8192 KB)
+        ; NOEMS: only what MIN= keeps for VCPI. A DOS extender takes XMS
+        ; memory if VCPI has none; MS-DOS 5's EMM386 leaves it none either.
+        XOR     DX,DX
+        CMP     BYTE PTR [OPT_NOEMS],0
+        JNE     AXP_MIN
+        ; RAM: half of remaining XMS (at least MIN=, up to 8192 KB)
         MOV     DX,AX
         SHR     DX,1
+        CMP     DX,8192
+        JBE     AXP_MIN
+        MOV     DX,8192
+AXP_MIN:
         CMP     DX,[OPT_MIN_KB]
-        JAE     AXP_CHK_8M
+        JAE     AXP_CAP_32M
         MOV     DX,[OPT_MIN_KB]
         CMP     DX,AX
-        JBE     AXP_CHK_8M
-        MOV     DX,AX
-AXP_CHK_8M:
-        CMP     DX,8192
         JBE     AXP_CAP_32M
-        MOV     DX,8192
+        MOV     DX,AX
 AXP_CAP_32M:
         ; Cap pool pages at MAX_POOL_4K (8192 * 4KB = 32768 KB)
         MOV     AX,[TOTAL_UMB_4K]
