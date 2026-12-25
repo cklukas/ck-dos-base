@@ -36,7 +36,7 @@ data    segment public para 'DATA'
         extrn   Serial_Num_Low:word, Serial_Num_High:word
         extrn   msgSerialNumber:byte
 
-        public  fFat32
+        public  fFat32, f32_boot, f32_data, f32_clusters
 fFat32          db      0               ; this volume is to be FAT32
 
 ; The boot sector, whose BPB is the layout of the volume

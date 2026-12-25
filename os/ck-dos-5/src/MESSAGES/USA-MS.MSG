@@ -433,7 +433,7 @@ EXE2BIN  3f50 0008
 0012 U 0000 "File name must be specified",CR,LF
 FIND     40ba 0001
 0004 U 0000 "FIND: "
-FORMAT   40e4 0054
+FORMAT   40e4 0059
 0002 U 0000 CR,"%1 percent completed.                  ",CR
 0004 U 0003 CR,"Format complete.                        ",CR,LF
 0007 U 0000 "Insert new diskette for drive %1:",CR,LF
@@ -496,6 +496,13 @@ FORMAT   40e4 0054
 0067 U 0000 CR,LF,"WARNING: ALL DATA ON NON-REMOVABLE DISK",CR,LF
 	"DRIVE %1: WILL BE LOST!",CR,LF
 	"Proceed with Format (Y/N)?"
+0068 U 0000 CR,"Saving UNFORMAT information.",CR,LF
+0069 U 0000 "Drive %1 error. Insufficient space for the MIRROR image file.",CR,LF
+0072 U 0000 "Drive %1 error. Insufficient space for the MIRROR control file.",CR,LF
+0074 U 0000 "There was an error creating the format recovery file.",CR,LF
+	"This disk cannot be unformatted.",CR,LF
+	"Proceed with Format (Y/N)?"
+0075 U 0000 "Drive %1 Error writing system areas.",CR,LF
 JOIN     4ae6 0001
 0002 U 0001 "Directory not empty",CR,LF
 MORE     4b23 0001

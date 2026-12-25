@@ -2,9 +2,9 @@
  * SPDX-License-Identifier: MIT
  *
  * DISKVOL.H -- one FAT12, FAT16 or FAT32 volume below the file system, for
- * the programs that repair it (UNDELETE, SCANDISK).  Sectors go through
- * INT 21h AX=7305h; FAT and directory sectors are written when the window
- * that holds them moves or at dv_flush.
+ * the programs that repair it (UNDELETE, UNFORMAT, SCANDISK).  Sectors go
+ * through INT 21h AX=7305h; FAT and directory sectors are written when the
+ * window that holds them moves or at dv_flush.
  */
 #ifndef DISKVOL_H
 #define DISKVOL_H

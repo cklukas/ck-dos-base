@@ -259,5 +259,22 @@
 :def 67 CR,LF,"WARNING: ALL DATA ON NON-REMOVABLE DISK",CR,LF
 "DRIVE %1: WILL BE LOST!",CR,LF
 "Proceed with Format (Y/N)?"
+
+;msgSaving
+:def 68 CR,"Saving UNFORMAT information.",CR,LF
+
+;msgNoRoomForImage
+:def 69 "Drive %1 error. Insufficient space for the MIRROR image file.",CR,LF
+
+;msgNoRoomForControl
+:def 72 "Drive %1 error. Insufficient space for the MIRROR control file.",CR,LF
+
+;msgCannotSave
+:def 74 "There was an error creating the format recovery file.",CR,LF
+"This disk cannot be unformatted.",CR,LF
+"Proceed with Format (Y/N)?"
+
+;msgSaveWrite
+:def 75 "Drive %1 Error writing system areas.",CR,LF
 :end
 

@@ -55,8 +55,11 @@ $(inc)\boot32.inc: $(boot)\msboot32.asm
 
 fmtfat32.obj:   fmtfat32.asm $(inc)\boot32.inc makefile
 
+forsave.obj:    forsave.asm $(inc)\dosmac.inc $(inc)\bpb.inc \
+                $(inc)\error.inc $(inc)\ioctl.inc forequ.inc formacro.inc makefile
+
 format.com:     format.obj forproc.obj msfor.obj forexec.obj display.obj \
-                forinit.obj forlabel.obj fmtfat32.obj
+                forinit.obj forlabel.obj fmtfat32.obj forsave.obj
         link  @format.lnk
         convert format.exe
         del format.exe

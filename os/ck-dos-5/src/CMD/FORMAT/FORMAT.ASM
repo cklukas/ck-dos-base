@@ -122,7 +122,7 @@ code	segment public	para	'CODE'
 	public	NotRemove
 	public	DSKPRM
 	public	GOPRNIT
-	public	crlf
+	public	crlf, Proceed
 	public	PrintString
 	public	std_printf
 	public	READDOS
@@ -508,6 +508,7 @@ data	ends
 ;For FORPROC module
 
 	EXTRN	FormatAnother?:near,Yes?:near,REPORT:NEAR,USER_STRING:NEAR
+	EXTRN	Save_Format:NEAR		; FORSAVE.ASM
 data	segment public	para	'DATA'
 	extrn	syssiz:dword,biosiz:dword
 data	ends
@@ -2099,8 +2100,11 @@ Prepare_Disk endp
 ;		   contents of its data area stay
 ;    Without /U, ask before another format takes the place of the existing one.
 ;
+;    If the format stays, save for UNFORMAT what is overwritten.
+;
 ;    Output:
-;	Carry set if the disk cannot be read at all (the message is out)
+;	Carry set if the disk cannot be read or written at all (the message is
+;	out)
 ;
 Check_Format proc near
 
@@ -2140,7 +2144,7 @@ CF_Found:
 	and	SwitchMap,not (SWITCH_1 or SWITCH_4 or SWITCH_8 or SWITCH_N or SWITCH_T or SWITCH_U)
 	mov	Old_Dir,FALSE
 	mov	Keep_Bad_Marks,YES
-	return
+	jmp	short CF_Save
 
 CF_Compare:
 	add	si,DP_BPB
@@ -2162,7 +2166,10 @@ CF_Format:
 CF_Same:
 	mov	al,Trust_Bad_Marks
 	mov	Keep_Bad_Marks,al
-	return
+CF_Save:					; what the format overwrites,
+	test	SWITCHCOPY,SWITCH_U		; but not with /U
+	retnz
+	jmp	Save_Format
 
 Check_Format endp
 
