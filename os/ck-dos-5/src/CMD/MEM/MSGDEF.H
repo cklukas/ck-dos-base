@@ -59,6 +59,9 @@
 #define LargestUmbMsg			67
 #define SystemMsg			69
 #define TotalAvailMsg			70
+#define XMSMemAvlMsg			71
+#define DosInHmaMsg			72
+#define HmaAvailableMsg			73
 
 
 #define ParseError1Msg			01
