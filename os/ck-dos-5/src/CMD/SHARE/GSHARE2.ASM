@@ -1821,14 +1821,6 @@ IntErrMsg DB "Share: Internal error", 13, 10, 0
 
    IF	installed
 
-       public skip_check
-
-skip_check db 0 			; start with do checking
-
-state_change db 0			; SHARE change in state flag
-					; 0 - no change in state
-					; 1 - SHARE load state has changed
-
 CONT   DD   ?
 
 INT2F  PROC FAR
@@ -1837,103 +1829,9 @@ INT2F  PROC FAR
        cmp  ah,multSHARE
        jnz  ContJ
 
-; Its for SHARE!  Check to see who is calling:
+; Whoever asks, a second SHARE among them: we are loaded.
 
-; AL =
-;      81h its us, with /NC - set skip_check
-;			    - return 0F0h - end init
-;      80h its us
-;	if skip_check is reset
-;			    - return 0FFh - loaded
-;	if skip_check is set
-;			    - reset skip_check
-;			    - return 0F0h - end init
-;
-;      40h its IFSFUNC	    - return 0FFh - loaded
-;
-;      00h its anyone else  - clear skip_check
-;			    - return 0FFh - loaded
-
-       test al,80h			; is it share?			       ;AN010;
-;      $if  nz				; if it is			       ;AN010;
-       JZ $$IF29
-	   and	al,1			; is /NC set			       ;AN010;
-	   mov	al,0F0H 		; assume a quiet return 	       ;AN010;
-;	   $if	nz			; if it is			       ;AN010;
-	   JZ $$IF30
-	       cmp  skip_check,1	; is skip_check set ?		       ;AN011;
-;	       $if  ne			; if it is			       ;AN011;
-	       JE $$IF31
-		   mov	state_change,1	; set the change state flag	       ;AN011;
-;	       $endif			;				       ;AN011;
-$$IF31:
-	       mov  skip_check,1	; set skip_check		       ;AN010;
-;	   $else			;  /NC not requested		       ;AN010;
-	   JMP SHORT $$EN30
-$$IF30:
-	       cmp  skip_check,1	; is skip_check set ?		       ;AN010;
-;	       $if  e			; if it is			       ;AN010;
-	       JNE $$IF34
-		   mov	state_change,1	; set the change state flag	       ;AN011;
-		   mov	skip_check,0	; reset skip_check		       ;AN010;
-;	       $else			; else , its already clear	       ;AN010;
-	       JMP SHORT $$EN34
-$$IF34:
-		   mov	al,0FFH 	;    and we are loaded		       ;AN010;
-;	       $endif			;				       ;AN010;
-$$EN34:
-;	   $endif			;				       ;AN010;
-$$EN30:
-
-;      $else				;				       ;AN010;
-       JMP SHORT $$EN29
-$$IF29:
-	   cmp	al,40h			; is it IFSFUNC?		       ;AN010;
-;	   $if	ne			; if it is not			       ;AN010;
-	   JE $$IF39
-
-	       or   al,al		;    loop it any other value caus'     ;AC010;
-Freeze:
-	       jnz  freeze		;    no one should EVER issue this     ;AC010;
-	       cmp  skip_check,1	; is skip_check set ?		       ;AN010;
-;	       $if  e			; if it is			       ;AN011;
-	       JNE $$IF40
-		   mov	state_change,1	; set the change state flag	       ;AN011;
-;	       $endif			;				       ;AN011;
-$$IF40:
-	       mov  skip_check,0	;    and believe it !		       ;AN011;
-
-;	   $endif			;				       ;AN010;
-$$IF39:
-	   mov	al,0FFH 		;  else - say we are here	       ;AN010;
-;      $endif				;				       ;AN010;
-$$EN29:
-       cmp  state_change,1		; SHARE installed state may have change;AN011;d
-;      $if  e				;    - update DOS		       ;AN011;
-       JNE $$IF44
-	   push ax			;				       ;AN011;
-	   push es			;  this is interesting -	       ;AN011;
-	   MOV	AH,Get_In_Vars		;    if SHARE =1 and DOS =1 - no change;AN011;
-	   INT	21h			;    if SHARE = 		       ;AN011;
-
-	   ASSUME ES:DOSGROUP
-
-	   mov	al,skip_check		; get the SHARE operating mode	       ;AN011;
-	   cmp	al,1			;  is it a /nc	  -  tell DOS  " 1 "   ;AN011;
-;	   $if	ne			; if not			       ;AN011;
-	   JE $$IF45
-	       dec  al			;   "full" SHARE  -  tell DOS  " -1 "  ;AN011;
-;	   $endif			;				       ;AN011;
-$$IF45:
-	   MOV	fShare,al		; tell DOS we are here		       ;AN011;
-	   pop	es			;				       ;AN011;
-	   pop	ax			;				       ;AN011;
-	   mov	state_change,0		; REset the change state flag	       ;AN011;
-;      $endif				;				       ;AN011;
-$$IF44:
-
-       ASSUME ES:nothing
-
+       mov  al,0FFH
        iret
 ContJ:
        JMP  CONT
@@ -2090,7 +1988,7 @@ SW	LABEL	WORD
 	DB	3		   ; TWO SWITCHES IN FOLLOWING LIST
 F_SW	DB	"/F",0		   ; /F: INDICATES n FILESPACE REQUESTED
 L_SW	DB	"/L",0		   ; /L: INDICATES m LOCKS REQUESTED
-N_SW	DB	"/NC",0 	   ; /NC: INDICATES no checking required
+N_SW	DB	"/NC",0 	   ; /NC: accepted, but as in MS-DOS 5 without effect
 SW_SEEN DB	N_SW-F_SW+1 DUP (0) ; at the place of each: 1 IF GIVEN ALREADY
 
 
@@ -2184,16 +2082,7 @@ $$DO48:
 
    ASSUME ES:DOSGROUP
 
-   mov	al,skip_check			; get the SHARE operating mode	       ;AN011;
-   cmp	al,1				;  is it a /nc	  -  tell DOS  " 1 "   ;AN011;
-
-;  $if	ne				; if not			       ;AN011;
-   JE $$IF50
-       dec  al				;   "full" SHARE  -  tell DOS  " -1 "  ;AN011;
-;  $endif				;
-$$IF50:
-
-   MOV	fShare,al			; tell DOS we are here		       ;AC011;
+   MOV	fShare,-1			; tell DOS we are here
 					;---------------------------------------
 					; Cram in the new jump table
 					;---------------------------------------
@@ -2383,9 +2272,7 @@ $$IF60:
 					;---------------------------------------
 					; Check to see if share already installed.
 					;---------------------------------------
-   mov	al,skip_check			;				       ;AN010;
-   or	al,80h				; signal its SHARE calling	       ;AN010;
-   mov	ah,multShare			;				       ;AC010;
+   mov	ax,multShare SHL 8
    INT	2Fh				;				       ;AC010;
    CMP	AL,0FFh 			;				       ;AC010;
 
@@ -2395,21 +2282,6 @@ $$IF60:
        call ShDispMsg			;				       ;AC010;
 ;  $endif				; endif - we'er already loaded         ;AC010;
 $$IF62:
-
-					;---------------------------------------
-					; Check to see if share installed and
-					; a toggle was just performed
-					;---------------------------------------
-   CMP	AL,0F0h 			;				       ;AN010;
-
-;  $if	z				; if we'er already loaded              ;AN010;
-   JNZ $$IF64
-
-       MOV  AX,(EXIT SHL 8)		;				       ;AN010;
-       INT  21h 			; Return to DOS with RC = 0	       ;AN010;
-
-;  $endif				; endif - we'er already loaded         ;AN010;
-$$IF64:
 
 					;---------------------------------------
 					; All set to initialize the world.
@@ -2955,27 +2827,10 @@ $$IF84:
 ;	       $endif			; endif      (else leave it alone)     ;AN000;
 $$IF89:
 
-;	   $else			; else - CHECK FOR TOGGLE	       ;AN010;
-	   JMP SHORT $$EN88
+;	   $endif			; endif - CHECK FOR LOCKS
 $$IF88:
 
-					;---------------------------------------
-					;  If user said /NC, then update check_flag
-					;---------------------------------------
-	       CMP  BX,OFFSET N_SW	; IF USER SPECIFIED /NC 	       ;AN010;
-;	       $if  ne			; if error			       ;AC010;
-	       JE $$IF92
-		   MOV	AX,Syntax_Error ; Parse syntax error		       ;AN000;
-		   call PARSE_ERROR	;   call error routine		       ;AN000;
-;	       $endif			; endif - error 		       ;AC010;
-$$IF92:
-
-	       mov  skip_check,1	; set the skip check flag	       ;AN010;
-
-;	   $endif			; endif - CHECK FOR TOGGLE	       ;AN010;
-$$EN88:
-
-;      $endif				; endif - CHECK FOR LOCKS	       ;AN000;
+;      $endif
 $$EN84:
 
 ;  $enddo				; CHECK FOR NEXT PARM		       ;AN000;
