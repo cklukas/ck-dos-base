@@ -48,6 +48,7 @@ data	segment public	para	'DATA'
 	extrn	Serial_Num_High:Word
 	extrn	msgSerialNumber:Byte
 	extrn	SwitchMap:Word
+	extrn	SwitchCopy:Word,msgQuickFormatAnother?:Byte
 
 
 	extrn	inbuff:byte
@@ -69,7 +70,13 @@ data	ends
 FormatAnother? proc near
 ; Wait for key. If yes return carry clear, else no. Insures
 ;   explicit Y or N answer.
+	test	SwitchCopy,SWITCH_Q
+	jz	AskFormat
+	Message msgQuickFormatAnother?
+	jmp	short WaitAnswer
+AskFormat:
 	Message msgFormatAnother?		;				;AC000;
+WaitAnswer:
 	CALL	Yes?
 	JNC	WAIT20
 	JZ	WAIT20

@@ -430,9 +430,9 @@ EXE2BIN  3f50 0008
 0012 U 0000 "File name must be specified",CR,LF
 FIND     40ba 0001
 0004 U 0000 "FIND: "
-FORMAT   40e4 0043
-0002 U 0000 CR,"%1 percent of disk formatted                                        ",CR
-0004 U 0003 CR,"Format complete                                                     ",CR,LF
+FORMAT   40e4 0050
+0002 U 0000 CR,"%1 percent completed.                  ",CR
+0004 U 0003 CR,"Format complete.                       ",CR,LF
 0007 U 0000 "Insert new diskette for drive %1:",CR,LF
 0009 U 0000 "Re-insert diskette for drive %1:",CR,LF
 0011 U 0000 CR,"Format not supported on drive %1:", CR,LF
@@ -445,21 +445,20 @@ FORMAT   40e4 0043
 0018 U 0000 CR,"Cannot find System Files",CR,LF
 0019 U 0000 CR,"Cannot FORMAT a network drive",CR,LF
 0021 U 0000 CR,"Parameters not supported",CR,LF
-0022 U 0003 CR,"Format terminated                                                   ",CR,LF
+0022 U 0003 CR,"Format terminated.                     ",CR,LF
 0023 U 0000 CR,"Disk unsuitable for system disk",CR,LF
 0024 U 0000 CR,"Invalid media or Track 0 bad - disk unusable",CR,LF
 0025 U 0000 CR,"Unable to write BOOT                        ",CR,LF
 0026 U 0000 CR,"Error reading directory",CR,LF
 0028 U 0000 CR,"and press ENTER when ready..."
 0029 U 0000 CR,"Invalid Volume ID                           ",CR,LF
-0031 U 0000 CR,"Enter current volume label for drive %1: "
-0032 U 0000 CR,"Parameters not compatible",CR,LF,"with fixed disk",CR,LF
+0032 U 0000 CR,"Parameters not compatible",CR,LF,"with fixed disk.",CR,LF
 0035 U 0000 CR,"Error reading partition table",CR,LF
 0037 U 0000 CR,"Format broken",CR,LF
 0038 U 0000 CR,"Format not available on drive %1",CR,LF
 0039 U 0000 CR,"Non-System disk or disk error",CR,LF
 0040 U 0000 CR,"Bad Partition Table        ",CR,LF
-0041 U 0000 CR,"Parameters not supported by drive",CR,LF
+0041 U 0000 CR,"Parameters not supported by drive.",CR,LF
 0042 U 0000 CR,LF
 0043 U 0000 CR,LF,LF
 0044 U 0000 CR,"Insert DOS disk in drive %1:",CR,LF
@@ -469,13 +468,25 @@ FORMAT   40e4 0043
 0046 U 0000 CR,"Format another (Y/N)?"
 0047 U 0000 CR,"Error reading partition table",CR,LF
 0048 U 0000 CR,"Error writing partition table",CR,LF
-0049 U 0000 CR,"Parameters not compatible", CR,LF
-0050 U 0000 "%1 allocation units available on disk",CR,LF
-0051 U 0000 "%1 bytes in each allocation unit",CR,LF
+0049 U 0000 CR,"Parameters not compatible.",CR,LF
+0050 U 0000 "%1 allocation units available on disk.",CR,LF
+0051 U 0000 "%1 bytes in each allocation unit.",CR,LF
 0052 U 0000 CR, "Error writing partition table",CR,LF
 0053 U 0000 CR,"Same parameter entered twice",CR,LF
-0054 U 0000 CR,"Must enter both /T and /N parameters",CR,LF
+0054 U 0000 CR,"Must enter both /T and /N parameters.",CR,LF
 0055 U 0000 CR,"Attempting to recover allocation unit %1                          ",CR
+0056 U 0000 CR,"Checking existing disk format.",CR,LF
+0057 U 0000 CR,"Verifying %1",CR,LF
+0058 U 0000 CR,"Formatting %1",CR,LF
+0059 U 0000 CR,"QuickFormatting %1",CR,LF
+0060 U 0000 CR,"QuickFormat another (Y/N)?"
+0061 U 0000 CR,"Existing format differs from that specified.",CR,LF
+	"This disk cannot be unformatted.",CR,LF
+	"Proceed with Format (Y/N)?"
+0062 U 0000 CR,"Invalid existing format.",CR,LF
+	"This disk cannot be QuickFormatted.",CR,LF
+	"Proceed with Unconditional Format (Y/N)?"
+0063 U 0000 CR,"Volume label is not supported with /8 parameter.",CR,LF
 JOIN     4ae6 0001
 0002 U 0001 "Directory not empty",CR,LF
 MORE     4b23 0001

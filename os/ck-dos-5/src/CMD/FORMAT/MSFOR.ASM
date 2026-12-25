@@ -21,7 +21,6 @@ debug	equ	0
 	public	ReadSector
 	public	WriteSector
 	public	SectorIO
-	public	GetVolumeId
 
 	public	customBPBs
 	public	NotSlashB
@@ -35,7 +34,6 @@ debug	equ	0
 	public	DirectoryRead
 	public	wrtdir
 	public	DirectoryWritten
-	public	FCBforVolumeIdSearch
 	public	CopyVolumeId
 	public	CompareVolumeIds
 	public	BadVolumeId
@@ -45,14 +43,11 @@ debug	equ	0
 	public	scratchBuffer
 	public	biosFilename
 	public	dosFilename
-	public	oldDrive
-	public	oldVolumeId
 	public	Read_Write_Relative
 	public	Serial_Num_Low
 	public	Serial_Num_High
 	public	SizeMap
 
-	public	ptr_msgWhatIsVolumeId?
 
 	public	trackReadWritePacket
 
@@ -87,25 +82,22 @@ data	segment public	para	'DATA'
 	extrn	inbuff:byte
 	extrn	switchmap:word
 	extrn	Old_Dir:byte
-	extrn	fLastChance:byte
 	extrn	Fatal_Error:Byte
 	extrn	Bios:Byte
 	extrn	Dos:Byte
 	extrn	Command:Byte
 
 	extrn	msgBad_T_N:byte
-	extrn	msgBadVolumeId:byte
 	extrn	msgBadPartitionTable:byte
 	extrn	msgBootWriteError:byte
 	extrn	msgDirectoryReadError:byte
 	extrn	msgDirectoryWriteError:byte
-	extrn	msgInvalidParameter:byte
 	extrn	msgIncompatibleParameters:byte
 	extrn	msgIncompatibleParametersForHardDisk:byte
 	extrn	msgParametersNotSupportedByDrive:byte
 	extrn	msgPartitionTableReadError:byte
 	extrn	msgPartitionTableWriteError:byte
-	extrn	msgWhatIsVolumeId?:byte
+	extrn	msgNoLabelWith8:byte
 	extrn	NumSectors:word, TrackCnt:word
 
 IF	DEBUG
@@ -133,6 +125,7 @@ INCLUDE FORSWTCH.INC
 
 ; This defines all the int 21H system calls
 INCLUDE SYSCALL.INC
+INCLUDE ERROR.INC
 
 ; Limits
 
@@ -201,10 +194,6 @@ BOOT	LABEL	BYTE
 
 scratchBuffer db 512 dup(?)
 
-ptr_msgWhatIsVolumeId? dw offset msgWhatIsVolumeId?
-	dw	offset driveLetter
-
-
 FAT12_String db "FAT12   "
 FAT16_String db "FAT16   "
 
@@ -256,17 +245,6 @@ Public	CHeckSwitches
 CheckSwitches proc near
 
 
-; Disallow /C
-						;lea	 dx, msgInvalidParameter					 ;AC000;
-	test	switchmap, SWITCH_C
-	jz	CheckExcl
-	Message msgInvalidParameter		;AC000;
-SwitchError:
-						;call	 PrintString							 ;AC000;
-	stc
-	ret
-
-CheckExcl:
 
 	test	SwitchMap,Switch_F		;Specify size?			;AN001;
 ;	$IF	NZ				;Yes				;AN001;
@@ -308,56 +286,15 @@ ExclChkDone:
 ; Formatting a hard disk so we must repatch the boot sector
 ;	 mov	 Boot.Boot_PhyDrv, 80H		 ;AC000;
 	mov	Boot.EXT_PHYDRV, 80H		;AN00?;
-	test	switchmap, not (SWITCH_S or SWITCH_V or SWITCH_Select or SWITCH_AUTOTEST or Switch_B) ;AN007;
+	test	switchmap, not (SWITCH_HOW or SWITCH_S or SWITCH_V or SWITCH_Select or SWITCH_AUTOTEST or Switch_B) ;AN007;
 	jz	SwitchesOkForHardDisk
 
 	Message msgIncompatibleParametersForHardDisk ;			     ;AC000;
 	stc
 	ret
 
-; Before checking the Volume Id we need to verify that a valid one exists
-; We assume that unless a valid boot sector exists on the target disk, no
-; valid Volume Id can exist.
-
 SwitchesOkForHardDisk:
-	SaveReg <ax,bx,cx,dx,ds>
-	mov	al,drive
-	mov	cx,LogBootSect
-	xor	dx,dx
-	lea	bx,scratchBuffer		; ScratchBuffer := Absolute_Read_Disk(
-						;INT	 25h				 ;		      Logical_sec_1 )
-
-						;Assume Dir for vol ID exists in 1st 32mb of partition
-
-	mov	Read_Write_Relative.Start_Sector_High,0
-	call	Read_Disk			;				;AC000;
-						;	on the stack. We throw them away
-
-	jnc	CheckSignature
-	stc
-	RestoreReg <ds,dx,cx,bx,ax>
-	ret
-
-CheckSignature: 				; IF (Boot.Boot_Signature != aa55)
-
-	mov	ax, word ptr ScratchBuffer.Boot_Signature ;AC000;
-	cmp	ax, 0aa55h			;Find a valid boot record?
-	RestoreReg <ds,dx,cx,bx,ax>
-	clc					;No, so no need to check label
-;	$IF	Z				;No further checking needed	;AC000;
-	JNZ $$IF8
-	   test    SwitchMap,(SWITCH_Select or SWITCH_AUTOTEST) ;Should we prompt for vol label?;AN000;
-;	   $IF	   Z				;Yes, if /Select not entered	;AN000;
-	   JNZ $$IF9
-	      call    CheckVolumeId		;Go ask user for vol label	;     ;
-;	   $ELSE				;/Select entered		;AN000;
-	   JMP SHORT $$EN9
-$$IF9:
-	      clc				;CLC indicates passed label test;AN000;
-;	   $ENDIF				; for the return		;AN000;
-$$EN9:
-;	$ENDIF
-$$IF8:
+	clc
 	return
 
 Incomp_Message: 				;an000; fix PTM 809
@@ -383,7 +320,7 @@ CheckFor5InchDrives:
 
 	xor	ax,ax								;an000; dms;clear reg
 	or	ax,(Switch_V or Switch_S or Switch_N or Switch_T or Switch_B)	;an000; dms;set up switch mask
-	or	ax,(Switch_Backup or Switch_Select or Switch_Autotest)		;an000; dms;
+	or	ax,(SWITCH_HOW or Switch_Backup or Switch_Select or Switch_Autotest)		;an000; dms;
 IF ShipDisk
 	or	ax,Switch_Z							;an000; dms;
 ENDIF
@@ -426,7 +363,7 @@ Got48:
 
 						;Are any interesting switches set?
 CheckForInterestingSwitches:
-	test	switchmap, not (SWITCH_V or SWITCH_S or Switch_Backup or SWITCH_SELECT or SWITCH_AUTOTEST or Switch_B)
+	test	switchmap, not (SWITCH_HOW or SWITCH_V or SWITCH_S or Switch_Backup or SWITCH_SELECT or SWITCH_AUTOTEST or Switch_B)
 	jz	Goto_EndSwitchCheck		;No, everything ok
 
 						;At this point there are switches other than /v/s/h
@@ -434,16 +371,16 @@ CheckForInterestingSwitches:
 	jz	Use_48tpi			;Not /n/t, so must be /b/1/8/4
 
 						;We've got /N/T, see if there are others
-	test	SwitchMap, not (SWITCH_N or SWITCH_T or SWITCH_V or SWITCH_S or Switch_Backup or SWITCH_SELECT or SWITCH_AUTOTEST)
+	test	SwitchMap, not (SWITCH_HOW or SWITCH_N or SWITCH_T or SWITCH_V or SWITCH_S or Switch_Backup or SWITCH_SELECT or SWITCH_AUTOTEST)
 	jz	NT_Compatible			;Nope, all is well
 
 						;If 96tpi drive and /1 exists with /N/T, then okay, otherwise error
 	cmp	byte ptr deviceParameters.DP_DeviceType,DEV_5INCH96TPI
 	jne	Bad_NT_Combo
 
-	test	SwitchMap, not (SWITCH_1 or SWITCH_N or SWITCH_T or SWITCH_V)
+	test	SwitchMap, not (SWITCH_HOW or SWITCH_1 or SWITCH_N or SWITCH_T or SWITCH_V)
 	jnz	Bad_NT_Combo
-	test	SwitchMap, not (SWITCH_S or Switch_Backup or SWITCH_SELECT or Switch_Autotest)
+	test	SwitchMap, not (SWITCH_HOW or SWITCH_S or Switch_Backup or SWITCH_SELECT or Switch_Autotest)
 	jz	Goto_Got_BPB
 
 Bad_NT_Combo:
@@ -1003,14 +940,11 @@ Check_T_N endp
 ;	This routine is called when an error is detected in DiskFormat.
 ;	If it returns with carry not set then DiskFormat is restarted.
 ;	It gives the oem one last chance to try formatting differently.
-;	fLastChance gets set Then to prevent multiple prompts from being
-;	issued for the same diskette.
 ;
 ;	Algorithm:
 ;		IF (error_loc == Track_0_Head_1) &
 ;			  ( Device_type < 96TPI )
 ;		   THEN
-;			fLastChance  := TRUE
 ;			try formatting 48TPI_Single_Sided
 ;		   ELSE return ERROR
 ;
@@ -1023,8 +957,6 @@ LastChanceToSaveIt proc near
 
 	cmp	deviceParameters.DP_DeviceType, DEV_5INCH
 	ja	WeCanNotIgnoreThisError
-
-	mov	fLastChance, TRUE
 
 	or	switchmap, SWITCH_1
 	call	CheckSwitches
@@ -1057,7 +989,8 @@ LastChanceToSaveIt endp
 ;Input: DeviceParameters.DP_BPB
 ;
 ;Output: CY clear if ok
-;	 CY set if error writing boot or media_id info
+;	 CY set if error writing boot or media_id info; the message is out unless
+;	 AX = error_write_protect
 ;
 ;Psuedocode
 ;----------
@@ -1103,7 +1036,13 @@ Procedure WriteBootSector			;				;AN000;
 	call	Write_Disk			;				;AC000;
 ;	$IF	C				;Error on write 		;AC000;
 	JNC $$IF62
+	   mov	   ah,error_write_protect	;INT 26h says 0 for it, the
+	   xchg    al,ah			; caller has the message
+	   or	   ah,ah
+	   stc
+	   jz	   WBS_Done
 	   Message msgBootWriteError		;Print error			;     ;
+	   xor	   ax,ax
 	   stc					;CY=1 means error		;     ;
 ;	$ELSE					;Good write of boot record!	;AN000;
 	JMP SHORT $$EN62
@@ -1135,6 +1074,7 @@ $$IF64:
 ;	   $IF	   C				;Error ? (Write or old boot rec);AN000;
 	   JNC $$IF66
 	      Message msgBootWriteError 	;Indicate we couldn't write it  ;AN000;
+	      xor     ax,ax
 	      stc				;CY=1 for error return		;AN000;
 ;	   $ELSE				;Set Media ID okay		;AN000;
 	   JMP SHORT $$EN66
@@ -1144,6 +1084,7 @@ $$IF66:
 $$EN66:
 ;	$ENDIF					;				;AN000;
 $$EN62:
+WBS_Done:
 	ret					;				;AN000;
 
 WriteBootSector endp				;				;AN000;
@@ -1731,202 +1672,31 @@ SectorIO endp
 
 ;-------------------------------------------------------------------------------
 
-data	segment public	para	'DATA'
-
-oldDrive db	?
-
-FCBforVolumeIdSearch db 0ffH
-	db	5 dup(0)
-	db	08H
-	db	0
-	db	"???????????"
-	db	40 DUP(0)
-
-data	ends
-
-GetVolumeId proc near
-; Input:
-;    dl = drive
-;    di = name buffer
-
-; Save current drive
-	mov	ah,19H
-	int	21H
-	mov	oldDrive, al
-
-; Change current drive to the drive that has the volume id we want
-	mov	ah, 0eH
-	int	21H
-
-; Search for the volume id
-	mov	ah, 11H
-	lea	dx, FCBforVolumeIdSearch
-	int	21H
-	push	ax
-
-; Restore current drive
-	mov	ah, 0eH
-	mov	dl,oldDrive
-	int	21H
-
-; Did the search succeed?
-	pop	ax
-	or	al,al
-	jz	CopyVolumeId
-	stc
-	ret
-
-CopyVolumeId:
-; Find out where the FCB for the located volume id was put
-	mov	ah,2fH
-	int	21H
-
-; Copy the Volume Id
-	mov	si, bx
-	add	si, 8
-	push	es
-	push	ds
-	pop	es
-	pop	ds
-	mov	cx, 11
-	rep	movsb
-	push	es
-	pop	ds
-
-	clc
-	ret
-
-GetVolumeId endp
-
-data	segment public	para	'DATA'
-oldVolumeId db	11 dup(0)
-data	ends
-
-CheckVolumeId proc near
-
-; Get the volume id that's on the disk
-	lea	di, oldVolumeId
-	mov	dl, drive
-	call	GetVolumeId
-	jnc	Ask_User			;Did we find one?
-	clc					;No, return with no error
-	ret
-
-; Ask the user to enter the volume id that he/she thinks is on the disk
-; (first blank out the input buffer)
-Ask_User:
-
-	Message msgWhatIsVolumeId?		;				;AC000;
-						;lea	 dx, ptr_msgWhatIsVolumeId?
-						;call	 std_printf
-	call	user_string
-	call	crlf
-
-; If the user just pressed ENTER, then there must be no label
-	cmp	inbuff+1, 0
-	jne	CompareVolumeIds
-	cmp	oldVolumeId, 0
-	jne	BadVolumeId
-	ret
-
-CompareVolumeIds:
-; pad the reponse with blanks
-; The buffer is big enough so just add 11 blanks to what the user typed in
-	push	ds
-	pop	es
-	mov	cx, Label_Length		;AC000;
-	xor	bx,bx
-	mov	bl, inbuff + 1
-	lea	di, inbuff + 2
-	add	di, bx
-	mov	al, ' '
-	rep	stosb
-; Make the reply all uppercase
-	mov	byte ptr Inbuff+2+Label_Length,ASCIIZ_End ;Make string ASCIIZ	 ;AN000;
-	mov	dx, offset inbuff + 2		;Start of buffer		;AC000;
-	mov	al,22h				;Capitalize asciiz		;AC000;
-	DOS_Call GetExtCntry			;Do it				;AC000;
-
-; Now compare what the user specified with what is really out there
-	mov	cx, Label_Length		;				;AC000;
-	lea	si, inbuff + 2
-	lea	di, oldVolumeId
-	repe	cmpsb
-	jne	BadVolumeId
-	ret
-
-BadVolumeId:
-	Message msgBadVolumeID			;				;AC000;
-	stc
-	ret
-
-CheckVolumeId endp
-
-
 Check_Switch_8_B	proc	near
 
-	   test    SwitchMap, SWITCH_B		;/8/B <> /V because		;AC007;
-;	   $IF	   NZ,AND			; old directory type		;AC007;
-	   JZ $$IF102
-	   test    SwitchMap, Switch_8		; used which didn't support     ;AC007;
-;	   $IF	   NZ,AND			; volume labels.		;AC007;
-	   JZ $$IF102
-	   test    SwitchMap, SWITCH_V		;				;AC007;
-;	   $IF	   NZ				;				;AC007;
-	   JZ $$IF102
-	      Message msgIncompatibleParameters ;Tell user			;AC007;
-	      mov     Fatal_Error,Yes		;Bad stuff			;AC007;
-;	   $ELSE				;No problem so far		;AC007;
-	   JMP SHORT $$EN102
-$$IF102:
-	      test    SwitchMap, Switch_B	;Can't reserve space and        ;AC007;
-;	      $IF     NZ,AND			; install sys files at the	;AC007;
-	      JZ $$IF104
-	      test    SwitchMap, Switch_S	; same time.			;AC007;
-;	      $IF     NZ			; No /S/B			;AC007;
-	      JZ $$IF104
-		 Message msgIncompatibleParameters ;Tell user			;AC007;
-		 mov	 Fatal_Error,Yes	;Bad stuff			;AC007;
-;	       $ELSE				 ;Still okay			 ;AC007;
-	       JMP SHORT $$EN104
-$$IF104:
-		  test	  SwitchMap,Switch_1	 ;/1/8/4 not okay with /N/T	 ;AC007;
-;		  $IF	  NZ,OR 		 ;				 ;AC007;
-		  JNZ $$LL106
-		  test	  SwitchMap,Switch_8	 ;				 ;AC007;
-;		  $IF	  NZ,OR 		 ;				 ;AC007;
-		  JNZ $$LL106
-		  test	  SwitchMap,Switch_4	 ;				 ;AC007;
-;		  $IF	  NZ			 ;				 ;AC007;
-		  JZ $$IF106
-$$LL106:
-		     test    SwitchMap,(Switch_T or Switch_N) ; 		 ;AC007;
-;		     $IF     NZ 		 ;Found /T/N <> /1/8		 ;AC007;
-		     JZ $$IF107
-			Message msgIncompatibleParameters ;Tell user		 ;AC007;
-			mov	Fatal_Error,Yes  ;Bad stuff			 ;AC007;
-;		     $ELSE			 ;				 ;ac007;
-		     JMP SHORT $$EN107
-$$IF107:
-			test	SwitchMap,Switch_V				 ;ac007;
-;			$IF	NZ,AND						 ;ac007;
-			JZ $$IF109
-			test	SwitchMap,Switch_8				 ;ac007;
-;			$IF	NZ						 ;ac007;
-			JZ $$IF109
-				Message msgIncompatibleParameters		 ;ac007;
-				mov	Fatal_Error,Yes 			 ;ac007;
-;			$ENDIF							 ;ac007;
-$$IF109:
-;		     $ENDIF			 ;				 ;AC007;
-$$EN107:
-;		  $ENDIF			 ;				 ;AC007;
-$$IF106:
-;	       $ENDIF				 ;				 ;AC007;
-$$EN104:
-;	    $ENDIF				 ;				 ;AC007;
-$$EN102:
-	    ret
+	test	SwitchMap, Switch_8		;A DOS 1 directory has no volume
+	jz	CSB_System			; label
+	test	SwitchMap, Switch_V
+	jz	CSB_System
+	Message msgNoLabelWith8
+	jmp	short CSB_Bad
+
+CSB_System:
+	test	SwitchMap, Switch_B		;Reserve space for the system files
+	jz	CSB_Size			; or install them
+	test	SwitchMap, Switch_S
+	jnz	CSB_Incompatible
+CSB_Size:
+	test	SwitchMap,(Switch_1 or Switch_8 or Switch_4) ;/1/8/4 not okay with /N/T
+	jz	CSB_Done
+	test	SwitchMap,(Switch_T or Switch_N)
+	jz	CSB_Done
+CSB_Incompatible:
+	Message msgIncompatibleParameters
+CSB_Bad:
+	mov	Fatal_Error,Yes
+CSB_Done:
+	ret
 
 Check_Switch_8_B	endp
 

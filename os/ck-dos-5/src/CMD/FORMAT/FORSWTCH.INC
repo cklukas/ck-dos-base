@@ -3,7 +3,7 @@
  SWITCH_S EQU		0001h			   ; System transfer
  SWITCH_V EQU		0002h			   ; Volume ID prompt
  SWITCH_BACKUP EQU	0004h
- SWITCH_C EQU		0008h
+ SWITCH_Q EQU		0008h			   ; boot record, FATs and root directory only
  SWITCH_T EQU		0010h
  SWITCH_N EQU		0020h
  SWITCH_1 EQU		0040h
@@ -14,6 +14,7 @@
  SWITCH_AUTOTEST EQU	0800h
  SWITCH_F	EQU	1000h
  SWITCH_FS	EQU	2000h
+ SWITCH_U	EQU	8000h			   ; format the tracks of a formatted disk too
 
 IF ShipDisk
 
@@ -22,6 +23,9 @@ IF ShipDisk
 ENDIF
 
 ;
+; How to format; both work on every disk
+ SWITCH_HOW	EQU	SWITCH_Q or SWITCH_U
+
 ; The following is a list of equates to define each IBM defined diskette size
 ; for use with the /F switch
 
