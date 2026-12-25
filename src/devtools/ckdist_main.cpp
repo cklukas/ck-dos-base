@@ -874,6 +874,52 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
         throw std::runtime_error("[CK-DOS 5.0] EXPAND.EXE missing after cklink");
     }
 
+    // UNDELETE.EXE and SCANDISK.EXE: small model, both on CMD/DISKVOL
+    const fs::path slibce_lib = find_ci(compile_clean_room_runtime(repo_root, tool_dir, scratch_root), "SLIBCE.LIB");
+    auto compile_small = [&](const fs::path& d, const std::string& stem) {
+        if (run_process({ckcl.string(), "-c", "-AS", "-Os", "-Zl", "-I.", "-I" + (repo_root / "runtime" / "include").string(),
+                         "-Fo" + stem + ".OBJ", stem + ".C"}, d) != 0) {
+            throw std::runtime_error("[CK-DOS 5.0] ckcl -AS failed on " + (d / (stem + ".C")).string());
+        }
+    };
+    const fs::path diskvol_dir = out_stage / "CMD" / "DISKVOL";
+    compile_small(diskvol_dir, "DISKVOL");
+    auto build_disk_tool = [&](const std::string& name, const std::vector<std::string>& c_stems,
+                               std::vector<fs::path> parts) -> fs::path {
+        const fs::path d = out_stage / "CMD" / name;
+        std::string objs;
+        for (const std::string& stem : c_stems) {
+            compile_small(d, stem);
+            objs += stem + ".OBJ+\n";
+        }
+        parts.push_back(find_ci(diskvol_dir, "DISKVOL.OBJ"));
+        for (const fs::path& part : parts) {
+            fs::copy_file(part, d / part.filename(), fs::copy_options::overwrite_existing);
+            objs += part.filename().string() + (part == parts.back() ? "\n" : "+\n");
+        }
+        parts.push_back(slibce_lib);
+        fs::copy_file(slibce_lib, d / slibce_lib.filename(), fs::copy_options::overwrite_existing);
+        write_text_file(d / (name + ".RSP"), objs + name + ".EXE\nNUL\nSLIBCE.LIB;\n");
+        if (run_process({cklink.string(), "@" + name + ".RSP"}, d) != 0) {
+            throw std::runtime_error("[CK-DOS 5.0] cklink failed on " + name + ".EXE");
+        }
+        for (const fs::path& part : parts) fs::remove(d / part.filename(), ec);
+        fs::remove(d / (name + ".RSP"), ec);
+        const fs::path exe = find_ci(d, name + ".EXE");
+        if (!fs::is_regular_file(exe) || fs::file_size(exe) < 8192u) {
+            throw std::runtime_error("[CK-DOS 5.0] " + name + ".EXE missing or truncated after cklink");
+        }
+        return exe;
+    };
+    const fs::path undelete_exe = build_disk_tool("UNDELETE", {"UNDELETE"}, {});
+    // The shell's screen module without its medium-model part
+    if (run_process({ckmasm.string(), "-Mx", "-DDSH_NO_COMPACT", "-I.", "-I" + dosui_dir.string(),
+                     "DSHUI.ASM,DSHUI.OBJ,NUL,NUL;"}, dosshell_dir) != 0) {
+        throw std::runtime_error("[CK-DOS 5.0] ckmasm failed on CMD/DOSSHELL/DSHUI.ASM");
+    }
+    const fs::path scandisk_exe = build_disk_tool("SCANDISK", {"SCANDISK", "SCNCHECK", "SCNUI"},
+                                                  {find_ci(dosshell_dir, "DSHUI.OBJ"), dosui_obj});
+
     // Build medium-model + IEEE-754 float CRT (MLIBCE.LIB) and CK Basic (QBASIC.EXE)
     const fs::path rt_mm_dir = compile_medium_model_runtime(repo_root, tool_dir, scratch_root);
     const fs::path mlibce_lib = find_ci(rt_mm_dir, "MLIBCE.LIB");
@@ -972,7 +1018,9 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
               << fs::file_size(setver_exe) << " bytes), DOSKEY.COM ("
               << fs::file_size(doskey_com) << " bytes), LOADFIX.COM ("
               << fs::file_size(loadfix_com) << " bytes), EXPAND.EXE ("
-              << fs::file_size(expand_exe) << " bytes)\n";
+              << fs::file_size(expand_exe) << " bytes), UNDELETE.EXE ("
+              << fs::file_size(undelete_exe) << " bytes), SCANDISK.EXE ("
+              << fs::file_size(scandisk_exe) << " bytes)\n";
 }
 
 // Segment and offset of public NAME in a LINK map ("SSSS:OOOO  NAME").
@@ -1583,6 +1631,7 @@ OsMediaSpec make_dos5_media_spec(const std::string& version) {
         "BIOS LBA (>8.4GB), native pure-8086 FAT32, VERSION=x.yy, CKLFN.COM\r\n"
         "(VFAT Long Filenames), CK Edit (EDIT.COM), CK Help (HELP.COM),\r\n"
         "CK Basic (QBASIC.EXE), DOSSHELL, DOSKEY, SETVER, LOADFIX, EXPAND.\r\n"
+        "SCANDISK and UNDELETE.\r\n"
         "Run HELP CONFIG, HELP EMM386, or HELP CKLFN for quick setup guides.\r\n\r\n"
         "Included Release Media:\r\n"
         "  - ckdos-5.00-floppy-1440k.img : 3.5\" 1.44M Boot + Install Floppy (CKDOS500)\r\n"
@@ -2191,6 +2240,18 @@ void verify_boot_media_with_qemu(const fs::path& dist_dir,
             wait_for_tokens({"Expands one or more compressed files.", "EXPAND"},
                             "EXPAND.EXE /?");
             std::cout << "QEMU utility verified: dos5 EXPAND.EXE /?\n";
+
+            type_cmd("cls\n");
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            type_cmd("undelete /?\n");
+            wait_for_tokens({"UNDELETE", "/LIST"}, "UNDELETE.EXE /?");
+            std::cout << "QEMU utility verified: dos5 UNDELETE.EXE /?\n";
+
+            type_cmd("cls\n");
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            type_cmd("scandisk /checkonly /nosummary\n");
+            wait_for_tokens({"ScanDisk did not find any problems on drive C."}, "SCANDISK.EXE /CHECKONLY");
+            std::cout << "QEMU utility verified: dos5 SCANDISK.EXE /CHECKONLY\n";
 
             type_cmd("cls\n");
             std::this_thread::sleep_for(std::chrono::milliseconds(150));

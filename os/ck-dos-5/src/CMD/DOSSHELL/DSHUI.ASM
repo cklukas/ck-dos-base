@@ -3,7 +3,11 @@
 ;
 ; DSHUI.ASM — Medium-model DOSUI bridge and DGROUP compactor for DOSSHELL.EXE.
 
+; Assembled with -DDSH_NO_COMPACT for a program of the small model (SCANDISK),
+; which calls these FAR procedures and has no compactor.
+
 .8086
+IFNDEF DSH_NO_COMPACT
 _DATA   SEGMENT WORD PUBLIC 'DATA'
         EXTRN   __psp:WORD
         EXTRN   __heap_ptr:WORD
@@ -11,6 +15,7 @@ _DATA   SEGMENT WORD PUBLIC 'DATA'
         EXTRN   __stack_bottom:WORD
 _DATA   ENDS
 DGROUP  GROUP   _DATA
+ENDIF
 
 DOSUI_TEXT SEGMENT PUBLIC 'CODE'
 ASSUME CS:DOSUI_TEXT
@@ -31,7 +36,9 @@ PUBLIC _dsh_ui_shadow_rect
 PUBLIC _dsh_ui_cursor
 PUBLIC _dsh_ui_event
 PUBLIC _dsh_ui_poll_key
+IFNDEF DSH_NO_COMPACT
 PUBLIC _dsh_compact_dgroup
+ENDIF
 
 ; void far dsh_ui_init(unsigned save_seg, unsigned bw_mode, unsigned rows_req)
 _dsh_ui_init PROC FAR
@@ -348,6 +355,7 @@ DUPK_NONE:
     RET
 _dsh_ui_poll_key ENDP
 
+IFNDEF DSH_NO_COMPACT
 ASSUME DS:DGROUP
 _dsh_compact_dgroup PROC FAR
     MOV  BX, SP
@@ -398,6 +406,7 @@ _dsh_compact_dgroup PROC FAR
 DCD_DONE:
     RET
 _dsh_compact_dgroup ENDP
+ENDIF
 
 DOSUI_TEXT ENDS
 END

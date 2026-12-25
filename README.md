@@ -19,7 +19,8 @@ compilers, assemblers, or Python build scripts:
   LFN-aware `COMMAND.COM`), full-screen `DOSUI` applications (**CK Basic**
   shipped as `QBASIC.EXE`, **CK Edit** shipped as `EDIT.COM`, and **CK Help**
   shipped as `HELP.COM` with 71 topics), and CLI utilities (`DOSKEY.COM`,
-  `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`, universal `/?` switches),
+  `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`, `SCANDISK.EXE`, `UNDELETE.EXE`,
+  universal `/?` switches),
   containing zero historical binary tools and zero proprietary MS-DOS 5/6/7 or
   QBasic code (`ckdos-5.00-*` release media).
 
