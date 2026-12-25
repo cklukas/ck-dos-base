@@ -22,7 +22,9 @@
 ;*									     *
 ;*  EXIT-NORMAL:  ERRORLEVEL 0 - Normal completion			     *
 ;*									     *
-;*  EXIT-ERROR:   ERRORLEVEL 1 - Any error				     *
+;*  EXIT-ERROR:   ERRORLEVEL 14 - Invalid drive, no directory entry	     *
+;*		  ERRORLEVEL 18 - Several drives, 2 - SUBSTed drive, *
+;*		  1 - Any other error				     *
 ;*									     *
 ;*  EFFECTS: The volume label is set to the indicated string.  The volume    *
 ;*	     serial number, if present, is also displayed.		     *
@@ -34,7 +36,6 @@
 ;*    Routines: 							     *
 ;*	CHARACTER_CHECK - See if char is valid for filename		     *
 ;*	CHECK_DELETE - Get user Y/N if to delete old label		     *
-;*	CHECK_FOR_DRIVE_LETTER - Parse for drive in string		     *
 ;*	CHECK_TRANSLATE_DRIVE - See if drive is SUBST or ASSIGN 	     *
 ;*	CHK_DBCS -See if specified byte is a DBCS lead byte		     *
 ;*	CHK_DBCS_BLANK - Process DBCS blank char			     *
@@ -44,7 +45,6 @@
 ;*	DISPLAY_MSG - Send msg to system message handler		     *
 ;*	DRIVE_SETUP - Verify drive, get default, setup drive ID 	     *
 ;*	ERROR_EXIT - Abnormal return to DOS				     *
-;*	FIND_FIRST_CHAR - Locate first non blank in input		     *
 ;*	FIND_OLD_LABEL - Get the existing volume label			     *
 ;*	GET_NEW_LABEL - Parse new vol label name into path		     *
 ;*	GET_SERIAL_NUM - Get vol ser number from "GET_MEDIA_ID" 	     *
@@ -64,7 +64,7 @@
 ;*	SETUP_NOLABEL - "Volume in drive %1 has no label"		     *
 ;*	SETUP_NOROOM - "Cannot make directory entry"			     *
 ;*	SETUP_SERIALNUM - "Volume Serial Number is %1-%2"		     *
-;*	SETUP_SUBSTASGN - "Cannot %1 a SUBSTed or ASSIGNed drive"	     *
+;*	SETUP_SUBSTASGN - "Cannot %1 a JOINed, SUBSTed or ASSIGNed drive"	     *
 ;*	SETUP_TOOMANY - "Too many files open"				     *
 ;*									     *
 ;*    Data Areas:							     *
@@ -144,7 +144,7 @@ FCB_DELETE	   equ	13h
 GET_DEFAULT	   equ	19h
 SET_DTA 	   equ	1Ah
 CLOSE		   equ	3Eh
-READ		   equ	3Fh
+READ_LINE	   equ	0Ah
 IOCTL		   equ	44h
 LOC_OR_NET	   equ	9h	   ;AN000;K Local or network, subfunc of IOCTL
 EXIT		   equ	4Ch
@@ -168,11 +168,8 @@ CHAR_ZERO	   equ	"0"	   ;AN000;K Padding for serial number
 COLON		   equ	":"
 DEFAULT_DRIVE	   equ	0
 DOT_LOCATION	   equ	8
-DRIVE_INVALID	   equ	0FFh
 END_OF_STRING	   equ	0
 MAX_CHARS	   equ	11
-MAX_INPUT	   equ	100h-81h   ;Size of input buffer
-NO		   equ	0	   ;AN001; Compare for Y/N response
 PERIOD		   equ	"."
 YES		   equ	1	   ;AN001; Compare for Y/N response
 ZERO		   equ	0
@@ -181,6 +178,9 @@ ZERO		   equ	0
 
 ERRORLEVEL_0	   equ	0
 ERRORLEVEL_1	   equ	1
+ERRORLEVEL_SUBST   equ	2	   ;SUBSTed or ASSIGNed drive
+ERRORLEVEL_DRIVE   equ	14	   ;Drive or directory entry not possible
+ERRORLEVEL_MANY    equ	18	   ;More than one drive letter
 
 ;		ATTRIBUTE OF DIRECTORY ENTRY
 
@@ -191,21 +191,6 @@ VOL_ATTRIBUTE	   equ	8
 VOL_NOT_FOUND	   equ	0FFh
 TOO_MANY_FILES	   equ	4
 
-;		ID IF MESSAGES DISPLAYED BY "LABEL"
-
-TOO_MANY_MSG	   equ	1	   ;AN000;M Too many files open
-NO_ROOM_MSG	   equ	2	   ;AN000;M Cannot make directory entry
-INV_CHAR_MSG	   equ	3	   ;AN000;M Invalid characters in volume label
-NEW_LABEL_MSG	   equ	4	   ;AN000;M Vol label (11 chars, ENTER for none)?
-INV_DRIVE_MSG	   equ	5	   ;AN000;M Invalid drive specification
-NETWORKDRIVEMSG    equ	6	   ;AN000;M Cannot %1 a Network drive
-SUBSTASSIGNMSG	   equ	7	   ;AN000;M Cannot %1 a SUBSTed or ASSIGNed drive
-NO_LABEL_MSG	   equ	8	   ;AN000;M Volume in drive %1 has no label
-SERIAL_NUM_MSG	   equ	9	   ;AN000;M Volume Serial Number is %1
-HAS_LABEL_MSG	   equ	10	   ;AN000;M Volume in Drive %1 is %2
-DEL_LABEL_MSG	   equ	11	   ;AN001;M Delete current volume label (Y/N)?
-CRLF_MSG	   equ	12	   ;AN001;M CR,LF
-
 ;		DEFINITIONS OF FIELDS WITHIN MSG SUBLISTS
 
 MAXWIDTH	   equ	0	   ;AN000;M 0 will ensure no padding
@@ -215,10 +200,8 @@ SUBLIST_LENGTH	   equ	11	   ;AN000;M Length of sublist structure
 RESERVED	   equ	0	   ;AN000;M Reserved byte field
 CR		   equ	0Dh	   ;Carriage Return
 NO_INPUT	   equ	00h	   ;AN000;M No input characters
-DOS_CON_INPUT	   equ	00C8h	   ;AN000;M No input characters
 EXT_ERR_CLASS	   equ	01h	   ;AN000;M DOS Extended error class
 UTILITY_MSG_CLASS  equ	0FFh	   ;AN000;M Utility message class
-STDIN		   equ	0000h	   ;File handle
 STDOUT		   equ	0001h	   ;Standard Output device handle
 STDERR		   equ	0002h	   ;Standard Error Output device handle
 BIN_HEX_WORD	   equ	23h	   ;AN000;M a0100011
@@ -235,8 +218,8 @@ CSEG		   segment public
 		   org	5Ch
 FCB1		   label byte
 
-		   org	80h
-Num_Parms	   label byte
+		   org	7Fh	   ;AH=0Ah reads over the command line:
+Line_Buffer	   label byte	   ;size, count, then Parm_Area
 
 		   org	81h
 Parm_Area	   label byte
@@ -251,15 +234,15 @@ End_Stack_Area	   db	0	   ;large stacks. DO NOT PUT DATA ABOVE THIS !
 New_Vol_Path	   db	" :\"	   ;Path for new vol label
 New_Vol_Name	   db	"        " ;Where first 8 chars go
 New_Vol_Ext	   db	".   ",0   ;Dot and extension
-End_Parameters	   dw	0	   ;End of input string
+Bad_Chars	   db	'*?[]:<|>+=;,/\."()&^' ;Not allowed in a volume label
+BAD_COUNT	   equ	$-Bad_Chars
 
 Program_Flag	   db	0	   ;Status Flag
 USER_INPUT	   equ	01h	   ;User has input already
 LABEL_FND	   equ	02h	   ;Volume label found
 NO_DELETE	   equ	04h	   ;No need for label delete
-GET_INPUT	   equ	08h	   ;Need user input
+TOO_LONG	   equ	08h	   ;More than 11 characters in string
 CHAR_BAD	   equ	10h	   ;Invalid character in string
-FOUND_DBCS	   equ	20h	   ;AN000;K in process of handling DBCS chars
 
 Vol_FCB 	   db	0FFh	   ;Extended FCB
 		   db	0,0,0,0,0
@@ -272,7 +255,7 @@ FCB_Drive_Char	   db	" "	   ;AN000;K printable version of FCB_Drive above
 
 TranSrc 	   db	"A:CON",0,0 ;AN000;A Device so we don't hit the drive
 TranDst 	   db	64 dup(' ') ;AN000;A
-Label_Word	   db	"LABEL",0  ;AN000;M Message substitution parm
+Label_Word	   db	"label",0  ;AN000;M Message substitution parm
 
 Del_FCB 	   db	0FFh	   ;Extended FCB
 		   db	0,0,0,0,0
@@ -338,7 +321,7 @@ DBCSev_Seg	   dw	0	   ;AC000;D segment of DBCS EV
 ;*									     *
 ;*  INTERNAL ROUTINES:	  Character_Check	      Main_Begin	     *
 ;*			  Check_Delete		      Output_Old_Label	     *
-;*			  Check_For_Drive_Letter      Preload_Messages	     *
+;*			  Ask			      Preload_Messages	     *
 ;*			  Check_Trans_Drive	      Process_String	     *
 ;*			  Chk_DBCS		      Setup_CRLF	     *
 ;*			  Chk_DBCS_Blank	      Setup_DelLabel	     *
@@ -347,7 +330,7 @@ DBCSev_Seg	   dw	0	   ;AC000;D segment of DBCS EV
 ;*			  Display_Msg		      Setup_InvDrive	     *
 ;*			  Drive_Setup		      Setup_NetDrive	     *
 ;*			  Error_Exit		      Setup_NewLabel	     *
-;*			  Find_First_Char	      Setup_NoLabel	     *
+;*			  New_Line		      Setup_NoLabel	     *
 ;*			  Find_Old_Label	      Setup_NoRoom	     *
 ;*			  Get_New_Label 	      Setup_SerialNum	     *
 ;*			  Get_Serial_Num	      Setup_SubstAsgn	     *
@@ -406,55 +389,78 @@ Main_Begin ENDP
 
    PUBLIC DRIVE_SETUP
 Drive_Setup PROC NEAR
-   cmp	al,DRIVE_INVALID	   ;Was specified drive ok ?
-;  $if	e			   ;AN000;K No
-   JNE $$IF1
-       mov  ax,INV_DRIVE_MSG	   ;Nope, tell & quit
-       call Setup_InvDrive	   ;AN000;M
-       call Display_Msg 	   ;AN000;M Set up msg & display
-       call Error_Exit
-;  $endif			   ;AN000;K
-$$IF1:
-;			    Get_Drive:
-   mov	al,FCB1 		   ;Get specified drive
-   cmp	al,DEFAULT_DRIVE	   ;Was drive given ?
+   mov	si,offset Parm_Area	   ;A drive is one character and a colon at
+   mov	dl,BLANK		   ;the start of a word, before or after the
+Next_Drive_Char:		   ;label
+   lodsb
+   cmp	al,CR
+   je	Drive_Scanned
+   cmp	dl,BLANK		   ;Start of a word?
+   mov	dl,al
+   jne	Next_Drive_Char
+   cmp	byte ptr [si],COLON
+   jne	Next_Drive_Char
+   mov	word ptr [si-1],SBCSBLANKS ;Yes, take the drive out of the label
+   inc	si
+   mov	dl,COLON
+   and	al,0DFh 		   ;Make it upper case
+   sub	al,ASCII_DRV		   ;A: is 1
+   mov	bl,al
+   push dx
+   mov	ax,(IOCTL SHL 8)+LOC_OR_NET ;Does the drive exist?
+   INT	21H
+   pop	dx
+   jc	Bad_Drive
+   cmp	FCB_Drive,DEFAULT_DRIVE    ;Is it the first one?
+   mov	FCB_Drive,bl
+   je	Next_Drive_Char
+   call Setup_ManyDrives
+   call Display_Msg
+   mov	al,ERRORLEVEL_MANY
+   jmp	Error_Exit
+Bad_Drive:
+   call Setup_InvDrive		   ;AN000;M
+   call Display_Msg
+   mov	al,ERRORLEVEL_DRIVE
+   jmp	Error_Exit
+Drive_Scanned:
+   mov	bl,FCB_Drive
+   cmp	bl,DEFAULT_DRIVE	   ;Was drive given ?
 ;  $if	e			   ;AN000;K No
    JNE $$IF3
        mov  ah,GET_DEFAULT	   ;No, get default drive
        INT  21H
-       inc  al			   ;Get a: based on 1, not 0
+       inc  ax			   ;Get a: based on 1, not 0
+       mov  bl,al
+       mov  FCB_Drive,al	   ;Put drive number in FCB
 ;  $endif			   ;AN000;K
 $$IF3:
-;			    Drive_Letter:
-   mov	FCB_Drive,al		   ;Put drive number in FCB
-   mov	Del_Drive,al		   ;Put drive number in FCB
-   mov	bl,al
-   mov	al,FCB_Drive		   ;AN000;K get numeric value of drive letter
+   mov	Del_Drive,bl		   ;Put drive number in FCB
+   mov	al,bl
    add	al,ASCII_DRV		   ;AN000;M  ("A"-1)
    mov	FCB_Drive_Char,al	   ;AN000;K make drive printable
+   mov	New_Vol_Path,al 	   ;Put drive letter in path
    mov	ax,(IOCTL SHL 8)+LOC_OR_NET ;(4409h)determine drive type
    INT	21H
    test dx,1000h		   ;bit 12 on means network drive
 ;  $if	nz			   ;AN000;K
    JZ $$IF5
-       mov  ax,NETWORKDRIVEMSG
        call Setup_NetDrive	   ;AN000;M
-       call Display_Msg 	   ;AN000;M First display the msg
-       call Error_Exit
+       call Display_Msg
+       mov  al,ERRORLEVEL_1
+       jmp  Error_Exit
 ;  $endif			   ;AN000;K
 $$IF5:
    call Check_Trans_Drive	   ;AN000;A Is drv SUBSTed/ASSIGNed?
 ;  $if	nz			   ;AN000;K Yes
    JZ $$IF7
-       mov  ax,SUBSTASSIGNMSG	   ;AN000;A Prepare SUBST/ASSIGN msg
        call Setup_SubstAsgn	   ;AN000;M
        call Display_Msg 	   ;AN000;A Display the message
-       call Error_Exit		   ;AN000;A Then exit
+       call New_Line
+       mov  al,ERRORLEVEL_SUBST
+       jmp  Error_Exit
 ;  $endif			   ;AN000;K
 $$IF7:
-   mov	al,Del_Drive
-   add	al,ASCII_DRV		   ;AN000;K ("A"-1) Convert to Ascii
-   mov	New_Vol_Path,al 	   ;Put drive letter in path
    ret
 Drive_Setup ENDP
 
@@ -520,80 +526,19 @@ Find_Old_Label ENDP
 
    PUBLIC GET_NEW_LABEL
 Get_New_Label PROC NEAR
-;  $do				   ;AN000;K
-$$DO11:
-       xor  cx,cx		   ;Zero counter
-       mov  si,offset Parm_Area    ;Input buffer
-       mov  di,offset New_Vol_Name ;Target Buffer
-       call Find_First_Char	   ;Get first not blank char
-       test Program_Flag,GET_INPUT ;Find input?
-       jnz  Need_User_Input	   ;No, go get it
-       call Process_String	   ;Scan string, move it
-       test Program_Flag,CHAR_BAD  ;Invalid characters?
-       jnz  Need_User_Input	   ;Yes, get user to input
-       mov  al,END_OF_STRING	   ;Mark end of ASCIIZ string
-       stosb
-       cmp  New_Vol_Name,END_OF_STRING ;Any chars entered?
-;  $leave ne			   ;Yes, all done here
-   JNE $$EN11
-       test Program_Flag,USER_INPUT ;See if command line parse
-;  $leave nz			   ;No, user had his chance
-   JNZ $$EN11
+   call Process_String		   ;Scan string, move it
+   test Program_Flag,CHAR_BAD+TOO_LONG
+   jnz	Need_User_Input 	   ;Not a label, get user to input
+   cmp	New_Vol_Name,END_OF_STRING ;Any chars entered?
+   jne	Got_New_Label		   ;Yes, all done here
+   test Program_Flag,USER_INPUT    ;See if command line parse
+   jnz	Got_New_Label		   ;No, user had his chance
 Need_User_Input:
-       test Program_Flag,USER_INPUT ;Is this the first time here?
-;      $if  z			   ;AN000;K Yes, label not already gone out
-       JNZ $$IF14
-	   call Output_Old_Label   ;Yes, print current vol label
-;      $endif			   ;AN000;K
-$$IF14:
-Input_New_Label:
-       call Get_User_Input	   ;Get new string
-;  $enddo			   ;AN000;K Go parse it again
-   JMP SHORT $$DO11
-$$EN11:
+   call Get_User_Input		   ;Get new string
+   jmp	Get_New_Label		   ;Go parse it
+Got_New_Label:
    ret
 Get_New_Label ENDP
-
-   HEADER <FIND_FIRST_CHAR - LOCATE FIRST NON BLANK IN INPUT>
-;*****************************************************************************
-;  Find the first non blank character in input string
-;*****************************************************************************
-;  Input:  SI = pointer to next character
-;  Output: PROGRAM_FLAG = GET_INPUT if user input needed
-;	   AL = First not blank character
-;  Notes:  GET_INPUT set if nothing follows drive letter
-
-   PUBLIC FIND_FIRST_CHAR
-Find_First_Char PROC NEAR
-;  $do				   ;AN000;K
-$$DO17:
-       and  Program_Flag,not GET_INPUT ;Clear flag
-       lodsb			   ;Get char
-       call Chk_DBCS		   ;AN000;D Check DBCS env
-;      $if  c			   ;AN000;K
-       JNC $$IF18
-	   call Chk_DBCS_Blank	   ;AN000;D Is it a DBCS blank?
-;      $endif			   ;AN000;K
-$$IF18:
-       cmp  al,BLANK		   ;Is it a blank?
-;  $enddo ne			   ;AN000;K No, quit
-   JE $$DO17
-   call Check_For_Drive_Letter	   ;Parse out drive letter
-   call Chk_DBCS		   ;AN000;D Check DBCS env
-;  $if	c			   ;AN000;K
-   JNC $$IF21
-       call Chk_DBCS_Blank	   ;AN000;D Is it a DBCS blank?
-       and  Program_Flag,not FOUND_DBCS ;AN000;K forget this was a dbcs for now
-;  $endif			   ;AN000;K
-$$IF21:
-   cmp	al,BLANK		   ;Blank following drive letter?
-;  $if	e			   ;AN000;K
-   JNE $$IF23
-       or   Program_Flag,GET_INPUT
-;  $endif			   ;AN000;K
-$$IF23:
-   ret
-Find_First_Char ENDP
 
    HEADER <CHK_DBCS -SEE IF SPECIFIED BYTE IS A DBCS LEAD BYTE>
 ;*****************************************************************************
@@ -633,7 +578,6 @@ $$DO27:
        cmp  al,[si+1]		   ;AC000;D look at HIGH value of vector
 ;  $exitif na			   ;AN000;K if this byte is still in range
    JA $$IF27
-       or   Program_Flag,FOUND_DBCS ;AN000;K remember we found one of a pair
        stc			   ;AC000;D set flag to say, found a DBCS char
 ;  $orelse			   ;AN000;K since char not in this vector
    JMP SHORT $$SR27
@@ -677,109 +621,75 @@ $$IF33:
    ret				   ;AN000;D And leave
 Chk_DBCS_Blank ENDP		   ;AN000;D
 
-   HEADER <CHECK_FOR_DRIVE_LETTER - PARSE FOR DRIVE IN STRING>
-;*****************************************************************************
-;  Parse a drive letter out of the string [Check_For_Drive_Letter]
-;*****************************************************************************
-;  Input:  SI = pointer to next character
-;	   CX = character count
-;  Output: SI = SI+1 if drive letter entered
-
-   PUBLIC CHECK_FOR_DRIVE_LETTER
-Check_For_Drive_Letter PROC NEAR
-   test Program_Flag,USER_INPUT    ;Input not from command line?
-;  $if	z			   ;AN000;K
-   JNZ $$IF35
-       cmp  cx,END_OF_STRING	   ;Anything parsed yet
-;      $if  e			   ;AN000;
-       JNE $$IF36
-	   cmp	al,CR		   ;First char a CR ?
-;	   $if	ne
-	   JE $$IF37
-	       cmp  byte ptr [si],COLON ;Drive letter entered?
-;	       $if  e		   ;AN000;K
-	       JNE $$IF38
-		   inc	si	   ;Yes, point past the colon
-		   lodsb	   ;And get next character
-;	       $endif		   ;AN000;K
-$$IF38:
-;	   $endif		   ;AN000;K
-$$IF37:
-;      $endif			   ;AN000;K
-$$IF36:
-;  $endif			   ;AN000;K
-$$IF35:
-Drive_Letter_Ret:
-   ret
-Check_For_Drive_Letter ENDP
-
    HEADER <PROCESS_STRING - MOV STRING TO BUF, CHECK BAD CHARS>
 ;*****************************************************************************
 ;  Move the input string into buffer, checking for bad characters
 ;*****************************************************************************
-;  Input:  SI = pointer to next character
-;	   DI = pointer to buffer
-;	   AL = current character in string
-;  Output: PROGRAM_FLAG = CHAR_BAD if invalid char in string (Flag set in
-;	   called Character_Check routine)
-;  Notes:  Insert a "." in string to seperate 8th and 9th characters so
-;	   ASCIIZ string is the result.
+;  Input:  PARM_AREA has the string, ended by CR
+;  Output: NEW_VOL_NAME has the label, ASCIIZ
+;	   PROGRAM_FLAG = CHAR_BAD if invalid char in string, TOO_LONG if
+;	   there are more than 11 characters
+;  Notes:  Leading and trailing blanks are dropped, and several blanks are
+;	   reduced to one.
 
    PUBLIC PROCESS_STRING
 Process_String PROC NEAR
+   and	Program_Flag,not (CHAR_BAD+TOO_LONG)
+   xor	cx,cx			   ;Zero counter
+   mov	si,offset Parm_Area	   ;Input buffer
+   mov	di,offset New_Vol_Name	   ;Target Buffer
+Next_Char:
+   lodsb
    cmp	al,CR			   ;is it an ENTER ?
-;  $if	e
-   JNE $$IF43
-       test Program_Flag,USER_INPUT ;has user been told to provide input?
-;      $if  nz			   ;If user has been prompted for input
-       JZ $$IF44
-	   cmp	cx,ZERO 	   ;And he said - nothing
-;	   $if	e
-	   JNE $$IF45
-	       jmp  Process_String_Return ;AN001; ENTER is acceptable
-;	   $endif
-$$IF45:
-;      $endif
-$$IF44:
-;  $else			   ;Since got other than just ENTER
-   JMP SHORT $$EN43
-$$IF43:
-       test Program_Flag,FOUND_DBCS ;AN000;K If prev char not 1st of DBCS pair
-       jz   Do_More_Check	   ;AN000;K then go check it out
-       and  Program_Flag,not FOUND_DBCS ;AN000; Reset flag, found its partner
-       cmp  cx,11		   ;AC003; Continue to check chars but don't
-       jge  Scan_Continue	   ;AC003; store anything more
-       jmp  short Got_Ok_Character ;AN000; Partner is ok
-Do_More_Check:
-       call Chk_DBCS		   ;AN000;D Check DBCS env
-       jnc  Check_Char		   ;AN000;D If carry, it's a DBCS char
-       cmp  cx,10		   ;AC003; If previous char was the 10th
-       jge  Scan_Continue	   ;AC003; then there is no room for 11th DBCS
-       call Chk_DBCS_Blank	   ;AN000;D Is it a DBCS blank?
-       jmp  Got_Ok_Character	   ;AN000;D
+   je	Process_String_Return
+   call Chk_DBCS		   ;AN000;D Check DBCS env
+   jnc	Check_Char		   ;AN000;D If carry, it's a DBCS char
+   call Chk_DBCS_Blank		   ;AN000;D Is it a DBCS blank?
+   cmp	al,BLANK
+   je	Check_Char		   ;Yes, now two SBCS blanks
+   call Store_Char
+   lodsb			   ;Its partner is ok
+   jmp	short Got_Ok_Character
 Check_Char:
-       call Character_Check	   ;Is it a valid char ?
-       test Program_Flag,CHAR_BAD
-       jnz  Process_String_Return  ;Flag was set, char was invalid
-       cmp  cx,11		   ;AN003; Continue to check chars but don't
-       jge  Scan_Continue	   ;AN003; store anything more
+   cmp	al,BLANK
+   jne	Check_Valid
+   jcxz Next_Char		   ;Leading blank
+   cmp	byte ptr [si],BLANK	   ;Only the last one of several
+   je	Next_Char
+   cmp	byte ptr [si],CR	   ;Trailing blank
+   je	Next_Char
+Check_Valid:
+   call Character_Check 	   ;Is it a valid char ?
 Got_Ok_Character:
-       stosb			   ;Good char, store it
-Scan_Continue:			   ;AN003; Skip storing chars since past limit
-       inc  cx			   ;Inc character count
-       cmp  cx,DOT_LOCATION	   ;Do we need "." for extension?
-       jne  Get_Next_Char	   ;No
-       mov  al,PERIOD		   ;Get a "." for extension
-       stosb			   ;And save it
-Get_Next_Char:
-       lodsb			   ;Get next character
-       cmp  cx,MAX_INPUT	   ;AN002; Have we reached end?
-       jne  Process_String	   ;No, go diddle with it
-;  $endif
-$$EN43:
+   call Store_Char
+   jmp	Next_Char
 Process_String_Return:
+   mov	al,END_OF_STRING	   ;Mark end of ASCIIZ string
+   stosb
    ret
 Process_String ENDP
+
+;*****************************************************************************
+;  Store character AL as number CX+1 of the label, with a "." between the 8th
+;  and 9th so that an ASCIIZ file name is the result.
+;*****************************************************************************
+
+   PUBLIC STORE_CHAR
+Store_Char PROC NEAR
+   cmp	cx,MAX_CHARS
+   jae	Store_Too_Long
+   stosb
+   inc	cx
+   cmp	cx,DOT_LOCATION 	   ;Do we need "." for extension?
+   jne	Store_Return
+   mov	al,PERIOD		   ;Get a "." for extension
+   stosb
+Store_Return:
+   ret
+Store_Too_Long:
+   or	Program_Flag,TOO_LONG
+   ret
+Store_Char ENDP
 
    HEADER <CHARACTER_CHECK - SEE IF CHAR IS VALID FOR FILENAME>
 ;*****************************************************************************
@@ -791,43 +701,19 @@ Process_String ENDP
 
    PUBLIC CHARACTER_CHECK
 Character_Check PROC NEAR
-   or	Program_Flag,CHAR_BAD	   ;Assume bad character
-   cmp	al,"*"
-   je	Char_Check_Done
-   cmp	al,"?"
-   je	Char_Check_Done
-   cmp	al,"["
-   je	Char_Check_Done
-   cmp	al,"]"
-   je	Char_Check_Done
-   cmp	al,":"
-   je	Char_Check_Done
-   cmp	al,"<"
-   je	Char_Check_Done
-   cmp	al,"|"
-   je	Char_Check_Done
-   cmp	al,">"
-   je	Char_Check_Done
-   cmp	al,"+"
-   je	Char_Check_Done
-   cmp	al,"="
-   je	Char_Check_Done
-   cmp	al,";"
-   je	Char_Check_Done
-   cmp	al,","
-   je	Char_Check_Done
-   cmp	al,"/"
-   je	Char_Check_Done
-   cmp	al,"\"
-   je	Char_Check_Done
-   cmp	al,'.'
-   je	Char_Check_Done
-   cmp	al,'"'
-   je	Char_Check_Done
-   cmp	al," "
-   jb	Char_Check_Done
-   and	Program_Flag,not CHAR_BAD  ;Char is ok
+   push cx
+   push di
+   cmp	al,BLANK
+   jb	Char_Invalid
+   mov	di,offset Bad_Chars
+   mov	cx,BAD_COUNT
+   repne scasb
+   jne	Char_Check_Done
+Char_Invalid:
+   or	Program_Flag,CHAR_BAD
 Char_Check_Done:
+   pop	di
+   pop	cx
    ret
 Character_Check ENDP
 
@@ -841,12 +727,10 @@ Character_Check ENDP
 
    PUBLIC OUTPUT_OLD_LABEL
 Output_Old_Label PROC NEAR
-   mov	ax,HAS_LABEL_MSG	   ;Assume label
-   call Setup_HasLabel		   ;AN000;M
+   call Setup_HasLabel		   ;AN000;M Assume label
    test Program_Flag,LABEL_FND	   ;Is there one?
 ;  $if	z			   ;AN000;K If no label found, then
    JNZ $$IF50
-       mov  ax,NO_LABEL_MSG	   ;No, other message
        call Setup_NoLabel	   ;AN000;M
 ;  $endif			   ;AN000;K
 $$IF50:
@@ -854,7 +738,6 @@ $$IF50:
    call Get_Serial_Num		   ;AN000;S Since LABEL_FND, ck for SN
 ;  $if	nc			   ;AN000;K SN must be known
    JC $$IF52
-       mov  ax,SERIAL_NUM_MSG	   ;AN000;S Prepare for SN message
        call Setup_SerialNum	   ;AN000;M
        call Display_Msg 	   ;AC000;M Set up msg and display
 ;  $endif			   ;AN000;K
@@ -890,26 +773,48 @@ Get_Serial_Num ENDP		   ;AN000;S
 
    PUBLIC GET_USER_INPUT
 Get_User_Input PROC NEAR
-   test Program_Flag,CHAR_BAD	   ;Do we need bad char message
-;  $if	nz			   ;AN000;K
-   JZ $$IF54
-       mov  ax,INV_CHAR_MSG	   ;Yes
-       call Setup_InvChar	   ;AN000;M
-       call Display_Msg 	   ;AC000;M Set up msg and display
-       and  Program_Flag,not CHAR_BAD ;Char is ok
-;  $endif			   ;AN000;K
-$$IF54:
-   mov	ax,NEW_LABEL_MSG	   ;Tell user to input new label
-   call Setup_NewLabel		   ;AN000;M
+   test Program_Flag,CHAR_BAD+TOO_LONG
+   jz	Input_Ask		   ;No message needed
+   call Setup_InvChar		   ;AN000;M
+   test Program_Flag,TOO_LONG
+   jz	Input_Bad
+   call Setup_TooLong
+Input_Bad:
    call Display_Msg		   ;AC000;M Set up msg and display
-   mov	dx,offset Parm_Area	   ;Point where to put new name
-   mov	cx,MAX_INPUT		   ;Number of characters to read
-   mov	bx,STDIN		   ;Read from keyboard
-   mov	ah,READ 		   ;(3FH)
-   INT	21H
+   call New_Line
+Input_Ask:
+   test Program_Flag,USER_INPUT    ;Is this the first time here?
+   jnz	Input_New_Label
+   call Output_Old_Label	   ;Yes, print current vol label
+Input_New_Label:
    or	Program_Flag,USER_INPUT    ;Indicate user input has been received
+   mov	Line_Buffer,MAX_CHARS+1    ;11 characters and the CR
+   call Setup_NewLabel		   ;AN000;M Tell user to input new label
+Get_User_Input ENDP		   ;Falls through
+
+;*****************************************************************************
+;  Display a question and read one line as the answer
+;*****************************************************************************
+;  Input:  message set up; LINE_BUFFER = most characters to read, with the CR
+;  Output: PARM_AREA has the line, ended by CR; AL = its first character
+;  Notes:  AH=0Ah reads redirected input line by line too, and echoes it
+
+   PUBLIC ASK
+Ask PROC NEAR
+   call Display_Msg		   ;AC000;M Set up msg and display
+   mov	dx,offset Line_Buffer
+   mov	ah,READ_LINE		   ;(0AH)
+   INT	21H
+   call New_Line
+   mov	al,Parm_Area
    ret
-Get_User_Input ENDP
+Ask ENDP
+
+   PUBLIC NEW_LINE
+New_Line PROC NEAR
+   call Setup_CRLF		   ;AN001;M Prepare message
+   jmp	Display_Msg		   ;AN001;M Call to Sysdispmsg
+New_Line ENDP
 
    HEADER <CHECK_DELETE - SEE IF OLD LABEL SHOULD BE DELETED>
 ;*****************************************************************************
@@ -926,23 +831,20 @@ Check_Delete PROC NEAR
    cmp	New_Vol_Name,END_OF_STRING ;AN001; Did user enter label
    jne	Check_Delete_Return	   ;AN001; Yes, no need for prompt
 Delete_Prompt:			   ;AN001;
-   mov	ax,DEL_LABEL_MSG	   ;AN001; Point at Y/N prompt
    call Setup_DelLabel		   ;AN001;M Prepare message
-   call Display_Msg		   ;AN001;M Call to Sysdispmsg
-   mov	dx,ax			   ;AN001; Char ret'd, prep for ck
+   call Ask			   ;AN001;M
+   mov	dl,al			   ;AN001; Char ret'd, prep for ck
    mov	ax,YN_CHECK		   ;AN001; GetExtCtry,Y/NCheck
    INT	21H			   ;AN001;
    cmp	ax,YES			   ;AN001; Delete label ?
    je	Check_Delete_Return	   ;AN001; Yes
-   cmp	ax,NO			   ;AN001; Delete label ?
-   je	Delete_Label		   ;AN001; Yes
-   jne	Delete_Prompt		   ;AN001; No, try again
-Delete_Label:			   ;AN001;
-   or	Program_Flag,NO_DELETE	   ;AN001; Yes, set flag
+   ja	Delete_Prompt		   ;AN001; Neither, try again
+   or	Program_Flag,NO_DELETE	   ;AN001; No, set flag
 Check_Delete_Return:		   ;AN001;
-   mov	ax,CRLF_MSG		   ;AN001; Point at CRLF message
-   call Setup_CRLF		   ;AN001;M Prepare message
-   call Display_Msg		   ;AN001;M Call to Sysdispmsg
+   test Program_Flag,USER_INPUT    ;After a question, an empty line
+   jz	Check_Delete_Done
+   call New_Line
+Check_Delete_Done:
    ret				   ;AN001;
 Check_Delete ENDP
 
@@ -993,7 +895,6 @@ $$IF59:
 	   cmp	ax,TOO_MANY_FILES  ;Is it
 ;	   $if	ne		   ;AN000;K if not "too many files", then
 	   JE $$IF61
-	       mov  ax,NO_ROOM_MSG ;AN000;M
 	       call Setup_NoRoom   ;AN000;M
 	       call Display_Msg    ;AN000;M
 	       test Program_Flag,LABEL_FND ;AN000;K was an old label found?
@@ -1017,11 +918,11 @@ $$IF62:
 ;	   $else		   ;AN000;K since is "too many files", then...
 	   JMP SHORT $$EN61
 $$IF61:
-	       mov  ax,TOO_MANY_MSG ;AN000;M
 	       call Setup_TooMany  ;AN000;M
 	       call Display_Msg    ;AN000;M
 ;	   $endif		   ;AN000;K
 $$EN61:
+	   mov	al,ERRORLEVEL_DRIVE
 	   jmp	Error_Exit	   ;Tell user bad news and quit
 ;      $endif			   ;AN000;K
 $$EN59:
@@ -1055,7 +956,8 @@ Preload_Messages PROC NEAR	   ;AN000;M
        mov  sp,bp		   ;AN000;M
        pop  bp			   ;AN000;M
        pop  ax			   ;AN000;M
-       call Error_Exit		   ;AN000;M
+       mov  al,ERRORLEVEL_1
+       jmp  Error_Exit		   ;AN000;M
 ;  $endif			   ;AN000;K
 $$IF68:
    pop	si			   ;AN000;M
@@ -1093,7 +995,8 @@ Display_Msg PROC NEAR		   ;AN000;M
        pop  di			   ;AN000;M
        mov  sp,bp		   ;AN000;M
        pop  bp			   ;AN000;M
-       call Error_Exit		   ;AN000;M Nothing we can do so leave
+       mov  al,ERRORLEVEL_1
+       jmp  Error_Exit		   ;AN000;M Nothing we can do so leave
 ;  $endif			   ;AN000;K
 $$IF70:
 ;			     Done: ;AN000;M
@@ -1154,6 +1057,40 @@ Setup_InvChar PROC NEAR 	   ;AN000;M
    mov	dh,UTILITY_MSG_CLASS	   ;AN000;M Utility message class
    ret				   ;AN000;M
 Setup_InvChar ENDP		   ;AN000;M
+
+   HEADER <SETUP_TOOLONG - "Too many characters in volume label">
+;*****************************************************************************
+;  Setup for utility messages
+;*****************************************************************************
+;  Input:  None
+;  Output: None
+
+   PUBLIC SETUP_TOOLONG
+Setup_TooLong PROC NEAR
+   mov	ax,12			   ;Utility's message number
+   mov	bx,STDERR		   ;Error msg, so stderr
+   mov	cx,0			   ;Substitution count
+   mov	dl,NO_INPUT		   ;No input characters
+   mov	dh,UTILITY_MSG_CLASS	   ;Utility message class
+   ret
+Setup_TooLong ENDP
+
+   HEADER <SETUP_MANYDRIVES - "Multiple drive letters specified">
+;*****************************************************************************
+;  Setup for utility messages
+;*****************************************************************************
+;  Input:  None
+;  Output: None
+
+   PUBLIC SETUP_MANYDRIVES
+Setup_ManyDrives PROC NEAR
+   mov	ax,11			   ;Utility's message number
+   mov	bx,STDERR		   ;Error msg, so stderr
+   mov	cx,0			   ;Substitution count
+   mov	dl,NO_INPUT		   ;No input characters
+   mov	dh,UTILITY_MSG_CLASS	   ;Utility message class
+   ret
+Setup_ManyDrives ENDP
 
    HEADER <SETUP_NEWLABEL - "Volume label (11 characters, ENTER for none)?">
 ;*****************************************************************************
@@ -1220,7 +1157,7 @@ Setup_NetDrive PROC NEAR	   ;AN000;M
    ret				   ;AN000;M
 Setup_NetDrive ENDP		   ;AN000;M
 
-   HEADER <SETUP_SUBSTASGN - "Cannot %1 a SUBSTed or ASSIGNed drive">
+   HEADER <SETUP_SUBSTASGN - "Cannot %1 a JOINed, SUBSTed or ASSIGNed drive">
 ;*****************************************************************************
 ;  Setup for utility messages
 ;*****************************************************************************
@@ -1340,7 +1277,7 @@ Setup_DelLabel PROC NEAR	   ;AN001;M
    mov	ax,9			   ;AN001;M Utility's message number
    mov	bx,STDOUT		   ;AN001;M Info msg, so stdout
    mov	cx,0			   ;AN001;M Substitution count
-   mov	dl,DOS_CON_INPUT	   ;AN001;M Input Y/N character
+   mov	dl,NO_INPUT		   ;AN000;M No input characters
    mov	dh,UTILITY_MSG_CLASS	   ;AN001;M Utility message class
    ret				   ;AN001;M
 Setup_DelLabel ENDP		   ;AN001;M
@@ -1369,7 +1306,7 @@ Setup_CRLF ENDP 		   ;AN001;M
 
    PUBLIC ERROR_EXIT
 Error_Exit PROC NEAR		   ;AC000;M
-   mov	ax,(EXIT SHL 8)+ERRORLEVEL_1 ;AN000;K Terminate, with ret code
+   mov	ah,EXIT 		   ;AN000;K Terminate, AL = ret code
    INT	21H
 Error_Exit ENDP 		   ;AN000;M
 
