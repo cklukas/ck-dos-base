@@ -34,9 +34,6 @@ debug	equ	0
 	public	DirectoryRead
 	public	wrtdir
 	public	DirectoryWritten
-	public	CopyVolumeId
-	public	CompareVolumeIds
-	public	BadVolumeId
 
 	public	boot2
 	public	boot
@@ -1244,16 +1241,9 @@ WriteBogusDos proc near
 	mov	ah,CLOSE
 	int	21h
 ; Comunicate system size to the main format program
-	mov	word ptr DOS.FileSizeInBytes,DOS_SIZE				;an000; dms;get size of DOS
-	mov	word ptr DOS.FileSizeInBytes+2,00h				;an000; dms;
-
 	xor	dx,dx
 	mov	ax,DOS_SIZE
 	call	AddToSystemSize
-
-	mov	word ptr Bios.FileSizeInBytes,BIOS_SIZE 			;an000; dms;get size of BIOS
-	mov	word ptr Bios.FileSizeInBytes+2,00h				;an000; dms;
-
 	xor	dx,dx
 	mov	ax,BIOS_SIZE
 	call	AddToSystemSize

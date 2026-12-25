@@ -157,6 +157,9 @@ ENDIF						;/FS: conditional assembly end	;an018;dms;
 	Extrn	CommandFile:Byte
 	Extrn	MsgNeedDrive:Byte
 	Extrn	MsgBadVolumeID:Byte
+	Extrn	msgCurrentTrack:Byte
+	Extrn	msgFormatComplete:Byte
+	Extrn	msgHardDiskWarning:Byte
 	Extrn	MsgBadDrive:Byte
 	Extrn	MsgAssignedDrive:Byte
 	Extrn	MsgNetDrive:Byte
@@ -322,7 +325,8 @@ Init_Input_Output endp				;				;AN000;
 ;
 ;Description: From 6.20 on (INT 21h AH=30h, VERSION= in CONFIG.SYS) bad
 ;	      clusters stay bad unless /C is given, and the numbers of the
-;	      report have the thousands separator and three more columns.
+;	      report have the thousands separator and three more columns;
+;	      three messages differ.
 ;	      Below, there is no /C.
 ;
 ;*****************************************************************************
@@ -337,6 +341,9 @@ Procedure Set_Version				;
 	ret					;
 
 SV_622: mov	Trust_Bad_Marks,YES		;
+	mov	word ptr msgCurrentTrack,65	;Messages with other texts
+	mov	word ptr msgFormatComplete,66	;
+	mov	word ptr msgHardDiskWarning,67	;
 	mov	bx,offset Sublist_msgNumbers	;
 	mov	cx,Report_Numbers		;
 SV_Number:					;
@@ -900,7 +907,7 @@ $$IF57:
 	      mov     si,es:Switch_String_Buffer.Switch_String_Off ;		   ;AN000;
 	      cmp     byte ptr ds:[si],None	;Is there a string there?	;AN000;
 ;	      $IF     NE			;Yep				;AN000;
-	      JE $$IF64
+	      JE IP_NoLabel
 		 cld				;				;AN000;
 		 mov	 di,offset es:Vol_Label_Buffer ;Point at buffer to move string;AN000;
 		 mov	 cx,Label_Length+1	;Max length of string		;AN000;
@@ -918,6 +925,11 @@ $$IF57:
 ;		 $ENDIF 			;				;AN000;
 $$IF65:
 ;	      $ENDIF				;				;AN000;
+	      jmp     short $$IF64
+IP_NoLabel:				;/V:"" is an empty label, /V a question
+	      cmp     es:Switch_String_Buffer.Switch_String_Type,Type_Quoted_String
+	      jne     $$IF64
+	      mov     es:Command_Line,YES
 $$IF64:
 ;	   $ELSE				;				;AN002;
 	   JMP SHORT $$EN63

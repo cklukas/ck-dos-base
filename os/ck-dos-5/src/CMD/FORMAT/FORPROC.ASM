@@ -196,7 +196,6 @@ USER_STRING:
 REPORT:
 	call	crlf
 
-	call	Calc_System_Space		;an013; dms;calc system space
 	call	Calc_Total_Addressible_Space	;an013; dms;calc total space
 
 	Message msgTotalDiskSpace		;				;AC000;
@@ -483,43 +482,6 @@ Procedure Get_Free_Space			;an013; dms;
 
 Get_Free_Space	endp				;an013; dms;
 
-;=========================================================================
-; Calc_System_Space	: This routine calculates the space occupied by
-;			  the system on the disk.
-;
-;	Inputs	: DOS.FileSizeInBytes
-;		  BIOS.FileSizeInBytes
-;		  Command.FileSizeInBytes
-;
-;	Outputs : SysSiz			- Size of the system
-;=========================================================================
-
-Procedure Calc_System_Space							;an013; dms;
-
-	push	ax								;an013; dms;save regs
-	push	dx								;an013; dms;
-
-	mov	word ptr SysSiz+0,00h						;an013; dms;clear variable
-	mov	word ptr SysSiz+2,00h						;an013; dms;
-
-	mov	ax,word ptr [DOS.FileSizeInBytes+0]				;an013; dms;get low word
-	mov	dx,word ptr [DOS.FileSizeInBytes+2]				;an013; dms;get high word
-	call	AddToSystemSize 						;an013; dms;add in values
-
-	mov	ax,word ptr [BIOS.FileSizeInBytes+0]				;an013; dms;get bios size
-	mov	dx,word ptr [BIOS.FileSizeInBytes+2]				;an013; dms;
-	call	AddToSystemSize 						;an013; dms;add in values
-
-	mov	ax,word ptr [COMMAND.FileSizeInBytes+0] 			;an013; dms;get command size
-	mov	dx,word ptr [COMMAND.FileSizeInBytes+2] 			;an013; dms;
-	call	AddToSystemSize 						;an013; dms;add in values
-
-	pop	dx								;an013; dms;restore regs
-	pop	ax								;an013; dms;
-
-	ret									;an013; dms;
-
-Calc_System_Space	endp							;an013; dms;
 
 
 

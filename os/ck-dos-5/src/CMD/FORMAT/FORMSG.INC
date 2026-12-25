@@ -788,6 +788,7 @@ Create_Msg msgQuickFormatAnother?,60,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_
 Create_Msg msgFormatDiffers,61,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
 Create_Msg msgInvalidFormat,62,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
 Create_Msg msgNoLabelWith8,63,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgNoRoomForSystem,64,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
 ;---------------------- 			;
 Message_Number	= 0				;				;AN000;
 Handle		= STDERR			;				;AN000;

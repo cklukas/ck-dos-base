@@ -431,9 +431,9 @@ EXE2BIN  3f50 0008
 0012 U 0000 "File name must be specified",CR,LF
 FIND     40ba 0001
 0004 U 0000 "FIND: "
-FORMAT   40e4 0050
+FORMAT   40e4 0054
 0002 U 0000 CR,"%1 percent completed.                  ",CR
-0004 U 0003 CR,"Format complete.                       ",CR,LF
+0004 U 0003 CR,"Format complete.                        ",CR,LF
 0007 U 0000 "Insert new diskette for drive %1:",CR,LF
 0009 U 0000 "Re-insert diskette for drive %1:",CR,LF
 0011 U 0000 CR,"Format not supported on drive %1:", CR,LF
@@ -446,13 +446,13 @@ FORMAT   40e4 0050
 0018 U 0000 CR,"Cannot find System Files",CR,LF
 0019 U 0000 CR,"Cannot FORMAT a network drive",CR,LF
 0021 U 0000 CR,"Parameters not supported",CR,LF
-0022 U 0003 CR,"Format terminated.                     ",CR,LF
+0022 U 0003 CR,"Format terminated.                                                  ",CR,LF
 0023 U 0000 CR,"Disk unsuitable for system disk",CR,LF
 0024 U 0000 CR,"Invalid media or Track 0 bad - disk unusable",CR,LF
 0025 U 0000 CR,"Unable to write BOOT                        ",CR,LF
 0026 U 0000 CR,"Error reading directory",CR,LF
 0028 U 0000 CR,"and press ENTER when ready..."
-0029 U 0000 CR,"Invalid Volume ID                           ",CR,LF
+0029 U 0000 CR,"Invalid Volume ID.                           ",CR,LF
 0032 U 0000 CR,"Parameters not compatible",CR,LF,"with fixed disk.",CR,LF
 0035 U 0000 CR,"Error reading partition table",CR,LF
 0037 U 0000 CR,"Format broken",CR,LF
@@ -488,6 +488,12 @@ FORMAT   40e4 0050
 	"This disk cannot be QuickFormatted.",CR,LF
 	"Proceed with Unconditional Format (Y/N)?"
 0063 U 0000 CR,"Volume label is not supported with /8 parameter.",CR,LF
+0064 U 0000 CR,"There is not enough disk space for system files. ",CR,LF
+0065 U 0000 CR,"%1 percent completed.                   ",CR
+0066 U 0003 CR,"Format complete.                         ",CR,LF
+0067 U 0000 CR,LF,"WARNING: ALL DATA ON NON-REMOVABLE DISK",CR,LF
+	"DRIVE %1: WILL BE LOST!",CR,LF
+	"Proceed with Format (Y/N)?"
 JOIN     4ae6 0001
 0002 U 0001 "Directory not empty",CR,LF
 MORE     4b23 0001

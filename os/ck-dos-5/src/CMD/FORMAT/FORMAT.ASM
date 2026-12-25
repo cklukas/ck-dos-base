@@ -256,6 +256,7 @@ data	segment public	para	'DATA'
 	extrn	msgBadCharacters:byte
 	extrn	msgBadDrive:byte
 	extrn	msgCheckingFormat:byte,msgFormatDiffers:byte,msgInvalidFormat:byte
+	extrn	msgNoRoomForSystem:byte
 	extrn	msgParametersNotSupportedByDrive:byte
 	extrn	msgFormatting:byte,msgVerifying:byte,msgQuickFormatting:byte
 	extrn	msgParametersNotSupported:byte
@@ -836,9 +837,13 @@ NextFree:
 	JZ	STATUS
 	mov	al, drive
 	call	AccessDisk			; note what is current logical drive
+	CALL	System_Fits
+	JC	NO_SYSTEM			;The message is out
 	CALL	WRITEDOS			;Write the BIOS & DOS
 	JNC	SYSOK
+	mov	ExitStatus, ExitFatal
 	Message msgNotSystemDisk		;				;AC000;
+NO_SYSTEM:
 	MOV	WORD PTR SYSSIZ+2,0		;No system transfered
 	MOV	WORD PTR SYSSIZ,0		;No system transfered
 	JMP	SHORT STATUS
@@ -886,6 +891,25 @@ $$IF15:
 $$IF17:
 	CALL	MORE				;See if more disks to format
 	JMP	SYSLOOP 			;If we returned from MORE then continue
+
+;******************************************
+; Is there room for the system files, whose size is in SYSSIZ?
+; Carry set if not, and the message is out
+
+System_Fits proc near
+	mov	ah,36h				; Get disk free space
+	mov	dl,drive
+	inc	dl
+	int	21h				; AX sectors of CX bytes, BX free
+	mul	cx				; a cluster has at most 32K
+	mul	bx
+	sub	ax,word ptr SYSSIZ
+	sbb	dx,word ptr SYSSIZ+2
+	retnc
+	Message msgNoRoomForSystem
+	stc
+	return
+System_Fits endp
 
 ;******************************************
 ; Calculate the size in bytes of the system rounded up to sector and
@@ -1355,6 +1379,7 @@ GOTALLBIO:
 	CALL	WRITEFILE
 	pop	ds
 	assume	ds:data
+	retc
 BIOSDONE:
 	MOV	BX,[TempHandle]
 	MOV	CX,bios.fileTime
@@ -1409,6 +1434,7 @@ GOTALLDOS:
 	CALL	WRITEFILE
 	pop	ds
 	assume	ds:data
+	retc
 DOSDONE:
 	MOV	BX,[TempHandle]
 	MOV	CX,dos.fileTime
@@ -1464,6 +1490,7 @@ GOTALLCOM:
 	CALL	WRITEFILE
 	pop	ds
 	assume	ds:data
+	retc
 COMDONE:
 	MOV	BX,[TempHandle]
 	MOV	CX,command.fileTime
