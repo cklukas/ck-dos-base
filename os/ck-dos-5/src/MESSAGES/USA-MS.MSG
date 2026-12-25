@@ -528,7 +528,8 @@ SYS      5223 0008
 0012 U 0000 "Write failure, diskette unusable",CR,LF
 0014 U 0000 "Insert system disk in drive %1",CR,LF
 0016 U 0000 "Not able to SYS to %1 file system",CR,LF
-SHARE    53e3 0000
+SHARE    53e3 0001
+0001 U 0000 "SHARE installed",CR,LF
 NLSFUNC  53f7 0000
 ANSI     540b 0001
 0010 U 0000 "Invalid parameter - %1",CR,LF

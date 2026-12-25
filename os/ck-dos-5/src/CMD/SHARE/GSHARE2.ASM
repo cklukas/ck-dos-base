@@ -2091,6 +2091,7 @@ SW	LABEL	WORD
 F_SW	DB	"/F",0		   ; /F: INDICATES n FILESPACE REQUESTED
 L_SW	DB	"/L",0		   ; /L: INDICATES m LOCKS REQUESTED
 N_SW	DB	"/NC",0 	   ; /NC: INDICATES no checking required
+SW_SEEN DB	N_SW-F_SW+1 DUP (0) ; at the place of each: 1 IF GIVEN ALREADY
 
 
 				   ;---------------------------------------
@@ -2483,6 +2484,21 @@ $$LL68:
 ;  $endif				; endif - bigger		       ;AC000;
 $$IF68:
 
+   push bx				; the size for INIT
+   push cx
+   push es
+   mov	ah,30h
+   int	21h				; DOS 6.20 and later installs it
+   xchg al,ah				;   without a word
+   cmp	ax,0614h
+   jae	Install_Quiet
+   mov	ax,(UTILITY_MSG_CLASS shl 8) + Sh_Installed
+   call ShShowMsg
+Install_Quiet:
+   pop	es
+   pop	cx
+   pop	bx
+
 					;--------------------------------------
 					; Move stack to PSP area.  Otherwise we
 					; will run into problems with growing
@@ -2537,6 +2553,7 @@ $$IF68:
 
 Bad_DOS_Ver		  equ	 1	; Incorrect DOS version 	       ;AN000;
 Sh_Already_Loaded	  equ	 2	; SHARE already loaded message number  ;AN000;
+Sh_Installed		  equ	 3	; SHARE installed message number
 No_Mem_Error		  equ	 8	; insufficient memory message number   ;AN000;
 
 ;  $SALUT (4,4,9,41)
@@ -2644,10 +2661,20 @@ SHARE_Name_Size 	  equ	 $ - Share_Name
 ;  $SALUT (4,4,9,41)
 
    Procedure ShDispMsg,near		;				       ;AN000;
+   CALL ShShowMsg
+   MOV	AX,(EXIT SHL 8) + 0FFH		; exit to DOS			       ;AN000;
+   INT	21h				;				       ;AN000;
+
+   ret					; may return if pre DOS 2.0	       ;AN000;
+
+   EndProc ShDispMsg			;				       ;AN000;
+
+					; The message alone: AX as above
+   Procedure ShShowMsg,near
 					;---------------------------------------
 					; Set up required parameters
 					;--------------------------------------
-   MOV	BX,STDERR			;display message on STD ERROR	       ;AN000;
+   MOV	BX,STDOUT			;display message on STD OUT	       ;AN000;
    XOR	CX,CX				;no substitution required	       ;AN000;
    XOR	DX,DX				;set flags to 0 		       ;AN000;
    DEC	DH				;and class to utility		       ;AN000;
@@ -2679,6 +2706,9 @@ $$IF72:
    JNE $$IF76
        inc  cx				;
        mov  msg_offset,OFFSET SHARE_name ; ensure the pointer is right	       ;AN010;
+       mov  [msg_segment],cs		; a parse message may have changed it
+       mov  num_ins,cl
+       mov  max_ins,SHARE_Name_Size
 ;  $endif				;
 $$IF76:
    push cs				; ensure that SYSMSG has proper        ;AC009;
@@ -2702,12 +2732,9 @@ EXTRN SYSDISPMSG:NEAR			;				       ;AN000;
 ;  $ENDIF				; endif - error occured 	       ;AN000;
 $$IF78:
 
-   MOV	AX,(EXIT SHL 8) + 0FFH		; exit to DOS			       ;AN000;
-   INT	21h				;				       ;AN000;
+   ret
 
-   ret					; may return if pre DOS 2.0	       ;AN000;
-
-   EndProc ShDispMsg			;				       ;AN000;
+   EndProc ShShowMsg
 
    BREAK < Get_DOS_Error >
 
@@ -2748,7 +2775,7 @@ $$IF78:
    push es				;				       ;AN000;
    INT	21h				;    GetExtendedError + not_used <5900>;AN000;
    pop	es
-   mov	bx,STDERR			; fix up bx			       ;AN000;
+   mov	bx,STDOUT			; fix up bx			       ;AN000;
    xor	cx,cx				; fix up cx			       ;AN000;
    mov	dh,EXT_ERR_CLASS		; set class to dos error
 
@@ -2868,6 +2895,30 @@ $$IF82:
        MOV  BX,SW_SYN			; load pointer to synonym	       ;AN000;
 
 					;--------------------------------------
+					;  A switch counts once: say so about
+					;  the others and go on
+					;--------------------------------------
+       MOV  DI,BX
+       SUB  DI,OFFSET F_SW
+       CMP  CS:SW_SEEN[DI],0
+       JE   First_Switch
+       push ds
+       push es
+       push cx
+       push si
+       push [si]			; the message puts a 0 there
+       mov  ax,(PARSE_ERR_CLASS shl 8) + 1 ; Too many parameters
+       call ShShowMsg
+       pop  dx
+       pop  si
+       pop  cx
+       pop  es
+       pop  ds
+       mov  [si],dx
+       JMP  $$DO80
+First_Switch:
+       INC  CS:SW_SEEN[DI]
+					;--------------------------------------
 					;  If user said  /F:n, then
 					;--------------------------------------
 
@@ -2928,7 +2979,7 @@ $$EN88:
 $$EN84:
 
 ;  $enddo				; CHECK FOR NEXT PARM		       ;AN000;
-   JMP SHORT $$DO80
+   JMP $$DO80
 $$EN80:
 
    ret					; NORMAL RETURN TO CALLER	       ;AN000;
@@ -2960,7 +3011,7 @@ $$IF97:
 Parse_Ret_Code label byte
 
    db	0				; Ret Code 0 -
-   db	9				; Ret Code 1 - Too many parameters
+   db	1				; Ret Code 1 - Too many parameters
    db	9				; Ret Code 2 - Required parameter missing
    db	3				; Ret Code 3 - Invalid switch
    db	9				; Ret Code 4 - Invalid keyword
