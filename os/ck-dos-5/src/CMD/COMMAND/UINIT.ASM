@@ -54,6 +54,9 @@ INIT		SEGMENT PUBLIC PARA		;AC000;
 	public	lcasea
 	public	lcasez
 	public	comspstring
+	public	args_seen
+	public	def_env
+	public	def_env_end
 	public	EnvSiz
 	public	EnvMax
 	public	initend
@@ -108,6 +111,10 @@ space		db	" "
 scswitch	db	"C"                             ; Single command
 ucasea		db	"A"
 
+def_env 	DB	"C:\DOS",0			; MS-DOS 6.22: what follows PATH= in
+		DB	"PROMPT=$P$G"			;  the first environment
+def_env_end	LABEL	BYTE
+
 EnvSiz		DW	0				; size user wants to allocate
 EnvMax		DW	0				; maximum size allowed.
 oldenv		DW	0				; envirseg at initialization
@@ -128,6 +135,7 @@ resetenv	DB	0				;eg set if we need to setblck env at endinit
 ext_msg 	DB	0				;AN000; set if /MSG switch entered
 eswitch 	db	0				;AN018; set if /e was entered
 dswitch 	db	0				;AN018; set if /d was entered
+args_seen	db	0				; 1: device, 2: search directory
 parsemes_ptr	dw	0			;AN000; word to store parse error number
 
 ;
@@ -149,7 +157,7 @@ PUBLIC	COMMAND_M_SYN				;AN000;
 ;
 ;  The following parse control block is used for COMMAND.  This block is
 ;  used for parsing during initialization.  The sytax for COMMAND is:
-;  COMMAND [d:][path][/P][/F][/D][/E:xxxxx][/MSG][/C executable]
+;  COMMAND [d:][path] [device][/P][/F][/D][/E:xxxxx][/MSG][/C executable]
 ;  Anything on the command line after the /C switch will be passed to the
 ;  executable command, so if /C is used, it must be specified last. The
 ;  /MSG switch can only be specified if the /P switch is specified.
@@ -164,8 +172,9 @@ PARSE_COMMAND	LABEL	BYTE			;AN000;
 		DB	0			;AN000; no extra delimiter
 
 COMMAND_PARMS	LABEL	BYTE			;AN000;
-		DB	0,1			;AN000; 1 positional parm
+		DB	0,2			;AN000; 2 positional parms
 		DW	RESGROUP:COMMAND_FILE	;AN000;
+		DW	RESGROUP:COMMAND_FILE
 		DB	6			;AN000; 6 switches
 		DW	RESGROUP:COMMAND_SWITCH1 ;AN000;
 		DW	RESGROUP:COMMAND_SWITCH2 ;AN000;

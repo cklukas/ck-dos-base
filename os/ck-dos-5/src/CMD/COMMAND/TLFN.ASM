@@ -1710,12 +1710,31 @@ tdir_parse      proc    near
         xor     bp, bp                  ; no argument yet
 tpa_lp:
         mov     [parse_last], si        ; MS-DOS 5 shows the first parameter
-        mov     di, offset TRANGROUP:tlfn_tmp   ;  with the blanks before it
+        dec     si                      ;  with the blanks before it
+tpa_blank:
+        inc     si
+        mov     al, [si]
+        cmp     al, ' '
+        je      tpa_blank
+        cmp     al, 9
+        je      tpa_blank
+        cmp     al, ','
+        je      tpa_empty
+        mov     cx, 4                   ; Invalid keyword
+        cmp     al, '='
+        je      tpa_odd
+        mov     cl, 9                   ; Parameter format not correct
+        cmp     al, ';'
+        je      tpa_odd
+        cmp     al, '+'
+        je      tpa_odd
+        mov     di, offset TRANGROUP:tlfn_tmp
         call    tlfn_next_token
         jnc     tpa_tok
         clc
         ret
 tpa_tok:
+        push    dx
         push    si
         mov     si, offset TRANGROUP:tlfn_tmp
         cmp     byte ptr [si], '/'
@@ -1734,14 +1753,50 @@ tpa_sw:
         jc      tpa_bad
 tpa_next:
         pop     si
+        pop     dx
         mov     al, [si]
         call    tlfn_is_delim
         jne     tpa_lp
+        cmp     al, ' '
+        jbe     tpa_after
+        cmp     byte ptr [tlfn_tmp], '/'        ; only a name takes a comma
+        je      tpa_lp
+tpa_after:
         inc     si
         jmp     short tpa_lp
+
+tpa_empty:                              ; Nothing before a comma: every entry
+        mov     cx, 1                   ; Too many parameters
+        inc     bp
+        cmp     bp, cx
+        jne     tpa_msg
+        or      [tlfn_sw], SW_A
+        mov     word ptr [tlfn_amust], 0
+        inc     si
+        jmp     tpa_lp
+
+tpa_odd:
+        inc     si
+        mov     al, [si]
+        call    tlfn_is_eol
+        je      tpa_msg
+        call    tlfn_is_delim
+        jne     tpa_odd
+        jmp     short tpa_msg
 tpa_bad:
         pop     si
-        call    setup_parse_error_msg   ; AX, up to SI
+        pop     dx
+        mov     cx, ax
+        cmp     [parse_last], dx
+        ja      tpa_show                ; just the value of a switch
+tpa_msg:                                ; CX, up to SI and the delimiter there
+        mov     al, [si]
+        call    tlfn_is_delim
+        jne     tpa_show
+        inc     si
+tpa_show:
+        mov     ax, cx
+        call    setup_parse_error_msg
         stc
         ret
 tdir_parse      endp
@@ -1761,6 +1816,8 @@ tsw_letter:
         mov     cx, 8
         repne   scasb
         jne     tsw_bad
+        cmp     word ptr [si], ':'      ; and no value?
+        je      tsw_value
         neg     cx
         add     cx, 7                   ; CL = index of the letter
         mov     ah, 1
@@ -1809,9 +1866,10 @@ tsa_lp:
         or      al, al
         jz      tsw_ret                 ; CF=0
         mov     bx, offset TRANGROUP:tlfn_amust
+        mov     dx, offset TRANGROUP:tlfn_anot
         cmp     al, '-'
         jne     tsa_letter
-        inc     bx                      ; tlfn_anot
+        xchg    bx, dx
         lodsb
 tsa_letter:
         and     al, 0DFh
@@ -1824,11 +1882,15 @@ tsa_letter:
         mov     ah, 1
         shl     ah, cl
         or      [bx], ah
+        not     ah                      ; the last one of a letter counts
+        mov     bx, dx
+        and     [bx], ah
         jmp     short tsa_lp
 
 tsw_order:
         call    tsw_colon
         mov     bx, offset TRANGROUP:tlfn_order
+        mov     byte ptr [bx], 0        ; ends the keys up to a bad one
 tso_lp:
         lodsb
         or      al, al
@@ -1847,17 +1909,16 @@ tso_letter:
         cmp     bx, offset TRANGROUP:tlfn_order + 6
         jae     tsw_value
         or      al, ah
-        mov     [bx], al
+        mov     ah, 0
+        mov     [bx], ax
         inc     bx
         jmp     short tso_lp
 tso_end:
         cmp     bx, offset TRANGROUP:tlfn_order
-        jne     tso_term
+        jne     tso_ret
         mov     word ptr [bx], 'N' shl 8 + 'G'  ; /O alone: directories first,
-        mov     byte ptr [bx + 2], 'E'          ; by name, then extension
-        add     bx, 3
-tso_term:
-        mov     byte ptr [bx], 0
+        mov     word ptr [bx + 2], 'E'          ; by name, then extension
+tso_ret:
         clc
         ret
 

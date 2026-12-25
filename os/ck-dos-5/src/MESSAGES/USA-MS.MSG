@@ -141,7 +141,7 @@ PARSE    1315 0011
 0009 U 0000 "Parameter format not correct"
 0010 U 0000 "Invalid parameter"
 0011 U 0000 "Invalid parameter combination"
-COMMAND  14c8 0102
+COMMAND  14c8 0103
 0201 U 0000 "A"
 0202 U 0000 "R"
 0203 U 0000 "I"
@@ -246,6 +246,7 @@ COMMAND  14c8 0102
 1086 U 0000 "DOS is in low memory",CR,LF
 1087 U 0000 "DOS is in HMA",CR,LF
 1088 U 0000 "LoadHigh: Invalid filename",CR,LF
+1089 U 0000 "Unrecognized switch",CR,LF
 ATTRIB   2290 0016
 0004 U 0000 "Invalid number of parameters",CR,LF
 0005 U 0000 "Invalid path or file not found",CR,LF

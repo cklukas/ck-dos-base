@@ -181,6 +181,11 @@ LhBat_Ptr	dw	1065				;message number
 LhNam_Ptr	dw	1088				;message number
 		db	no_subst			;number of subst
 
+;  "Unrecognized switch"
+;
+LhSwt_Ptr	dw	1089				;message number
+		db	no_subst			;number of subst
+
 ;  "Total files listed:"
 ;
 TotMes_Ptr	dw	1080				;message number

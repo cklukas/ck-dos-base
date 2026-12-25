@@ -749,9 +749,6 @@ CLOSEDEST:
 	MOV	AL,BYTE PTR [DESTSWITCH]
 	invoke	SETASC				; Check for B or A switch on destination
 	JZ	BINCLOS
-	MOV	BX,[NXTADD]
-	CMP	BX,[BYTCNT]			; Is memory full?
-	JNZ	PUTZ
 	invoke	TRYFLUSH			; Make room for one lousy byte
 	jz	NOCONC
 CONCHNG:					; Concat flag changed on us
@@ -759,7 +756,6 @@ CONCHNG:					; Concat flag changed on us
 	return
 NOCONC:
 	XOR	BX,BX
-PUTZ:
 	PUSH	DS
 	MOV	DS,[TPA]
 	MOV	WORD PTR [BX],1AH		; Add End-of-file mark (Ctrl-Z)
@@ -971,7 +967,12 @@ copy_confirm	proc near
 	invoke	COMPNAME
 	jnz	cc_exists
 	cmp	[CONCAT],0
-	je	cc_no_need			; Onto itself: an error to come
+	jne	cc_exists
+	mov	dx,offset trangroup:file_name_ptr	; Onto itself, a device too
+	invoke	std_printf
+	invoke	CRLF2
+	mov	dx,offset trangroup:overwr_ptr
+	jmp	COPERR
 cc_exists:
 	mov	dx,offset trangroup:DESTBUF
 	mov	ax,4300H

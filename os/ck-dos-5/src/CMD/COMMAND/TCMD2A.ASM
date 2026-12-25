@@ -34,6 +34,7 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	linperpag:word		;AN000;
 	EXTRN	msg_disp_class:byte	;AN049;
 	EXTRN	nulpath_ptr:word
+	EXTRN	parse_ver:byte
 	EXTRN	prompt_table:word
 	EXTRN	revision_ptr:word
 	EXTRN	string_buf_ptr:word	;AC000;
@@ -48,7 +49,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	major_ver_num:word
 	EXTRN	minor_ver_num:word
 	EXTRN	one_char_val:byte
-	EXTRN	parse_last:word
 	EXTRN	srcxname:byte		;AN049;
 	EXTRN	string_ptr_2:word
 TRANSPACE	ENDS
@@ -91,35 +91,23 @@ assume	ds:trangroup,es:trangroup
 
 VERSION:
 	mov	si,81h
-	mov	[parse_last],si 		; shown with the blank before it
-	invoke	scanoff
-	xor	bx,bx
-	cmp	al,0Dh
+	mov	di,offset trangroup:parse_ver
+	xor	cx,cx
+	xor	dx,dx
+	invoke	parse_with_msg
+	cmp	ax,end_of_line
 	je	ver_print
-	mov	ax,MoreArgs_ptr
-	cmp	byte ptr [si],'/'
-	jne	ver_error
-	mov	bx,[si+1]			; the switch and what follows it
-	and	bl,0DFh
-	mov	ax,BadSwt_ptr
-	cmp	bl,'R'
-	jne	ver_error
-	cmp	bh,' '
-	jbe	ver_print
-ver_error:
-	inc	si				; to the end of the line
-	cmp	byte ptr [si],0Dh
-	jne	ver_error
-	invoke	setup_parse_error_msg
+	or	ax,ax				; no error: /R
+	jz	ver_print
 	jmp	cerror
 ver_print:
-	push	bx
+	push	ax
 	call	crlf2
 	call	print_version
 	call	crlf2
-	pop	bx
-	or	bx,bx
-	jz	ver_blank
+	pop	ax
+	or	ax,ax
+	jnz	ver_blank
 	mov	ax,3306h			; DL = revision, DH = flags
 	int	int_command
 	push	dx

@@ -217,6 +217,13 @@ Procedure   ReadBat,NEAR
 	mov	suppress,yes_echo		;g initialize line suppress status
 	test	byte ptr [Batch_Abort],-1
 	jnz	Trying_To_Abort
+	push	ds
+	mov	ds,Batch
+	ASSUME	DS:NOTHING
+	cmp	word ptr ds:[BatSeek+2],-1	; was the last line without a CR?
+	pop	ds
+	ASSUME	DS:ResGroup
+	jz	Bat_Over
 	mov	byte ptr [In_Batch],1		; set flag to indicate batch job
 	CALL	PromptBat
 
@@ -236,6 +243,9 @@ TESTNOP:
 	MOV	DS,AX
 	ASSUME	DS:ResGroup
 	invoke	SkipDelim			; skip to first non-delim
+	jnc	Bat_Line
+	invoke	BatchEnd			; nothing left: an empty line
+Bat_Line:
 ;
 ; If the first non-delimiter is not a :  (label), we reseek back to the
 ; beginning and read the line.
@@ -266,6 +276,18 @@ SET_BAT_POS:					;g
 	xor	cx,cx				; Initialize line length to zero
 	JMP	RdBat
 ;
+; The last line had no CR.  End the batch file with an empty line, without an
+; echo of it.
+;
+
+Bat_Over:
+	invoke	BatchEnd
+	mov	word ptr es:[COMBUF+1],0D00h	; length 0, CR
+	push	cs
+	pop	ds
+	invoke	CRLF2
+	return
+;
 ; The first non-delimiter is a :.  This line is not echoed and is ignored.
 ; We eat characters until a CR is seen.
 ;
@@ -273,9 +295,7 @@ SET_BAT_POS:					;g
 NOPLINE:
 	CALL	SkipToEOL
 	invoke	GetBatByt			; eat trailing LF
-	TEST	[BATCH],-1			; are we done with the batch file?
-	JNZ	TESTNOP 			; no, go get another line
-	return					; Hit EOF
+	JMP	TESTNOP 			; go get another line
 
 ;
 ; Read a line into the buffer pointed to by ES:DI.  If any %s are seen in the
@@ -313,6 +333,16 @@ Found_EOL:
 	MOV	AX,DI				; remember that we've not counted the CR
 	MOV	ES:[COMBUF+1],AL		; Set length of line
 	invoke	GetBatByt			; Eat linefeed
+	jnc	Close_Bat
+	mov	ax,Batch
+	or	ax,ax
+	jz	Close_Bat
+	push	ds				; The file ends with this line, not
+	mov	ds,ax				;  after it: Bat_Over is next
+	mov	word ptr ds:[BatSeek+2],-1
+	pop	ds
+
+Close_Bat:
 	invoke	BATCLOSE
 	CMP	SUPPRESS, NO_ECHO		;G
 	JZ	Reset				;G
@@ -449,6 +479,7 @@ EndParam:
 ;
 
 NEEDENV:
+	dec	cx				; Don't count '%' in line length
 	SaveReg <DS,DI>
 	MOV	DI,OFFSET TRANGROUP:ID		; temp spot for name
 	ADD	AL,'0'                          ; reconvert character
@@ -460,11 +491,17 @@ NEEDENV:
 GETENV1:
 	invoke	GetBatByt			; get the byte
 	STOSB					; store it
+	CMP	AL,'%'                          ; terminating %?
+	JZ	GETENV15
 	CMP	AL,0Dh				; EOL?
-	JNZ	GETENV15			; no, see if it the term char
+	JZ	GETENV12
+	CMP	DI,OFFSET TRANGROUP:ID+COMBUFLEN+1 ; more than a line can hold?
+	JB	GETENV1 			; no, go suck out more characters
 ;
 ; The user entered a string with a % but no trailing %.  We copy the string.
+; If it is too long, AL still tells TooLong whether the EOL was read.
 ;
+GETENV12:
 	mov	byte ptr es:[di-1],0		; nul terminate the string
 	mov	si,offset TranGroup:ID		; point to buffer
 	pop	di				; point to line buffer
@@ -476,13 +513,14 @@ IF  IBMCOPYRIGHT
 	pop	ds
 ELSE
 	pop	ds
-	jc	LineTooL
+	jc	TooLongJ
 ENDIF
 	jmp	SavBatByt
 
+TooLongJ:
+	jmp	TooLong
+
 getenv15:
-	CMP	AL,'%'                          ; terminating %?
-	JNZ	GETENV1 			; no, go suck out more characters
 	mov	al,'='                          ; terminate  with =
 	MOV	ES:[DI-1],al
 ;
@@ -534,7 +572,8 @@ GETENV6:
 	POP	DS				; restore pointer to resgroup
 ELSE
 	pop	ds
-	jc	LineTooL
+	mov	al,0				; not at EOL
+	jc	TooLongJ
 ENDIF
 	JMP	RDBAT				; no, go back to batch file
 
@@ -548,8 +587,6 @@ Procedure   SkipToEOL,NEAR
 
 	ASSUME	DS:ResGroup,ES:NOTHING
 
-	TEST	Batch,-1
-	retz					; no batch file in effect
 	invoke	GetBatByt
 	CMP	AL,0Dh				; eol character?
 	JNZ	SkipToEOL			; no, go eat another

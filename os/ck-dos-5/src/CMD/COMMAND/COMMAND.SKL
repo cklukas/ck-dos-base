@@ -217,6 +217,7 @@
 :def 1086 "DOS is in low memory",CR,LF
 :def 1087 "DOS is in HMA",CR,LF
 :def 1088 "LoadHigh: Invalid filename",CR,LF
+:def 1089 "Unrecognized switch",CR,LF
 
 :end				;AC000;
 

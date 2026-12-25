@@ -200,7 +200,9 @@ delete_this_file:				;AN000;
 	int	int_command			;AN000;
 	inc	al				;AN000; did an error occur?
 	jnz	next_del_file			;AN000; no - get next file
-	jmp	eraerr				;AN022; go to error exit - need long jmp
+	call	crlf2				; the message on a line of its own
+	invoke	set_ext_error_msg
+	invoke	std_eprintf
 
 next_del_file:					;AN000;
 	mov	ah,dir_search_next		;AN000; search for another file
