@@ -78,7 +78,7 @@ ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
 	EXTRN	APPEND_PARSE:NEAR	;AN010;
 	EXTRN	BATCOM:NEAR
-	EXTRN	DOCOM1:NEAR
+	EXTRN	RUNCOM:NEAR
 	EXTRN	extend_setup:NEAR
 	EXTRN	PIPEERRSYN:NEAR
 	EXTRN	TCOMMAND:NEAR
@@ -269,7 +269,7 @@ Cmd_done:
     jmp     tcommand				; chill out...
 
 incall:
-    JMP     DOCOM1
+    JMP     RUNCOM
 
 noswit:
     push    di					; Save di
