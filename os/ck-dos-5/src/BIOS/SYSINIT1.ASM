@@ -75,7 +75,6 @@ DOSSIZE EQU	0C000H		; CK-DOS 5: bytes of the DOS image moved to
 	include ioctl.INC
 	include BIOSTRUC.INC
 	include smifssym.inc		;AN000;
-	include defems.inc		;AN010;
 	include DEVMARK.inc		;AN005;
 	include cputype.inc
 
@@ -163,7 +162,7 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	EXTRN	INT24:NEAR,MEM_ERR:NEAR
 	EXTRN	DOCONF:NEAR
 	extrn	Multi_Pass:NEAR 			;AN024;
-	extrn	End_Config:near,Config_Env:byte
+	extrn	End_Config:near,Default_Env:near,Config_Env:byte
 	extrn	BadLoad:near
 	extrn	Error_Line:near
 	extrn	Dos_High_Flag:byte
@@ -189,7 +188,7 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	PUBLIC	NUM_CDS
 	PUBLIC	SYSINIT
 	PUBLIC	CNTRYFILEHANDLE
-	PUBLIC	COMMAND_LINE
+	PUBLIC	COMMAND_LINE,COMMAND_END
 	public	Big_Media_Flag				;AN021;Set by IBMINIT
 
 	IF	STACKSW
@@ -216,12 +215,10 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	public Cmd_Indicator
 	public LineCount
 	public ShowCount
-	public Buffer_LineNum
 	public DoNotShowNum
 	public IFS_Flag
 	public IFS_RH
 	public H_Buffers
-	public Buffer_Slash_X			;AN023;
 	public ConfigMsgFlag			;AN014;
 	public Do_Install_Exec			;AN019;
 	public Multi_Pass_Id			;AN024;
@@ -278,22 +275,12 @@ MEMORY_SIZE		DW	0001
 DEFAULT_DRIVE		DB	00	;initialized by IBMINIT.
 BUFFERS 		DW	-1	; initialized during buffer allocation
 H_Buffers		dw	0	;AN000; # of the Heuristic buffers. Initially 0.
-Buffer_Pages		dw	0	;AN000; # of extended memory pages for the buffer.
 BufferBuckets		dw	0	;AN000;
 Buffer_odds		dw	0	;AN000;
 SingleBufferSize	dw	?	;AN000; Maximum sector size + buffer header
 MaxNumBuf1		db     15	;AN026;Num of buffers in a bucket group 1.
 MaxNumBuf2		db     15	;AN026;Num of buffers in a possible bucket group 2.
 NthBuck 		db	0	;AN026; 1st bucket group = 1st bucket through Nth Bucket. The rest = second group
-
-IF	BUFFERFLAG
-
-FIRST_PAGE		DW	0, 0
-LAST_PAGE		DW	0, 0
-NPA640			DW	0
-EMS_SAVE_BUF		DB	0,0,0,0,0,0,0,0,0,0,0,0
-
-ENDIF
 
 FILES			DB	8	; enough files for pipe
 FCBS			DB	4	; performance for recycling
@@ -302,30 +289,23 @@ NUM_CDS 		DB	5	; 5 net drives
 CONFBOT 		DW	?
 ALLOCLIM		DW	?
 FOOSTRNG		DB	"A:\",0
+MAX_TAIL		EQU	125	; characters of arguments, as in MS-DOS 6.22
 KEY_LINE		DB	0,"/"	; (length), and for the startup keys a switch
 KEY_SWITCH		DB	0	;  in front of the arguments
 COMMAND_LINE		DB	2,0,"P" ;Default Command.com Args
-			DB	29 DUP (0)
+			DB	MAX_TAIL-2 DUP (0)
+COMMAND_END		DB	0
 ZERO			DB	0
 DEF_SHELL		DB	"\COMMAND.COM",0 ; tried when the one of SHELL= fails
 DEF_LINE		DB	2,"/P",CR	;  (MS-DOS 6)
 SepChr			DB	0
 LineCount		dw	0	;AN000;  Line count in config.sys
 ShowCount		db	'     ',CR,LF,'$' ;AN000;  Used to convert Linecount to ASCII.
-Buffer_LineNum		dw	0	;AN000; Line count for "BUFFERS=" command if entered.
 
 Sys_Model_Byte		db	0FFh	;model byte used in SYSINIT
 Sys_Scnd_Model_Byte	db	0	;secondary model byte used in SYSINIT
 ;
-Buffer_Slash_X		db	0	;AN000;AN023; BUFFERS= ... /X option entered.
-Real_IBM_Page_Id	dw	0	;AN029;
-IBM_Frame_Seg		dw	0	;AN000; segment value for physical IBM page frame.
-Frame_Info_Buffer	dw	(MAX_NUM_PAGEFRAME * 4) dup (0) ;AN010; For EMS. as per spec. 2 words per entry
-EMSHandleName		db	'BUFFERS ' ;AN010; 8 char. EMS handle name
-EMS_Ctrl_Tab		dd	0	;AN010;
-EMS_State_Buf		dd	0	;AN010;
 BUF_PREV_OFF		dw	0	;AN020;
-EMS_Buf_First		dw	0	;AN020;
 
 	IF	NOT NOEXEC
 COMEXE	EXEC0 <0,COMMAND_LINE,DEFAULT_DRIVE,ZERO>
@@ -698,6 +678,10 @@ NODRVSET:
 	call	Multi_Pass		;AN024;
 	call	Claim_XMS_UMBs		;Claim UMBs even if no DEVICEHIGH= ran
 	call	EndFile
+	call	Dos_620
+	jc	Env_Set
+	call	Default_Env				; INSTALL= programs see it
+Env_Set:
 	test	Install_Flag, HAVE_INSTALL_CMD		;AN019;
 	jz	DoLast					;AN019;
 	inc	cs:Multi_Pass_Id			;AN024;
@@ -789,17 +773,16 @@ COMTRANLP:				;FIND LENGTH OF COMMAND LINE
 	MOV	[COMMAND_LINE],CL	;Count
 	CMP	[KEY_SWITCH],0
 	JE	SET_ENVIRON
-	MOV	[COMMAND_LINE]," "
 	ADD	CL,3
+	CMP	CL,MAX_TAIL			; no room for the switch: the
+	JA	SET_ENVIRON			;  arguments go without it
 	MOV	[KEY_LINE],CL
+	MOV	[COMMAND_LINE]," "
 	MOV	WORD PTR [COMEXE.EXEC0_COM_LINE],OFFSET KEY_LINE
 SET_ENVIRON:
 	CMP	[Config_Env],0
 	JE	NO_ENVIRON
-	MOV	AX,OFFSET Config_Env
-	CALL	ParaRound
-	MOV	CX,CS
-	ADD	AX,CX
+	CALL	Env_Segment
 	MOV	[COMEXE.EXEC0_ENVIRON],AX
 NO_ENVIRON:
 	ENDIF
@@ -1160,11 +1143,6 @@ FillLoop:
 
 	CMP	[BUFFERS], -1			; Has buffers been already set?
 	je	DoDefaultBuff
-	cmp	Buffer_Slash_X, 1		;AN000;
-	jne	DO_Buffer			;AN000;
-	call	DoEMS				;AN000; Carry set if (enough) EMS is not available
-	jc	DoDefaultBuff			;AN000;  Error. Just use default buffer.
-DO_Buffer:
 	jmp	DOBUFF				; the user entered the buffers=.
 
 DoDefaultBuff:
@@ -1260,7 +1238,7 @@ ASSUME	DS:NOTHING
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;*******************************************************************************
 ;									       *
-; Function: Actually allocate BUFFERS into the (extended) memory and initialize*
+; Function: Actually allocate BUFFERS into the memory and initialize	       *
 ;	    it. 							       *
 ;	    If it is installed in real memory, the number of buffers in each   *
 ;	    bucket will be balanced out as far as possible for perfermance.    *
@@ -1268,10 +1246,7 @@ ASSUME	DS:NOTHING
 ;	    be installed in the real memory.				       *
 ;									       *
 ; Input :								       *
-;    BuffINFO.EMS_MODE - 0=IBM mode, -1 = do not use extended memory.	       *
-;    BuffINFO.Frame_Page  -  Page frame 0 segment address		       *
 ;    MEMHI:MEMLO - Start of the next available memory			       *
-;    Buffer_Pages = Number of extended memory pages for buffer		       *
 ;    BUFFERS = Number of buffers					       *
 ;    H_Buffers = Number of secondary buffers				       *
 ;									       *
@@ -1286,8 +1261,6 @@ ASSUME	DS:NOTHING
 ;									       *
 ; Logic:								       *
 ; {									       *
-;	IF (BuffINFO.EMS_MODE == -1) THEN				       *
-;	      { 							       *
 ;		IF BUFFERS < 30 THEN					       *
 ;		     {# of Bucket = 1; MaxNumBuf1 = BUFFERS; NthBuck = 1}      *
 ;		ELSE {							       *
@@ -1302,11 +1275,6 @@ ASSUME	DS:NOTHING
 ;			  MaxNumBuf2 = 15 + AddBuff +1;/*(N+1)th Bucket to last*
 ;			}						       *
 ;		     }							       *
-;	      } 							       *
-;	ELSE								       *
-;	      { 							       *
-;		# of Bucket = Buffer_Pages * 2; 	 /* 2 buckets per page *
-;	      };							       *
 ;									       *
 ;	/*Now allocate memory for Hash table */ 			       *
 ;	Hash Table Size = (size Buffer_Hash_Entry) * # of Bucket;	       *
@@ -1314,9 +1282,6 @@ ASSUME	DS:NOTHING
 ;	Adjust MEMHI:MEMLO according to Hash table size;		       *
 ;									       *
 ;	/*Set buffers*/ 						       *
-;	IF (EMS_MODE   <> -1) THEN					       *
-;	    Set_EMS_Buffer						       *
-;	ELSE			/*Do not use the extended memory */	       *
 ;	    Set_Buffer; 						       *
 ;/*Now set the caches if specified.*/					       *
 ;	IF (BuffINFO.Cache_count > 0)  THEN				       *
@@ -1335,11 +1300,6 @@ DOBUFF: 					;AN000;
 	mov	word ptr ds:[bx.SYSI_BUFFERS+2], ax	;AN000;
 
 	lds	bx, ds:[bx.SYSI_BUF]		;AN000; now, ds:bx -> BuffInfo
-	cmp	ds:[bx.EMS_MODE], -1		;AN000;
-;	$IF	E, LONG 			;AN000;
-	JE $$XL1
-	JMP $$IF1
-$$XL1:
 	    xor    dx, dx			;AN000;
 	    mov    ax, [Buffers]		;AN000; < 99
 	    cmp al, 30				;AN026; if less than 30,
@@ -1389,16 +1349,6 @@ $$EN6:
 $$EN4:
 ;	    $ENDIF				;AN026;
 $$EN2:
-;	$ELSE					;AN000; Use the extended memory.
-	JMP SHORT $$EN1
-$$IF1:
-	    mov   ax, [Buffer_Pages]		;AN000;
-	    mov   cx, MAXBUCKETINPAGE		;AN000;
-	    mul   cx				;AN000; gauranteed to be word boundary.
-	    mov   [BufferBuckets], ax		;AN000;
-	    mov   ds:[bx.HASH_COUNT], ax	;AN000;
-;	$ENDIF					;AN000;
-$$EN1:
 	cmp	cs:[Dos_In_HMA], 0
 	je	Low_Buff_Alloc
 	cmp	cs:[H_Buffers], 0
@@ -1425,16 +1375,7 @@ Low_Buff_Alloc:
 ;Allocate buffers
 	push	ds				;AN000; Save Buffer info. ptr.
 	push	bx				;AN000;
-	cmp	ds:[bx.EMS_MODE], -1		;AN000;
-;	$IF	NE				;AN000;
-	JE $$IF13
-	    call   Set_EMS_Buffer		;AN000;
-;	$ELSE					;AN000;
-	JMP SHORT $$EN13
-$$IF13:
-	    call   Set_Buffer			;AN000;
-;	$ENDIF					;AN000;
-$$EN13:
+	call	Set_Buffer			;AN000;
 	pop	bx				;AN000;
 	pop	ds				;AN000;
 ;Now set the secondary buffer if specified.
@@ -1918,9 +1859,9 @@ Done_Installparm:				;AN000;
 	jne	Install_Seg_Set 		;AN015; let the parm area
 	mov	byte ptr cs:[Ldexec_Start],CR	;AN015;   starts with CR.
 Install_Seg_Set:				;AN015;
-	mov	word ptr cs:0, 0		;AN000;  Make a null environment segment
-	mov	ax, cs				;AN000;   by overlap JMP instruction of SYSINITSEG.
+	call	Env_Segment			; what SET= made, or an empty one
 	mov	cs:[INSTEXE.EXEC0_ENVIRON],ax	;AN000; Set the environment seg.
+	mov	ax, cs				;AN000;
 	mov	word ptr cs:[INSTEXE.EXEC0_COM_LINE+2],ax  ;AN000; Set the seg.
 	mov	word ptr cs:[INSTEXE.EXEC0_5C_FCB+2],ax    ;AN000;
 	mov	word ptr cs:[INSTEXE.EXEC0_6C_FCB+2],ax    ;AN000;
@@ -1955,12 +1896,23 @@ Exec_Exit_Code:
 	int	21h				;AN017;
 	cmp	ah, 3				;AN017;Only accept "Stay Resident" prog.
 	je	Install_Exit_Ret		;AN017;
+	call	Dos_620 			; MS-DOS 6.22 takes any program
+	jnc	Install_Exit_Ret
 	call	Error_Line			;AN017;Inform the user
 Install_Error_Exit:				;AN021;
 	stc					;AN021;
 Install_Exit_Ret:
 	ret
 Do_Install_Exec endp
+
+; Env_Segment: AX = segment of Config_Env.  Destroys CX.
+Env_Segment	proc	near
+	mov	ax, offset Config_Env
+	call	ParaRound
+	mov	cx, cs
+	add	ax, cx
+	ret
+Env_Segment	endp
 
 Public	ParaRound
 ParaRound:
@@ -2098,169 +2050,6 @@ SIZE_SYSINIT_BASE	equ $-Sysinit_Base	;AN000;
 
 ;------------------------------------------------------------------------------
 
-DoEMS	proc	near
-;*******************************************************************************
-; Function: Called prior to DOBUFF subroutine.	Only called when /E option     *
-;	    for the buffers= command has been specified.		       *
-;	    This routine will check if the extended memory is avaiable,        *
-;	    and determine what is the page number.  We only use physical page  *
-;	    254.  if it is there, then this routine will calculate the number  *
-;	    of pages needed for buffers and will allocate logical pages in the *
-;	    extended memory and get the page handle of them.		       *
-;									       *
-; Input :								       *
-;	Buffers - Number of buffers					       *
-;	Buffer_LineNum - Saved line number to be used in case of Error case    *
-;									       *
-; Output:								       *
-;    BuffINFO.EMS_Handle						       *
-;    Buffer_Pages = Number of pages for buffer in the extended memory.	       *
-;    BuffINFO.EMS_MODE =  -1  No extended memory or Non-IBM compatible mode.   *
-;    Buffers = the number will be changed to be a multiple of 30.	       *
-;    Carry set if no extended memory exist or if it is not big enough.	       *
-;    AX, BX, CX, DX destroyed.						       *
-;									       *
-; Logic:								       *
-; {									       *
-;	Get EMS Version (AH=46h);					       *
-;	If (EMS not installed  or it is not IBM compatible or		       *
-;	    (Available_pages * 30 < Buffers) then			       *
-;	     {Show error message "Error in CONFIG.SYS line #";		       *
-;	     Set carry; Exit }; 					       *
-;  else 								       *
-;	Buffer_Pages = Roundup(BUFFERS/30);  /* Round up 30 buffers per page*/ *
-;	Buffers = Buffer_Pages * 30;	     /* Set the new number of Buffers*/*
-;	Allocate Buffer_Pages (AH=43h) and set EMS_Handle;		       *
-; };									       *
-;									       *
-;*******************************************************************************
-
-	push	es				;AN000;
-	push	di				;AN000; save es, di
-	push	si				;AN010;
-	push	bx				;AN010;
-	xor	di,di				;AN004; if vector pointer of
-	mov	es, di				;AN004; EMS (INT 67h) is 0,0
-	mov	di, word ptr es:[EMS_INT * 4]	;AN004; then error.
-	mov	ax, word ptr es:[EMS_INT * 4 +2]   ;AN009;
-	or	ax,di				   ;AN009;
-;	$IF	NZ,AND,LONG			;AN004;
-	JNZ $$XL2
-	JMP $$IF18
-$$XL2:
-	les	di, cs:[DosInfo]		;AN000; es:di -> SYSINITVAR
-	les	di, es:[di.SYSI_BUF]		;AN000; now, es:di -> BuffInfo
-
-	mov	ah, EMS_STATUS			;AN000; get the status of EMS = 40h
-	int	EMS_INT 			;AN000;
-	or	ah, ah				;AN000; EMS installed?
-;	$IF	Z,AND,LONG			;AN000;
-	JZ $$XL3
-	JMP $$IF18
-$$XL3:
-	     mov ah, EMS_VERSION		;AN010;=46h
-	     int  EMS_INT			;AN010;
-	     cmp AL, EMSVERSION 		;AN010;40h = 4.0
-;	$IF    AE,AND,LONG			;AN010;
-	JAE $$XL4
-	JMP $$IF18
-$$XL4:
-	     call Check_IBM_PageID		;AN000; IBM (compatible) mode?
-
-IF	BUFFERFLAG
-		mov	ax, cs:[LAST_PAGE]
-		mov	es:[di.EMS_LAST_PAGE], ax
-		mov	ax, cs:[LAST_PAGE+2]
-		mov	es:[di.EMS_LAST_PAGE+2], ax
-		mov	ax, cs:[FIRST_PAGE]
-		mov	es:[di.EMS_FIRST_PAGE], ax
-		mov	ax, cs:[FIRST_PAGE+2]
-		mov	es:[di.EMS_FIRST_PAGE+2], ax
-		mov	ax, cs:[NPA640]
-		mov	es:[di.EMS_NPA640], ax
-		mov	es:[di.EMS_SAFE_FLAG], 1
-ENDIF
-
-;	$IF	NC,AND,LONG			;AN000;
-	JNC $$XL5
-	JMP $$IF18
-$$XL5:
-	     mov ah, EMAP_STATE 		;AN010; Check if the size of
-	     mov al, GET_MAP_SIZE		;AN010;   the MAP state table
-	     mov bx, 1				;AN010; # of pages
-	     int  EMS_INT			;AN010;   is acceptable.
-	     or  ah, ah 			;AN010;
-;	$IF	Z,AND				;AN010;
-	JNZ $$IF18
-	     cmp al, EMS_MAP_BUFF_SIZE		;AN010; Curretly=12 bytes
-;	$IF	BE,AND				;AN010;
-	JNBE $$IF18
-	     mov  ah, EQ_PAGES			;AN000; Get number of unallocated & total pages = 42h
-	     int  EMS_INT			;AN000; result in BX
-	     xor  dx, dx			;AN000;
-	     mov  ax, cs:[Buffers]		;AN000;
-	     mov  cx, MAXBUFFINBUCKET*MAXBUCKETINPAGE	;AN000;
-	     call Roundup			;AN000; find out how many pages are needed.
-	     cmp  bx, ax			;AN000; AX is the number of pages for [buffers]
-;	$IF	AE,AND				;AN000;
-	JNAE $$IF18
-	     mov  cs:[Buffer_Pages], ax 	;AN000;
-	     mov  bx, ax			;AN000; prepare for Get handle call.
-	     mul  cx				;AN000;
-	     mov  cs:[Buffers], ax		;AN000; set new [Buffers] for the extended memory.
-	     mov  ah, E_GET_HANDLE		;AN000; allocate pages = 43h
-	     int  EMS_INT			;AN000; page handle in DX.
-	     or   ah, ah			;AN000;
-;	$IF	Z				;AN000; pages allocated.
-	JNZ $$IF18
-	     mov ah, EMS_HANDLE_NAME		;AN010;
-	     mov al, SET_HANDLE_NAME		;AN010;
-	     push es				;AN010;
-	     push di				;AN010;
-	     push ds				;AN010;
-	     push cs				;AN010;
-	     pop  ds				;AN010;
-	     mov  si, offset EMSHandleName	;AN010;
-	     int  EMS_INT			;AN010; Set the handle name
-	     pop  ds				;AN010;
-	     pop  di				;AN010;
-	     pop  es				;AN010;
-	     xor  ah,ah 			;AN010;
-	     mov es:[di.EMS_MODE], ah		;AN000; put 0 in EMS_mode.
-	     mov es:[di.EMS_HANDLE], dx 	;AN000; save EMS handle
-	     mov ax, cs:[IBM_Frame_Seg] 	;AN010;
-	     mov es:[di.EMS_PAGE_FRAME],ax	;AN010;
-	     mov ax, cs:[Real_IBM_Page_Id]	 ;AN029;
-	     mov es:[di.EMS_PAGEFRAME_NUMBER], ax;AN029;
-	     mov ax, es 			;AN010;
-	     mov word ptr cs:[EMS_Ctrl_tab+2],ax ;AN010;
-	     mov word ptr cs:[EMS_state_buf+2],ax;AN010;
-	     push di				;AN010;save di-> Buffinfo
-	     add di, EMS_SEG_CNT		;AN010;
-	     mov word ptr cs:[EMS_Ctrl_tab], di ;AN010;
-	     pop di				;AN010;
-	     add di, EMS_MAP_BUFF		;AN010;
-	     mov word ptr cs:[EMS_state_Buf],di ;AN010;
-	     clc				;AN000;
-;	$ELSE					;AN000;
-	JMP SHORT $$EN18
-$$IF18:
-	     mov  ax, cs:[Buffer_LineNum]	;AN000; Show error message.
-	     push cs:[LineCount]		;AN017; Save current line count
-	     mov  cs:[LineCount], ax		;AN000; Now, we can change Linecount
-	     call Error_Line			;AN000; since we are through with CONFIG.SYS file.
-	     pop cs:[LineCount] 		;AN017; Restore line count
-	     stc				;AN000;
-;	$ENDIF
-$$EN18:
-	pop	bx				;AN010;
-	pop	si				;AN010;
-	pop	di				;AN000;
-	pop	es				;AN000;
-	ret					;AN000;
-DoEMS	endp
-
-;
 Set_Buffer	proc	near
 ;*******************************************************************************
 ;Function: Set buffers in the real memory.				       *
@@ -2810,117 +2599,7 @@ FDAT_Done:
 	ret
 Finalize_DOS_And_Arena_Top endp
 
-;
-Set_EMS_Buffer	    proc    near
-;*******************************************************************************
-;Function: Set buffers in the extended memory.				       *
-;	   For each hash table entry, set the pointer to the corresponding     *
-;	   hash bucket. 						       *
-;									       *
-;Input:    ds:bx -> BuffInfo.						       *
-;	   BuffINFO.Hash_Ptr -> Hash table.				       *
-;	   BuffINFO.EMS_Handle = EMS handle				       *
-;	   Buffers = tatal # of buffers to install.			       *
-;		     Multiple of MAXBUFFINBUCKET*MAXBUCKETINPAGE.	       *
-;	   Buffer_Pages = # of extended memory pages for buffers.	       *
-;	   BufferBuckets = # of buckets to install.			       *
-;	   SingleBufferSize = Buffer header size + Sector size. 	       *
-;									       *
-;Output:   Buffers, hash buckets and Hash table entries established.	       *
-;									       *
-;	   { For (each page)						       *
-;	     { Map the page;			/*Map the page into Page frame *
-;	       For (each bucket)		/*Each page has two buckets */ *
-;	       {							       *
-;		 Set EMS_Page;						       *
-;		 Set Buffer_Bucket;					       *
-;		 Next buffer ptr = buffer size; 			       *
-;		 For (every buffer)		/*A bucket has 15 buffers */   *
-;		 { Set Buf_link to Next buffer ptr;			       *
-;		   Set Buffer_ID to free;				       *
-;		   If (last buffer in this bucket) THEN 		       *
-;		      {Buf_link = -1;					       *
-;		       Next buffer ptr = 0;				       *
-;		      };						       *
-;		   Next buffer ptr += buffer size;			       *
-;		 };							       *
-;	       };							       *
-;	     }; 							       *
-;	   };								       *
-;*******************************************************************************
-
-	assume	ds:nothing			;AN000;to make sure.
-
-IF	BUFFERFLAG
-
-	push	ax
-	mov	ax, offset ems_save_buf
-	mov	word ptr cs:[ems_state_buf], ax
-	push	cs
-	pop	word ptr cs:[ems_state_buf+2]
-	pop	ax
-
-ENDIF
-
-	call	Save_MAP_State			;AN010;
-	mov	dx, es:[bx.EMS_Handle]		;AN000;save EMS_Handle
-	lds	si, ds:[bx.HASH_PTR]		;AN000;now ds:si -> Hash table
-	xor	bx, bx				;AN000;starting logical page number.
-;	$DO					;AN000;For each page,
-$$DO30:
-	     call  Map_Page			;AN000;map it to IBM physical page 254.
-	     mov   di, cs:IBM_Frame_Seg 	;AN000;
-	     mov   es, di			;AN000
-	     xor   di, di			;AN000;es:di -> bucket
-	     xor   ax, ax			;AN000
-	     xor   cx, cx			;AN000
-;	     $DO				;AN000;For each bucket,
-$$DO31:
-		 mov ds:[si.EMS_PAGE_NUM], bx	;AN000;set the logical page number in Hash table.
-		 mov word ptr ds:[si.BUFFER_BUCKET], di   ;AN000;set the offset in hash table for this bucket.
-		 mov word ptr ds:[si.BUFFER_BUCKET+2], es ;AN000;set the segment value in hash table.
-		 mov word ptr ds:[si.DIRTY_COUNT], 0	  ;AN020;set DIRTY_COUNT, BUFFER_RESERVED to 0.
-		 push cx			;AN000;save bucket number
-		 xor cx, cx			;AN000;
-;		 $DO				;AN000;For each buffer in a bucket,
-$$DO32:
-		     call Set_Buffer_Info	;AN000;AX adjusted for the next buffer.
-		     inc  cx			;AN000;inc number of buffers in this bucket.
-		     cmp  cx, 1 		;AN020;The first buffer in the bucket?
-;		     $IF  E			;AN020;
-		     JNE $$IF33
-			  mov  cs:[EMS_Buf_First], di ;AN020;then save the offset value
-;		     $ENDIF			;AN020;
-$$IF33:
-		     cmp  cx, MAXBUFFINBUCKET	;AN000;
-;		     $IF  E			;AN000
-		     JNE $$IF35
-			  push word ptr cs:[EMS_Buf_First]  ;AN020;
-			  pop  word ptr es:[di.BUF_NEXT]    ;AN020;the last buffer's next -> the first buffer in bucket (Circular chain)
-			  push di			    ;AN020;save di
-			  push di			    ;AN020;di-> last buffer
-			  mov  di, cs:[EMS_Buf_First]	    ;AN020;es:di-> first buffer
-			  pop  word ptr es:[di.BUF_PREV]    ;AN020;the first buffer's prev -> the last buffer
-			  pop  di			    ;AN020;restore di
-;		     $ENDIF				    ;AN000;
-$$IF35:
-		     mov di, ax 		;AN000;advance di to the next buffer position.
-;		 $ENDDO  E			;AN000;
-		 JNE $$DO32
-		 add si, size BUFFER_HASH_ENTRY ;AN000;ds:si -> next hash table entry
-		 pop cx 			;AN000;restore bucket number
-		 inc cx 			;AN000;next bucket
-		 cmp cx, MAXBUCKETINPAGE	;AN000;2 buckets per page
-;	     $ENDDO  E				;AN000;
-	     JNE $$DO31
-	     inc bx				;AN000;increse logical page number
-	     cmp bx, cs:[Buffer_Pages]		;AN000;reached the maximum page number?
-;	$ENDDO	E				;AN000;
-	JNE $$DO30
-	call	Restore_MAP_State		;AN010;
-	 ret					;AN000;
-Set_EMS_Buffer	    endp
-
+	assume	ds:nothing
 
 Set_Buffer_Info        proc
 ;Function: Set buf_link, buf_id, Buf_Sector
@@ -2941,214 +2620,6 @@ Set_Buffer_Info        proc
 	ret					;AN000;
 Set_Buffer_Info        endp
 
-Check_IBM_PageID	proc	near
-;Function: check if the physical page 255 exists. (Physical page 255 is only
-;	   one we are intereseted in, and this will be used for BUFFER
-;	   manipulation by IBMBIO, IBMDOS)
-;In: nothing
-;Out: Carry clear and IBM_Frame_Seg set if it exist.  All registers saved.
-		push	es				;AN000;
-	push	ax				;AN000;
-	push	bx				;AN000;
-	push	cx				;AN000;
-	push	dx				;AN000;
-	push	di				;AN010;
-
-IF	NOT BUFFERFLAG
-
-	mov	ax, 1B00h			;AN029;AN030;AN0 Check EMS int 2fh installed.
-	int	2fh				;AN029;
-	cmp	al, 0ffh			;AN029;
-	jne	Cp_IBM_Err			;AN029;If not installed, then no IBM page.
-	mov	ax, 1B01h			;AN029;AN030;Then ask if IBM page exists.
-	mov	di, IBM_PAGE_ID 		;AN029;=255
-	int	2fh				;AN029;
-	or	ah, ah				;AN029;
-	jnz	Cp_IBM_Err			;AN029;;No IBM Page
-	mov	cs:IBM_Frame_Seg, es		;AN029;;Save Physical IBM page frame addr.
-	mov	cs:Real_IBM_Page_Id, di 	;AN029;;Real page number for it.
-	clc					;AN029;
-	jmp	short Cp_ID_Ret 		;AN029;
-
-ELSE
-	 push	 cs				 ;AN000;
-	 pop	 es				 ;AN000;
-	 mov	 ah, GET_PAGE_FRAME		 ;AN010;=58h
-	 mov	 al, GET_NUM_PAGEFRAME		 ;AN010;=01h How many page frames?
-	 int	 EMS_INT			 ;AN010;
-	 or	 ah, ah 			 ;AN010;
-	 jnz	 hkn_err			 ;AN010;
-	 cmp	 cx, MAX_NUM_PAGEFRAME		 ;AN010;
-	 ja	 hkn_err			 ;AN010; cannot handle this big number
-	 push	 cx				 ;AN010;
-	 mov	 ah, GET_PAGE_FRAME		 ;AN010;
-	 mov	 al, GET_PAGEFRAME_TAB		 ;AN010;
-	 mov	 di, offset Frame_info_Buffer	 ;AN010;
-	 int	 EMS_INT			 ;AN010;
-	 pop	 cx				 ;AN010;
-	 or	 ah, ah 			 ;AN010;
-	 jnz	 cp_IBM_Err			 ;AN010;
-Cp_IBM_ID:					 ;AN010;
-
-;	mov	dx, es:[di]
-;	mov	cs:[FIRST_PAGE], dx
-;	mov	dx, es:[di+2]
-;	mov	cs:[FIRST_PAGE+2], dx
-
-	xor	dx, dx
-
-;	int	3
-find_page:
-	cmp	es:[di], 0a000h ; is current page above 640K
-	jb	next		; NO - goto check_last
-
-	inc	dx		; count the no. of pages above 640K
-
-	cmp	dx, 1
-	jne	first_ok
-
-	mov	ax, es:[di]
-	mov	cs:[FIRST_PAGE], ax
-	mov	ax, es:[di+2]
-	mov	cs:[FIRST_PAGE+2], ax
-
-first_ok:
-	mov	ax, cs:[FIRST_PAGE]
-	cmp	ax, es:[di]	; is this page less than the one we have in
-				; FIRST_PAGE
-	jbe	check_last	; NO - goto check_last
-	mov	ax, es:[di]	; update FIRST_PAGE with this page segment
-	mov	cs:[FIRST_PAGE], ax
-	mov	ax, es:[di+2]
-	mov	cs:[FIRST_PAGE+2], ax
-	jmp	next
-
-hkn_err: jmp	cp_ibm_err
-
-check_last:
-	mov	ax, cs:[LAST_PAGE]	;
-	cmp	ax, es:[di]	; is this page greater than the one we have in
-				; LAST_PAGE?
-	ja	next		; NO - goto next
-	mov	ax, es:[di]	; update LAST_PAGE with this value.
-	mov	cs:[LAST_PAGE], ax
-	mov	ax, es:[di+2]
-	mov	cs:[LAST_PAGE+2], ax
-
-next:
-	add	di, 4
-	loop	find_page
-
-	cmp	dx, 3			; there should be at least 3 pages
-					; above 640K for the buffers to be
-					; installed.
-	jb	Cp_IBM_Err
-
-	mov	ax, cs:[LAST_PAGE]
-	mov	cs:IBM_Frame_Seg, ax
-	mov	ax, cs:[LAST_PAGE+2]
-	mov	cs:Real_IBM_Page_Id, ax
-	mov	cs:[NPA640], dx
-	clc
-	jmp	short Cp_Id_Ret
-
-ENDIF
-
-
-;	 cmp	 word ptr es:[di+2], IBM_PAGE_ID ;AN010; the second word is the id
-;	 je	 Got_IBM_ID			 ;AN010;
-;	 add	 di, 4				 ;AN010; advance to the next row (4 bytes)
-;	 loop	 Cp_IBM_ID			 ;AN010;
-
-Cp_IBM_Err:					;AN010;;AN029;
-	stc					;AN000;;AN029;
-	jmp	short Cp_ID_Ret 		;AN000;;AN029;
-
-;Got_IBM_ID:					 ;AN000;
-;	 mov	 ax, word ptr es:[di]		 ;AN010;Physical seg. addr.
-;	 mov	 cs:IBM_Frame_Seg, ax		 ;AN000;
-;	 clc					 ;AN000;
-Cp_ID_Ret:					;AN000;
-	pop	di				;AN010;
-	pop	dx				;AN000;
-	pop	cx				;AN000;
-	pop	bx				;AN000;
-	pop	ax				;AN000;
-	pop	es				;AN000;
-	ret					;AN000;
-Check_IBM_PageID	endp
-
-;
-Save_Map_State	proc				;AN010;
-;Function: Save the map state.
-;In)
-;    EMS_Ctrl_Tab = double word pointer to EMS_state control table address
-;    EMS_state_Buf = double word pointer to EMS_MAP_BUFF address
-;Out) Map state saved
-	push	ax				;AN010;
-	push	ds				;AN010;
-	push	si				;AN010;
-	push	es				;AN010;
-	push	di				;AN010;
-	lds	si, cs:EMS_Ctrl_Tab		;AN010;
-	les	di, cs:EMS_state_Buf		;AN010;
-	mov	ah, EMAP_STATE			;AN010; =4Fh
-	mov	al, GET_MAP_STATE		;AN010; =00h
-	int	EMS_INT 			;AN010;
-	pop	di				;AN010;
-	pop	es				;AN010;
-	pop	si				;AN010;
-	pop	ds				;AN010;
-	pop	ax				;AN010;
-	ret					;AN010;
-Save_Map_State	endp
-;
-Restore_Map_State	proc			;AN010;
-	push	ax				;AN010;
-	push	ds				;AN010;
-	push	si				;AN010;
-	lds	si, cs:EMS_state_Buf		;AN010;
-	mov	ah, EMAP_STATE			;AN010;
-	mov	al, SET_MAP_STATE		;AN010;
-	int	EMS_INT 			;AN010;
-	pop	si				;AN010;
-	pop	ds				;AN010;
-	pop	ax				;AN010;
-	ret					;AN010;
-Restore_Map_State	endp
-;
-Map_Page	proc	near			;AN000;
-;Function: Map the logical page in BX of handle in DX to the physical page 255
-;In)
-;    BX = logical page number
-;    DX = EMS handle
-;    EMS_Ctrl_Tab = double word pointer to EMS_state control table address
-;    EMS_state_Buf = double word pointer to EMS_MAP_BUFF address
-;Out) Logical page mapped into first phsical page frame.
-;    AX saved.
-
-	push	ax				;AN000;
-	mov	ah, EMAP_L_TO_P 		;AN000;
-	mov	al, byte ptr cs:Real_IBM_PAGE_ID	 ;AN029;= 255
-	int	EMS_INT 			;AN000;
-	pop	ax				;AN000;
-	ret					;AN000;
-Map_Page	endp				;AN000;
-;
-
-Roundup proc
-;In: DX;AX - operand
-;    CX    - divisor
-;    Important: DX should be less than CX.
-;out: AX - Quotient (Rounded up)
-
-	div cx					;AN000;
-	or  dx, dx				;AN000;
-	jz  RU_ret				;AN000;
-	inc AX					;AN000;
-RU_ret: 					;AN000;
-	ret					;AN000;
-Roundup endp
 ;------------------------------------------------------------------------------
 ;J.K. 5/6/86. IBMSTACK initialization routine.
 	IF	STACKSW

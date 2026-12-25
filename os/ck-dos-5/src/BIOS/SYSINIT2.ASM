@@ -100,7 +100,7 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	EXTRN  Name_Char:near
 
 	PUBLIC Int24,Open_Dev,Organize,Mem_Err,Newline,CallDev,Badload
-	PUBLIC PrnDev,AuxDev,Config,Commnd,Condev,GetNum,BadFil,PrnErr
+	PUBLIC PrnDev,AuxDev,Config,Commnd,COMMND_END,Condev,GetNum,BadFil,PrnErr
 	PUBLIC Round,Delim,Print,Set_Break
 	PUBLIC SetParms, ParseLine, DiddleBack
 	PUBLIC Skip_delim,SetDOSCountryInfo,Set_Country_Path,Move_Asciiz
@@ -1628,7 +1628,8 @@ COUNTRY_FILE_SIGNATURE db 0FFh,'COUNTRY'
 CntryCodePage_Id DW ?
 
 COMMND	DB	"\COMMAND.COM",0
-	DB	51 dup (0)
+	DB	50 dup (0)
+COMMND_END DB	0
 
 PathString db	64 dup (0)		;AN014;
 LShare	db	"SHARE.EXE",0,"/NC",0Dh,0Ah ;AN014;AN015;To be used by Load/exec.

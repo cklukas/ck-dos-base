@@ -25,7 +25,6 @@ KEY_UP		equ	48h
 KEY_DOWN	equ	50h
 
 START_WAIT	equ	37			; ticks to press a key: 2 seconds
-MAX_NESTED	equ	16			; INCLUDE= in included blocks
 MAX_ITEMS	equ	9
 MAX_TEXT	equ	70
 MAX_NAME	equ	127
@@ -50,7 +49,7 @@ ASSUME	CS:SYSINITSEG,DS:SYSINITSEG,ES:NOTHING,SS:NOTHING
 	extrn	Set_NumLock:near,Set_Config_Var:near,Default_Var:near
 
 	public	Start_Config,End_Config,First_Line,Conf_Line,Name_Char
-	public	Ask_Key,Step_Mode
+	public	Ask_Key,Step_Mode,Pass_Line,Default_Env
 
 Step_Mode	db	STEP_OFF
 Key_Seen	db	0			; nonzero: no countdown any more
@@ -60,8 +59,7 @@ START_NO_WAIT	equ	2			;  /F
 
 Chosen		dw	0			; name in the chosen MENUITEM=, or 0
 Walk_Mark	db	'0'
-Nested		dw	0			; bytes used in Nested_Lines
-Nested_Lines	dw	MAX_NESTED dup (?)
+Nested		dw	0			; bytes of return positions, see First_Line
 
 Menu_Default	dw	?			; MENUDEFAULT= parameters, or 0
 Menu_Count	db	?
@@ -178,7 +176,9 @@ Find_Named	endp
 ; The lines that run, in their order: those in front of the first block, those
 ; of the blocks [COMMON], and those of the blocks with the chosen name.
 ; INCLUDE= inserts the first block of its name; each of these lines does it
-; once only, so blocks that include each other end.
+; once only, so blocks that include each other end.  The positions to return to
+; lie behind the text, where ORGANIZE left more than their two bytes for each
+; word INCLUDE that it took out.
 ;------------------------------------------------------------------------------
 
 ; Goto_Line: the line at ES:SI is the next one.
@@ -274,8 +274,9 @@ CL_Pass:
 CL_Return:					; back behind INCLUDE=
 	sub	[Nested], 2
 	jc	CL_End
-	mov	bx, [Nested]
-	mov	si, Nested_Lines[bx]
+	mov	bx, [Org_Count]
+	add	bx, [Nested]
+	mov	si, es:[bx]
 	jmp	CL_Goto
 
 CL_End:
@@ -298,19 +299,18 @@ CL_Include:
 	mov	si, offset Common_Name
 	call	Same_Name
 	je	CL_Pass
-	mov	bx, [Nested]
-	cmp	bx, MAX_NESTED*2
-	jae	CL_Bad
 	mov	si, di
 	call	Find_Named
-	jc	CL_Pass
+	jc	CL_Bad
 	push	si
 	call	NEWLINE
 	mov	ax, [CHRPTR]
 	cmc
 	sbb	ax, 0				; the line behind INCLUDE=
 	pop	si
-	mov	Nested_Lines[bx], ax
+	mov	bx, [Org_Count]
+	add	bx, [Nested]
+	mov	es:[bx], ax
 	add	[Nested], 2
 	jmp	CL_Goto
 CL_Bad:
@@ -443,8 +443,8 @@ Get_Tick	proc	near
 Get_Tick	endp
 
 ;------------------------------------------------------------------------------
-; Config_Menu: SI = the first line of [MENU] or of a submenu.  Leaves the chosen item in
-; [Chosen] and in the variable CONFIG.
+; Config_Menu: SI = the first line of [MENU] or of a submenu.  Leaves the
+; chosen item in [Chosen] and in the variable CONFIG.
 ;------------------------------------------------------------------------------
 Config_Menu	proc	near
 	push	si				; errors go below the last menu
@@ -841,8 +841,14 @@ SM_Color:
 SM_Text:
 	mov	al, es:[si]
 	inc	si
-	cmp	al, ' '
-	jb	SM_Next
+	cmp	al, CR
+	je	SM_Next
+	cmp	al, LF
+	je	SM_Next
+	cmp	al, TAB
+	jne	SM_Char
+	mov	al, ' '
+SM_Char:
 	call	Put_Char
 	cmp	dl, 8+MAX_TEXT
 	jb	SM_Text
@@ -862,7 +868,7 @@ SM_Next:
 	add	al, '1'
 	call	Put_Char
 	test	[Start_Switches], START_NO_KEYS
-	jnz	Show_Seconds
+	jnz	SM_Ret
 	mov	dx, 1800h
 	mov	si, offset KEYLINE
 	call	Put_Text
@@ -874,8 +880,12 @@ SM_Step:
 	call	Put_Char
 	mov	al, ']'
 	call	Put_Char
+SM_Ret: 					; goes on in Show_Seconds
+Show_Menu	endp
 
-Show_Seconds:
+; Show_Seconds: the time that is left, or blanks, and the cursor behind the
+; choice.  In: [Menu_Shown] = row, [Menu_Seconds], [Menu_Attr].
+Show_Seconds	proc	near
 	mov	bl, [Menu_Attr]
 	mov	dh, [Menu_Shown]
 	mov	dl, 26
@@ -891,12 +901,15 @@ SS_None:
 	call	Put_Spaces
 SS_Cursor:
 	mov	dl, 18				; on the number of the choice
-Set_Cursor:
+Show_Seconds	endp				; goes on in Set_Cursor
+
+; Set_Cursor: in: DH, DL = row, column.  Destroys AH, BH.
+Set_Cursor	proc	near
 	mov	bh, 0
 	mov	ah, 2
 	int	10h
 	ret
-Show_Menu	endp
+Set_Cursor	endp
 
 ; Leave_Menu: the lines of CONFIG.SYS go on below the menu.
 Leave_Menu	proc	near
@@ -958,51 +971,52 @@ AK_All:
 	jmp	AK_Echo
 Ask_Key endp
 
-; End_Config: behind the last line of CONFIG.SYS.  Asks for AUTOEXEC.BAT and
-; completes the environment as MS-DOS 6.22 does; it is needed as well when
-; AUTOEXEC.BAT does not get to set it.  Out: AL = 'Y' or 'D', the switch that
-; COMMAND.COM needs to step through AUTOEXEC.BAT or to ignore it, or 0.
+; End_Config: behind the last line of CONFIG.SYS.  Asks for AUTOEXEC.BAT.  Out:
+; AL = 'Y' or 'D', the switch that COMMAND.COM needs to step through
+; AUTOEXEC.BAT or to ignore it, or 0.
 End_Config	proc	near
 	cmp	[Step_Mode], STEP_ASK
-	jne	EC_Environment
+	jne	EC_Switch
 	mov	dx, offset AUTOLINE
 	call	PRINT
 	call	Ask_Key
-	jnc	EC_Environment
+	mov	al, 'Y'
+	jnc	EC_Ret
 	mov	[Step_Mode], STEP_NO
-EC_Environment:
+EC_Switch:
+	xor	al, al
+	cmp	[Step_Mode], STEP_NO
+	jne	EC_Ret
+	call	Default_Env			; AUTOEXEC.BAT does not set it
+	mov	al, 'D'
+EC_Ret: ret
+End_Config	endp
+
+; Default_Env: completes the environment with PATH and PROMPT as MS-DOS 6 does.
+Default_Env	proc	near
+	push	ds
 	push	es
 	push	cs
+	pop	ds
+	push	cs
 	pop	es
-	call	Dos_620
-	jnc	EC_Default
-	cmp	[Step_Mode], STEP_NO
-	jne	EC_Switch
-EC_Default:
 	mov	dx, offset Def_Dir		; does the directory exist?
 	mov	ax, 4300h
 	int	21h
-	jc	EC_No_Dir
+	jc	DE_No_Dir
 	test	cl, 10h
-	jnz	EC_Path
-EC_No_Dir:
+	jnz	DE_Path
+DE_No_Dir:
 	mov	[Def_Dir], 0
-EC_Path:
+DE_Path:
 	mov	si, offset Def_Path
 	call	Default_Var
 	mov	si, offset Def_Prompt
 	call	Default_Var
-EC_Switch:
 	pop	es
-	mov	al, 'Y'
-	cmp	[Step_Mode], STEP_ASK
-	je	EC_Ret
-	mov	al, 'D'
-	cmp	[Step_Mode], STEP_NO
-	je	EC_Ret
-	xor	al, al
-EC_Ret: ret
-End_Config	endp
+	pop	ds
+	ret
+Default_Env	endp
 
 SYSINITSEG	ENDS
 	END

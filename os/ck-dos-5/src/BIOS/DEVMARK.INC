@@ -17,7 +17,6 @@ DEVMARK_FILES	equ	'F'
 DEVMARK_KERNEL	equ	'K'			; DOS kernel loaded low (no DOS=HIGH)
 DEVMARK_FCBS	equ	'X'
 DEVMARK_INST	equ	'T' ;used for SYSINIT BASE for INSTALL= command.
-DEVMARK_EMS_STUB equ	'E'
 
 SETBRKDONE	equ	00000001b
 FOR_DEVMARK	equ	00000010b

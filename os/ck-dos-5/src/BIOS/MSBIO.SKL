@@ -140,10 +140,10 @@
 ;PRINTED for the title of the menu: name $ version $
 :def 31 MENUNAME DB	"CK-DOS $ Startup Menu$"
 
-;PRINTED for under the items of the menu
+;PRINTED under the items of the menu
 :def 32 CHOICELINE DB	"Enter a choice: $"
 
-;PRINTED for with MENUDEFAULT=item,seconds
+;PRINTED behind it if MENUDEFAULT= has a time
 :def 33 TIMELINE DB	"Time remaining: $"
 
 ;PRINTED for the last line of the menu; Y or N follows
