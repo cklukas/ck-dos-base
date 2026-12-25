@@ -320,7 +320,7 @@ CHKDSK   25c7 0063
 0059 U 0000 CR,LF
 0060 U 0000 "   Cannot CHDIR to root",CR,LF
 0061 U 0000 "   Disk error writing FAT %1"
-0062 U 0000 "        %1"
+0062 U 0000 "%1"
 0063 U 0000 "Invalid current directory"
 0064 U 0000 "%1",CR,LF
 0065 U 0000 "   Insufficient room in root directory",CR,LF,"   Move files from root directory and repeat CHKDSK"

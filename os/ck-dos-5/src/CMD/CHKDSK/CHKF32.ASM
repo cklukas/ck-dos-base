@@ -110,7 +110,6 @@ chk_tally_end   label   word
 chk_err_fsi     db      0
 chk_err_lfn     dw      0
 chk_err_chain   dw      0
-chk_any_err     db      0
 chk_trunc       db      0               ; a path was too deep to walk
 
 ; Cluster map, FAT cache state
@@ -205,7 +204,7 @@ data    ends
 
 code    segment public para 'CODE'
 
-        extrn   PROMPTYN:near, PRINTF_CRLF:near, DOCRLF:near, CHECKNOFMES:near
+        extrn   PROMPTYN:near, PRINTF_CRLF:near, DOCRLF:near, CHECKNOFMES:near, ERRORFOUND:near
         public  CHKF32_TRY
         public  CHKF32_IS_FAT32
 
@@ -296,7 +295,6 @@ cf32_is_fat32:
         mov     byte ptr [chk_fdirty], 0
         mov     byte ptr [chk_fsi_valid], 0
         mov     byte ptr [chk_err_fsi], 0
-        mov     byte ptr [chk_any_err], 0
         mov     word ptr [chk_err_lfn], 0
         mov     word ptr [chk_err_chain], 0
         mov     word ptr [chk_fcache_lo], 0FFFFh
@@ -519,7 +517,7 @@ cf32_fix_fat2:
         int     21h
         jmp     short cf32_chk_lost
 cf32_fat2_fail:
-        mov     byte ptr [chk_any_err], 1
+        call    ERRORFOUND
 
 cf32_chk_lost:
         ; "   n lost allocation units found in m chains." after a blank
@@ -528,7 +526,10 @@ cf32_chk_lost:
         mov     ax, chk_err_lost_lo
         or      ax, chk_err_lost_hi
         jz      cf32_chk_fsi_rep
-        call    chk_err
+        cmp     byte ptr [chk_lfix], 0
+        jne     cf32_say_lost
+        call    CHECKNOFMES
+cf32_say_lost:
         call    DOCRLF
         mov     dx, offset chk_msg_lost
         mov     ah, 09h
@@ -551,7 +552,8 @@ cf32_chk_lost:
         je      cf32_free_lost
         mov     dx, offset FREEMES
         call    PROMPTYN                ; ZF = yes
-        jnz     cf32_free_lost
+        jnz     cf32_free_lost          ; freed: no error is left
+        call    ERRORFOUND
         call    chk_recover_lost
         jmp     short cf32_lost_done
 cf32_free_lost:
@@ -580,7 +582,7 @@ cf32_fix_fsi:
         int     21h
         jmp     short cf32_chk_other_errs
 cf32_fsi_fail:
-        mov     byte ptr [chk_any_err], 1
+        call    ERRORFOUND
 
 cf32_chk_other_errs:
         cmp     word ptr [chk_err_chain], 0
@@ -608,13 +610,6 @@ cf32_print_summary:
         call    DOCRLF
         call    chk_print_report
 
-        cmp     byte ptr [chk_any_err], 0
-        je      cf32_ret_ok
-        mov     ExitStatus, 0FFh
-        clc
-        ret
-cf32_ret_ok:
-        mov     ExitStatus, 0
         clc
         ret
 
@@ -1045,7 +1040,7 @@ ce_file:
         cmp     ax, chk_bpc
         jb      ce_tally
 ce_badsize:
-        call    chk_err
+        call    CHECKNOFMES
         call    chk_say_name
         mov     dx, offset BADCLUS      ; "   Allocation error, size adjusted"
         call    PRINTF_CRLF
@@ -1139,7 +1134,7 @@ cc_cross:
         mov     bl, 2
         call    chk_map_set
         mov     byte ptr [chk_cross], 1
-        mov     byte ptr [chk_any_err], 1
+        call    ERRORFOUND
         stc
         jmp     short cc_ret
 cc_look:
@@ -1222,14 +1217,11 @@ chk_say_name    endp
 ; CHKDSK's CHECKNOFMES says "Errors found, F parameter not specified".
 chk_err_msg     proc    near
         push    dx
-        call    chk_err
+        call    CHECKNOFMES
         pop     dx
         mov     ah, 09h
         int     21h
         ret
-chk_err:
-        mov     byte ptr [chk_any_err], 1
-        jmp     CHECKNOFMES
 chk_err_msg     endp
 
 ;------------------------------------------------------------------------------

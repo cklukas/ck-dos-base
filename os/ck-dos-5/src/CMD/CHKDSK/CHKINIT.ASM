@@ -122,6 +122,7 @@ ifdef	fsexec									;an038;bgb
 endif										;an038;bgb
 
 ExitStatus db	0				;				;an000;bgb;AN000;
+Error_Exit db	0				;ExitStatus when errors were found
 										;an000;bgb
 PSP_Segment dw	0				;				;an000;bgb;AN000;
 tot_bytes_lo  dw  0		     ; low word of number of sectors in disk	;an000;bgb;an006;bgb
@@ -140,6 +141,7 @@ fat_dir_secs  dw  0		     ;sectors in fat, directory and resvd	;an000;bgb;an006;
 	Public	Data_Start_High 						;an000;bgb
 	Public	Fatal_Error							;an000;bgb
 	Public	ExitStatus							;an000;bgb
+	Public	Error_Exit
 	Public	PSP_Segment							;an000;bgb
 ifdef	fsexec									;an038;bgb
 	Public	FS_String_Buffer						;an038;bgb
@@ -149,6 +151,7 @@ endif										;an038;bgb
 ; External Data Declarations							;an000;bgb
 ;*****************************************************************************	;an000;bgb
 	EXTRN	movsi:word  ;move si pointer here for display of invalid parm	;an046;bgb;an000;bgb;an005;bgb
+	EXTRN	Sublist_msg_HidMes:byte,Sublist_msg_dskspc:byte
 	EXTRN	fatcnt:Byte							;an000;bgb;an005;bgb
 	EXTRN	AllDrv:Byte							;an000;bgb
 	EXTRN	VolNam:Byte							;an000;bgb
@@ -244,6 +247,7 @@ Procedure Main_Init				;				;an000;bgb;AN000;
 ;;;;;;;;mov	PSP_Segment,bx			;Save it for later		;an000;bgb;ac034;bgb
 	mov	Fatal_Error,No			;Init the error flag		;an000;bgb;AN000;
 	Dos_Call	Disk_Reset		;Flush all buffers		;an000;bgb
+	call	Set_Version			;What depends on VERSION=
 	call	Init_IO 			;Setup messages and parse	;an000;bgb;AN000;
 	cmp	Fatal_Error,Yes 		;Error occur?			;an000;bgb;AN000;
 ;	$IF	NE				;Nope, keep going		;an000;bgb;AN000;
@@ -264,6 +268,32 @@ $$IF1:
 	DOS_Call Exit				;Exit program			;an000;bgb;AN000;
 	int	20h				;If other exit fails		;an000;bgb;AN000;
 Main_Init endp					;				;an000;bgb;AN000;
+
+;*****************************************************************************
+;Routine name: Set_Version
+;*****************************************************************************
+;Description: From 6.20 on (INT 21h AH=30h, VERSION= in CONFIG.SYS) the
+;	      errorlevel is 255 when errors were found, and the numbers of the
+;	      report have the thousands separator and three more columns.
+;*****************************************************************************
+Procedure Set_Version
+	mov	ah,30h
+	int	21h
+	xchg	al,ah
+	cmp	ax,0614h
+	jb	SV_Done
+	mov	Error_Exit,0FFh
+	mov	ax,0D0Dh			;Maximum and minimum width
+	mov	word ptr Sublist_msg_HidMes+8,ax
+	mov	word ptr Sublist_msg_dskspc+8,ax
+	mov	al,","				;Pad character: separators
+	mov	byte ptr Sublist_msg_HidMes+10,al
+	mov	byte ptr Sublist_msg_HidMes+21,al ;and the number of files
+	mov	byte ptr Sublist_msg_dskspc+10,al
+SV_Done:
+	ret
+Set_Version endp
+
 										;an000;bgb
 ;*****************************************************************************	;an000;bgb
 ;Routine name: get_psp								;an000;bgb
@@ -662,9 +692,13 @@ $$IF26:
 	   mov	   byte ptr [si+1],00	  ;zero terminate display string  ;an046;bgb
 nextsi:
 public nextsi
+	   cmp	   si,offset dg:Command_Line_Buffer
+	   jbe	   parmsi
+	   cmp	   byte ptr [si-1],' '	;find parm separator			;an046;bgb
+	   je	   parmsi
 	   dec	   si			;look at previous char			;an046;bgb
-	   cmp	   byte ptr [si],' '	;find parm separator			;an046;bgb
-	   jnz	   nextsi		;loop until begin of parm found
+	   jmp	   nextsi		;loop until begin of parm found
+parmsi:
 	   mov	   movsi,si		;mov si into display parms		;an046;bgb
 	   PARSE_MESSAGE			;Display parse error		;an000;bgb;AN000;
 	   mov	   Fatal_Error,YES		;Indicate death!		;an000;bgb;AN000;
@@ -767,7 +801,8 @@ $$DO36:
 ;	   $ENDDO				;And keep crusin		;an000;bgb;AN000;
 	   JMP SHORT $$DO36
 $$EN36:
-	   inc	   fragment			;To be compat with old code	;an000;bgb;AN000;
+	   mov	   buffer.dftype,0		;A switch does not come here again
+	   mov	   fragment,1			;To be compat with old code	;an000;bgb;AN000;
 ;	$ENDIF					;				;an000;bgb;AN000;
 $$IF35:
 	pop	di				;Restore parse regs		;an000;bgb;AN000;
