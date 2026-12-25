@@ -302,7 +302,8 @@ VERB_JMP_TAB  LABEL WORD	       ;;					;AN000;
 	DW  OFFSET PARSE_GRAPHICS      ;;					;AN000;
 	DW  OFFSET PARSE_COLORPRINT    ;;					;AN000;
 	DW  OFFSET PARSE_COLORSELECT   ;;					;AN000;
-	DW  OFFSET PARSE_DARKADJUST    ;;					;AN000;
+	DW  OFFSET PARSE_DARKADJUST    ;;
+	DW  OFFSET PARSE_DEFINE        ;;
 				       ;;					;AN000;
 STMTS_DONE   DW  0		       ;;					;AN000;
 GROUPS_DONE  DW  0		       ;;					;AN000;
@@ -317,7 +318,8 @@ SET	EQU  10H		       ;;					;AN000;
 REST	EQU  20H		       ;;					;AN000;
 COLS	EQU  40H		       ;;					;AN000;
 COLP	EQU  80H		       ;;					;AN000;
-DARK	EQU  100H		       ;;					;AN000;
+DARK	EQU  100H		       ;;
+DEFN	EQU  200H		       ;;
 				       ;;					;AN000;
 BLOCK_START  DW  ?		       ;; Extents of the variable size block	;AN000;
 BLOCK_END    DW  ?		       ;;  currently being built		;AN000;
@@ -345,7 +347,8 @@ LOAD_PROFILE  PROC NEAR 	       ;;					;AN000;
   MOV  AX,SIZE SHARED_DATA_AREA_STR    ;; size of fixed part of Shared Data	;AN000;
   MOV  BLOCK_END,0		       ;; Initialize BLOCK_START,BLOCK_END	;AN000;
   MOV  [BP].DARKADJUST_VALUE,0	       ;; Init some values in the fixed 	;AN000;
-  MOV  [BP].NUM_PRT_COLOR,0	       ;;  area 				;AN000;
+  MOV  [BP].DATA_ROW,NO		       ;;  area
+  MOV  [BP].NUM_PRT_COLOR,0	       ;;
   MOV  [BP].COLORPRINT_PTR,-1	       ;;					;AN000;
   MOV  [BP].NUM_PRT_BANDS,0	       ;;					;AN000;
   MOV  [BP].COLORSELECT_PTR,-1	       ;;					;AN000;
@@ -433,7 +436,10 @@ LOAD_PROFILE  PROC NEAR 	       ;;					;AN000;
 	 CALL  DISP_ERROR	       ;;					;AN000;
 	 STC			       ;; Indicate unsuccessful 		;AN000;
     .ELSE			       ;;					;AN000;
-	 MOV  AX,MAX_BLOCK_END	       ;; Extent of largest PRINTER section	;AN000;
+	 MOV  AX,MAX_BLOCK_END	       ;; Extent of largest PRINTER section
+	.IF <INSTALLED EQ YES>	       ;;  or, on a reload, the room that is
+	    MOV  AX,RESIDENT_SHARED_DATA_SIZE ;; there: it does not shrink
+	.ENDIF
 	 MOV  [BP].SD_TOTAL_SIZE,AX    ;;  we parsed.				;AN000;
 	 CLC			       ;; SUCCESSFUL LOAD!!!!			;AN000;
     .ENDIF			       ;;					;AN000;

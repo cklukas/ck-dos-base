@@ -389,7 +389,8 @@ XLATT_FOUND:                           ;;
         OR     EXT_KB_FLAG,SCAN_MATCH  ;; set flag indicating scan matched
         TEST   OPTION_BYTE,EXIT_IF_FOUND ;; Q..exit
         JZ     XLATT_DONE              ;;
-        JMP    EXIT                    ;; Y..BYE
+        MOV    WORD PTR NLS_FLAG_1,0   ;; Y..a dead key before it is used up
+        JMP    EXIT                    ;;    BYE
                                        ;;
 XLATT_DONE:                            ;;
         INC    SI                      ;;

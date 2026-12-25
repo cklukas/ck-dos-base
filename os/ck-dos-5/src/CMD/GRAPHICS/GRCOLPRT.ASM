@@ -157,10 +157,8 @@ PRINT_COLOR_BEGIN:								;AN000;
        .ENDIF									;AN000;
 ;										;AN000;
 ;-------Get the Print Orientation from the DISPLAYMODE info record		;AN000;
-       .IF <[BX].PRINT_OPTIONS EQ ROTATE>; If printing sideways 		;AN000;
-       .THEN				;  then:				;AN000;
-	  MOV	  ROTATE_SW,ON		;    Rotate switch := "ON"              ;AN000;
-       .ENDIF									;AN000;
+	MOV	AL,[BX].PRINT_OPTIONS	; ROTATE is the only option: ON or OFF
+	MOV	ROTATE_SW,AL
   CALL PRINT_COLOR_APA			; Print APA screen on a color printer	;AN000;
 .ENDIF										;AN000;
 PRINT_COLOR_END:								;AN000;

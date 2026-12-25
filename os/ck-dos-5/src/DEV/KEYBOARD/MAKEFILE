@@ -50,10 +50,26 @@ kdfla.obj:     kdfla.asm keybmac.inc keybshar.inc $(inc)\postequ.inc
 
 kdfsv.obj:     kdfsv.asm keybmac.inc keybshar.inc $(inc)\postequ.inc
 
+kdfbr.obj:     kdfbr.asm kdfdead.inc keybmac.inc keybshar.inc $(inc)\postequ.inc
+
+kdfpl.obj:     kdfpl.asm kdfce.inc kdfdead.inc keybmac.inc keybshar.inc $(inc)\postequ.inc
+
+kdfhu.obj:     kdfhu.asm kdfce.inc kdfdead.inc keybmac.inc keybshar.inc $(inc)\postequ.inc
+
+kdfcz.obj:     kdfcz.asm kdfce.inc kdfdead.inc keybmac.inc keybshar.inc $(inc)\postequ.inc
+
+kdfsl.obj:     kdfsl.asm kdfce.inc kdfdead.inc keybmac.inc keybshar.inc $(inc)\postequ.inc
+
+kdfyu.obj:     kdfyu.asm kdfce.inc kdfdead.inc keybmac.inc keybshar.inc $(inc)\postequ.inc
+
+kdfjp.obj:     kdfjp.asm keybmac.inc keybshar.inc $(inc)\postequ.inc
+
 keyboard.sys: kdfsp.obj kdfpo.obj kdffr120.obj kdffr189.obj kdfdk.obj \
 	      kdfsg.obj kdfge.obj kdfit141.obj kdfit142.obj kdfuk166.obj \
 	      kdfsf.obj kdfbe.obj kdfnl.obj    kdfno.obj    kdfcf.obj \
-	      kdfla.obj kdfsv.obj kdfeof.obj   kdfnow.obj   kdfuk168.obj
+	      kdfla.obj kdfsv.obj kdfeof.obj   kdfnow.obj   kdfuk168.obj \
+	      kdfbr.obj kdfpl.obj kdfhu.obj    kdfcz.obj    kdfsl.obj \
+	      kdfyu.obj kdfjp.obj
 	      link @keyboard.lnk
 	      exe2bin keyboard.exe keyboard.sys
 	      del keyboard.exe

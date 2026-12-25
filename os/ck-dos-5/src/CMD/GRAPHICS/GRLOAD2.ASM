@@ -317,6 +317,14 @@ PARSE_DISPLAYMODE  PROC 	       ;;					;AN000;
  .ENDIF 			       ;;					;AN000;
 				       ;;					;AN000;
 				       ;;					;AN000;
+ .IF <BUILD_STATE EQ YES> AND
+ .IF <CUR_PRINTER_TYPE EQ COLOR> AND   ;; Rows of dots are printed in black only
+ .IF <[BP].DATA_ROW EQ YES>
+     OR   STMT_ERROR,INVALID
+     MOV  PARSE_ERROR,YES
+     MOV  BUILD_STATE,NO
+ .ENDIF
+
  .IF <BIT STMTS_DONE NAND DISP>        ;; If first DISPLAYMODE...		;AN000;
      .IF <BUILD_STATE EQ YES>	       ;;					;AN000;
 	 MOV  AX,BLOCK_END	       ;;					;AN000;
@@ -854,7 +862,7 @@ VERB_P1     DW	 2000H		       ;; simple string 			;AN000;
 VERB_P1V    DB	 3			  ;; # of value lists			;AN000;
 	    DB	 0			  ;; # of range numerics		;AN000;
 	    DB	 0			  ;; # of discrete numerics		;AN000;
-	    DB	 9			  ;; # of strings			;AN000;
+	    DB	 10			  ;; # of strings
 	    DB	 0			  ;; tag: index into verb jump table	;AN000;
 	    DW	 PRINTER_STRING 	  ;; string offset			;AN000;
 	    DB	 2			  ;; tag				;AN000;
@@ -872,7 +880,9 @@ VERB_P1V    DB	 3			  ;; # of value lists			;AN000;
 	    DB	 14			  ;; tag				;AN000;
 	    DW	 COLORSELECT_STRING	  ;; string offset			;AN000;
 	    DB	 16			  ;; tag				;AN000;
-	    DW	 DARKADJUST_STRING	  ;; string offset			;AN000;
+	    DW	 DARKADJUST_STRING	  ;; string offset
+	    DB	 18			  ;; tag
+	    DW	 DEFINE_STRING		  ;; string offset
 PRINTER_STRING	    DB 'PRINTER',0        ;;                                    ;AN000;
 DISPLAYMODE_STRING  DB 'DISPLAYMODE',0    ;;                                    ;AN000;
 PRINTBOX_STRING     DB 'PRINTBOX',0       ;;                                    ;AN000;
@@ -881,7 +891,8 @@ RESTORE_STRING	    DB 'RESTORE',0        ;;                                    ;
 GRAPHICS_STRING     DB 'GRAPHICS',0       ;;                                    ;AN000;
 COLORPRINT_STRING   DB 'COLORPRINT',0     ;;                                    ;AN000;
 COLORSELECT_STRING  DB 'COLORSELECT',0    ;;                                    ;AN000;
-DARKADJUST_STRING   DB 'DARKADJUST',0     ;;                                    ;AN000;
+DARKADJUST_STRING   DB 'DARKADJUST',0     ;;
+DEFINE_STRING	    DB 'DEFINE',0
 				       ;;					;AN000;
 				       ;;					;AN000;
 PARSE_VERB     PROC		       ;;					;AN000;
