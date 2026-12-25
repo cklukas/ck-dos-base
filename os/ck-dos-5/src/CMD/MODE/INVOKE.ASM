@@ -450,6 +450,18 @@ PUBLIC	 DO_IOCTL0C													   ;AN000;
       RET														   ;AN000;
 															   ;AN000;
 do_IOCTL0C  ENDP													   ;AN000;
+;-------------------------------------------------------------------------------
+
+get_text_settings  PROC  NEAR	   ;current settings of CON, for a request to change them
+
+PUSH  BX			   ;save parm_list
+MOV   CL,get_current_settings
+CALL  do_IOCTL0C
+POP   BX
+MOV   IOCTL0C_data_block.mode,text
+RET
+
+get_text_settings  ENDP
 															   ;AN000;
 ;-------------------------------------------------------------------------------					   ;AN000;
 															   ;AN000;
@@ -1212,11 +1224,7 @@ PUBLIC	 old_initialize_printer_port_case
       ;first see if ANSI.SYS is loaded										     ;AN000;
       CALL  check_ANSI_installed										     ;AC001;
       .IF <ANSI_installed EQ true> THEN 										  ;AC001;
-	 MOV   CL,get_current_settings										     ;AN000;
-	 PUSH  BX			  ;save parm_list							     ;AN000;
-	 CALL  do_IOCTL0C		     ;get current settings of CON					     ;AN000;
-	 POP   BX				  ;restore parm_list						     ;AN000;
-	 MOV   IOCTL0C_data_block.mode,text									     ;AN000;
+	 CALL  get_text_settings
       .ENDIF			    ;AN000;ANSI installed							     ;AN000;
       MOV   BX,parm_list_holder 		;restore parm_list_BX							   ;AN000;
       PUSH  DI					;save parm list index							   ;AN000;
@@ -1271,6 +1279,7 @@ PUBLIC dummy9
 	 .ELSE			    ;AN000;must be a rows value
 	    .IF <ANSI_installed EQ true> THEN				   ;AN000;
 ;AC004;        MOV   need_IOCTL0C,true			     ;use IOCTL if possible to retain lines setting  ;AN000;
+	       CALL  get_text_settings		;a mode set above changed them
 	       MOV   DX,parm_list_BX[DI].value1 									   ;AN000;
 	       MOV   IOCTL0C_data_block.rows,DX 	;the IOCTL input block has the columns requested		   ;AN000;
 	       CALL  old_video_mode_set_IOCTL		     ;AN004;use IOCTL if possible to retain lines setting  ;AN000;
@@ -1367,12 +1376,7 @@ PUBLIC	 printer_status_case
       ;first see if ANSI.SYS is loaded											   ;AN000;
       CALL  check_ANSI_installed											   ;AC001;
       .IF <ANSI_installed EQ true> THEN 										   ;AC001;
-	 MOV   CL,get_current_settings											   ;AN000;
-	 CALL  do_IOCTL0C		     ;get current settings of CON						   ;AN000;
-	 ;MOV	SI,OFFSET IOCTL0C_data_block  ;set up IOCTL0C, addressablitiy to the IOCTL data block			   ;AN000;
-															   ;AN000;
-	 MOV   IOCTL0C_data_block.mode,text										   ;AN000;
-															   ;AN000;
+	 CALL  get_text_settings
       .ENDIF   ;ANSI.SYS installed											   ;AN000;
 															   ;AN000;
       MOV   BX,parm_list_holder 		;restore parm_list_BX							   ;AN000;
@@ -1491,6 +1495,8 @@ PUBLIC DUMMY3														   ;AN000;
 															   ;AN000;
       MOV   request_type,all_con_status 										   ;AN000;
       CALL  analyze_and_invoke												   ;AN000;
+      MOV   noerror,true		;a CON without code pages is no error here, and the COM
+					;ports are still to come
 
       CALL  check_com_ports_attached	     ;return number of com ports in com_ports_attached				   ;AN000;
 
