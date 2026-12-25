@@ -337,6 +337,16 @@ int printf(const char *fmt, ...) {
     return n;
 }
 
+/* The texts for the values of errno that open sets */
+static char unknown[] = "Unknown error";
+char *sys_errlist[] = {
+    "No error", unknown, "No such file or directory", unknown, unknown,
+    unknown, unknown, unknown, unknown, unknown, unknown, unknown, unknown,
+    "Permission denied", unknown, unknown, unknown, unknown, unknown, unknown,
+    unknown, unknown, unknown, unknown, "Too many open files"
+};
+int sys_nerr = sizeof(sys_errlist) / sizeof(sys_errlist[0]);
+
 char *fgets(char *s, int n, struct _iobuf *f) {
     int i = 0;
     int c;

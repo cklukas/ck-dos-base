@@ -344,8 +344,7 @@ struct side *s;
 {
     if ((s->fh = fopen (short_path (s->name), "rb")) != NULL)
 	return TRUE;
-    printf ("FC: cannot open %s - %s\n", s->name, errno == EACCES ?
-	    "Permission denied" : "No such file or directory");
+    printf ("FC: cannot open %s - %s\n", s->name, sys_errlist[errno]);
     return FALSE;
 }
 
