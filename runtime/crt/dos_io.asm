@@ -1,13 +1,18 @@
 ; Clean-room 16-bit MS-DOS CRT low-level DOS & BIOS I/O (WP-5)
 ; Small-model cdecl calling convention (args at [bp+4+AP], [bp+6+AP], ...).
 
+_DATA   SEGMENT WORD PUBLIC 'DATA'
+        EXTRN   _errno:WORD
+_DATA   ENDS
+DGROUP  GROUP   _DATA
+
 IFDEF FARCODE
 DOS_IO_TEXT SEGMENT BYTE PUBLIC 'CODE'
-        ASSUME  CS:DOS_IO_TEXT
+        ASSUME  CS:DOS_IO_TEXT, DS:DGROUP
 AP      EQU     2
 ELSE
 _TEXT   SEGMENT BYTE PUBLIC 'CODE'
-        ASSUME  CS:_TEXT
+        ASSUME  CS:_TEXT, DS:DGROUP
 AP      EQU     0
 ENDIF
 
@@ -363,6 +368,8 @@ ENDIF
 _exit   ENDP
 
 ; int open(const char *path, int oflag, ...)
+; errno: EACCES (13) for access denied and sharing violation, EMFILE (24) for
+; too many open files, else ENOENT (2)
 IFDEF FARCODE
 _open PROC FAR
 ELSE
@@ -376,6 +383,17 @@ ENDIF
         mov     ah, 3Dh
         int     21h
         jnc     open_ok
+        mov     dx, 24
+        cmp     al, 4
+        je      open_errno
+        mov     dl, 13
+        cmp     al, 5
+        je      open_errno
+        cmp     al, 32
+        je      open_errno
+        mov     dl, 2
+open_errno:
+        mov     _errno, dx
         mov     ax, -1
 open_ok:
         pop     bp

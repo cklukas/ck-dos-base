@@ -7,6 +7,11 @@ extern int read(int fd, void *buf, unsigned int count);
 extern int write(int fd, const void *buf, unsigned int count);
 extern long lseek(int fd, long offset, int origin);
 extern unsigned int strlen(const char *s);
+extern void *malloc(unsigned int size);
+extern void free(void *ptr);
+extern void *memcpy(void *dst, const void *src, unsigned int count);
+
+#define READ_AHEAD 2048
 
 struct _iobuf {
     char *_ptr;
@@ -24,17 +29,31 @@ struct _iobuf _iob[20] = {
     { (char *)0, 0, (char *)0, 0x02, 4 }
 };
 
-/* getc and putc count _cnt down before they come here.  Nothing is buffered,
- * so it goes back to 0: left alone, it wraps after 32768 characters. */
+/* getc and putc count _cnt down before they come here.  Input is buffered:
+ * _cnt characters at _ptr are read ahead.  Output is not, so there it goes
+ * back to 0: left alone, it wraps after 32768 characters. */
 int _filbuf(struct _iobuf *f) {
-    unsigned char ch;
-    int n = read((int)f->_file, &ch, 1);
-    f->_cnt = 0;
+    int n;
+    if (f->_base == (char *)0) {
+        f->_base = (char *)malloc(READ_AHEAD);
+    }
+    n = f->_base == (char *)0 ? -1 : read((int)f->_file, f->_base, READ_AHEAD);
     if (n <= 0) {
-        f->_flag |= 0x10;
+        f->_cnt = 0;
+        f->_flag |= n < 0 ? 0x20 : 0x10;
         return -1;
     }
-    return (int)ch;
+    f->_ptr = f->_base;
+    f->_cnt = n - 1;
+    return (int)(unsigned char)*f->_ptr++;
+}
+
+/* Move the file position back over the characters that were read ahead. */
+static void drop_input(struct _iobuf *f) {
+    if (f->_cnt > 0) {
+        lseek((int)f->_file, -(long)f->_cnt, 1);
+    }
+    f->_cnt = 0;
 }
 
 int _flsbuf(int c, struct _iobuf *f) {
@@ -94,6 +113,12 @@ unsigned int fread(void *buf, unsigned int size, unsigned int count, struct _iob
     if (total == 0 || size == 0 || f == (struct _iobuf *)0) {
         return 0;
     }
+    if (f->_cnt > 0) {
+        got = (unsigned int)f->_cnt < total ? (unsigned int)f->_cnt : total;
+        memcpy(p, f->_ptr, got);
+        f->_ptr += got;
+        f->_cnt -= got;
+    }
     while (got < total) {
         n = read((int)f->_file, p + got, total - got);
         if (n <= 0) {
@@ -108,6 +133,7 @@ int fseek(struct _iobuf *f, long offset, int origin) {
     if (f == (struct _iobuf *)0) {
         return -1;
     }
+    drop_input(f);
     return (lseek((int)f->_file, offset, origin) < 0L) ? -1 : 0;
 }
 
@@ -115,18 +141,15 @@ long ftell(struct _iobuf *f) {
     if (f == (struct _iobuf *)0) {
         return -1L;
     }
+    drop_input(f);
     return lseek((int)f->_file, 0L, 1);
 }
 
 int fgetc(struct _iobuf *f) {
-    unsigned char ch;
     if (f == (struct _iobuf *)0) {
         return -1;
     }
-    if (read((int)f->_file, &ch, 1) != 1) {
-        return -1;
-    }
-    return (int)ch;
+    return --f->_cnt >= 0 ? (int)(unsigned char)*f->_ptr++ : _filbuf(f);
 }
 
 int fputc(int c, struct _iobuf *f) {
@@ -134,6 +157,7 @@ int fputc(int c, struct _iobuf *f) {
     if (f == (struct _iobuf *)0) {
         return -1;
     }
+    drop_input(f);
     if (write((int)f->_file, &ch, 1) != 1) {
         return -1;
     }
@@ -145,6 +169,8 @@ int fclose(struct _iobuf *f) {
     if (f == (struct _iobuf *)0) {
         return -1;
     }
+    free(f->_base);
+    f->_base = (char *)0;
     rc = close((int)f->_file);
     f->_flag = 0;
     return rc;
@@ -156,6 +182,7 @@ unsigned int fwrite(const void *buf, unsigned int size, unsigned int count, stru
     if (total == 0) {
         return 0;
     }
+    drop_input(f);
     written = write((int)f->_file, buf, total);
     if (written <= 0) {
         return 0;
@@ -168,6 +195,7 @@ int fputs(const char *s, struct _iobuf *f) {
     if (len == 0) {
         return 0;
     }
+    drop_input(f);
     return (write((int)f->_file, s, len) == (int)len) ? 0 : -1;
 }
 
@@ -287,6 +315,7 @@ int fprintf(struct _iobuf *f, const char *fmt, ...) {
     char *ap = (char *)&fmt + sizeof(fmt);
     int n = vsprintf_mini(buf, fmt, ap);
     if (n > 0) {
+        drop_input(f);
         write_text((int)f->_file, buf, n);
     }
     return n;
@@ -302,9 +331,6 @@ int printf(const char *fmt, ...) {
     return n;
 }
 
-int sys_nerr = 1;
-char *sys_errlist[1] = { "DOS error" };
-
 char *fgets(char *s, int n, struct _iobuf *f) {
     int i = 0;
     int c;
@@ -312,7 +338,7 @@ char *fgets(char *s, int n, struct _iobuf *f) {
         return (char *)0;
     }
     while (i + 1 < n) {
-        c = _filbuf(f);
+        c = fgetc(f);
         if (c < 0) {
             if (i == 0) {
                 return (char *)0;
