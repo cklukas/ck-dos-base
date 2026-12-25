@@ -18,9 +18,9 @@ TITLE	COMMAND Initialization
 
 ENVIRONSIZ		EQU	0A0H	;Must agree with values in EVIRONMENT segment
 ENVIRONSIZ2		EQU	092H
+ENVDEFAULT		EQU	256	;Size of the environment without /E
 
 ENVBIG			EQU	32768
-ENVSML			EQU	160
 KOREA_COUNTRY_CODE	EQU	82
 
 DATARES 	SEGMENT PUBLIC BYTE	;AC000;
@@ -386,10 +386,10 @@ TPASET:
 ;
 	MOV	EnvMax,(Environsiz + 15) / 16 + (EnvMaximum-zero + 15)/16 - 1
 ;
-; Compute minimum size of environment
+; Default size of environment
 ;
 
-	MOV	EnvSiz, ENVSML / 16
+	MOV	EnvSiz, ENVDEFAULT / 16
 
 	MOV	DX,OFFSET TRANGROUP:TRANSPACEEND + 15 ; dx = size of transient
 	MOV	CL,4				;  in paragraphs.
