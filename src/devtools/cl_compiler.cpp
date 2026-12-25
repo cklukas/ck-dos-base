@@ -4341,8 +4341,7 @@ private:
 
     void emit_widen_to_32(const ExprPtr& src, const TypePtr& dst_type) {
         if (!src || produces_dxax(src->type)) return;
-        if (opts_.model != MemoryModel::small_model && dst_type && dst_type->kind == TypeKind::t_ptr &&
-            dst_type->is_far && src->type) {
+        if (dst_type && dst_type->kind == TypeKind::t_ptr && dst_type->is_far && src->type) {
             if (is_null_ptr_expr(src)) {
                 emit_u8(0x33); emit_u8(0xD2);  // xor dx, dx
                 return;
@@ -5253,7 +5252,7 @@ private:
                 }
                 return;
             }
-            if (opts_.model != MemoryModel::small_model && (lhs_ptr || rhs_ptr) &&
+            if ((lhs_ptr || rhs_ptr) &&
                 (produces_dxax(cond->lhs->type) || produces_dxax(cond->rhs->type))) {
                 if (cond->op == Tok::eq || cond->op == Tok::ne) {
                     const Tok eff_op = jump_on_true ? cond->op : (cond->op == Tok::eq ? Tok::ne : Tok::eq);
@@ -6561,31 +6560,8 @@ private:
                 if (is_byte_scalar(e->type)) {
                     if (is_signed_type(e->type)) emit_u8(0x98);
                     else { emit_u8(0x32); emit_u8(0xE4); }
-                } else if (is_32bit_scalar(e->type) &&
-                           !(opts_.model != MemoryModel::small_model
-                                 ? produces_dxax(e->lhs->type)
-                                 : is_32bit_scalar(e->lhs->type))) {
-                    const bool check_null =
-                        (opts_.model != MemoryModel::small_model) && is_null_ptr_expr(e->lhs);
-                    const bool near_to_far =
-                        !check_null && e->type && e->type->kind == TypeKind::t_ptr &&
-                        e->type->is_far && e->lhs->type &&
-                        (e->lhs->type->kind == TypeKind::t_ptr ||
-                         e->lhs->type->kind == TypeKind::t_array) &&
-                        !e->lhs->type->is_far;
-                    const bool near_fn_to_far =
-                        (opts_.model != MemoryModel::small_model) && !check_null && e->type &&
-                        e->type->kind == TypeKind::t_ptr && e->type->is_far && e->lhs->type &&
-                        e->lhs->type->kind == TypeKind::t_func && !e->lhs->type->is_far;
-                    if (near_to_far) {
-                        emit_u8(0x8C); emit_u8(0xDA);  // mov dx, ds
-                    } else if (near_fn_to_far) {
-                        emit_u8(0x8C); emit_u8(0xCA);  // mov dx, cs
-                    } else if (is_signed_type(e->lhs->type)) {
-                        emit_u8(0x99);  // cwd
-                    } else {
-                        emit_u8(0x33); emit_u8(0xD2);  // xor dx, dx
-                    }
+                } else if (is_32bit_scalar(e->type)) {
+                    emit_widen_to_32(e->lhs, e->type);
                 }
                 break;
 
@@ -7433,8 +7409,7 @@ private:
                     break;
                 }
                 if (e->op == Tok::minus) {
-                    if ((opts_.model != MemoryModel::small_model || enable_fp_) &&
-                        is_32bit_scalar(e->type)) {
+                    if (is_32bit_scalar(e->type)) {
                         emit_u8(0xF7); emit_u8(0xDA);                    // neg dx
                         emit_u8(0xF7); emit_u8(0xD8);                    // neg ax
                         emit_u8(0x83); emit_u8(0xDA); emit_u8(0x00);     // sbb dx, 0
@@ -7443,8 +7418,7 @@ private:
                     }
                 } else if (e->op == Tok::tilde) {
                     emit_u8(0xF7); emit_u8(0xD0);  // not ax
-                    if ((opts_.model != MemoryModel::small_model || enable_fp_) &&
-                        is_32bit_scalar(e->type)) {
+                    if (is_32bit_scalar(e->type)) {
                         emit_u8(0xF7); emit_u8(0xD2);  // not dx
                     }
                 } else if (e->op == Tok::bang) {
@@ -7770,7 +7744,7 @@ private:
                     break;
                 }
 
-                if (opts_.model != MemoryModel::small_model && (lhs_ptr || rhs_ptr) &&
+                if ((lhs_ptr || rhs_ptr) &&
                     (e->op == Tok::eq || e->op == Tok::ne) &&
                     (produces_dxax(e->lhs->type) || produces_dxax(e->rhs->type))) {
                     const TypePtr far_ptr_t =

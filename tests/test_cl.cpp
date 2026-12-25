@@ -842,6 +842,26 @@ DOSBASE_TEST(cl_small_model_address_through_far_pointer_is_far) {
     DOSBASE_TEST_EXPECT(!contains_seq(code, {0x33, 0xD2}));  // no xor dx, dx
 }
 
+DOSBASE_TEST(cl_small_model_near_address_widens_with_its_segment) {
+    // A near data address given to a far pointer takes DS and a function CS
+    // in the small model too, and negating a long covers both halves.  The
+    // far half was 0, so BACKUP and FC passed 0000:offset to the kernel.
+    const char* src =
+        "char buf[8]; char far *fp;\n"
+        "void a(void) { fp = buf; }\n"
+        "void b(char *p) { fp = p; }\n";
+    auto code = extract_code_bytes(parse_omf_records(compile_c_to_omf(src, CompileOptions{}), 0, true));
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0x8C, 0xDA}));   // mov dx, ds
+    DOSBASE_TEST_EXPECT(!contains_seq(code, {0x33, 0xD2}));  // no xor dx, dx
+    code = extract_code_bytes(parse_omf_records(
+        compile_c_to_omf("void f(void) {} void (far *fv)(); void c(void) { fv = (void (far *)())f; }\n",
+                         CompileOptions{}), 0, true));
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0x8C, 0xCA}));   // mov dx, cs
+    code = extract_code_bytes(parse_omf_records(
+        compile_c_to_omf("long n(long v) { return -v; }\n", CompileOptions{}), 0, true));
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xF7, 0xDA, 0xF7, 0xD8, 0x83, 0xDA, 0x00}));
+}
+
 DOSBASE_TEST(cl_local_char_array_takes_its_string_literal_initializer) {
     // A local char array initialized from a string literal was zero-filled
     // and the literal's bytes were never stored, so CK Basic's printer_open
