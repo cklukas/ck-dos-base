@@ -103,6 +103,7 @@ ENVIRONMENT SEGMENT PUBLIC PARA 	; Default COMMAND environment
 	EXTRN	ECOMSPEC:BYTE
 	EXTRN	ENVIREND:BYTE
 	EXTRN	PATHSTRING:BYTE
+	EXTRN	USERPATH:BYTE
 ENVIRONMENT ENDS
 
 TAIL	SEGMENT PUBLIC PARA
@@ -157,6 +158,9 @@ INIT	SEGMENT PUBLIC PARA
 	EXTRN	COMSPECT:byte
 	EXTRN	comspstring:byte
 	EXTRN	dswitch:byte		;AN018;
+	EXTRN	args_seen:byte
+	EXTRN	def_env:byte
+	EXTRN	def_env_end:byte
 	EXTRN	ECOMLOC:word
 	EXTRN	EnvMax:WORD
 	EXTRN	EnvSiz:WORD
@@ -696,6 +700,9 @@ BADSETCON:					;AN022;
 	JMP	CHKSRCHSPEC
 
 ISADEVICE:
+	TEST	CS:[args_seen],1		; The second one?
+	JNZ	SECONDDEVICE
+	OR	CS:[args_seen],1
 	XOR	DH,DH
 	OR	DL,3				; Make sure has CON attributes
 	MOV	AX,(IOCTL SHL 8) OR 1
@@ -727,7 +734,20 @@ RCCLLOOP:					; Close 0,1 and 2
 	pop	ds				;AN054;
 	JMP	parse_command_line		;AC000; continue parsing
 
+SECONDDEVICE:
+	MOV	AH,CLOSE
+	INT	int_command
+
+SECONDARG:					; One device and one directory at most
+	pop	si
+	pop	ds
+	mov	ax,moreargs_ptr
+	jmp	parse_line_error
+
 CHKSRCHSPEC:					; Not a device, so must be directory spec
+	TEST	CS:[args_seen],2		; The second one?
+	JNZ	SECONDARG
+	OR	CS:[args_seen],2
 
 	MOV	BYTE PTR [CHUCKENV],0		; If search specified -- no inheritance
 	MOV	AX,OFFSET RESGROUP:PATHSTRING	; Figure environment pointer
@@ -1054,6 +1074,7 @@ Trans_Loaded:
 	MOV	BATCH,AX			;eg save batch segment
 
 NOBATCHSEG:
+	CALL	DEFAULT_ENV
 	MOV	BX, 0FFFFH			; Get size of largest block for env
 	MOV	AH, ALLOC
 	INT	int_command
@@ -1298,6 +1319,57 @@ DRV0:						; Reset APPEND state
 	int	2fh				;AN042;
 	pop	ds				;AN042; get data segment back
 	JMP	DWORD PTR [ENDINIT_VEC] 	;G Finish initializing
+
+;
+; MS-DOS 6.22 starts its first COMMAND.COM with PROMPT=$P$G, and with
+; PATH=C:\DOS if that directory exists.  From version 6.20 on insert def_env
+; into the default environment.
+;
+DEFAULT_ENV:
+	ASSUME	DS:RESGROUP
+	CMP	WORD PTR DS:[PDB_environ],0	; Is this the first one?
+	JNZ	DEFAULT_RET
+	MOV	AH,GET_VERSION
+	INT	int_command
+	XCHG	AL,AH
+	CMP	AX,6*256+20
+	JB	DEFAULT_RET
+
+	MOV	SI,OFFSET RESGROUP:def_env
+	MOV	DX,SI
+	MOV	AX,CHMOD SHL 8			; Get the attributes
+	INT	int_command
+	JC	DEFAULT_NOPATH
+	TEST	CL,ATTR_DIRECTORY
+	JNZ	DEFAULT_INSERT
+
+DEFAULT_NOPATH:
+	ADD	SI,6				; No path
+
+DEFAULT_INSERT:
+	MOV	BX,OFFSET RESGROUP:def_env_end	; BX = its length
+	SUB	BX,SI
+	MOV	ES,[ENVIRSEG]
+	PUSH	DS
+	PUSH	SI
+	PUSH	ES
+	POP	DS
+	MOV	DI,ENVIRONSIZ-1 		; Make room
+	MOV	SI,DI
+	SUB	SI,BX
+	MOV	CX,ENVIRONSIZ-OFFSET ENVIRONMENT:USERPATH
+	SUB	CX,BX
+	STD
+	REP	MOVSB
+	CLD
+	POP	SI
+	POP	DS
+	MOV	DI,OFFSET ENVIRONMENT:USERPATH
+	MOV	CX,BX
+	REP	MOVSB				; The null path's NUL ends it
+
+DEFAULT_RET:
+	RET
 
 ;
 ;	Get length of string pointed to by DS:SI.  Length includes NULL.
