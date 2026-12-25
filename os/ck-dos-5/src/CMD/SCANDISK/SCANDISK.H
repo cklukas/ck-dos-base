@@ -32,6 +32,7 @@ struct result {
     u16 lost_dirs;
     u8 stopped;                         /* the user ended the check */
     u8 failed;                          /* a sector that it needs is unreadable */
+    u8 deep;                            /* too many directories in one another */
     u8 no_memory;
     u8 restart;                         /* DOS must see the new boot sector */
     u8 unknown;                         /* its boot sector does not fit */
@@ -41,7 +42,6 @@ extern struct result res;
 /* SCNCHECK.C */
 void check_drive(void);
 void check_surface(void);
-void check_end(void);
 
 /* SCNUI.C */
 void ui_open(void);

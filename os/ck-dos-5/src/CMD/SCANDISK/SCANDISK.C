@@ -58,25 +58,15 @@ static int find_switch(const char *arg)
     return found;
 }
 
-/* INT 21h AX=44FUNC: 0 if the drive is not there. */
-static int drive_info(u16 func, u16 drive, u16 *value)
+/* INT 21h AX=4408h: the medium stays in the drive. */
+static int is_fixed(u16 drive)
 {
     union REGS r;
 
-    r.x.ax = 0x4400U | func;
+    r.x.ax = 0x4408U;
     r.x.bx = drive;
-    r.x.dx = 0;
     intdos(&r, &r);
-    *value = func == 8 ? r.x.ax : r.x.dx;
-    return r.x.cflag == 0;
-}
-
-/* A drive with a FAT of its own: no network, no SUBST. */
-static int is_local(u16 drive)
-{
-    u16 attr;
-
-    return drive_info(9, drive, &attr) && (attr & 0x9000U) == 0;
+    return r.x.cflag == 0 && r.x.ax == 1;
 }
 
 static int report(const char *format, const char *what, int level)
@@ -112,7 +102,7 @@ static int fragment(char *spec)
     dv_pattern(spec + i, pattern);
     strcpy(line, spec);
     strcpy(line + i, ".");
-    if (!dv_canonical(line, path) || !is_local(path[0] - 'A' + 1) || dv_open(path[0] - 'A' + 1) != 0)
+    if (!dv_canonical(line, path) || dv_open(path[0] - 'A' + 1) != 0)
         return report("ScanDisk cannot examine the drive of %s.\n", spec, EL_USAGE);
     if (dv_find_dir(path, &dir) && dv_dir_first(&pos, dir)) {
         if (path[3] != '\0') strcat(path, "\\");
@@ -148,7 +138,7 @@ static int level_of_drive(void)
         if (res.left[i] != 0) return EL_LEFT;
         if (res.fixed[i] != 0) level = EL_FIXED;
     }
-    return res.failed ? EL_LEFT : res.stopped ? EL_EXIT : level;
+    return res.failed || res.deep ? EL_LEFT : res.stopped ? EL_EXIT : level;
 }
 
 static int scan_drive(void)
@@ -157,19 +147,18 @@ static int scan_drive(void)
 
     ui_drive();
     check_drive();
-    if (!res.stopped && !res.failed && !res.no_memory && !res.unknown && !res.restart && res.left[P_BOOT] == 0
+    if (!res.stopped && !res.failed && !res.deep && !res.no_memory && !res.unknown && !res.restart
+        && res.left[P_BOOT] == 0
         && (opt.surface || (!opt.checkonly && !opt.autofix
             && ui_yes("Surface Scan", "The files and directories are checked.\n\n"
                       "Do you want ScanDisk to read the whole drive as well, to find damaged places? "
                       "This may take a long time.")))) {
         check_surface();
         if (res.stopped) {
-            check_end();
             level = level_of_drive();
             return level == EL_EXIT ? EL_SURFACE : level;
         }
     }
-    if (!res.no_memory) check_end();
     ui_phase(PH_COUNT);
     return level_of_drive();
 }
@@ -209,7 +198,7 @@ static int scan(void)
 int main(void)
 {
     static char arg[130], file[130];
-    u16 d, value;
+    u16 d;
     int i;
 
     while (dv_next_arg(arg)) {
@@ -221,7 +210,7 @@ int main(void)
             d = toupper(arg[0]) - 'A' + 1;
             arg[0] = (char)toupper(arg[0]);
             arg[1] = '\0';
-            if (!is_local(d)) return report("ScanDisk cannot examine drive %s.\n", arg, EL_USAGE);
+            if (!dv_is_local(d)) return report("ScanDisk cannot examine drive %s.\n", arg, EL_USAGE);
             if (strchr((char *)drives, d) != 0) return report("Repeated parameter: drive %s.\n", arg, EL_USAGE);
             add_drive(d);
         } else if (file[0] != '\0') {
@@ -258,13 +247,13 @@ int main(void)
         return report("%s", "ScanDisk cannot repair drives while Windows is running; use /CHECKONLY.\n", EL_USAGE);
     if (given[SW_ALL]) {
         for (d = 3; d <= 26; ++d)
-            if (is_local(d) && drive_info(8, d, &value) && value == 1) add_drive(d);
+            if (dv_is_local(d) && is_fixed(d)) add_drive(d);
     } else if (drives[0] == 0) {
         union REGS r;
         r.h.ah = 0x19;
         intdos(&r, &r);
         add_drive(r.h.al + 1);
-        if (!is_local(r.h.al + 1)) return report("%s", "ScanDisk cannot examine the current drive.\n", EL_USAGE);
+        if (!dv_is_local(r.h.al + 1)) return report("%s", "ScanDisk cannot examine the current drive.\n", EL_USAGE);
     }
     return scan();
 }

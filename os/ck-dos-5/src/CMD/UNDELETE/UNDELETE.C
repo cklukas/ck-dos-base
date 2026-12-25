@@ -47,42 +47,21 @@ static u16 *lfn_char(struct dv_entry *e, u16 i)
     return (u16 *)((u8 *)e + (i < 5 ? 1 + 2 * i : i < 11 ? 4 + 2 * i : 6 + 2 * i));
 }
 
-static int allowed(u8 c)
-{
-    return c > ' ' && c != 0x7F && strchr("\"*+,./:;<=>?[\\]|", c) == 0;
-}
-
 static u16 fold(u16 c)
 {
     return c < 128 ? toupper(c) : c;
 }
 
-/* The characters of long_name from AT to END must be the COUNT ones of a short
- * name, up to a numeric tail such as ~1. */
-static int alias_part(u16 at, u16 end, const char *name, int count)
+/* A short name made from long_name begins with FIRST.  The rest of it need not
+ * be like the long name: Windows NT makes TE021F~1.TXT of "text file.txt". */
+static int is_alias(u8 first)
 {
+    const u16 *l = long_name;
     u16 c;
 
-    for (; count != 0 && *name != '~'; --count, ++name) {
-        while (at < end && (long_name[at] == ' ' || long_name[at] == '.')) ++at;
-        c = at < end ? fold(long_name[at++]) : ' ';
-        if (c < 128 ? (u8)*name != (c == ' ' || allowed((u8)c) ? c : '_')
-                    : (u8)*name < 128 && *name != '_')
-            return 0;
-    }
-    return 1;
-}
-
-/* NAME is a short name that DOS makes from long_name. */
-static int is_alias(const char *name)
-{
-    u16 first, end, dot = 0, i;
-
-    for (first = 0; long_name[first] == ' ' || long_name[first] == '.'; ++first) {}
-    for (end = first; long_name[end] != 0; ++end)
-        if (long_name[end] == '.') dot = end;
-    i = dot ? dot : end;
-    return alias_part(first, i, name, 8) && alias_part(i, end, name + 8, 3);
+    while (*l == ' ' || *l == '.') ++l;
+    c = fold(*l);
+    return first == '_' ? c >= 128 || !dv_name_char((u8)c) || c == '_' : c < 128 ? first == c : first >= 128;
 }
 
 /* The Nth of the deleted long-name entries before the file, 0 = nearest. */
@@ -113,7 +92,7 @@ static u16 find_long_name(const struct dv_entry *e, char *first)
     if (n == 0) return 0;
     for (i = 0; name[0] = (char)i, dv_lfn_sum(name) != sum; ++i) {}
     if (name[0] == 5) name[0] = (char)DV_DELETED;
-    if (!is_alias(name)) return 0;
+    if (!is_alias((u8)name[0])) return 0;
     *first = name[0];
     return parts;
 }
@@ -201,10 +180,12 @@ static int long_name_exists(void)
 
 static void show(const struct found *f)
 {
-    const struct dv_entry *e = dv_dir_entry(&f->pos);
-    u16 hour = e->time >> 11;
-    u16 i, n;
+    const struct dv_entry *e;
+    u16 hour, i, n;
 
+    dv_reload();                        /* as in undelete() */
+    e = dv_dir_entry(&f->pos);
+    hour = e->time >> 11;
     memset(line, ' ', NAME_AT);
     if (!recoverable(e)) line[3] = line[4] = '*';
     line[NAME_AT] = f->parts != 0 ? f->first : '?';
@@ -226,19 +207,25 @@ static void show(const struct found *f)
     dv_print(line);
 }
 
-/* Finds the data, then marks it and the directory entries as used. */
+/* Finds the data, then marks it and after it the directory entries as used.
+ * DOS may have given clusters to the file that the output goes to. */
 static int undelete(const struct found *f, char first)
 {
-    struct dv_entry *e = dv_dir_entry(&f->pos);
-    u32 need = clusters_of(e), start = dv_first(e), clus, prev, left;
+    struct dv_entry *e;
+    u32 need, start, clus, prev, left;
     char name[11];
     u16 i;
     u8 sum;
 
+    dv_reload();
+    e = dv_dir_entry(&f->pos);
+    if (!recoverable(e)) return 0;
+    need = clusters_of(e);
+    start = dv_first(e);
     if (need != 0) {
         for (clus = start, left = need; dv_valid(clus) && left != 0; ++clus)
             if (dv_fat(clus) == 0) --left;
-        if (left != 0) return 0;
+        if (left != 0 || dv_error != 0) return 0;
         for (prev = start, clus = start + 1, left = need - 1; left != 0; ++clus) {
             if (dv_fat(clus) != 0) continue;
             dv_fat_set(prev, clus);
@@ -246,6 +233,8 @@ static int undelete(const struct found *f, char first)
             --left;
         }
         dv_fat_set(prev, DV_EOC);
+        dv_flush();
+        if (dv_error != 0) return 0;
     }
     e = dv_dir_entry(&f->pos);
     e->name[0] = (u8)first == DV_DELETED ? 5 : first;
@@ -261,7 +250,7 @@ static int undelete(const struct found *f, char first)
             dv_dir_changed();
         }
     }
-    dv_flush();
+    dv_sync(DV_UNKNOWN, DV_UNKNOWN);
     return dv_error == 0;
 }
 
@@ -312,7 +301,7 @@ static char first_char(const struct found *f, int all)
         dv_print(question);
         name[0] = ask(": ");
         if (name[0] == 27) return 0;
-        if (!allowed((u8)name[0])) {
+        if (name[0] == ' ' || !dv_name_char((u8)name[0])) {
             dv_print("\nInvalid filename character.");
             continue;
         }
@@ -357,7 +346,7 @@ int main(void)
     static struct found f;
     u16 given[SW_COUNT];
     u16 i, count = 0, good = 0;
-    int more, changed = 0;
+    int more;
     char *name, c;
 
     memset(given, 0, sizeof given);
@@ -414,6 +403,7 @@ int main(void)
     sprintf(line, "\nDirectory: %s\nFile Specifications: %s\n\n", path, strupr(name));
     dv_print(line);
 
+    dv_reload();
     for (more = next_deleted(&f, pattern, 1); more; more = next_deleted(&f, pattern, 0)) {
         ++count;
         if (recoverable(dv_dir_entry(&f.pos))) ++good;
@@ -433,8 +423,9 @@ int main(void)
             continue;
         }
         if (!recoverable(dv_dir_entry(&f.pos))) {
-            dv_print("\nStarting cluster is unavailable. This file cannot be recovered\n"
-                     "with the UNDELETE command.");
+            dv_print(dv_error != 0 ? "\nThe drive cannot be read here; run SCANDISK."
+                     : "\nStarting cluster is unavailable. This file cannot be recovered\n"
+                       "with the UNDELETE command.");
             if (!given[SW_ALL]) {
                 dv_print("  Press any key to continue.");
                 if (key() == 27) break;
@@ -452,14 +443,12 @@ int main(void)
         }
         c = first_char(&f, given[SW_ALL]);
         if (c == 0 && !given[SW_ALL]) break;
-        dv_print(c != 0 && undelete(&f, c) ? "\n\nFile successfully undeleted.\n\n"
+        dv_print(c != 0 && dv_error == 0 && undelete(&f, c) ? "\n\nFile successfully undeleted.\n\n"
                                            : "\n\nCould not successfully undelete the file.\n\n");
-        changed = 1;
     }
     if (given[SW_LIST] && good != count)
         dv_print("\n\"**\" indicates the first cluster of the file is unavailable and\n"
                  "it cannot be recovered with the UNDELETE command.\n");
-    if (changed) dv_sync(DV_UNKNOWN, DV_UNKNOWN);
     dv_print("\n");
     return 0;
 }

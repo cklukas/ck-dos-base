@@ -65,6 +65,18 @@ int dv_write(u32 sec, u16 count, const void __far *buf)
 /* A critical error ends the call with an error code, without a question. */
 static u8 fail_int24[] = { 0xB0, 0x03, 0xCF };  /* MOV AL,3 / IRET */
 
+/* A drive with a FAT of its own: no network, no SUBST (INT 21h AX=4409h). */
+int dv_is_local(u16 drive)
+{
+    union REGS r;
+
+    r.x.ax = 0x4409U;
+    r.x.bx = drive;
+    r.x.dx = 0;
+    intdos(&r, &r);
+    return r.x.cflag == 0 && (r.x.dx & 0x9000U) == 0;
+}
+
 /* The drive's parameters as DOS has them (INT 21h AX=7302h). */
 int dv_open(u16 drive)
 {
@@ -73,10 +85,7 @@ int dv_open(u16 drive)
     struct SREGS s;
 
     memset(&dv, 0, sizeof dv);
-    dv_error = 0;
-    fat_count = 0;
-    fat_dirty = dir_dirty = 0;
-    dir_sec = 0;
+    if (!dv_is_local(drive)) return 15;
     r.x.ax = 0x2524U;
     r.x.dx = (u16)fail_int24;
     intdos(&r, &r);
@@ -121,9 +130,26 @@ int dv_open(u16 drive)
         dv.root_start = P16(17);
         dv.root_secs = (u16)(dv.data_start - dv.root_start);
     }
-    r.h.ah = 0x0D;                      /* what DOS holds goes to the disk */
-    intdos(&r, &r);
+    dv_reload();
     return 0;
+}
+
+/* DOS writes what it holds and forgets it (INT 21h AH=0Dh). */
+static void dos_flush(void)
+{
+    union REGS r;
+
+    r.h.ah = 0x0D;
+    intdos(&r, &r);
+}
+
+void dv_reload(void)
+{
+    dos_flush();
+    dv_error = 0;
+    fat_count = 0;
+    dir_sec = 0;
+    fat_dirty = dir_dirty = 0;
 }
 
 static void fat_flush(void)
@@ -137,7 +163,8 @@ static void fat_flush(void)
             dv_write(dv.fat_start + copy * dv.fat_secs + fat_sec, fat_count, (void __far *)fat_buf);
 }
 
-/* The entry of CLUS in the window; if that cannot be read, dv_error tells. */
+/* The entry of CLUS in the window; if that cannot be read, dv_error tells and
+ * the entry is an end-of-chain mark. */
 static u8 *fat_entry(u32 clus)
 {
     u32 at = dv.fat_type == 12 ? clus + (clus >> 1) : dv.fat_type == 16 ? clus << 1 : clus << 2;
@@ -148,8 +175,10 @@ static u8 *fat_entry(u32 clus)
         fat_sec = fat_at / dv.sector_size;
         fat_count = FAT_WINDOW / dv.sector_size;
         if (dv.fat_secs - fat_sec < fat_count) fat_count = (u16)(dv.fat_secs - fat_sec);
-        if (dv_read(dv.fat_start + dv.fat_used * dv.fat_secs + fat_sec, fat_count, (void __far *)fat_buf) != 0)
-            fat_count = 0;              /* not to be believed, nor written */
+        if (dv_read(dv.fat_start + dv.fat_used * dv.fat_secs + fat_sec, fat_count, (void __far *)fat_buf) != 0) {
+            memset(fat_buf, 0xFF, sizeof fat_buf);
+            fat_count = 0;              /* never written */
+        }
     }
     return fat_buf + (u16)(at - fat_at);
 }
@@ -209,8 +238,8 @@ void dv_flush(void)
     dir_flush();
 }
 
-/* INT 21h AX=7304h: function 2 makes DOS drop its buffers and read the drive's
- * parameters again, function 0 takes FAT32's free count and next free cluster. */
+/* INT 21h AX=7304h function 0 takes FAT32's free count and next free cluster.
+ * Function 2, a changed medium, would cost the files that are open there. */
 void dv_sync(u32 free, u32 next)
 {
     struct {
@@ -221,24 +250,21 @@ void dv_sync(u32 free, u32 next)
     struct SREGS s;
 
     dv_flush();
-    r.h.ah = 0x0D;
-    intdos(&r, &r);
+    dos_flush();
+    if (dv.fat_type != 32) return;
     segread(&s);
     s.es = s.ds;
     set.size = sizeof set;
     set.level = 0;
+    set.func = 0;
     set.free = free;
     set.next = next;
-    for (set.func = 2;; set.func = 0) {
-        r.x.ax = 0x7304U;
-        r.x.cx = sizeof set;
-        r.x.dx = dv.drive;
-        r.x.di = (u16)&set;
-        intdosx(&r, &r, &s);
-        if (dv.fat_type != 32 || set.func == 0) break;
-    }
-    r.h.ah = 0x0D;
-    intdos(&r, &r);
+    r.x.ax = 0x7304U;
+    r.x.cx = sizeof set;
+    r.x.dx = dv.drive;
+    r.x.di = (u16)&set;
+    intdosx(&r, &r, &s);
+    dos_flush();
 }
 
 /* Windows keeps its own idea of the disk: nothing may write below it. */
@@ -347,6 +373,12 @@ int dv_is_free(const struct dv_entry *e)
     return e->name[0] == '\0' || (u8)e->name[0] == DV_DELETED;
 }
 
+/* C may be in an 8.3 name; a blank fills its end. */
+int dv_name_char(u8 c)
+{
+    return c >= ' ' && c != 0x7F && strchr("\"*+,./:;<=>?[\\]|", c) == 0;
+}
+
 /* The COUNT characters at SRC as text; returns its end. */
 static char *copy_text(char *out, const char *src, int count)
 {
@@ -447,7 +479,8 @@ int dv_match(const char *pattern, const char *name)
     return 1;
 }
 
-/* ARG as D:\DIR\NAME in 8.3 names; a long name needs the CKLFN driver. */
+/* ARG as D:\DIR\NAME in 8.3 names.  A long name needs the CKLFN driver, which
+ * leaves the letter of a SUBST drive: INT 21h AH=60h resolves that. */
 int dv_canonical(const char *arg, char *out)
 {
     union REGS r;
@@ -456,18 +489,16 @@ int dv_canonical(const char *arg, char *out)
     segread(&s);
     s.es = s.ds;
     r.x.ax = 0x7160U;
-    r.x.cx = 0x8001U;                   /* short names, SUBST resolved */
+    r.x.cx = 1;                         /* short names */
     r.x.si = (u16)arg;
     r.x.di = (u16)out;
     intdosx(&r, &r, &s);
-    if (r.x.cflag != 0 || r.x.ax == 0x7100U) {
-        r.h.ah = 0x60;
-        r.x.si = (u16)arg;
-        r.x.di = (u16)out;
-        intdosx(&r, &r, &s);
-        if (r.x.cflag != 0) return 0;
-    }
-    return out[1] == ':' && out[2] == '\\';
+    if (r.x.cflag == 0 && r.x.ax != 0x7100U) arg = out;
+    r.h.ah = 0x60;
+    r.x.si = (u16)arg;
+    r.x.di = (u16)out;
+    intdosx(&r, &r, &s);
+    return r.x.cflag == 0 && out[1] == ':' && out[2] == '\\';
 }
 
 /* The next argument of the command line, a switch in capitals.  It ends at a

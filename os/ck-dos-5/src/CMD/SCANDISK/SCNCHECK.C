@@ -29,12 +29,38 @@
 
 struct result res;
 
+#define DEPTH_MAX 200                   /* directories in one another: the stack */
+
 static u16 map_seg;
 static u8 buf[DV_MAX_SECTOR], buf2[DV_MAX_SECTOR];
-static char path[DV_PATH];
+static char path[DV_PATH + 8];
+static u16 depth;
 static u32 next_free;                   /* where the last free cluster was found */
 static u8 again;                        /* a repair needs another walk */
 static int lost_answer;                 /* -1 = not asked yet */
+
+/* INT 21h AH=48h and 49h.  Returns 0 if there is not so much. */
+static u16 get_memory(u32 paras)
+{
+    union REGS r;
+
+    r.h.ah = 0x48;
+    r.x.bx = paras > 0xFFFFUL ? 0xFFFFU : (u16)paras;
+    intdos(&r, &r);
+    return r.x.cflag != 0 ? 0 : r.x.ax;
+}
+
+static void free_memory(u16 seg)
+{
+    union REGS r;
+    struct SREGS s;
+
+    if (seg == 0) return;
+    segread(&s);
+    s.es = seg;
+    r.h.ah = 0x49;
+    intdosx(&r, &r, &s);
+}
 
 static u8 __far *map_at(u32 clus)
 {
@@ -54,16 +80,16 @@ static void map_set(u32 clus, u16 value)
     *p = (u8)((*p & ~(3 << shift)) | value << shift);
 }
 
-static u16 map_paras(void)
+static u32 map_paras(void)
 {
-    return (u16)(dv.max_clus >> 6) + 1;
+    return (dv.max_clus >> 6) + 1;
 }
 
 static void map_clear(void)
 {
     u16 seg, i;
 
-    for (seg = map_seg; seg != map_seg + map_paras(); ++seg)
+    for (seg = map_seg + (u16)map_paras(); seg-- != map_seg;)
         for (i = 0; i < 16; i += 4) *(u32 __far *)MK_FP(seg, i) = 0;
 }
 
@@ -85,7 +111,7 @@ static int ended(void)
 {
     if (dv_error != 0) res.failed = 1;
     if (ui_stopped()) res.stopped = 1;
-    return res.failed || res.stopped;
+    return res.failed || res.stopped || res.deep;
 }
 
 /* A free cluster that no lost or damaged chain uses either, 0 if there is none. */
@@ -138,6 +164,13 @@ static int is_boot32(const u8 *b)
         && B32(b, 36) != 0 && B16(b, 50) == COPY_SECTOR;
 }
 
+/* The copy C tells the same of the drive as boot sector B, but for the flags of
+ * the FAT in use.  Label and serial number are only changed in the first. */
+static int same_boot(const u8 *b, const u8 *c)
+{
+    return B16(c, 510) == 0xAA55U && memcmp(b + 11, c + 11, 29) == 0 && memcmp(b + 42, c + 42, 22) == 0;
+}
+
 /* The boot sector must fit, or nothing found through DOS is worth anything.
  * A FAT32 drive that DOS does not know because of it gets it back from its
  * copy.  Floppy disks of MS-DOS 1 have none that tells anything. */
@@ -153,7 +186,7 @@ static int check_boot(void)
             dv_write(0, 1, (void __far *)buf);
         }
         if (dv.boot_copy == 0 || (dv_read(dv.boot_copy, 1, (void __far *)buf2) == 0
-                                  && memcmp(buf, buf2, dv.sector_size) == 0)) return 1;
+                                  && same_boot(buf, buf2))) return 1;
         dv_error = 0;
         if (fix(P_BOOT, "copy of the ") != A_NO) dv_write(dv.boot_copy, 1, (void __far *)buf);
         return 1;
@@ -271,6 +304,7 @@ static u32 mark_chain(u32 first, u16 kind)
     struct dv_entry *e;
     struct dv_pos pos;
     u32 c = first, prev = 0, n = 0, i, s;
+    int crossed = 0;
 
     for (;;) {
         s = 0;
@@ -280,8 +314,13 @@ static u32 mark_chain(u32 first, u16 kind)
             if (memcmp(e->name, ".          ", 11) == 0 && (e->attr & DA_DIR) && dv_first(e) == c) s = prev;
         }
         if (s == 0 && map_get(c) != M_NONE) {
-            for (s = first, i = 0; i < n && s != c; ++i) s = dv_fat(s);
-            s = i < n ? prev : 0UL;      /* in this chain already */
+            if (!crossed) {
+                /* Shared with another chain, unless this one never ends: then it
+                 * is back at C, or the other one was left with a ring in it. */
+                for (s = dv_fat(c), i = 0; dv_valid(s) && s != c && i < dv.max_clus; ++i) s = dv_fat(s);
+                crossed = !dv_valid(s);
+                s = crossed ? 0UL : n != 0 ? prev : c;
+            }
             if (s == 0) map_set(c, M_CROSS);
         } else if (s == 0) {
             map_set(c, kind);
@@ -304,15 +343,10 @@ static u32 mark_chain(u32 first, u16 kind)
 
 static int valid_name(const struct dv_entry *e)
 {
-    int i;
-    u8 c;
+    int i = e->name[0] == 5;            /* stands for E5h */
 
-    for (i = 0; i < 11; ++i) {
-        c = (u8)e->name[i];
-        if ((c < ' ' && !(i == 0 && c == 5)) || c == 0x7F || strchr("\"*+,./:;<=>?[\\]|", c) != 0)
-            return 0;
-    }
-    return 1;
+    while (i < 11 && dv_name_char((u8)e->name[i])) ++i;
+    return i == 11;
 }
 
 /* An entry that no file or directory can have.  A label may be any text. */
@@ -333,15 +367,16 @@ static void remove_entry(const struct dv_pos *pos)
     dv_dir_changed();
 }
 
-/* Appends the entry's name to the path; returns where the path ended, 0 if
- * the path is longer than one can be. */
+/* Appends the entry's name to the path, which is only shown, or once ... when
+ * it is too long.  Returns where the path ended, 0 if nothing was appended. */
 static u16 enter(const struct dv_entry *e)
 {
     u16 len = (u16)strlen(path), n;
 
-    if (len + 14 > sizeof path) return 0;
+    if (len > 3 && strcmp(path + len - 4, "\\...") == 0) return 0;
     if (path[len - 1] != '\\') path[len++] = '\\';
-    dv_name(e, path + len);
+    if (len + 13 > DV_PATH) strcpy(path + len, "...");
+    else dv_name(e, path + len);
     for (n = len; path[n] != '\0'; ++n)
         if ((u8)path[n] < ' ') path[n] = '?';
     return len;
@@ -451,7 +486,9 @@ static void check_entry(const struct dv_pos *pos, u32 dir, int root)
     }
     if (is_dir) {
         ui_where(path);
-        check_dir(first, root ? 0UL : dir, 0);
+        if (++depth > DEPTH_MAX) res.deep = 1;
+        else check_dir(first, root ? 0UL : dir, 0);
+        --depth;
     }
 }
 
@@ -461,6 +498,7 @@ static void check_dir(u32 dir, u32 parent, int root)
 {
     struct dv_pos pos, start;           /* start: the first long-name entry */
     struct dv_entry *e;
+    u32 target;
     int remove = -1, orphans = -1;
     u16 slot = 0, len, parts = 0, next = LFN_NONE;
     u8 sum = 0;
@@ -468,7 +506,10 @@ static void check_dir(u32 dir, u32 parent, int root)
     if (!dv_dir_first(&pos, dir)) return;
     do {
         if (ended()) return;
-        if (!root && slot < 2 && check_dot(&pos, dir, slot++, slot ? parent : dir)) continue;
+        if (!root && slot < 2) {
+            target = slot != 0 ? parent : dir;
+            if (check_dot(&pos, dir, slot++, target)) continue;
+        }
         e = dv_dir_entry(&pos);
         if (parts != 0 && e->name[0] != '\0' && dv_is_lfn(e) && next != 0
             && (u8)e->name[0] == next && e->lfn_sum == sum) {
@@ -493,7 +534,7 @@ static void check_dir(u32 dir, u32 parent, int root)
             continue;
         }
         len = enter(e);
-        if (len == 0 || invalid_entry(e)) {
+        if (invalid_entry(e)) {
             if (remove < 0) remove = fix(P_REMOVE, path);
             if (remove != A_NO) {
                 if (parts != 0) remove_entries(start, parts);
@@ -530,7 +571,7 @@ static void walk(u32 dir, void (*visit)(const struct dv_pos *pos))
         e = dv_dir_entry(&pos);
         if (e->name[0] == '\0' || ended()) return;
         if ((u8)e->name[0] == DV_DELETED || (e->attr & DA_LABEL) || e->name[0] == '.') continue;
-        if ((len = enter(e)) == 0) continue;
+        len = enter(e);
         visit(&pos);
         e = dv_dir_entry(&pos);
         if (e->attr & DA_DIR) walk(dv_first(e), visit);
@@ -633,24 +674,40 @@ static u32 parent_of(u32 c)
     return dv_first(e);
 }
 
-/* A new root entry for the chain at HEAD: FILE0001.CHK or DIR00001 ... */
-static int save_chain(u32 head, u32 count, int is_dir)
+/* FILE0001.CHK or DIR00001 and so on as in a directory entry, 0 after the last. */
+static int next_name(char *name, int is_dir)
 {
     static u16 number[2];
+    char text[13];
+
+    if (number[is_dir] == 9999) return 0;
+    sprintf(text, is_dir ? "DIR%05u" : "FILE%04u.CHK", ++number[is_dir]);
+    dv_pattern(text, name);
+    return 1;
+}
+
+/* A new root entry for the chain at HEAD. */
+static int save_chain(u32 head, u32 count, int is_dir)
+{
     struct dv_pos pos;
     struct dv_entry *e;
-    char name[16];
+    char name[11];
+    int more, taken;
 
-    do {
-        strcpy(name, path);
-        if (++number[is_dir] == 10000) return 0;
-        sprintf(name + 3, is_dir ? "DIR%05u" : "FILE%04u.CHK", number[is_dir]);
-    } while (dv_find(name, &pos));
+    if (!next_name(name, is_dir)) return 0;
+    do {                                /* names in their order take one pass */
+        taken = 0;
+        for (more = dv_dir_first(&pos, 0); more && dv_dir_entry(&pos)->name[0] != '\0'; more = dv_dir_next(&pos))
+            if (memcmp(dv_dir_entry(&pos)->name, name, 11) == 0) {
+                if (!next_name(name, is_dir)) return 0;
+                taken = 1;
+            }
+    } while (taken);
     if (!find_slot(0, 0, &pos)) return 0;
     if (pos.clus != 0) map_set(pos.clus, M_USED);       /* the root may have grown */
     e = dv_dir_entry(&pos);
     memset(e, 0, sizeof *e);
-    dv_pattern(name + 3, e->name);
+    memcpy(e->name, name, 11);
     e->attr = is_dir ? DA_DIR : 0;
     dv_now(&e->date, &e->time);
     dv_set_first(e, head);
@@ -837,20 +894,20 @@ static int fix_cluster(u32 c, u8 fill)
 
 /* ---- The whole check ---- */
 
-/* The free clusters are counted anew; DOS and FSInfo get the number. */
-void check_end(void)
+/* Everything goes to the disk.  The free clusters are counted anew for DOS and
+ * to check FSInfo, if that is wanted. */
+static void finish(int fsinfo)
 {
     u32 c, free = 0, first = 0;
     u16 i, fixed = 0;
 
-    if (res.unknown || res.restart || res.left[P_BOOT] != 0) return;
     for (c = dv.max_clus; c >= 2; --c)
         if (dv_fat(c) == 0) {
             ++free;
             first = c;
         }
-    if (dv_error == 0) check_fsinfo(free, first ? first : 2UL);
-    else free = first = DV_UNKNOWN;
+    if (dv_error != 0) free = first = DV_UNKNOWN;
+    else if (fsinfo) check_fsinfo(free, first ? first : 2UL);
     for (i = 0; i < P_COUNT; ++i) fixed |= res.fixed[i];
     if (fixed) dv_sync(free, first ? first : 2UL);
 }
@@ -862,17 +919,13 @@ static int structure_left(void)
 
 void check_drive(void)
 {
-    union REGS r;
-
     memset(&res, 0, sizeof res);
-    r.h.ah = 0x48;
-    r.x.bx = map_paras();
-    intdos(&r, &r);
-    if (r.x.cflag != 0) {
+    free_memory(map_seg);               /* of the drive before */
+    map_seg = get_memory(map_paras());
+    if (map_seg == 0) {
         res.no_memory = 1;
         return;
     }
-    map_seg = r.x.ax;
     sprintf(path, "%c:\\", dv.drive + 'A' - 1);
     lost_answer = -1;
     next_free = 1;
@@ -902,43 +955,48 @@ void check_drive(void)
             check_cross();
             if (!ended() && !again) check_lost();
         } while (again && !ended());
+    finish(res.left[P_BOOT] == 0);       /* else nobody knows where it is */
 }
 
 /* ---- Surface scan ---- */
 
-/* Reads every sector of the drive. */
-void check_surface(void)
+/* Reads every sector of the drive, MAX at a time, one by one near a bad one. */
+static void read_surface(void __far *big, u16 max)
 {
-    union REGS r;
-    void __far *big;
-    u32 c, i;
-    u16 step, n;
+    u32 sec = 0, end = dv_sector(dv.max_clus + 1), careful = 0, c;
+    u16 n;
 
-    ui_phase(PH_SURFACE);
-    r.h.ah = 0x48;
-    r.x.bx = 0x0800U;                   /* 32 KB, the largest cluster */
-    intdos(&r, &r);
-    if (r.x.cflag != 0) {
-        res.no_memory = 1;
-        return;
-    }
-    big = MK_FP(r.x.ax, 0);
-    step = (u16)(32768UL / dv.cluster_size);
-    if (step == 0) step = 1;
-    dv_flush();
-    for (i = 0; i < dv.data_start; ++i)
-        if (dv_read(i, 1, big) != 0) {
+    while (sec < end && !ended()) {
+        ui_percent(sec, end);
+        n = sec < careful ? 1 : end - sec < max ? (u16)(end - sec) : max;
+        if (dv_read(sec, n, big) == 0) {
+            sec += n;
+            continue;
+        }
+        if (n == 1 && sec < dv.data_start) {
             res.failed = 1;             /* the system area cannot move */
             return;
         }
-    for (c = 2; c <= dv.max_clus && !ended(); c += step) {
-        ui_percent(c, dv.max_clus);
-        n = dv.max_clus - c + 1 < step ? (u16)(dv.max_clus - c + 1) : step;
-        if (dv_read(dv_sector(c), n * dv.cluster_secs, big) == 0) continue;
-        for (i = c; i < c + n; ++i) {
-            dv_error = 0;
-            if (dv_fat(i) != DV_BAD && dv_read(dv_sector(i), dv.cluster_secs, big) != 0) fix_cluster(i, 0);
-        }
         dv_error = 0;
+        if (n > 1) {
+            careful = sec + n;
+            continue;
+        }
+        c = (sec - dv.data_start) / dv.cluster_secs + 2;
+        if (dv_fat(c) != DV_BAD) fix_cluster(c, 0);
+        dv_error = 0;
+        sec = dv_sector(c + 1);
     }
+}
+
+void check_surface(void)
+{
+    u16 max, seg = 0;
+
+    ui_phase(PH_SURFACE);
+    for (max = 32768U / dv.sector_size; max > 1; max >>= 1)
+        if ((seg = get_memory((u32)max * dv.sector_size >> 4)) != 0) break;
+    read_surface(seg != 0 ? MK_FP(seg, 0) : (void __far *)buf, max);
+    free_memory(seg);
+    if (res.fixed[P_SECTOR] != 0) finish(0);
 }

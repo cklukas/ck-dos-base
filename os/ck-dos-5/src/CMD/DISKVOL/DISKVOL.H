@@ -75,9 +75,11 @@ extern struct dv_volume dv;
 extern u16 dv_error;                    /* sectors that could not be read or written */
 extern u32 dv_error_sec;
 
+int dv_is_local(u16 drive);
 int dv_open(u16 drive);                 /* 0, or a DOS error */
+void dv_reload(void);                   /* DOS may have written: read everything again */
 void dv_flush(void);
-void dv_sync(u32 free, u32 next);       /* flush, and DOS looks at the disk again */
+void dv_sync(u32 free, u32 next);       /* flush, and DOS does not go on with old sectors */
 int dv_windows(void);
 int dv_read(u32 sec, u16 count, void __far *buf);
 int dv_write(u32 sec, u16 count, const void __far *buf);
@@ -98,6 +100,7 @@ void dv_set_first(struct dv_entry *e, u32 clus);
 int dv_is_lfn(const struct dv_entry *e);
 u8 dv_lfn_sum(const char *name);
 int dv_is_free(const struct dv_entry *e);
+int dv_name_char(u8 c);
 void dv_name(const struct dv_entry *e, char *out);
 void dv_now(u16 *date, u16 *time);
 int dv_find(const char *path, struct dv_pos *pos);

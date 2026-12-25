@@ -37,8 +37,8 @@ unsigned __far dsh_ui_poll_key(void);
 #define KEY_TAB   9
 
 static struct {
-    u8 back, title, now, box, button, shadow;
-} color = { 0x17, 0x30, 0x1F, 0x70, 0x1F, 0x08 };
+    u8 back, title, now, box, button, letter, shadow;
+} color = { 0x17, 0x30, 0x1F, 0x70, 0x1F, 0x74, 0x08 };
 
 struct text {
     const char *title;
@@ -115,13 +115,14 @@ static const char *const phase_names[PH_COUNT] = {
     "Media descriptor", "File allocation tables", "Directory structure", "File system", "Surface scan"
 };
 
-static const char *const exit_button[] = { " OK " };
-static const char *const pause_buttons[] = { " Continue ", " Exit " };
-static const char *const yes_buttons[] = { " Yes ", " No " };
-static const char *const fix_buttons[] = { " Fix It ", " Don't Fix It ", " More Info " };
-static const char *const lost_buttons[] = { " Save ", " Delete ", " Don't Fix It ", " More Info " };
-static const char *const log_buttons[] = { " Save Log ", " Close " };
-static const char *const next_buttons[] = { " Next Drive ", " View Log ", " Exit " };
+/* The letter after & chooses the button; D is always Don't Fix It. */
+static const char *const exit_button[] = { " &OK " };
+static const char *const pause_buttons[] = { " &Continue ", " &Exit " };
+static const char *const yes_buttons[] = { " &Yes ", " &No " };
+static const char *const fix_buttons[] = { " &Fix It ", " &Don't Fix It ", " &More Info " };
+static const char *const lost_buttons[] = { " &Save ", " De&lete ", " &Don't Fix It ", " &More Info " };
+static const char *const log_buttons[] = { " &Save Log ", " &Close " };
+static const char *const next_buttons[] = { " &Next Drive ", " &View Log ", " &Exit " };
 
 enum { ST_OPEN, ST_NOW, ST_DONE, ST_SKIP };
 
@@ -203,7 +204,7 @@ void ui_open(void)
 
     if (opt.mono) {
         color.back = color.box = color.shadow = 0x07;
-        color.now = 0x0F;
+        color.now = color.letter = 0x0F;
         color.title = color.button = 0x70;
     }
     r.h.ah = 0x48;
@@ -312,11 +313,30 @@ static u16 wrap(char *str)
     return n;
 }
 
+static int letter_of(const char *button)
+{
+    return toupper(strchr(button, '&')[1]);
+}
+
+/* Shows a button; returns its width. */
+static u16 draw_button(u16 row, u16 col, const char *button, int chosen)
+{
+    char face[20];
+    u16 at = (u16)(strchr(button, '&') - button);
+
+    strcpy(face, button);
+    strcpy(face + at, button + at + 1);
+    dsh_ui_write(row, col, chosen ? color.button : color.box, face);
+    if (chosen) dsh_ui_cursor(row, col + 1);
+    else dsh_ui_fill(row, col + at, (u8)face[at], color.letter, 1);
+    return (u16)strlen(face);
+}
+
 /* Shows TITLE, BODY and the buttons; returns the chosen one, -1 for Esc. */
 static int box(const char *title, const char *body, const char *const *buttons, int count, int choice)
 {
     static char copy[sizeof log_text + 100];
-    u16 lines, shown, top, first = 0, i, col, start[4];
+    u16 lines, shown, top, first = 0, i, col, start[4], width[4];
     u32 event;
     u16 key, row;
 
@@ -341,9 +361,8 @@ static int box(const char *title, const char *body, const char *const *buttons, 
         row = top + shown + 3;
         for (i = 0, col = 9; i < count; ++i) {
             start[i] = col;
-            dsh_ui_write(row, col, i == choice ? color.button : color.box, buttons[i]);
-            if (i == choice) dsh_ui_cursor(row, col + 1);
-            col += (u16)strlen(buttons[i]) + 3;
+            width[i] = draw_button(row, col, buttons[i], i == choice);
+            col += width[i] + 3;
         }
         dsh_ui_end_frame();
 
@@ -352,7 +371,7 @@ static int box(const char *title, const char *body, const char *const *buttons, 
         if ((event >> 16) == 1) {
             for (i = 0; i < count; ++i)
                 if (key >> 8 == row && (key & 0xFFU) >= start[i]
-                    && (key & 0xFFU) < start[i] + strlen(buttons[i])) return i;
+                    && (key & 0xFFU) < start[i] + width[i]) return i;
             continue;
         }
         switch (key & 0xFFU) {
@@ -377,7 +396,7 @@ static int box(const char *title, const char *body, const char *const *buttons, 
             continue;
         }
         for (i = 0; i < count; ++i)
-            if (toupper(key & 0xFFU) == buttons[i][1]) return i;
+            if (toupper(key & 0xFFU) == letter_of(buttons[i])) return i;
     }
 }
 
@@ -507,6 +526,8 @@ const char *ui_result(void)
     if (res.failed)
         sprintf(text + strlen(text), "ScanDisk stopped: sector %lu of drive %c cannot be read or written.\n",
                 dv_error_sec, drive);
+    if (res.deep)
+        sprintf(text + strlen(text), "ScanDisk stopped: drive %c has more directories in one another than it can check.\n", drive);
     if (res.stopped) sprintf(text + strlen(text), "The check of drive %c was ended before it was complete.\n", drive);
     if (left != 0 && opt.checkonly)
         sprintf(text + strlen(text), "ScanDisk found errors on drive %c.\nTo correct them, run ScanDisk without the /CHECKONLY switch.\n", drive);
