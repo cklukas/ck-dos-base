@@ -48,8 +48,9 @@ HMA_USED        DB      0
 GLOBAL_A20      DB      0
 INSTALLED_OK    DB      0
 LOCAL_A20_CNT   DW      0
-POOL_BASE_KB    DW      1088            ; 1024 KB + 64 KB HMA = 1088 KB
-POOL_END_KB     DW      1088            ; end of extended memory in KB
+; Extended memory is counted in KB above 1 MB (the BIOS reports up to 65535)
+POOL_BASE_KB    DW      64              ; behind the HMA
+POOL_END_KB     DW      64              ; end of extended memory
 INT15_KB        DW      0               ; /INT15=: KB left to INT 15h
 HMA_MIN         DW      0               ; /HMAMIN=, in bytes
 NUM_HANDLES     DW      32              ; /NUMHANDLES=, up to MAX_HANDLES
@@ -516,7 +517,7 @@ RG_MOVE:
         MOV     CS:[MV_SRC_LO],AX
         MOV     CS:[MV_SRC_HI],DX
         MOV     AX,CS:[SI+4]
-        CALL    KB_TO_ADDR
+        CALL    KB_TO_BYTES
         MOV     CS:[MV_REM_LO],AX
         MOV     CS:[MV_REM_HI],DX
         CALL    MOVE_MEMORY
@@ -833,12 +834,18 @@ FG_DONE:
         RET
 FIND_GAP        ENDP
 
-; Input: AX = KB. Output: DX:AX = bytes
+; Input: AX = KB above 1 MB. Output: DX:AX = address
 KB_TO_ADDR      PROC    NEAR
+        CALL    KB_TO_BYTES
+        ADD     DX,10h
+        RET
+KB_TO_ADDR      ENDP
+
+KB_TO_BYTES     PROC    NEAR
         MOV     DX,1024
         MUL     DX
         RET
-KB_TO_ADDR      ENDP
+KB_TO_BYTES     ENDP
 
 ; Move MV_REM bytes from MV_SRC to MV_DST (physical addresses, all advanced).
 ; Output: CF=1 error of the BIOS. Preserves BX, SI, DI.
@@ -1170,7 +1177,6 @@ INIT_CHK_64:
 INIT_HAS_EXT:
 
         ; AX = extended memory in KB above 1 MB
-        ADD     AX,1024                 ; end_kb
         MOV     [POOL_END_KB],AX
         CALL    SCAN_CMD_SWITCHES
         CMP     WORD PTR [INT15_KB],0
@@ -1366,12 +1372,9 @@ SCS_CHAR        ENDP
 OPT_INT15       PROC    NEAR
         CMP     CX,64                   ; the HMA is part of it
         JB      OPT_RET
-        MOV     AX,CS:[POOL_END_KB]
-        SUB     AX,1024
-        CMP     AX,CX
+        CMP     CS:[POOL_END_KB],CX
         JB      OPT_RET
         MOV     CS:[INT15_KB],CX
-        ADD     CX,1024
         MOV     CS:[POOL_BASE_KB],CX
         JMP     SHORT OPT_IGNORE
 OPT_NO_UMB:
