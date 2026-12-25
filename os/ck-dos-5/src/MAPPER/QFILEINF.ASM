@@ -131,7 +131,9 @@ HaveSpace:
 	add	bx,bx
 
 	mov	ax,FileAttributeTable[bx]
-	mov	[bp].Attributes,ax	       ; save file attribute
+	lds	si,[bp].BufferPtr
+	assume	ds:nothing
+	mov	ds:[si].Attributes,ax	       ; save file attribute
 
 	sub	ax,ax			       ; set good return code
 
