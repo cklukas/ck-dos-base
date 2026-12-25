@@ -1,10 +1,12 @@
 ; Copyright (c) 2026 C. Klukas. All rights reserved.
 ; SPDX-License-Identifier: MIT
 ;
-; EXPAND.EXE — Clean-room CK-DOS 5.0 SZDD (mode 41h LZSS) file decompressor.
+; EXPAND.EXE — Clean-room CK-DOS 5.0 SZDD and KWAJ file decompressor.
 ;
 ; Supports:
 ;   - SZDD signature (53 5A 44 44 88 F0 27 33, mode 41h LZSS, 4-byte length)
+;   - KWAJ signature (4B 57 41 4A 88 F0 27 D1, method 3, LZ with Huffman codes),
+;     the format of the disks of MS-DOS 6
 ;   - Pass-through copy for uncompressed files (with status diagnostic)
 ;   - Packed DOS file date/time preservation (INT 21h AX=5700h / 5701h)
 ;   - Canonicalized self-overwrite protection (INT 21h AH=60h)
@@ -164,9 +166,9 @@ EOF_NOT_SAME:
         MOV     BYTE PTR [IN_EOF],0
         MOV     WORD PTR [OUT_POS],0
 
-        ; Read first 14 bytes (or file length if < 14) to inspect SZDD header
+        ; Read first 18 bytes (or file length if < 18) to inspect the header
         MOV     DI,OFFSET HDR_BUF
-        MOV     CX,14
+        MOV     CX,18
         XOR     BX,BX
 EOF_HDR_LP:
         CALL    GET_BYTE
@@ -188,20 +190,19 @@ EOF_HDR_DONE:
         MOV     WORD PTR [IN_LEN],0
         MOV     BYTE PTR [IN_EOF],0
 
-        ; Check 9-byte SZDD mode-41h header: 53 5A 44 44 88 F0 27 33 41
         CMP     WORD PTR [HDR_READ],14
         JB      EOF_RAW_COPY
-        CMP     WORD PTR [HDR_BUF+0],5A53h
+        MOV     SI,OFFSET HDR_BUF
+        MOV     DI,OFFSET SIG_SZDD
+        MOV     CX,SIG_SZDD_LEN
+        REPE    CMPSB
+        JE      HANDLE_SZDD
+        MOV     SI,OFFSET HDR_BUF
+        MOV     DI,OFFSET SIG_KWAJ
+        MOV     CX,SIG_KWAJ_LEN
+        REPE    CMPSB
         JNE     EOF_RAW_COPY
-        CMP     WORD PTR [HDR_BUF+2],4444h
-        JNE     EOF_RAW_COPY
-        CMP     WORD PTR [HDR_BUF+4],0F088h
-        JNE     EOF_RAW_COPY
-        CMP     WORD PTR [HDR_BUF+6],3327h
-        JNE     EOF_RAW_COPY
-        CMP     BYTE PTR [HDR_BUF+8],41h
-        JNE     EOF_RAW_COPY
-        JMP     SHORT HANDLE_SZDD
+        JMP     HANDLE_KWAJ
 
 ; --- Uncompressed pass-through copy ---
 EOF_RAW_COPY:
@@ -228,20 +229,10 @@ HANDLE_SZDD:
         MOV     [REM_OUT_LO],AX
         MOV     AX,WORD PTR [HDR_BUF+12]
         MOV     [REM_OUT_HI],AX
-        MOV     BYTE PTR [HAS_OUT_LIMIT],1
-
         CALL    OPEN_DEST_FILE
-        JNC     SZ_SKIP_HDR_INIT
-        JMP     SHORT EOF_OPEN_OUT_FAIL
-
-SZ_SKIP_HDR_INIT:
-        ; Consume 14-byte SZDD header
+        JC      EOF_OPEN_OUT_FAIL
         MOV     CX,14
-SZ_SKIP_HDR:
-        CALL    GET_BYTE
-        LOOP    SZ_SKIP_HDR
-
-        MOV     WORD PTR [RING_INIT_POS],0FF0h  ; 4096 - 16
+        CALL    SKIP_HEADER
         CALL    DECOMPRESS_LZSS
         JC      EOF_WRITE_ERR
 
@@ -271,33 +262,70 @@ EOF_OPEN_OUT_FAIL:
         RET
 
 EOF_WRITE_ERR:
-        CALL    CLOSE_HANDLES
-        ; Remove partial destination file on write / disk-full failure
-        MOV     DX,OFFSET DEST_PATH
-        MOV     AH,41h
-        INT     21h
+        CALL    DELETE_OUTPUT
         MOV     SI,OFFSET MSG_DISK_FULL
         CALL    WRITE_STDOUT_Z
         MOV     SI,OFFSET DEST_PATH
+EOF_NAME_ERR:
         CALL    WRITE_STDOUT_Z
         CALL    WRITE_CRLF
         STC
         RET
+
+; --- KWAJ Decompressor: method 3, with the length in the header ---
+HANDLE_KWAJ:
+        CMP     WORD PTR [HDR_READ],18
+        JB      EOF_UNKNOWN
+        CMP     WORD PTR [HDR_BUF+8],3
+        JNE     EOF_UNKNOWN
+        TEST    BYTE PTR [HDR_BUF+12],1
+        JZ      EOF_UNKNOWN
+        MOV     AX,WORD PTR [HDR_BUF+14]
+        MOV     [REM_OUT_LO],AX
+        MOV     AX,WORD PTR [HDR_BUF+16]
+        MOV     [REM_OUT_HI],AX
+        CALL    OPEN_DEST_FILE
+        JC      EOF_OPEN_OUT_FAIL
+        MOV     CX,WORD PTR [HDR_BUF+10]        ; where the data starts
+        CALL    SKIP_HEADER
+        CALL    DECOMPRESS_LZH
+        JC      EOF_WRITE_ERR
+        JMP     EOF_FINISH_OK
+
+EOF_DAMAGED:
+        CALL    DELETE_OUTPUT
+        JMP     SHORT EOF_DAMAGED_MSG
+EOF_UNKNOWN:
+        CALL    CLOSE_HANDLES
+EOF_DAMAGED_MSG:
+        MOV     SI,OFFSET MSG_DAMAGED
+        CALL    WRITE_STDOUT_Z
+        MOV     SI,[CUR_SRC]
+        JMP     EOF_NAME_ERR
 EXPAND_ONE_FILE ENDP
+
+; Reads over the first CX bytes of the input file
+SKIP_HEADER     PROC    NEAR
+        CALL    GET_BYTE
+        LOOP    SKIP_HEADER
+        RET
+SKIP_HEADER     ENDP
+
+; Closes the files and removes the partial destination file
+DELETE_OUTPUT   PROC    NEAR
+        CALL    CLOSE_HANDLES
+        MOV     DX,OFFSET DEST_PATH
+        MOV     AH,41h
+        INT     21h
+        RET
+DELETE_OUTPUT   ENDP
 
 ; ---------------------------------------------------------------------------
 ; DECOMPRESS_LZSS: 4096-byte ring buffer LZSS (SZDD mode 41h)
 ; ---------------------------------------------------------------------------
 DECOMPRESS_LZSS PROC    NEAR
-        ; Fill RING_BUF (4096 bytes) with 20h (' ')
-        PUSH    CS
-        POP     ES
-        MOV     DI,OFFSET RING_BUF
-        MOV     CX,2048
-        MOV     AX,2020h
-        REP     STOSW
-
-        MOV     SI,[RING_INIT_POS]      ; SI = ring write index r (0..4095)
+        CALL    CLEAR_RING
+        MOV     SI,0FF0h                ; SI = ring write index r (0..4095)
 
 LZ_CTRL_LOOP:
         CALL    CHECK_OUT_REMAINING
@@ -316,10 +344,7 @@ LZ_BIT_LOOP:
         ; Literal byte
         CALL    GET_BYTE
         JC      LZ_DONE
-        MOV     [RING_BUF+SI],AL
-        INC     SI
-        AND     SI,0FFFh
-        CALL    EMIT_COUNTED_BYTE
+        CALL    RING_PUT
         JC      LZ_ERR
         JMP     SHORT LZ_NEXT_BIT
 
@@ -340,23 +365,8 @@ LZ_MATCH:
         AND     CL,0Fh
         ADD     CL,3
         XOR     CH,CH                   ; CX = match length (3..18)
-
-LZ_COPY_MATCH:
-        CALL    CHECK_OUT_REMAINING
-        JZ      LZ_DONE
-        MOV     AL,[RING_BUF+DI]
-        INC     DI
-        AND     DI,0FFFh
-        MOV     [RING_BUF+SI],AL
-        INC     SI
-        AND     SI,0FFFh
-        PUSH    CX
-        PUSH    DI
-        CALL    EMIT_COUNTED_BYTE
-        POP     DI
-        POP     CX
+        CALL    COPY_MATCH
         JC      LZ_ERR
-        LOOP    LZ_COPY_MATCH
 
 LZ_NEXT_BIT:
         DEC     BH
@@ -371,27 +381,276 @@ LZ_ERR:
         RET
 DECOMPRESS_LZSS ENDP
 
-; Returns ZF=1 when HAS_OUT_LIMIT != 0 and REM_OUT == 0; else ZF=0
+; Fills RING_BUF (4096 bytes) with 20h (' ')
+CLEAR_RING      PROC    NEAR
+        MOV     DI,OFFSET RING_BUF
+        MOV     CX,2048
+        MOV     AX,2020h
+        REP     STOSW
+        RET
+CLEAR_RING      ENDP
+
+; Copies CX bytes from ring index DI, at most to the end of the output.
+; CF=1 on a write error
+COPY_MATCH      PROC    NEAR
+        CALL    CHECK_OUT_REMAINING     ; (clears CF)
+        JZ      CM_RET
+        MOV     AL,[RING_BUF+DI]
+        INC     DI
+        AND     DI,0FFFh
+        CALL    RING_PUT
+        JC      CM_RET
+        LOOP    COPY_MATCH
+CM_RET:
+        RET
+COPY_MATCH      ENDP
+
+; Returns ZF=1 when REM_OUT == 0; else ZF=0
 CHECK_OUT_REMAINING PROC NEAR
-        CMP     BYTE PTR [HAS_OUT_LIMIT],0
-        JE      COR_MORE
         MOV     AX,[REM_OUT_LO]
         OR      AX,[REM_OUT_HI]
         RET
-COR_MORE:
-        OR      SP,SP                   ; clear ZF
-        RET
 CHECK_OUT_REMAINING ENDP
 
-EMIT_COUNTED_BYTE PROC  NEAR
-        CMP     BYTE PTR [HAS_OUT_LIMIT],0
-        JE      ECB_PUT
+; Writes AL to the output and to ring index SI, which it advances
+RING_PUT        PROC    NEAR
+        MOV     [RING_BUF+SI],AL
+        INC     SI
+        AND     SI,0FFFh
         SUB     WORD PTR [REM_OUT_LO],1
         SBB     WORD PTR [REM_OUT_HI],0
-ECB_PUT:
         CALL    PUT_BYTE
         RET
-EMIT_COUNTED_BYTE ENDP
+RING_PUT        ENDP
+
+; ---------------------------------------------------------------------------
+; DECOMPRESS_LZH: 4096-byte ring buffer LZ with Huffman codes (KWAJ method 3)
+;
+; The data is a bit stream, the highest bit of a byte first.  It starts with
+; six 4-bit numbers that tell how the code lengths of the five tables below
+; are stored (the sixth is unused), then come the lengths, then the text:
+;   length code 0:     a run of 1..32 literal bytes follows
+;   length code 1..15: a match of 3..17 bytes; the distance is a code for the
+;                      upper six bits and the lower six bits as they are
+; After a run of less than 32 literals, which cannot be followed by another
+; run, lengths have a table of their own.
+; A table is 16 words, the number of codes of each length, and the symbols in
+; the order of their codes.
+; ---------------------------------------------------------------------------
+DECOMPRESS_LZH  PROC    NEAR
+        MOV     [LZH_SP],SP
+        MOV     BYTE PTR [BIT_BUF],80h
+        MOV     DI,OFFSET LZH_KINDS
+        MOV     CX,6
+LH_KIND:
+        CALL    GET_NIBBLE
+        STOSB
+        LOOP    LH_KIND
+
+        XOR     SI,SI
+LH_TABLE:
+        MOV     DL,[LZH_KINDS+SI]
+        PUSH    SI
+        SHL     SI,1
+        SHL     SI,1
+        MOV     BX,[LZH_TABLES+SI]
+        MOV     CX,[LZH_TABLES+SI+2]
+        CALL    READ_TABLE
+        POP     SI
+        INC     SI
+        CMP     SI,5
+        JB      LH_TABLE
+
+        CALL    CLEAR_RING
+        XOR     SI,SI                   ; SI = ring write index
+LH_NEXT:
+        MOV     BX,OFFSET T_LENGTH
+LH_ITEM:
+        CALL    CHECK_OUT_REMAINING
+        JZ      LH_RET
+        CALL    GET_SYMBOL
+        OR      AX,AX
+        JNZ     LH_MATCH
+        MOV     BX,OFFSET T_RUN
+        CALL    GET_SYMBOL
+        INC     AX
+        MOV     CX,AX
+        MOV     DX,AX
+LH_LITERAL:
+        CALL    CHECK_OUT_REMAINING
+        JZ      LH_RET
+        MOV     BX,OFFSET T_LITERAL
+        CALL    GET_SYMBOL
+        CALL    RING_PUT
+        JC      LH_RET
+        LOOP    LH_LITERAL
+        CMP     DX,32
+        JE      LH_NEXT
+        MOV     BX,OFFSET T_LENGTH2
+        JMP     LH_ITEM
+LH_MATCH:
+        INC     AX
+        INC     AX
+        MOV     CX,AX
+        MOV     BX,OFFSET T_DISTANCE
+        CALL    GET_SYMBOL
+        MOV     BP,6
+        CALL    GET_BITS
+        MOV     DI,SI
+        SUB     DI,AX
+        AND     DI,0FFFh
+        CALL    COPY_MATCH
+        JNC     LH_NEXT
+LH_RET:
+        RET
+
+LH_DAMAGED:                             ; from any depth of calls
+        MOV     SP,[LZH_SP]
+        POP     AX                      ; not back to the caller
+        JMP     EOF_DAMAGED
+DECOMPRESS_LZH  ENDP
+
+; Returns the next bit in CF
+GET_BIT         PROC    NEAR
+        SHL     BYTE PTR [BIT_BUF],1    ; the last 1 bit marks the end
+        JNZ     GBI_RET
+        PUSH    AX
+        CALL    GET_BYTE
+        JC      LH_DAMAGED
+        STC
+        RCL     AL,1
+        MOV     [BIT_BUF],AL
+        POP     AX
+GBI_RET:
+        RET
+GET_BIT         ENDP
+
+; Returns the next four bits in AX
+GET_NIBBLE      PROC    NEAR
+        XOR     AX,AX
+        MOV     BP,4
+GET_NIBBLE      ENDP
+
+; Shifts the next BP bits into AX
+GET_BITS        PROC    NEAR
+        CALL    GET_BIT
+        RCL     AX,1
+        DEC     BP
+        JNZ     GET_BITS
+        RET
+GET_BITS        ENDP
+
+; Returns the next symbol of the table at BX in AX
+GET_SYMBOL      PROC    NEAR
+        PUSH    CX
+        LEA     DI,[BX+32]
+        XOR     AX,AX                   ; AX = code minus the first one of
+        MOV     CX,15                   ;      its length, DI = its symbol
+GS_LENGTH:
+        INC     BX
+        INC     BX
+        CALL    GET_BIT
+        RCL     AX,1
+        CMP     AX,[BX]
+        JB      GS_FOUND
+        SUB     AX,[BX]
+        ADD     DI,[BX]
+        LOOP    GS_LENGTH
+        JMP     LH_DAMAGED
+GS_FOUND:
+        ADD     DI,AX
+        MOV     AL,[DI]
+        XOR     AH,AH
+        POP     CX
+        RET
+GET_SYMBOL      ENDP
+
+; Reads the lengths of the codes for CX symbols, stored in the way DL, and
+; makes the table at BX.
+; DL = 0: all have the same length
+;      1: bits 0 = as the one before, 10 = 1 more, 11 = a 4-bit length follows
+;      2: 2 bits, 0..2 = 1 less, the same, 1 more, 3 = a 4-bit length follows
+;      3: 4-bit lengths
+; The first length has 4 bits.
+READ_TABLE      PROC    NEAR
+        MOV     DI,OFFSET LZH_LENGTHS
+        PUSH    CX
+        CMP     DL,3
+        JA      LH_DAMAGED
+        OR      DL,DL
+        JNZ     RT_NIBBLE
+        MOV     DX,CX
+        XOR     AX,AX
+RT_LOG2:
+        INC     AX
+        SHR     DX,1
+        CMP     DX,1
+        JNE     RT_LOG2
+        REP     STOSB
+        JMP     SHORT RT_SORT
+
+RT_NEXT:
+        CMP     DL,2
+        JA      RT_NIBBLE
+        JE      RT_TWO_BITS
+        CALL    GET_BIT
+        JNC     RT_STORE
+        INC     DH
+        CALL    GET_BIT
+        JNC     RT_STORE
+RT_NIBBLE:
+        CALL    GET_NIBBLE
+        MOV     DH,AL
+RT_STORE:                               ; DH = length
+        MOV     AL,DH
+        AND     AL,0Fh
+        STOSB
+        LOOP    RT_NEXT
+        JMP     SHORT RT_SORT
+RT_TWO_BITS:
+        XOR     AX,AX
+        MOV     BP,2
+        CALL    GET_BITS
+        CMP     AL,3
+        JE      RT_NIBBLE
+        DEC     AX
+        ADD     DH,AL
+        JMP     RT_STORE
+
+RT_SORT:
+        MOV     DI,BX
+        XOR     AX,AX
+        MOV     CX,16
+        REP     STOSW
+        POP     CX
+        MOV     SI,OFFSET LZH_LENGTHS
+        PUSH    CX
+RT_COUNT:
+        LODSB
+        MOV     DI,AX
+        SHL     DI,1
+        INC     WORD PTR [BX+DI]
+        LOOP    RT_COUNT
+        POP     BP
+        LEA     DI,[BX+32]
+        MOV     DL,1
+RT_LENGTH:
+        MOV     CX,BP
+        MOV     SI,OFFSET LZH_LENGTHS
+RT_SYMBOL:
+        LODSB
+        CMP     AL,DL
+        JNE     RT_OTHER
+        LEA     AX,[SI-1]
+        SUB     AX,OFFSET LZH_LENGTHS
+        STOSB
+RT_OTHER:
+        LOOP    RT_SYMBOL
+        INC     DL
+        CMP     DL,16
+        JB      RT_LENGTH
+        RET
+READ_TABLE      ENDP
 
 ; ---------------------------------------------------------------------------
 ; Buffered File I/O (8 KB input buffer, 8 KB output buffer)
@@ -897,13 +1156,13 @@ MSG_OPEN_OUT    DB      'Can',27h,'t open output file: ',0
 MSG_ALREADY_1   DB      'Input file ',27h,0
 MSG_ALREADY_2   DB      27h,' already in expanded format',13,10,0
 MSG_DISK_FULL   DB      'Out of disk space while writing output file: ',0
+MSG_DAMAGED     DB      'Input file is damaged or has an unknown format: ',0
 MSG_SELF_COPY   DB      'File cannot be copied onto itself: ',0
 MSG_CRLF        DB      13,10,0
 
 OPT_HELP        DB      0
 DEST_IS_DIR     DB      0
 IN_EOF          DB      0
-HAS_OUT_LIMIT   DB      0
 HAS_SRC_TS      DB      0
 
 ARG_COUNT       DW      0
@@ -919,9 +1178,25 @@ IN_POS          DW      0
 IN_LEN          DW      0
 OUT_POS         DW      0
 HDR_READ        DW      0
-RING_INIT_POS   DW      0FF0h
 REM_OUT_LO      DW      0
 REM_OUT_HI      DW      0
+
+SIG_SZDD        DB      'SZDD',88h,0F0h,27h,33h,41h      ; mode 41h
+SIG_SZDD_LEN    EQU     $-SIG_SZDD
+SIG_KWAJ        DB      'KWAJ',88h,0F0h,27h,0D1h
+SIG_KWAJ_LEN    EQU     $-SIG_KWAJ
+
+BIT_BUF         DB      0
+LZH_KINDS       DB      6 DUP (0)
+LZH_SP          DW      0
+LZH_TABLES      DW      T_LENGTH,16, T_LENGTH2,16, T_RUN,32
+                DW      T_DISTANCE,64, T_LITERAL,256
+T_LENGTH        DB      32+16 DUP (0)
+T_LENGTH2       DB      32+16 DUP (0)
+T_RUN           DB      32+32 DUP (0)
+T_DISTANCE      DB      32+64 DUP (0)
+T_LITERAL       DB      32+256 DUP (0)
+LZH_LENGTHS     DB      256 DUP (0)
 
 ARG_PTRS        DW      32 DUP (0)
 CMD_BUF         DB      132 DUP (0)
