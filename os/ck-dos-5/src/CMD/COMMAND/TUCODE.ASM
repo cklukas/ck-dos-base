@@ -265,7 +265,8 @@ del_ask endp
 
 ;
 ; COMMAND /Y: ask "<command> [Y/N]?".  ZF=1: run the command of COMBUF.
-; Esc runs it and ends the questions.
+; Esc runs it and ends the questions.  The question goes to standard error, as
+; the output of the command may be redirected.
 ;
 step_ask proc near
 	push	ds
@@ -276,12 +277,20 @@ ASSUME	DS:RESGROUP
 ASSUME	DS:TRANGROUP
 	jz	sa_ret
 	mov	dx,offset trangroup:COMBUF+2
-	mov	bx,dx
-	cmp	byte ptr [bx],0dh		; an empty line
+	mov	di,dx
+	mov	al,0dh
+	cmp	[di],al 			; an empty line
 	je	sa_ret
-	invoke	CRPRINT
+	mov	cx,-1
+	repne	scasb
+	mov	cx,di
+	sub	cx,dx
+	dec	cx				; without the CR
+	mov	bx,2
+	mov	ah,write
+	int	int_command
 	mov	dx,offset trangroup:step_ptr	; " [Y/N]?"
-	invoke	std_printf
+	invoke	std_eprintf
 sa_key:
 	mov	ah,std_con_input_no_echo
 	int	int_command
