@@ -179,14 +179,12 @@ $M_MAX_2_YEAR		EQU	99     ;; Maximum 2 digit year
 $M_SINGLE_CHAR		EQU	1      ;; A single character is this long      ^
 $M_SPECIAL_CASE 	EQU	30H    ;; Special case for replacable parameters %0
 $M_UNLIM_W		EQU	0      ;; Unlimited width character
-$M_COMMA		EQU	","    ;; Default Thousand separate
+$M_COMMA		EQU	","    ;; As pad character: blanks, and thousands separators
 $M_CR_LF		EQU	0A0DH  ;; Default CR/LF
 $M_SPACE_HYP		EQU	"- "   ;; Default Space/Hyphan
 $M_SPACE		EQU	" "    ;; Default Space
 $M_NULL 		EQU	0      ;; Null
-$M_FIRST_THOU		EQU	3      ;; Location of first thousand separator
-$M_SECOND_THOU		EQU	6      ;; Location of second thousand separator
-$M_THIRD_THOU		EQU	9      ;; Location of third thousand separator
+$M_FIRST_THOU		EQU	3      ;; Digits before each thousands separator
 $M_BASE10		EQU	10     ;; Base 10 for arthmetic
 $M_BASE16		EQU	16     ;; Base 16 for arthmetic
 $M_CLASS_NOT_EXIST	EQU	 0     ;; Does class exist?

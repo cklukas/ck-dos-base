@@ -1682,48 +1682,15 @@ $MEN146:
 	JZ $MEN145
 $MLL149:
 IF	  NOT	  COMR
-	  CMP	  CX,$M_FIRST_THOU			     ;;AN000;; Are we at the first thousands mark
-;	  $IF	  E					     ;;AN000;; Yes,
-	  JNE $MIF150
-	    CMP     $M_SL.$M_S_PAD,$M_COMMA		     ;;AN000;; Is the pad character a comma?
-;	    $IF     E					     ;;AN000;; Yes,
-	    JNE $MIF151
-	      PUSH    WORD PTR $M_RT.$M_THOU_SEPARA	     ;;AN000;; Insert a thousand separator
-	      INC     CX				     ;;AN000;;
-;	    $ENDIF					     ;;AN000;;
-$MIF151:
-;	  $ELSE 					     ;;AN000;; No,
-	  JMP SHORT $MEN150
-$MIF150:
-	    CMP     CX,$M_SECOND_THOU			     ;;AN000;;	 Are we at the first thousands mark
-;	    $IF     E					     ;;AN000;;	      Yes,
-	    JNE $MIF154
-	      CMP     $M_SL.$M_S_PAD,$M_COMMA		     ;;AN000;; Is the pad character a comma?
-;	      $IF     E 				     ;;AN000;; Yes,
-	      JNE $MIF155
-		PUSH	WORD PTR $M_RT.$M_THOU_SEPARA	     ;;AN000;; Insert a thousand separator
-		INC	CX				     ;;AN000;;
-;	      $ENDIF					     ;;AN000;;
-$MIF155:
-;	    $ELSE					     ;;AN000;;	      No,
-	    JMP SHORT $MEN154
-$MIF154:
-	      CMP     CX,$M_THIRD_THOU			     ;;AN000;;	 Are we at the first thousands mark
-;	      $IF     E 				     ;;AN000;;		Yes,
-	      JNE $MIF158
-		CMP	$M_SL.$M_S_PAD,$M_COMMA 	     ;;AN000;; Is the pad character a comma?
-;		$IF	E				     ;;AN000;; Yes,
-		JNE $MIF159
-		  PUSH	  WORD PTR $M_RT.$M_THOU_SEPARA      ;;AN000;; Insert a thousand separator
-		  INC	  CX				     ;;AN000;;
-;		$ENDIF					     ;;AN000;;
-$MIF159:
-;	      $ENDIF					     ;;AN000;;
-$MIF158:
-;	    $ENDIF					     ;;AN000;;
-$MEN154:
-;	  $ENDIF					     ;;AN000;;
-$MEN150:
+	  CMP	  $M_SL.$M_S_PAD,$M_COMMA		     ;; Thousands separators wanted?
+	  JNE	  $M_NO_SEPARA				     ;;
+	  MOV	  DL,CL 				     ;; Digits and separators so far:
+	  AND	  DL,$M_FIRST_THOU			     ;;   3, 7 or 11 when three digits
+	  CMP	  DL,$M_FIRST_THOU			     ;;   stand behind the next one
+	  JNE	  $M_NO_SEPARA				     ;;
+	  PUSH	  WORD PTR $M_RT.$M_THOU_SEPARA 	     ;;   (from $M_BIN2ASC_REPLACE)
+	  INC	  CX					     ;;
+$M_NO_SEPARA:						     ;;
 ENDIF
 	  XCHG	  AX,BX 				     ;;AN000;;	 Setup to divide the reduced High Word
 							     ;;AN000;;	   and Revised Low Word
@@ -2423,6 +2390,10 @@ ENDIF
 ;	      $DO					     ;;AN000;;	   Begin filling buffer with pad chars
 $MDO280:
 		MOV	AL,BYTE PTR $M_SL.$M_S_PAD	     ;;AN000;;
+		CMP	AL,$M_COMMA			     ;; The mark of a number with
+		JNE	$M_PAD_RIGHT			     ;;   separators: blanks
+		MOV	AL,$M_SPACE			     ;;
+$M_PAD_RIGHT:
 		MOV	BYTE PTR $M_RT.$M_TEMP_BUF[BX],AL    ;;AN000;;	   Move in a pad char
 		INC	BX				     ;;AN000;;
 		CMP	BX,$M_TEMP_BUF_SZ		     ;;AN000;;	   Is buffer full?
@@ -2494,6 +2465,10 @@ $MIF290:
 ;	      $DO					     ;;AN000;;	   Begin filling buffer with pad chars
 $MDO301:
 		MOV	AL,BYTE PTR $M_SL.$M_S_PAD	     ;;AN000;;
+		CMP	AL,$M_COMMA			     ;; The mark of a number with
+		JNE	$M_PAD_LEFT			     ;;   separators: blanks
+		MOV	AL,$M_SPACE			     ;;
+$M_PAD_LEFT:
 		MOV	BYTE PTR $M_RT.$M_TEMP_BUF[BX],AL    ;;AN000;;	   Move in a pad char
 		INC	BX				     ;;AN000;;
 		CMP	BX,$M_TEMP_BUF_SZ		     ;;AN000;;	   Is buffer full?
@@ -2753,6 +2728,20 @@ $MEN333:
 ;	    $ENDIF					     ;;AN000;;
 $MEN325:
 							     ;;
+IF	    NOT     COMR
+	    CMP     $M_SL.$M_S_PAD,$M_COMMA		     ;; Thousands separators wanted?
+	    JNE     $M_NO_COUNTRY			     ;;
+	    PUSH    AX					     ;; The country says which one
+	    PUSH    BX					     ;;
+	    PUSH    DX					     ;;
+	    MOV     AX,DOS_GET_COUNTRY SHL 8		     ;;
+	    LEA     DX,$M_RT.$M_TEMP_BUF		     ;;
+	    INT     21H 				     ;;
+	    POP     DX					     ;;
+	    POP     BX					     ;;
+	    POP     AX					     ;;
+$M_NO_COUNTRY:						     ;;
+ENDIF
 	    CALL    $M_CONVERT2ASC			     ;;AN000;; Convert to ASCII string
 IF	    NOT     COMR
 	    OR	    BX,BX				     ;;AN000;;
