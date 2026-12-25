@@ -1,0 +1,13 @@
+#************************** makefile for cmd\move ***************************
+
+inc	=..\..\inc
+hinc	=..\..\h
+
+all: move.exe
+
+$(inc)\longname.obj: $(inc)\longname.c $(hinc)\longname.h
+
+move.obj: move.c $(hinc)\longname.h
+
+move.exe: move.obj $(inc)\longname.obj
+	link move.obj $(inc)\longname.obj,move.exe;

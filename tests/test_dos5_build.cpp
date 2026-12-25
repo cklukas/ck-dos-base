@@ -88,6 +88,9 @@ DOSBASE_TEST(dos5_tree_contains_zero_prebuilt_binaries) {
     DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "DOSKEY" / "DOSKEY.ASM"));
     DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "LOADFIX" / "LOADFIX.ASM"));
     DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "EXPAND" / "EXPAND.ASM"));
+    DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "CHOICE" / "CHOICE.ASM"));
+    DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "MOVE" / "MOVE.C"));
+    DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "DELTREE" / "DELTREE.C"));
     DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "DEV" / "HIMEM" / "HIMEM.ASM"));
     DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "DOSKEY" / "DOSKEY.ASM"));
     DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "LOADFIX" / "LOADFIX.ASM"));
@@ -207,8 +210,9 @@ DOSBASE_TEST(dos5_dosui_edit_and_help_assemble_link_and_convert) {
                                "XMSXXXX0");
     }
 
-    // Verify DOSKEY.COM (starts with MOV AX, 0D700h / MOV BX, 434Bh host fast-path probe) and LOADFIX.COM
-    for (const char* stem : {"DOSKEY", "LOADFIX"}) {
+    // Verify DOSKEY.COM (starts with MOV AX, 0D700h / MOV BX, 434Bh host fast-path probe), LOADFIX.COM
+    // and CHOICE.COM
+    for (const char* stem : {"DOSKEY", "LOADFIX", "CHOICE"}) {
         fs::copy_file(cmd_root / stem / (std::string(stem) + ".ASM"),
                       d / (std::string(stem) + ".ASM"),
                       fs::copy_options::overwrite_existing);

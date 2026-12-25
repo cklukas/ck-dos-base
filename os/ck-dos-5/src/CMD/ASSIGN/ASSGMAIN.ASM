@@ -323,17 +323,67 @@ MAXCLL	EQU	6CH			; High bound of table
 ASSIGN_HANDLER:
 	mov	SaveIntf,f_interrupt	;NS- Move in the mask into a saved area
 	SaveReg <AX,BX> 		;NS- ??????????????????????????????????
+	cmp	ah,71h			; CK-DOS 5: long file names (CKLFN)
+	je	DoLongName
 	cmp	ah,MAXCLL		; Do a high bound check on the call
 					;  so we don't index past the end of
 	ja	DoNothing		;  the table on a bogus call
 
 	mov	al,ah			;NS-  Call must be in the 0 - 63h range
+DoCall:
 	cbw				;NS-  zero out the high byte now
 					;NS-  AX has 0 & call number
 	shl	ax,1			;NS-  Double the value in AX
 	mov	bx,ax			;NS-  Move the value into BX to
 	jmp	systab[bx]		;NS-  access the call number & subroutine
 					;NS-  bx bytes into the tbl
+;
+; CK-DOS 5: AX=71xxh has its drives where AH=xxh has them, and AX=71A0h (volume
+; information) in the path at DS:DX.
+;
+DoLongName:
+	cmp	al,60h
+	je	DoLongTranslate
+	cmp	al,39h
+	jb	DLN_Nothing
+	cmp	al,MAXCLL
+	jbe	DoCall
+	cmp	al,0A0h
+	jne	DLN_Nothing
+	jmp	DoAscii
+DLN_Nothing:
+	jmp	DoNothing
+;
+; AX=7160h: the path it returns is for the caller to use, so it gets the drive
+; the caller knows, not the one that stands for it.
+;
+DoLongTranslate:
+	RestoreReg <BX,AX>
+	push	bx
+	mov	bl,default_drive
+	add	bl,40h
+	cmp	byte ptr [si+1],':'	; drive letter present?
+	jne	DLT_Call
+	mov	bl,[si]
+	push	ax
+	mov	al,bl
+	call	maplet
+	mov	[si],al
+	pop	ax
+DLT_Call:
+	MyInt21
+	pushf
+	cmp	byte ptr [si+1],':'
+	jne	DLT_Result
+	mov	[si],bl
+DLT_Result:
+	popf
+	jc	DLT_Done
+	mov	es:[di],bl
+DLT_Done:
+	pop	bx
+	sti
+	retf	2			; with the carry flag of the call
 ;***********************************************************************************
 
 EnterAssign:				;NS- make sure system intact by doing
