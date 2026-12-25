@@ -24,27 +24,104 @@ MSG_CLI_UMB_ON  DB      '  UMB support:    Enabled',13,10,'$'
 MSG_CLI_UMB_OFF DB      '  UMB support:    Disabled',13,10,'$'
 MSG_CLI_VCPI    DB      '  VCPI 1.0:       Active',13,10,'$'
 
+MSG_CLI_BADPARM DB      'Invalid parameter - $'
+MSG_CLI_ON      DB      'EMM386 Active.',13,10,'$'
+MSG_CLI_AUTO    DB      'EMM386 is in Auto mode.',13,10,'$'
+MSG_CLI_NO_OFF  DB      'Unable to de-activate EMM386 as UMBs are being provided',13,10
+                DB      'and/or EMS is being used.',13,10,'$'
+MSG_CLI_WEITEK  DB      'Weitek Coprocessor not installed.',13,10,'$'
+
+; Parameters: AX for EMM_API, length, name
+CLI_WORDS       DW      0100h
+                DB      2,'ON'
+                DW      0101h
+                DB      3,'OFF'
+                DW      0102h
+                DB      4,'AUTO'
+                DW      0201h
+                DB      4,'W=ON'
+                DW      0202h
+                DB      5,'W=OFF'
+CLI_WORDS_END   LABEL   BYTE
+
+CLI_API         DW      OFFSET EMM_API,0
+
 CLI_MAIN        PROC    FAR
         ; DS = PSP on .EXE startup; check command tail at PSP:80h for /?
+        CLD
         MOV     CL,DS:[80h]
         XOR     CH,CH
         MOV     SI,81h
 CM_SCAN:
-        JCXZ    CM_STATUS
+        JCXZ    CM_PARM
         LODSB
         CMP     AL,'?'
         JE      CM_SHOW_HELP
         LOOP    CM_SCAN
-        JMP     SHORT CM_STATUS
 
-CM_SHOW_HELP:
+CM_PARM:
+        ; One parameter; DX = its AX for EMM_API, -1 for the status report
+        PUSH    CS
+        POP     ES
+        MOV     DX,-1
+        MOV     SI,81h
+        CALL    CLI_NEXT_WORD
+        JCXZ    CM_STATUS
+        MOV     DI,OFFSET CLI_WORDS
+CM_WORD:
+        MOV     DX,ES:[DI]
+        MOV     BL,ES:[DI+2]
+        XOR     BH,BH
+        ADD     DI,3
+        CMP     BX,CX
+        JNE     CM_NEXT_WORD
+        PUSH    SI
+        PUSH    DI
+        PUSH    CX
+CM_COMPARE:
+        LODSB
+        CMP     AL,'a'
+        JB      CM_UPPER
+        AND     AL,0DFh
+CM_UPPER:
+        SCASB
+        LOOPE   CM_COMPARE
+        POP     CX
+        POP     DI
+        POP     SI
+        JE      CM_MATCH
+CM_NEXT_WORD:
+        ADD     DI,BX
+        CMP     DI,OFFSET CLI_WORDS_END
+        JB      CM_WORD
+        JMP     SHORT CM_INVALID
+CM_MATCH:
+        ADD     SI,CX
+        CALL    CLI_NEXT_WORD
+        JCXZ    CM_STATUS
+CM_INVALID:
+        PUSH    DS
         PUSH    CS
         POP     DS
-        MOV     DX,OFFSET MSG_CLI_HELP
+        MOV     DX,OFFSET MSG_CLI_BADPARM
         MOV     AH,09h
         INT     21h
-        MOV     AX,4C00h
+        POP     DS
+        MOV     DX,SI                   ; the word as it was typed
+        MOV     BX,1
+        MOV     AH,40h
         INT     21h
+        MOV     DX,OFFSET MSG_CRLF
+        JMP     SHORT CM_LAST
+
+CM_SHOW_HELP:
+        MOV     DX,OFFSET MSG_CLI_HELP
+CM_LAST:
+        PUSH    CS
+        POP     DS
+        MOV     AH,09h
+        INT     21h
+        JMP     CM_DONE
 
 CM_STATUS:
         PUSH    CS
@@ -58,12 +135,32 @@ CM_STATUS:
         CMP     BX,434Bh
         JE      CM_FOUND
         MOV     DX,OFFSET MSG_CLI_NOTINST
+        JMP     SHORT CM_LAST
+
+CM_SET:
+        MOV     [CLI_API+2],CX
+        MOV     AX,DX
+        CALL    DWORD PTR [CLI_API]
+        MOV     BX,DX
+        MOV     DX,OFFSET MSG_CLI_ON
+        JNC     CM_SET_AUTO
+        MOV     DX,OFFSET MSG_CLI_NO_OFF
+        CMP     BH,1
+        JE      CM_LAST
+        MOV     DX,OFFSET MSG_CLI_WEITEK
+        JMP     SHORT CM_LAST
+CM_SET_AUTO:
+        OR      BL,BL
+        JZ      CM_LAST
+        MOV     DX,OFFSET MSG_CLI_AUTO
         MOV     AH,09h
         INT     21h
-        MOV     AX,4C01h
-        INT     21h
+        MOV     DX,OFFSET MSG_CLI_ON
+        JMP     SHORT CM_LAST
 
 CM_FOUND:
+        CMP     DX,-1
+        JNE     CM_SET
         MOV     ES,CX                   ; ES -> resident EMM386 CODE seg
         MOV     DX,OFFSET MSG_CLI_HDR
         MOV     AH,09h
@@ -148,6 +245,28 @@ CM_DONE:
         MOV     AX,4C00h
         INT     21h
 CLI_MAIN        ENDP
+
+; Input: DS:SI in the command tail; output: DS:SI -> next word, CX = its
+; length, 0 at the end of the line
+CLI_NEXT_WORD   PROC    NEAR
+        XOR     CX,CX
+CNW_SKIP:
+        LODSB
+        CMP     AL,13
+        JE      CNW_END
+        CMP     AL,' '
+        JBE     CNW_SKIP
+        PUSH    SI
+CNW_COUNT:
+        INC     CX
+        LODSB
+        CMP     AL,' '
+        JA      CNW_COUNT
+        POP     SI
+CNW_END:
+        DEC     SI
+        RET
+CLI_NEXT_WORD   ENDP
 
 CLI_PRINT_DEC16 PROC    NEAR
         PUSH    BX
