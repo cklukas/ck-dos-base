@@ -482,6 +482,20 @@ void write_text_file(const fs::path& path, std::string_view content) {
     out.write(content.data(), static_cast<std::streamsize>(content.size()));
 }
 
+// Gives a text file that DOS programs read the line ends of DOS, whatever
+// line ends the checkout has.
+void write_dos_text_file(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot read file: " + path.string());
+    std::string text;
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        text += line + "\r\n";
+    }
+    in.close();
+    write_text_file(path, text);
+}
+
 std::string read_text_trimmed(const fs::path& path) {
     std::ifstream in(path);
     if (!in) return "0.1.0";
@@ -1085,6 +1099,7 @@ void build_dos_source_stage(const std::string& os_label,
     if (build_dos5_extras) {
         check_bios_code_fits_hma(os_label, out_stage);
         build_dos5_dosui_tools(repo_root, tool_dir, scratch_root, out_stage);
+        write_dos_text_file(out_stage / "CMD" / "GRAPHICS" / "GRAPHICS.PRO");
     }
 
     const auto manifest = collect_manifest(out_stage);
@@ -1322,7 +1337,7 @@ void collect_built_dos_payload(const fs::path& stage, bool is_dos5,
         const std::string fname = upper_ascii(e.path().filename().string());
         const std::string ext = upper_ascii(e.path().extension().string());
         if (fname == "COMMAND.COM" || skip_dups.count(fname) > 0) continue;
-        if (ext == ".COM" || ext == ".EXE") {
+        if (ext == ".COM" || ext == ".EXE" || (is_dos5 && fname == "GRAPHICS.PRO")) {
             cmd_files.emplace_back(fname, e.path());
         }
     }
@@ -1715,6 +1730,7 @@ void build_os_media_set(const fs::path& stage,
         "ANSI.SYS", "COUNTRY.SYS", "DISPLAY.SYS", "DRIVER.SYS",
         "KEYBOARD.SYS", "RAMDRIVE.SYS", "VDISK.SYS"};
     if (spec.is_dos5) {
+        d1_devs.erase("COUNTRY.SYS");  // 24 KB; 720K Disk 2 has the room
         d1_devs.insert("HIMEM.SYS");
     }
 
