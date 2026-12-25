@@ -8,7 +8,6 @@ EMGDEBUG = FALSE
 SYM		EQU	">"
 
 LINESPERPAGE	EQU	25		;AC000; default lines per page
-NORMPERLIN	EQU	1
 WIDEPERLIN	EQU	5
 COMBUFLEN	EQU	128		; Length of commmand buffer
 BatLen		EQU	32		; buffer for batch files

@@ -34,7 +34,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE
 	PUBLIC	BITS
 	PUBLIC	BWDBUF
 	PUBLIC	BYTCNT
-	PUBLIC	bytes_free
 	PUBLIC	CFLAG
 	PUBLIC	CHARBUF
 	PUBLIC	CHKDRV
@@ -74,6 +73,8 @@ TRANSPACE	SEGMENT PUBLIC BYTE
 	PUBLIC	DIRCHAR
 	PUBLIC	dirflag 		;AN015;
 	PUBLIC	Dir_Num
+	PUBLIC	dir_tally
+	PUBLIC	dir_total
 	PUBLIC	display_ioctl		;AN000;
 	PUBLIC	display_mode		;AN000;
 	PUBLIC	display_width		;AN000;
@@ -107,7 +108,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE
 	PUBLIC	KPARSE
 	PUBLIC	last_arg
 	PUBLIC	LINCNT
-	PUBLIC	LINLEN
 	PUBLIC	linperpag		;AN000;
 	PUBLIC	major_ver_num
 	PUBLIC	MELCOPY
@@ -237,7 +237,6 @@ BYTCNT		DW	?			; Size of buffer between RES and TRANS
 NXTADD		DW	?
 FRSTSRCH	DB	?
 LINCNT		DB	?
-LINLEN		DB	?
 FILECNT 	DW	?
 CHARBUF 	DB	80 DUP (?)		;line byte character buffer for xenix write
 DESTFCB2	LABEL	BYTE
@@ -275,8 +274,8 @@ string_ptr_2	dw	?
 copy_Num	dw	?
 cpyflag 	db	?
 Dir_Num 	DW	?
-bytes_free	dw	?
-		dw	?
+dir_tally	dw	4 dup (?)		; DIR: entries and bytes (48 bits) of
+dir_total	dw	4 dup (?)		;  this directory, and of all; adjacent
 major_ver_num	dw	?
 minor_ver_num	dw	?
 one_char_val	db	?,0

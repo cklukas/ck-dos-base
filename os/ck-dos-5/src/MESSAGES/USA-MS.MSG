@@ -141,7 +141,7 @@ PARSE    1315 0011
 0009 U 0000 "Parameter format not correct"
 0010 U 0000 "Invalid parameter"
 0011 U 0000 "Invalid parameter combination"
-COMMAND  14c8 0091
+COMMAND  14c8 0095
 0201 U 0000 "A"
 0202 U 0000 "R"
 0203 U 0000 "I"
@@ -186,7 +186,8 @@ COMMAND  14c8 0091
 1016 U 0000 "Content of destination lost before copy",CR,LF
 1017 U 0000 "Invalid filename or file not found",CR,LF
 1018 U 0000 "%1 File(s) copied",CR,LF
-1019 U 0000 "%1 File(s) "
+1019 U 0000 "%1 file(s) "
+1020 U 0000 " bytes free"
 1022 U 0000 "Code page %1 not prepared for system",CR,LF
 1023 U 0000  "Code page %1 not prepared for all devices",CR,LF
 1024 U 0000 "Active code page: %1",CR,LF
@@ -206,7 +207,7 @@ COMMAND  14c8 0091
 1044 U 0000 "Invalid directory",CR,LF
 1046 U 0000 "Invalid path, not directory,",CR,LF,"or directory not empty",CR,LF
 1047 U 0000 "Must specify ON or OFF",CR,LF
-1048 U 0000 "Directory of  %1",CR,LF
+1048 U 0000 "Directory of %1"
 1049 U 0000 "No Path",CR,LF
 1050 U 0000 "Invalid drive in search path",CR,LF
 1051 U 0000 "Invalid device",CR,LF
@@ -235,6 +236,9 @@ COMMAND  14c8 0091
 1076 U 0000 "%1"
 1077 U 0000 " %1  %2"
 1078 U 0000 "Directory already exists",CR,LF
+1079 U 0000 " bytes"
+1080 U 0000 "Total files listed:"
+1081 U 0000 "(continuing %1)",CR,LF
 ATTRIB   2290 0016
 0004 U 0000 "Invalid number of parameters",CR,LF
 0005 U 0000 "Invalid path or file not found",CR,LF

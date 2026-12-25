@@ -50,8 +50,6 @@ ENDM
 
 TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	arg_buf:BYTE
-	EXTRN	bwdbuf:byte
-	EXTRN	bytes_free:WORD
 	EXTRN	tlfn_path:byte
 	EXTRN	charbuf:byte
 	EXTRN	copy_Num:WORD
@@ -150,8 +148,7 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	badrmd_ptr		;AN000;
 	PUBLIC	badtim_ptr		;AN000;
 	PUBLIC	batext
-	PUBLIC	bytmes_ptr		;AN000;
-	PUBLIC	bytmes48_ptr
+	PUBLIC	bytmes_ptr
 	PUBLIC	CLSSTRING
 	PUBLIC	comext
 	PUBLIC	COMSPECSTR
@@ -173,8 +170,8 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	dirdattim_ptr		;AN000;
 	PUBLIC	dirdat_mo_day		;AN000;
 	PUBLIC	dirdat_yr		;AN000;
+	PUBLIC	dircont_ptr
 	PUBLIC	dirhead_ptr		;AN000;
-	PUBLIC	dirhead_lfn_ptr
 	PUBLIC	dirmes_ptr		;AN000;
 	PUBLIC	dirtim_hr_min		;AN000;
 	PUBLIC	dirtim_sec_hn		;AN000;
@@ -191,6 +188,7 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	extend_buf_sub		;AN000;
 	PUBLIC	file_name_ptr		;AN000;
 	PUBLIC	fornestmes_ptr		;AN000;
+	PUBLIC	fremes_ptr
 	PUBLIC	fuldir_ptr		;AN000;
 	PUBLIC	IFTAB
 	PUBLIC	inBdev_ptr		;AN000;
@@ -242,6 +240,7 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	switch_list
 	PUBLIC	syntmes_ptr		;AN000;
 	PUBLIC	tab_ptr 		;AN000;
+	PUBLIC	totmes_ptr
 	PUBLIC	TRANDATAEND
 	PUBLIC	usadat_ptr		;AN000;
 	PUBLIC	verimes_ptr		;AN000;

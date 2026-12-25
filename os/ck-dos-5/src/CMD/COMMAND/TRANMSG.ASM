@@ -95,7 +95,7 @@ Copied_Ptr	dw	1018				;AN000;message number
 		db	9				;AN000;minimum width
 		db	blank				;AN000;pad character
 
-;  "%1 File(s) "
+;  "%1 file(s) "
 ;
 DirMes_Ptr	dw	1019				;AN000;message number
 		db	1				;AN000;number of subst
@@ -109,34 +109,20 @@ DirMes_Ptr	dw	1019				;AN000;message number
 		db	9				;AN000;minimum width
 		db	blank				;AN000;pad character
 
-;  "%1 bytes free",13,10
+;  " bytes free"
 ;
-BytMes_Ptr	dw	1020				;AN000;message number
-		db	1				;AN000;number of subst
-		db	parm_block_size 		;AN000;size of sublist
-		db	0				;AN000;reserved
-		dw	OFFSET	TranGroup:Bytes_Free	;AN000;offset of arg
-		dw	0				;AN000;segment of arg
-		db	1				;AN000;first subst
-		db	Right_Align+Unsgn_Bin_DWord	;AN000;long binary to decimal
-		db	10				;AN000;maximum width
-		db	10				;AN000;minimum width
-		db	blank				;AN000;pad character
+FreMes_Ptr	dw	1020				;message number
+		db	no_subst			;number of subst
 
-;  " bytes free",13,10 of message 1020 after the digits of a size past 4 GB
+;  " bytes"
 ;
-BytMes48_Ptr	dw	1020				;message number
-		db	1				;number of subst
-		db	parm_block_size 		;size of sublist
-		db	0				;reserved
-		dw	OFFSET	TranGroup:BytMes48_Nul	;offset of arg
-		dw	0				;segment of arg
-		db	1				;first subst
-		db	Char_field_ASCIIZ		;character string
-		db	0				;maximum width: none
-		db	0				;minimum width
-		db	blank				;pad character
-BytMes48_Nul	db	0				;the empty string
+BytMes_Ptr	dw	1079				;message number
+		db	no_subst			;number of subst
+
+;  "Total files listed:"
+;
+TotMes_Ptr	dw	1080				;message number
+		db	no_subst			;number of subst
 
 ;  "Invalid drive specification",13,10
 ;
@@ -403,23 +389,23 @@ BadRmD_Ptr	dw	1046				;AN000;message number
 Bad_ON_OFF_Ptr	dw	1047				;AN000;message number
 		db	no_subst			;AN000;number of subst
 
-;  "Directory of  %1",13,10
+;  "Directory of %1"
 ;
-DirHead_Ptr	dw	1048				;AN000;message number
-		db	1				;AN000;number of subst
-		db	parm_block_size 		;AN000;size of sublist
-		db	0				;AN000;reserved
-		dw	OFFSET	TranGroup:BWDBUF	;AN000;offset of arg
-		dw	0				;AN000;segment of arg
-		db	1				;AN000;first subst
-		db	Char_field_ASCIIZ		;AN000;character string
-		db	128				;AN000;maximum width
-		db	0				;AN000;minimum width
-		db	blank				;AN000;pad character
+DirHead_Ptr	dw	1048				;message number
+		db	1				;number of subst
+		db	parm_block_size 		;size of sublist
+		db	0				;reserved
+		dw	OFFSET	TranGroup:tlfn_path	;offset of arg
+		dw	0				;segment of arg
+		db	1				;first subst
+		db	Char_field_ASCIIZ		;character string
+		db	0				;maximum width: none
+		db	0				;minimum width
+		db	blank				;pad character
 
-;  "Directory of  %1",13,10 for a long directory name
+;  "(continuing %1)",13,10
 ;
-DirHead_Lfn_Ptr dw	1048				;message number
+DirCont_Ptr	dw	1081				;message number
 		db	1				;number of subst
 		db	parm_block_size 		;size of sublist
 		db	0				;reserved

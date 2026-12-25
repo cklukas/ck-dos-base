@@ -24,18 +24,19 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	BadCD_ptr:word
 	EXTRN	bits:word
 	EXTRN	Bytmes_ptr:word
-	EXTRN	Bytmes48_ptr:word
 	EXTRN	comsw:word
 	EXTRN	dir_w_syn:word		;AC000;
 	EXTRN	dirdat_mo_day:word	;AC000;
 	EXTRN	dirdat_yr:word		;AC000;
 	EXTRN	dirdattim_ptr:word
+	EXTRN	dircont_ptr:word
 	EXTRN	dirhead_ptr:word
 	EXTRN	dirtim_hr_min:word	;AC000;
 	EXTRN	Dirmes_ptr:word
 	EXTRN	disp_file_size_ptr:word
 	EXTRN	Dmes_ptr:word
 	EXTRN	Extend_buf_ptr:word	;AN000;
+	EXTRN	fremes_ptr:word
 	EXTRN	msg_disp_class:byte	;AN000;
 	EXTRN	parse_dir:byte		;AC000;
 	EXTRN	slash_p_syn:word	;AC000;
@@ -44,23 +45,23 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 TRANDATA	ENDS
 
 TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
-	EXTRN	bytes_free:word
+	EXTRN	bwdbuf:byte
 	EXTRN	charbuf:byte
 	EXTRN	COM:byte
 	EXTRN	Destisdir:byte
 	EXTRN	Desttail:word
 	EXTRN	dir_num:word
+	EXTRN	dir_tally:word
+	EXTRN	dir_total:word
 	EXTRN	Dirbuf:byte
 	EXTRN	dirflag:byte		;AN015;
 	EXTRN	display_ioctl:word	;AC000;
 	EXTRN	display_mode:byte	;AC000;
-	EXTRN	filecnt:word
 	EXTRN	file_size_high:word
 	EXTRN	file_size_low:word
 	EXTRN	fullscr:word
 	EXTRN	ID:byte
 	EXTRN	lincnt:byte		;AC000;
-	EXTRN	linlen:byte
 	EXTRN	linperpag:word		;AC000;
 	EXTRN	msg_numb:word		;AN022;
 	EXTRN	parse1_addr:dword	;AC000;
@@ -71,6 +72,7 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	resseg:word		;AN020;
 	EXTRN	srcbuf:byte		;AC000;
 	EXTRN	string_ptr_2:word
+	EXTRN	tlfn_path:byte
 TRANSPACE	ENDS
 
 TRANCODE	SEGMENT PUBLIC BYTE
@@ -90,10 +92,17 @@ TRANSPACE	ENDS
 
 
 	PUBLIC	catalog
+	PUBLIC	dir_count
 	PUBLIC	dir_crlf
+	PUBLIC	dir_free
+	PUBLIC	dir_head
 	PUBLIC	dir_line
+	PUBLIC	dir_8_3
 	PUBLIC	dir_pause_init
-	PUBLIC	dir_trailer
+	PUBLIC	dir_sum
+	PUBLIC	dir_volume
+	PUBLIC	dir_wide
+	PUBLIC	dir_wide_end
 
 
 	break	Catalog - Directory command
@@ -118,6 +127,11 @@ assume	ds:trangroup,es:trangroup
 ; ****************************************************************
 
 CATALOG:
+	xor	ax,ax
+	mov	[lincnt],al			; no /W row begun
+	mov	di,offset trangroup:dir_tally	; and dir_total
+	mov	cx,8
+	rep	stosw
 	call	TLFN_DIR			; CK-DOS 5: clean-room LFN DIR
 	jc	cat_legacy_dir
 	ret
@@ -145,9 +159,6 @@ cat_legacy_dir:
 	xor	cx,cx				;AC000; clear counter for positionals
 	mov	ComSw,cx			;AC000; initialize flags
 	mov	bits,cx 			;AC000; initialize switches
-	mov	linperpag,linesperpage		;AC000; Set default for lines per page
-	mov	linlen,normperlin		;AC000; Set number of entries per line
-	mov	lincnt,normperlin		;AC000;
 
 dirscan:
 	xor	dx,dx				;AN000;
@@ -207,8 +218,6 @@ set_dir_width:
 
 ok_set_width:
 	or	bits,switchw			;AC000; indicate /w was selected
-	mov	linlen,wideperlin		;AC000; Set number of entries per line
-	mov	lincnt,wideperlin		;AC000;
 	jmp	short dirscan			;AC000; keep parsing
 
 set_dir_pause:
@@ -234,8 +243,7 @@ ScanDone:
 ; Find and display the volume ID on the drive.
 ;
 
-	invoke	okvolarg			;AC000;
-	mov	[filecnt],0			;AC000; Keep track of how many files found
+	call	dir_volume
 	cmp	comsw,0 			;AC000; did an error occur?
 	jnz	doheader			;AC000; yes - don't bother to fix path
 
@@ -328,8 +336,11 @@ DoHeaderCont:
 	mov	al,blank			;AN051; Print out a blank
 	invoke	print_char			;AN051;   before DIR header
 	invoke	build_dir_string		; get current dir string
-	mov	dx,offset trangroup:Dirhead_ptr
-	invoke	printf_crlf			; bang!
+	mov	si,offset trangroup:bwdbuf
+	mov	di,offset trangroup:tlfn_path
+	mov	cx,dirstrlen
+	rep	movsb
+	call	dir_head
 
 ;
 ; If there were chars left after parse or device, then invalid file name
@@ -397,44 +408,18 @@ DIRSTART:
 ;
 
 Display:
-	inc	[filecnt]			; Keep track of how many we find
 	mov	si,offset trangroup:dirbuf+8	; SI -> information returned by sys call
+	call	dir_count
 ;
 ; If we are displaying in wide mode, do not output the file info
 ;
 	test	byte ptr[bits],SwitchW		; W switch set?
 	jz	DirLine
-	call	shoname
-	jmp	short nexent			; If so, no size, date, or time
+	call	dir_wide
+	jmp	short scroll			; If so, no size, date, or time
 DirLine:
 	call	dir_line
 	call	dir_crlf
-	jmp	short scroll
-
-;
-; We are done displaying an entry.  The code between "noexent:" and "scroll:"
-; is only for /W case.
-;
-nexent:
-	mov	bl,[lincnt]			;AN066;save for check for first entry on line
-	dec	[lincnt]			      ;count this entry on the line
-	jnz	else01				;AX066;IF last entry on line THEN
-	   mov	   al,[linlen]
-	   mov	   [lincnt],al
-	   invoke  crlf2
-	   cmp	   [fullscr],0			;AC066;IF have filled the screen THEN
-	   jnz	   endif02			;AN066;
-	      call    check_for_P		;AN066;   reinitialize fullscr,
-	   endif02:				;AN066;   IF P requested THEN pause
-	   jmp	   short endif01		;AN066;
-	else01: 				;AN066;ELSE since screen not full
-	   cmp	   bl,[linlen]			;AN066;   IF starting new line THEN
-	   jne	   endif03			;	     count the line
-	      dec     byte ptr [fullscr]	;AN066;   ENDIF
-	   endif03:				;AC066;We are outputting on the same line, between fields, we tab.
-	   mov	   dx,offset trangroup:tab_ptr	;Output a tab
-	   call    std_printf
-	endif01:				;AX066;
 ;
 ; All we need to do now is to get the next directory entry.
 ;
@@ -450,49 +435,36 @@ DirDone:
 	invoke	get_ext_error_number		;AN022; get the extended error number
 	cmp	ax,error_no_more_files		;AN022; was error file not found?
 	jnz	dir_err_setup_jmp		;AN022; no - setup error message
-	test	[filecnt],-1
+	test	[dir_tally],-1
 	jnz	Trailer
 	mov	ax,error_file_not_found 	;AN022;
 
 dir_err_setup_jmp:				;AN022;
 	jmp	dir_err_setup			;AN022; go setup error msg & print it
-;
-; If we have printed the maximum number of files per line, terminate it with
-; CRLF.
-;
 Trailer:
-	mov	al,[linlen]
-	cmp	al,[lincnt]			; Will be equal if just had CR/LF
-	jz	mmessage
-	invoke	crlf2
-	cmp	[fullscr],0			;AN066;IF on last line of screen THEN
-	jnz	endif06 			;AN066;   pause before going on
-	   call    check_for_P			;AN066;   to number and freespace
-	endif06:				;AN066;   displays
-
-mmessage:
-	mov	ax,[filecnt]
+	call	dir_wide_end
+	mov	si,offset trangroup:dir_tally
+	call	dir_sum
 	mov	dl,byte ptr DS:[FCB]
-						; fall into dir_trailer
+						; fall into dir_free
 ;
-; "%1 File(s) " for AX entries, then the bytes free on drive DL (0: the
-; default drive).  INT 21h AX=7303h counts past 4 GB (FAT32); AH=36h is the
-; fallback.
+; The bytes free on drive DL (0: the default drive), below the bytes of
+; dir_sum.  INT 21h AX=7303h counts past 4 GB (FAT32); AH=36h is the fallback.
 ;
-dir_trailer proc near
-	mov	dir_num,ax
-	push	dx
-	mov	dx,offset trangroup:Dirmes_ptr
-	call	std_printf
-	pop	dx
+dir_free proc near
+	mov	cx,18
+df_blank:
+	mov	al,blank
+	invoke	print_char
+	loop	df_blank
 	mov	al,dl
 	add	al,'@'
 	or	dl,dl
-	jnz	dt_drive
+	jnz	df_drive
 	mov	ah,19h
 	int	int_command
 	add	al,'A'
-dt_drive:
+df_drive:
 	push	bp
 	push	ds
 	push	es
@@ -520,14 +492,11 @@ dt_drive:
 	pop	es
 	pop	ds
 	pop	bp
-	jc	dt_legacy
+	jc	df_legacy
 	call	u32_mul16		; CX:DX:AX = bytes free
-	jcxz	dt_32
-	call	u48_print		; ten digits or more: no padding
-	mov	dx,offset trangroup:Bytmes48_ptr
-	jmp	std_printf
+	jmp	short df_print
 
-dt_legacy:
+df_legacy:
 	mov	dl,cl
 	sub	dl,'@'
 	mov	ah,Get_Drive_Freespace
@@ -536,12 +505,92 @@ dt_legacy:
 	retz
 	mul	cx				; AX is bytes per cluster
 	mul	bx
-dt_32:
-	mov	bytes_free,ax			;AC000;
-	mov	bytes_free+2,dx 		;AC000;
-	mov	dx,offset trangroup:Bytmes_ptr
+	xor	cx,cx
+df_print:
+	mov	bx,offset trangroup:fremes_ptr
+	jmp	short dir_bytes
+dir_free endp
+
+; Count the entry at SI in this directory and in all
+dir_count proc near
+	mov	ax,[si].dir_size_l
+	mov	dx,[si].dir_size_h
+	mov	di,offset trangroup:dir_tally
+	call	dc_add
+	mov	di,offset trangroup:dir_total
+dc_add:
+	inc	word ptr [di]
+	add	[di+2],ax
+	adc	[di+4],dx
+	adc	word ptr [di+6],0
+	ret
+dir_count endp
+
+; "%1 file(s) %2 bytes" of dir_tally or dir_total at SI
+dir_sum proc near
+	mov	ax,[si]
+	mov	dir_num,ax
+	mov	dx,offset trangroup:Dirmes_ptr
+	call	std_printf
+	mov	ax,[si+2]
+	mov	dx,[si+4]
+	mov	cx,[si+6]
+	mov	bx,offset trangroup:Bytmes_ptr
+						; fall into dir_bytes
+dir_sum endp
+
+; End a line with CX:DX:AX, right-aligned in 10 columns, and the message BX
+dir_bytes proc near
+	jcxz	db_32
+	call	u48_print			; ten digits or more: no padding
+	jmp	short db_text
+db_32:
+	call	dir_size
+db_text:
+	mov	dx,bx
+	call	std_printf
+						; fall into dir_crlf
+dir_bytes endp
+
+; End a DIR line and count it; with /P, pause when the screen is full
+dir_crlf proc near
+	invoke	crlf2
+	dec	byte ptr [fullscr]
+	jnz	dc_ret
+	test	byte ptr [bits],SwitchP
+	jz	dc_ret
+	invoke	Pause
+	mov	dx,offset trangroup:dircont_ptr
+	call	std_printf
+	mov	ax,linperpag
+	dec	ax				; the "(continuing" line
+	mov	[fullscr],ax
+dc_ret:
+	ret
+dir_crlf endp
+
+; "Directory of <tlfn_path>" and a blank line
+dir_head proc near
+	mov	dx,offset trangroup:Dirhead_ptr
+	call	std_printf
+	call	dir_crlf
+	jmp	short dir_crlf
+dir_head endp
+
+; The volume label and serial number, two lines of the first screen
+dir_volume proc near
+	invoke	okvolarg
+	sub	[fullscr],2
+	ret
+dir_volume endp
+
+; Print DX:AX, right-aligned in 10 columns
+dir_size proc near
+	mov	file_size_low,ax
+	mov	file_size_high,dx
+	mov	dx,offset trangroup:disp_file_size_ptr
 	jmp	std_printf
-dir_trailer endp
+dir_size endp
 
 ;
 ; Print the entry at SI as a DIR line without its end: name, size or <DIR>,
@@ -558,12 +607,9 @@ dir_line proc near
 	jmp	short nofsiz
 
 fileent:
-	mov	dx,[si].dir_size_l
-	mov	file_size_low,dx
+	mov	ax,[si].dir_size_l
 	mov	dx,[si].dir_size_h
-	mov	file_size_high,dx
-	mov	dx,offset trangroup:disp_file_size_ptr
-	call	std_printf
+	call	dir_size
 
 nofsiz:
 	mov	ax,[si].dir_date		; Get date
@@ -606,21 +652,12 @@ dl_ret:
 	ret
 dir_line endp
 
-; End a DIR line and count it; with /P, pause when the screen is full
-dir_crlf proc near
-	invoke	crlf2
-	dec	byte ptr [fullscr]
-	jnz	dc_ret
-	call	check_for_P
-dc_ret:
-	ret
-dir_crlf endp
-
 ; /P: lines per page from the display, less two
 dir_pause_init proc near
 	or	bits,switchp
 	push	cx
 	push	si
+	mov	linperpag,linesperpage		;AC000; Set default for lines per page
 	mov	ax,(IOCTL SHL 8) + generic_ioctl_handle ;AN000; get lines per page on display
 	mov	bx,stdout			;AN000; lines for stdout
 	mov	ch,ioc_sc			;AN000; type is display
@@ -637,6 +674,72 @@ dir_pause_init proc near
 dir_pause_init endp
 
 
+; Print the entry at SI for /W: NAME.EXT, or [NAME.EXT] for a directory,
+; five to a row with a tab between them
+dir_wide proc near
+	cmp	[lincnt],0
+	je	dw_name
+	mov	dx,offset trangroup:tab_ptr
+	call	std_printf
+dw_name:
+	mov	di,offset trangroup:charbuf
+	mov	dl,[si].dir_attr
+	mov	bx,offset trangroup:charbuf+12	; BX = end of the padded name
+	test	dl,attr_directory
+	jz	dw_base
+	mov	al,'['
+	stosb
+	inc	bx
+	inc	bx
+dw_base:
+	call	dir_8_3
+	test	dl,attr_directory
+	jz	dw_pad
+	mov	al,']'
+	stosb
+dw_pad:
+	mov	cx,bx
+	sub	cx,di
+	mov	al,blank
+	rep	stosb
+	call	print_charbuf
+	inc	[lincnt]
+	cmp	[lincnt],wideperlin
+	je	dir_wide_end
+	ret
+dir_wide endp
+
+; Copy the 11-byte name at SI to DI as NAME.EXT
+dir_8_3 proc near
+	mov	cx,8
+	call	dn_field
+	cmp	byte ptr [si],blank
+	je	dn_ret
+	mov	al,'.'
+	stosb
+	mov	cl,3
+; Copy CX characters without the blanks at their end
+dn_field:
+	rep	movsb
+dn_trim:
+	cmp	byte ptr [di-1],blank
+	jne	dn_ret
+	dec	di
+	jmp	short dn_trim
+dn_ret:
+	ret
+dir_8_3 endp
+
+; End a /W row that has begun
+dir_wide_end proc near
+	cmp	[lincnt],0
+	je	dw_ret
+	mov	[lincnt],0
+	jmp	dir_crlf
+dw_ret:
+	ret
+dir_wide_end endp
+
 shoname:
 	mov	di,offset trangroup:charbuf
 	mov	cx,8
@@ -645,6 +748,9 @@ shoname:
 	stosb
 	mov	cx,3
 	rep	movsb
+						; fall into print_charbuf
+; Print charbuf up to DI
+print_charbuf:
 	xor	ax,ax
 	stosb
 	push	dx
@@ -654,18 +760,6 @@ shoname:
 	call	std_printf
 	pop	DX
 	return
-
-check_for_P    PROC  NEAR			;AN066;
-
-test	byte ptr[bits],SwitchP	     ;P switch present?
-jz	endif05 				;AN066;
-   mov	   ax,linperpag 		   ;AN000;  transfer lines per page
-   mov	   [fullscr],ax 		   ;AC000;	to fullscr
-   invoke  Pause
-endif05:
-ret						;AN066;
-
-check_for_P    ENDP				;AN066;
 
 	include ..\..\inc\u48math.inc
 

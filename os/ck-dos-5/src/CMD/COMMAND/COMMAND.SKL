@@ -134,7 +134,6 @@
 
 :class F			;AC000; Transient messages
 
-:use 1020 COMMON4		;AC000; "%1 bytes free",CR,LF
 :use 1015 COMMON18		;AC000; "File cannot be copied onto itself",CR,LF
 :use 1004 COMMON20		;AC000; "Insufficient disk space",CR,LF
 :use 1026 COMMON22		;AC000; "Invalid code page",CR,LF
@@ -157,7 +156,8 @@
 :def 1016 "Content of destination lost before copy",CR,LF ;AC000;
 :def 1017 "Invalid filename or file not found",CR,LF    ;AC000;
 :def 1018 "%1 File(s) copied",CR,LF                     ;AC000;
-:def 1019 "%1 File(s) "                                 ;AC000;
+:def 1019 "%1 file(s) "                                 ;AC000;
+:def 1020 " bytes free"
 :use 1021 EXTEND15					;AC000;
 :def 1022 "Code page %1 not prepared for system",CR,LF  ;AC000;
 :def 1023 "Code page %1 not prepared for all devices",CR,LF ;AC000;
@@ -178,7 +178,7 @@
 :def 1044 "Invalid directory",CR,LF                     ;AC000;
 :def 1046 "Invalid path, not directory,",CR,LF,"or directory not empty",CR,LF ;AC000;
 :def 1047 "Must specify ON or OFF",CR,LF                ;AC000;
-:def 1048 "Directory of  %1",CR,LF                      ;AC000;
+:def 1048 "Directory of %1"                             ;AC000;
 :def 1049 "No Path",CR,LF                               ;AC000;
 :def 1050 "Invalid drive in search path",CR,LF          ;AC000;
 :def 1051 "Invalid device",CR,LF                        ;AC000;
@@ -207,6 +207,9 @@
 :def 1076 "%1"                                  ;AC000;
 :def 1077 " %1  %2"                             ;AC053;
 :def 1078 "Directory already exists",CR,LF      ;AC000;
+:def 1079 " bytes"
+:def 1080 "Total files listed:"
+:def 1081 "(continuing %1)",CR,LF
 
 :end				;AC000;
 
