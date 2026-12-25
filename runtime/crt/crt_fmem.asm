@@ -125,6 +125,8 @@ _int86 PROC FAR
         push    di
         push    ds
         push    es
+        push    ds              ; ES:DI and ES:BX are near pointers too
+        pop     es
 
         mov     ax, [bp+6]
         xor     ah, ah

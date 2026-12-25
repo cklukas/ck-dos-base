@@ -862,6 +862,23 @@ DOSBASE_TEST(cl_small_model_near_address_widens_with_its_segment) {
     DOSBASE_TEST_EXPECT(contains_seq(code, {0xF7, 0xDA, 0xF7, 0xD8, 0x83, 0xDA, 0x00}));
 }
 
+DOSBASE_TEST(cl_small_model_negates_all_32_bits) {
+    // Unary - and ~ left the upper word of a long alone in the small model,
+    // so a seek back by -(long)n went forward and %d printed no negative number.
+    const char* src =
+        "long neg(int i) { return -(long)i; }\n"
+        "long inv(long l) { return ~l; }\n"
+        "int neg16(int i) { return -i; }\n";
+    const auto code = extract_code_bytes(
+        parse_omf_records(compile_c_to_omf(src, CompileOptions{}), 0, true));
+    std::size_t neg_dx = 0;
+    for (std::size_t i = 0; i + 1 < code.size(); ++i)
+        if (code[i] == 0xF7 && code[i + 1] == 0xDA) ++neg_dx;
+    DOSBASE_TEST_EXPECT(neg_dx == 1);
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xF7, 0xDA, 0xF7, 0xD8, 0x83, 0xDA, 0x00}));
+    DOSBASE_TEST_EXPECT(contains_seq(code, {0xF7, 0xD0, 0xF7, 0xD2}));  // not ax; not dx
+}
+
 DOSBASE_TEST(cl_local_char_array_takes_its_string_literal_initializer) {
     // A local char array initialized from a string literal was zero-filled
     // and the literal's bytes were never stored, so CK Basic's printer_open

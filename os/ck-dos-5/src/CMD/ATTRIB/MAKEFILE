@@ -5,9 +5,9 @@ hinc	=..\..\H
 
 all:	attrib.exe
 
-$(inc)\files.obj: $(inc)\files.c $(hinc)\files.h
+$(inc)\longname.obj: $(inc)\longname.c $(hinc)\longname.h
 
-attrib.obj: attrib.c $(hinc)\files.h
+attrib.obj: attrib.c $(hinc)\longname.h
 
-attrib.exe: attrib.obj $(inc)\files.obj attrib.lnk
+attrib.exe: attrib.obj $(inc)\longname.obj attrib.lnk
 	$(link) @attrib.lnk;

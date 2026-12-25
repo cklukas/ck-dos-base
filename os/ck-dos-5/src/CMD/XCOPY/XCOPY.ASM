@@ -316,7 +316,7 @@ PUBLIC	S_ARC_PATH
 ;
 PUBLIC	PSP_SEG
 PUBLIC	COPY_ASK
-PUBLIC	SHOW_PROMPTED
+PUBLIC	FROM_620
 PUBLIC	T_ROOT_END
 PUBLIC	SAV_DEFAULT_DRV
 PUBLIC	SAV_DEFAULT_DIR
@@ -358,7 +358,7 @@ INPUT_TIME DW	0
 PSP_SEG DW	?
 T_ROOT_END DW	?			;end of the target's starting path in T_DRV_PATH
 COPY_ASK DB	0FFh			;ask before a file is overwritten (0: no)
-SHOW_PROMPTED DB 0			;show the name of a file also after /P
+FROM_620 DB	0			;not 0: DOS version 6.20 or later
 SAV_DEFAULT_DRV DB ?			;1 = A, 2 = B etc. saved default
 SAV_DEF_DIR_ROOT DB '\'
 SAV_DEFAULT_DIR DB 80 DUP (0)
@@ -2252,12 +2252,10 @@ CREATE_A_FILE PROC NEAR
 	LEA	SI, DS:FILENAME_FOUND	;original source file name
 	LEA	DI, ES:DISP_S_FILE	;filename to be displayed
 	REP	MOVSB			;filename_found => disp_s_file
-	test	es:option_flag, slash_p
-	JZ CF_SHOW
-	CMP	ES:SHOW_PROMPTED, 0
-;	$IF	NE
-	JE $$IF144
-CF_SHOW:
+	CMP	ES:FROM_620, 0		;then below, also after /P
+	JNE $$IF144
+	TEST	ES:OPTION_FLAG, SLASH_P
+	JNZ $$IF144
 	CMP	ES:COPY_ASK, 0		;else after the question
 	JNE $$IF144
 	    CALL    SHOW_COPY_MESSAGE	;show the source path, file
@@ -2326,11 +2324,15 @@ $$EN150:
 ;	$ENDIF
 $$EN146:
 	CMP	ES:COPY_ASK, 0
-	JE	CAF_CREATE
+	JE	CAF_SHOW
 	CALL	ASK_OVERWRITE
 	JNC	CAF_CREATE
 	OR	ES:FILE_FLAG, CREATED_FLAG + SKIP_FLAG
 	JMP	CAF_EXIT
+CAF_SHOW:
+	CMP	ES:FROM_620, 0
+	JE	CAF_CREATE
+	CALL	SHOW_COPY_MESSAGE
 CAF_CREATE:
 ;-------------------------------------------------------------------------
 ; Use extended open DOS call to create the target file

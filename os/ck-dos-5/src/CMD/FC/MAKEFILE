@@ -5,9 +5,9 @@ hinc	=..\..\H
 
 all:	fc.exe
 
-$(inc)\files.obj: $(inc)\files.c $(hinc)\files.h
+$(inc)\longname.obj: $(inc)\longname.c $(hinc)\longname.h
 
-fc.obj: fc.c $(hinc)\files.h
+fc.obj: fc.c $(hinc)\longname.h
 
-fc.exe: fc.obj $(inc)\files.obj fc.lnk
+fc.exe: fc.obj $(inc)\longname.obj fc.lnk
 	$(link) @fc.lnk;

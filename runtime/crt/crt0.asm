@@ -23,6 +23,7 @@ _DATA   SEGMENT WORD PUBLIC 'DATA'
         PUBLIC  _DOS_TopOfMemory
         PUBLIC  __heap_ptr
         PUBLIC  __heap_limit
+        PUBLIC  __ctype, __ctype_
 __acrtused  DW  1
 __osmajor   DB  4
 __osminor   DB  0
@@ -32,6 +33,19 @@ _DOS_TopOfMemory DW 0
 __heap_ptr  DW  0
 __heap_limit DW 0
 __prog_name DB  'DOS', 0
+; Character classes for the macros of ctype.h, indexed by c + 1 (EOF is -1):
+; 1 upper case, 2 lower case, 4 digit, 8 white space, 10h punctuation, 20h
+; control character, 40h blank, 80h hexadecimal digit.  Programs know the
+; table by either name.
+__ctype     LABEL BYTE
+__ctype_    DB  0
+        DB      9 DUP (20h), 5 DUP (28h), 18 DUP (20h)
+        DB      48h, 15 DUP (10h)                       ; blank, ! to /
+        DB      10 DUP (84h), 7 DUP (10h)               ; 0 to 9, : to @
+        DB      6 DUP (81h), 20 DUP (1), 6 DUP (10h)    ; A to F, G to Z, [ to `
+        DB      6 DUP (82h), 20 DUP (2), 4 DUP (10h)    ; a to f, g to z, { to ~
+        DB      20h, 128 DUP (0)
+        EVEN
 __env_empty DW  0
 IFDEF FARCODE
         PUBLIC  __stack_bottom

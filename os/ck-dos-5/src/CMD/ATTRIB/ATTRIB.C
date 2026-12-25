@@ -4,22 +4,33 @@
  *
  *  The attributes may stand before or after the file name.  Without a name
  *  ATTRIB takes all files of the current directory.  A directory is shown or
- *  changed when it is named without wildcards and without /S.
+ *  changed when it is named without wildcards and without /S.  A name with
+ *  blanks is given in quotation marks.  Files are found by their long names
+ *  too, but the work is done with the 8.3 ones, which keeps paths short.
+ *
+ *  A comma may stand after an argument; one with nothing in front of it clears
+ *  all attributes (ATTRIB ,FILE).  What follows a semicolon is ignored.
  */
 
 #include <ctype.h>
+#include <dos.h>
+#include <stdio.h>
 #include <stdlib.h>
-#include "files.h"
+#include <string.h>
+#include "longname.h"
 
+#define TRUE	1
 #define CHANGEABLE (_A_RDONLY | _A_HIDDEN | _A_SYSTEM | _A_ARCH)
-#define DEVICE	0x40			/* attribute DOS reports for a device */
+#define ERR_PATH 3			/* DOS error: path not found	     */
 
-char full[320];				/* full path of the current file     */
+char full[PATH_SIZE];			/* full path of the current file     */
 char *pattern;				/* last part of the file name given  */
 int  set, clear;			/* attributes to set and to clear    */
 char recurse;				/* /S given			     */
 char found;				/* a file was found		     */
 int  status = 0;			/* errorlevel			     */
+
+char NoFormat[] = "Parameter format not correct";
 
 
 complain (msg, name)
@@ -30,8 +41,8 @@ char *msg, *name;
 }
 
 
-/* fail prints a message and ends ATTRIB */
-fail (msg, name)
+/* stop prints a message and ends ATTRIB */
+stop (msg, name)
 char *msg, *name;
 {
     complain (msg, name);
@@ -63,26 +74,22 @@ char letter;
 one (attr)
 int attr;
 {
-    union REGS r;
+    char *path;
     int guard;
 
+    path = name_on_disk (full, LONG_NAME);
     guard = attr & ~(set | clear);
     if (!(set | clear))
 	printf ("  %c  %c%c%c     %s\n", attr & _A_ARCH ? 'A' : ' ',
 		attr & _A_SYSTEM ? 'S' : ' ', attr & _A_HIDDEN ? 'H' : ' ',
-		attr & _A_RDONLY ? 'R' : ' ', full);
+		attr & _A_RDONLY ? 'R' : ' ', path);
     else if (guard & _A_HIDDEN)
-	printf ("Not resetting hidden file %s\n", full);
+	printf ("Not resetting hidden file %s\n", path);
     else if (guard & _A_SYSTEM)
-	printf ("Not resetting system file %s\n", full);
-    else {
-	r.x.ax = 0x4301;
-	r.x.cx = (attr | set) & ~clear & CHANGEABLE;
-	r.x.dx = (unsigned) full;
-	intdos (&r, &r);
-	if (r.x.cflag)
-	    complain ("Access denied", full);
-	}
+	printf ("Not resetting system file %s\n", path);
+    else if (dos_call (0x4301, 0, (attr | set) & ~clear & CHANGEABLE,
+		       (unsigned) full, 0, 0))
+	complain ("Access denied", path);
 }
 
 
@@ -93,82 +100,107 @@ int attr;
 unsigned search (end)
 char *end;
 {
-    struct find_t f;
+    static struct search s;
+    char dta[43];
     unsigned err;
     int dirs;
 
     if (recurse) {
 	strcpy (end, "*.*");
-	for (err = _dos_findfirst (full, _A_SUBDIR | _A_HIDDEN | _A_SYSTEM, &f);
-	     !err; err = _dos_findnext (&f))
-	    if ((f.attrib & _A_SUBDIR) && f.name[0] != '.') {
-		strcpy (end, f.name);
+	for (err = find_short (dta, 0x4E00, full, A_ANY); !err;
+	     err = find_short (dta, 0x4F00, 0, 0))
+	    if ((dta[0x15] & A_SUBDIR) && dta[0x1E] != '.') {
+		strcpy (end, dta + 0x1E);
 		strcat (end, "\\");
 		search (end + strlen (end));
 		}
 	}
-    dirs = !recurse && strpbrk (pattern, "*?") == NULL;
+    dirs = !recurse && !has_wildcard (pattern);
     strcpy (end, pattern);
-    err = _dos_findfirst (full, _A_SUBDIR | _A_HIDDEN | _A_SYSTEM, &f);
-    if (err)
+    if ((err = find_first (&s, full, A_ANY)) != 0)
 	return err;
     do
-	if (f.attrib != DEVICE && (dirs || !(f.attrib & _A_SUBDIR))) {
+	if (s.attr != A_DEVICE && (dirs || !(s.attr & A_SUBDIR))) {
 	    found = TRUE;
-	    strcpy (end, f.name);
-	    one (f.attrib);
+	    strcpy (end, s.short_name);
+	    one (s.attr);
 	    }
-    while (!_dos_findnext (&f));
+    while (!find_next (&s));
     return 0;
 }
 
 
-/* expand puts the full path of name into full, up to the last part */
-expand (name)
+/* expand puts the full path of name, with 8.3 names, into full up to the last
+ * part; returns where that begins
+ */
+char *expand (name)
 char *name;
 {
-    union REGS r;
-    char *path;
+    char *path, *end;
 
     path = name[1] == ':' ? name + 2 : name;
     if (path != name)
 	full[0] = name[0];
     else {
-	r.h.ah = 0x19;			/* current drive		     */
-	intdos (&r, &r);
-	full[0] = r.h.al + 'A';
+	dos_call (0x1900, 0, 0, 0, 0, 0);	/* current drive	     */
+	full[0] = dos.h.al + 'A';
 	}
     strcpy (full + 1, ":\\");
-    r.h.ah = 0x47;			/* its current directory	     */
-    r.h.dl = full[0] - 'A' + 1;
-    r.x.si = (unsigned) (full + 3);
-    intdos (&r, &r);
-    if (r.x.cflag)
-	fail ("Invalid drive specification", name);
+    if (dos_call (0x4700, 0, 0, full[0] - 'A' + 1, full + 3, 0))
+	stop ("Invalid drive specification", name);
     if (*path == '\\')
 	full[2] = 0;
     else if (full[3])
 	strcat (full, "\\");
     strcat (full, path);
     pattern = base_name (name);
+    *base_name (full) = 0;
+    strcpy (full, name_on_disk (full, SHORT_NAME));
+    end = full + strlen (full);
+    if (end[-1] != '\\')
+	strcpy (end++, "\\");
+    return end;
 }
 
 
-main (c, v)
-int c;
-char **v;
+/* attribute handles an argument like +R */
+attribute (p)
+char *p;
 {
-    static char name[140];
-    char *p, *last;
     int b;
+
+    b = bit (toupper (p[1]));
+    if (b == 0 || p[2] || ((set | clear) & b))
+	stop (NoFormat, p);
+    if (*p == '+')
+	set |= b;
+    else
+	clear |= b;
+}
+
+
+main ()
+{
+    static char name[PATH_SIZE], word[128];
+    char *text, *last;
+    int names;
     unsigned err;
 
-    while ((p = next_arg (&v, ',')) != NULL)
-	if (*p == '/')
-	    switch (toupper (p[1])) {
-		case 'S':
-		    recurse = TRUE;
-		    break;
+    names = 0;
+    text = command_tail ();
+    for (;;) {
+	while (*text == ' ' || *text == '\t')
+	    text++;
+	if (*text == 0 || *text == ';')	/* the rest is a comment	     */
+	    break;
+	if (!next_word (&text, *text == '+' || *text == '-' ? "/," : "/,;", word)) {
+	    /* nothing in front of a comma: clear all attributes */
+	    if (set | clear)
+		stop (NoFormat, "");
+	    clear = CHANGEABLE;
+	    }
+	else if (*word == '/')
+	    switch (toupper (word[1])) {
 		case '?':
 		    printf ("Shows or changes the attributes of files.\n\n");
 		    printf ("ATTRIB [+R|-R] [+A|-A] [+S|-S] [+H|-H] [[drive:][path]filename] [/S]\n\n");
@@ -176,29 +208,38 @@ char **v;
 		    printf ("  R     Read-only      A  Archive      S  System      H  Hidden\n");
 		    printf ("  /S    Includes the files in all subdirectories.\n");
 		    exit (0);
+		case 'S':
+		    if (word[2] == 0) {
+			recurse = TRUE;
+			break;
+			}
 		default:
-		    fail ("Invalid switch", p);
+		    stop ("Invalid switch", word);
 		}
-	else if (*p == '+' || *p == '-') {
-	    b = bit (toupper (p[1]));
-	    if (b == 0 || p[2] || ((set | clear) & b))
-		fail ("Parameter format not correct", p);
-	    if (*p == '+')
-		set |= b;
-	    else
-		clear |= b;
+	else if (names == 2)
+	    stop ("Too many parameters", word);
+	else if (*word == '+' || *word == '-')
+	    attribute (word);
+	else if (names++ == 0)		/* a second name is ignored	     */
+	    strcpy (name, strupr (word));
+
+	if (*text == ';')
+	    text++;
+	else {
+	    while (*text == ' ' || *text == '\t')
+		text++;
+	    if (*text == ',')
+		text++;
 	    }
-	else if (name[0] == 0)
-	    strcpy (name, strupr (p));
+	}
 
     last = base_name (name);
     if (!strcmp (last, ".."))
 	strcat (last, "\\*.*");
     else if (*last ? !strcmp (last, ".") : last == name || last[-1] == ':')
 	strcpy (last, "*.*");
-    expand (name);
-    err = search (base_name (full));
+    err = search (expand (name));
     if (!found)
-	fail (err == ERR_PATH ? "Path not found" : "File not found", name);
+	stop (err == ERR_PATH ? "Path not found" : "File not found", name);
     return status;
 }

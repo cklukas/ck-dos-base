@@ -11,6 +11,7 @@
 #define A_HIDDEN    0x02
 #define A_SYSTEM    0x04
 #define A_SUBDIR    0x10
+#define A_DEVICE    0x40
 #define A_ANY       (A_HIDDEN | A_SYSTEM | A_SUBDIR)
 
 #define SHORT_NAME  1           /* name_on_disk */
@@ -34,20 +35,22 @@ int get_attr(char *path);
 int set_attr(char *path, int attr);
 int rename_file(char *from, char *to);
 int full_path(char *out, char *path);
-void name_on_disk(char *path, int kind);
+char *name_on_disk(char *path, int kind);
 void physical_path(char *out, char *path);
 char *base_name(char *path);
 int is_dots(char *name);
 int has_wildcard(char *name);
-int find_short(char *dta, unsigned ax, char *pattern);
-int find_first(struct search *s, char *pattern);
+int match_name(char *to, char *pattern, char *name, char *from);
+int find_short(char *dta, unsigned ax, char *pattern, int attr);
+int find_first(struct search *s, char *pattern, int attr);
 int find_next(struct search *s);
 void find_close(struct search *s);
 char *shown(char *path);
 
 char *command_tail(void);
-int next_word(char **text, int commas, char *word);
+int next_word(char **text, char *ends, char *word);
 int next_switch(char **text, char *word);
+int digits(char *text);
 void say(int handle, char *text);
 int fail(char *message, char *name);
 int ask(char *choices);

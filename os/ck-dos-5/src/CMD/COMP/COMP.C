@@ -8,16 +8,23 @@
  *    /N=n    compare only the first n lines; the sizes may differ
  *    /C      ignore the case of letters
  *
+ *  Names with blanks are given in quotation marks on the command line.
  *  COMP asks for the names, and then also for switches, when they are missing.
  *  After each comparison it asks for more files.  Questions go to the standard
  *  error output, so they can be seen when the result is redirected.
  */
 
 #include <ctype.h>
+#include <dos.h>
+#include <io.h>
+#include <stdio.h>
 #include <stdlib.h>
-#include "files.h"
+#include <string.h>
+#include "longname.h"
 
-#define MAXNAME 140
+#define TRUE	1
+#define FALSE	0
+#define MAXLINE 128			/* answer to a question		     */
 #define MAXDIFF 10			/* differences shown per file	     */
 
 #define SYNTAX	4			/* errorlevel for a bad command line */
@@ -37,7 +44,7 @@ int arg1, arg2;
     printf (format, arg1, arg2);
 }
 
-fail (format, arg)
+stop (format, arg)
 char *format, *arg;
 {
     error (format, arg);
@@ -76,18 +83,18 @@ char *p;
 	    if (p[2] != '=')
 		error ("Format for /n switch is /n=XXXX\n");
 	    else if (p[3] && !digits (p + 3))
-		fail ("Bad numeric argument : \n%s\n", p);
+		stop ("Bad numeric argument : \n%s\n", p);
 	    else
 		lines = atoi (p + 3);
 	    break;
 	default:
-	    fail ("Invalid switch -  %s\n", p);
+	    stop ("Invalid switch -  %s\n", p);
 	}
 }
 
 
-/* ask prints a question and reads a line, the answer, into buf */
-ask (question, buf)
+/* prompt prints a question and reads a line, the answer, into buf */
+prompt (question, buf)
 char *question, *buf;
 {
     char *p, c;
@@ -100,7 +107,7 @@ char *question, *buf;
 	    }
 	if (c == '\n')
 	    break;
-	if (c != '\r' && p < buf + MAXNAME - 13)
+	if (c != '\r' && p < buf + MAXLINE - 1)
 	    *p++ = c;
 	}
     *p = 0;
@@ -110,22 +117,18 @@ char *question, *buf;
 /* more asks for more files; at the keyboard a single key is the answer */
 int more ()
 {
-    union REGS r;
-    char buf[MAXNAME];
+    char buf[MAXLINE];
 
     for (;;) {
-	r.x.ax = 0x4400;		/* standard input: file or device?   */
-	r.x.bx = 0;
-	intdos (&r, &r);
-	if (r.h.dl & 0x80) {
+	dos_call (0x4400, 0, 0, 0, 0, 0);	/* is standard input a device? */
+	if (dos.h.dl & 0x80) {
 	    fprintf (stderr, "Compare more files (Y/N) ? ");
-	    r.x.ax = 0x0C01;		/* read a key typed from now on	     */
-	    intdos (&r, &r);
-	    buf[0] = r.h.al;
+	    dos_call (0x0C01, 0, 0, 0, 0, 0);	/* a key typed from now on   */
+	    buf[0] = dos.h.al;
 	    fprintf (stderr, "\n");
 	    }
 	else
-	    ask ("Compare more files (Y/N) ? ", buf);
+	    prompt ("Compare more files (Y/N) ? ", buf);
 	switch (toupper (buf[0])) {
 	    case 'Y':
 		return TRUE;
@@ -140,15 +143,13 @@ int more ()
 wild (name)
 char *name;
 {
-    union REGS r;
+    int attr;
     char last;
 
     last = *name ? name[strlen (name) - 1] : 0;
     if (last != ':' && last != '\\') {
-	r.x.ax = 0x4300;		/* get the attributes		     */
-	r.x.dx = (unsigned) name;
-	intdos (&r, &r);
-	if (r.x.cflag || !(r.x.cx & _A_SUBDIR))
+	attr = get_attr (name);
+	if (attr == -1 || !(attr & A_SUBDIR))
 	    return;
 	strcat (name, "\\");
 	}
@@ -161,7 +162,7 @@ char *name;
 {
     FILE *fh;
 
-    if ((fh = fopen (name, "rb")) == NULL)
+    if ((fh = fopen (name_on_disk (name, SHORT_NAME), "rb")) == NULL)
 	error ("Can't find/open file:  %s\n", name);
     return fh;
 }
@@ -197,6 +198,10 @@ FILE *fh1, *fh2;
     for (pos = 0; !lines || line <= lines; pos++) {
 	c1 = getc (fh1);
 	c2 = getc (fh2);
+	if (ferror (fh1) || ferror (fh2)) {
+	    error ("Can't read file %c\n\n", ferror (fh1) ? '1' : '2');
+	    return;
+	    }
 	if (c1 == EOF || c2 == EOF) {
 	    if (c1 != c2) {
 		error ("\nFile%c Only Has %u Lines\n\n", c1 == EOF ? '1' : '2', line - 1);
@@ -229,20 +234,22 @@ FILE *fh1, *fh2;
 sets (name1, name2)
 char *name1, *name2;
 {
-    static char second[MAXNAME + 13];
-    struct find_t f;
+    static char second[PATH_SIZE];
+    static struct search s;
     FILE *fh1, *fh2;
 
     wild (strupr (name1));
     wild (strupr (name2));
-    if (_dos_findfirst (name1, 0, &f)) {
+    if (find_first (&s, name1, 0)) {
 	error ("Can't find/open file:  %s\n", name1);
 	return;
 	}
     do {
-	strcpy (base_name (name1), f.name);
-	match_name (second, name2, f.name);
-	printf ("Comparing %s and %s...\n", name1, second);
+	strcpy (base_name (name1), s.name);
+	if (!match_name (second, name2, s.name, name1))
+	    continue;
+	printf ("Comparing %s and ", name1);
+	printf ("%s...\n", second);
 	if ((fh1 = openfile (name1)) != NULL) {
 	    if ((fh2 = openfile (second)) != NULL) {
 		compare (fh1, fh2);
@@ -250,40 +257,36 @@ char *name1, *name2;
 		}
 	    fclose (fh1);
 	    }
-    } while (!_dos_findnext (&f));
+    } while (!find_next (&s));
 }
 
 
-main (c, v)
-int c;
-char **v;
+main ()
 {
-    static char names[2][MAXNAME], buf[MAXNAME];
-    char *p, *option[3], **av;
+    static char names[2][PATH_SIZE], buf[MAXLINE], word[MAXLINE];
+    char *text;
     int files;
 
     files = 0;
-    while ((p = next_arg (&v, 0)) != NULL)
-	if (*p == '/')
-	    setswitch (p);
+    text = command_tail ();
+    while (next_word (&text, "/", word))
+	if (*word == '/')
+	    setswitch (word);
 	else if (files == 2)
-	    fail ("Bad command line syntax\n\n");
+	    stop ("Bad command line syntax\n\n");
 	else
-	    strcpy (names[files++], p);
+	    strcpy (names[files++], word);
 
     do {
 	if (files < 2) {
 	    if (files == 0)
-		ask ("Name of first file to compare: ", names[0]);
-	    ask ("Name of second file to compare: ", names[1]);
+		prompt ("Name of first file to compare: ", names[0]);
+	    prompt ("Name of second file to compare: ", names[1]);
 	    if (!fSwitch)
 		do {
-		    ask ("Option : ", buf);
-		    option[1] = buf;
-		    option[2] = NULL;
-		    for (av = option; (p = next_arg (&av, ' ')) != NULL; )
-			if (*p)
-			    setswitch (p);
+		    prompt ("Option : ", text = buf);
+		    while (next_word (&text, "/", word))
+			setswitch (word);
 		    } while (buf[0]);
 	    }
 	sets (names[0], names[1]);

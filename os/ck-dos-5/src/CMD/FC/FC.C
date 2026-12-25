@@ -1,6 +1,7 @@
 /* fc.c - file compare
  *
  *  FC compares two files, or sets of files, line by line or byte by byte.
+ *  Names with blanks are given in quotation marks.
  *
  *  The byte mode is simple: read both files and print the offsets where they
  *  differ, and the contents.
@@ -26,10 +27,15 @@
  */
 
 #include <ctype.h>
+#include <dos.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "files.h"
+#include "longname.h"
+
+#define TRUE	1
+#define FALSE	0
 
 #define MAXLINE 128
 
@@ -51,9 +57,19 @@ int cLine = 100;			/* number of lines in the buffers    */
 
 char fAbbrev, fBinary, fNoCase, fLine, fNumb, fTabs, fIgnore;	/* switches  */
 
+char far *upper;			/* upper case of 80h to FFh, for /C  */
+
 char *extBin[] = { ".EXE", ".OBJ", ".LIB", ".COM", ".BIN", ".SYS", NULL };
 
-char NoDif[] = "FC: no differences encountered\n";
+
+/* get_upper gets the table of the DOS for upper case letters */
+get_upper ()
+{
+    static char info[5];		/* the number 2 and the address	     */
+
+    dos_call (0x6502, 0xFFFF, sizeof (info), 0xFFFF, 0, info);
+    upper = *(char far **)(info + 1) + 2;
+}
 
 
 /* white space that /W ignores */
@@ -73,6 +89,7 @@ int next (pp)
 char **pp;
 {
     char *p;
+    int c;
 
     p = skip (*pp);
     if (p != *pp) {
@@ -80,7 +97,8 @@ char **pp;
 	return *p ? ' ' : 0;
 	}
     (*pp)++;
-    return fNoCase ? toupper (*p & 0xFF) : *p;
+    c = *p & 0xFF;
+    return !fNoCase ? c : c < 0x80 ? toupper (c) : upper[c - 0x80] & 0xFF;
 }
 
 
@@ -222,22 +240,37 @@ int resync ()
 }
 
 
+/* get_lines reserves the buffer for the lines of a file */
+get_lines (s)
+struct side *s;
+{
+    if (cLine <= 0xFFF0 / sizeof (struct lineType))
+	s->buf = (struct lineType *) malloc (cLine * sizeof (struct lineType));
+}
+
+
+/* result ends a comparison that came to the end of the files */
+result (fSame)
+int fSame;
+{
+    if (ferror (one.fh) || ferror (two.fh))
+	printf ("FC: cannot read %s\n", ferror (one.fh) ? one.name : two.name);
+    else if (fSame)
+	printf ("FC: no differences encountered\n");
+}
+
+
 LineCompare ()
 {
     int i, most, fSame;
 
-    if (!one.buf) {
-	i = cLine * sizeof (struct lineType);
-	if (cLine > 0xFFF0 / sizeof (struct lineType) ||
-	    (one.buf = (struct lineType *) malloc (i)) == NULL ||
-	    (two.buf = (struct lineType *) malloc (i)) == NULL) {
-	    printf ("FC: out of memory\n");
-	    return;
-	    }
+    if (!one.buf || !two.buf) {
+	printf ("FC: out of memory\n");
+	return;
 	}
     one.count = one.line = two.count = two.line = 0;
 
-    for (fSame = TRUE; ; fSame = FALSE) {
+    for (fSame = TRUE; ; ) {
 	/* drop equal lines, but keep one of them above a difference */
 	do {
 	    fill (&one);
@@ -254,15 +287,15 @@ LineCompare ()
 	} while (i && i == most);
 	if (!one.count && !two.count)
 	    break;
+	fSame = FALSE;
 	if (!resync ()) {
 	    if (one.count >= cLine || two.count >= cLine)
 		printf ("Resync failed.  Files are too different\n");
 	    report (one.count, two.count);
-	    return;
+	    break;
 	    }
 	}
-    if (fSame)
-	printf (NoDif);
+    result (fSame);
 }
 
 
@@ -283,11 +316,12 @@ BinaryCompare ()
 	    printf ("%08lX: %02X %02X\n", pos, c1, c2);
 	    }
 	}
-    if (c1 != c2)
-	printf ("FC: %s longer than %s\n", c2 == EOF ? one.name : two.name,
-		c2 == EOF ? two.name : one.name);
-    else if (fSame)
-	printf (NoDif);
+    if (c1 != c2) {
+	fSame = FALSE;
+	printf ("FC: %s longer than ", c2 == EOF ? one.name : two.name);
+	printf ("%s\n", c2 == EOF ? two.name : one.name);
+	}
+    result (fSame);
 }
 
 
@@ -297,9 +331,9 @@ char *name;
 {
     char **ext;
 
-    if ((name = strchr (base_name (name), '.')) != NULL)
+    if ((name = strrchr (base_name (name), '.')) != NULL)
 	for (ext = extBin; *ext; ext++)
-	    if (!strcmp (*ext, name))
+	    if (!strcmpi (*ext, name))
 		return TRUE;
     return FALSE;
 }
@@ -308,15 +342,14 @@ char *name;
 int openfile (s)
 struct side *s;
 {
-    if ((s->fh = fopen (s->name, "rb")) != NULL)
+    if ((s->fh = fopen (name_on_disk (s->name, SHORT_NAME), "rb")) != NULL)
 	return TRUE;
-    printf ("FC: cannot open %s - %s\n", s->name, errno == EACCES ?
-	    "Permission denied" : "No such file or directory");
+    printf ("FC: cannot open %s - %s\n", s->name, sys_errlist[errno]);
     return FALSE;
 }
 
 
-fail (msg)
+stop (msg)
 char *msg;
 {
     printf ("FC: %s\n", msg);
@@ -324,22 +357,21 @@ char *msg;
 }
 
 
-main (c, v)
-int c;
-char **v;
+main ()
 {
-    static char n[2][MAXLINE], name2[MAXLINE + 13];
-    struct find_t f;
+    static char name1[PATH_SIZE], name2[PATH_SIZE], pattern[128], word[128];
+    static struct search s;
     int files;
-    char *p;
+    char *text, *p;
 
     files = 0;
-    while ((p = next_arg (&v, 0)) != NULL) {
+    text = command_tail ();
+    while (next_word (&text, "/", p = word)) {
 	strupr (p);
 	if (*p != '/') {
 	    if (files == 2)
-		fail ("Too many filenames\n");
-	    strcpy (n[files++], p);
+		stop ("Too many filenames\n");
+	    strcpy (files++ ? pattern : name1, p);
 	    continue;
 	    }
 	switch (*++p) {
@@ -383,23 +415,31 @@ char **v;
 	    }
 	}
     if (files < 2)
-	fail ("Insufficient number of filespecs");
+	stop ("Insufficient number of filespecs");
     if (fBinary && (fLine || fNumb))
-	fail ("Incompatible switches");
+	stop ("Incompatible switches");
 
-    if (_dos_findfirst (n[0], 0, &f)) {
-	printf ("File(s) not found : %s\n", n[0]);
+    if (!fBinary) {
+	get_lines (&one);
+	get_lines (&two);
+	}
+    if (fNoCase)
+	get_upper ();
+    if (find_first (&s, name1, 0)) {
+	printf ("File(s) not found : %s\n", name1);
 	exit (0);
 	}
-    one.name = n[0];
+    one.name = name1;
     two.name = name2;
     do {
-	strcpy (base_name (n[0]), f.name);
-	match_name (name2, n[1], f.name);
-	printf ("Comparing files %s and %s\n", one.name, two.name);
+	strcpy (base_name (name1), s.name);
+	if (!match_name (name2, pattern, s.name, name1))
+	    continue;
+	printf ("Comparing files %s and ", one.name);
+	printf ("%s\n", two.name);
 	if (openfile (&one)) {
 	    if (openfile (&two)) {
-		if (fBinary || !fLine && binary (n[0]))
+		if (fBinary || !fLine && binary (name1))
 		    BinaryCompare ();
 		else
 		    LineCompare ();
@@ -408,6 +448,6 @@ char **v;
 	    fclose (one.fh);
 	    }
 	printf ("\n");
-    } while (!_dos_findnext (&f));
+    } while (!find_next (&s));
     return 0;
 }

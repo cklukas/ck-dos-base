@@ -5,8 +5,8 @@
 ;
 ; Supports:
 ;   - SZDD signature (53 5A 44 44 88 F0 27 33, mode 41h LZSS, 4-byte length)
-;   - KWAJ signature (4B 57 41 4A 88 F0 27 D1, method 3, LZ with Huffman codes),
-;     the format of the disks of MS-DOS 6
+;   - KWAJ signature (4B 57 41 4A 88 F0 27 D1, method 3, LZ with Huffman codes,
+;     with or without the length), the format of the disks of MS-DOS 6
 ;   - Pass-through copy for uncompressed files (with status diagnostic)
 ;   - Packed DOS file date/time preservation (INT 21h AX=5700h / 5701h)
 ;   - Canonicalized self-overwrite protection (INT 21h AH=60h)
@@ -272,18 +272,21 @@ EOF_NAME_ERR:
         STC
         RET
 
-; --- KWAJ Decompressor: method 3, with the length in the header ---
+; --- KWAJ Decompressor: method 3 ---
 HANDLE_KWAJ:
-        CMP     WORD PTR [HDR_READ],18
-        JB      EOF_UNKNOWN
         CMP     WORD PTR [HDR_BUF+8],3
         JNE     EOF_UNKNOWN
-        TEST    BYTE PTR [HDR_BUF+12],1
-        JZ      EOF_UNKNOWN
+        MOV     AX,0FFFFh
+        MOV     DX,AX
+        TEST    BYTE PTR [HDR_BUF+12],1         ; is there a length?
+        JZ      KWAJ_OPEN
+        CMP     WORD PTR [HDR_READ],18
+        JB      EOF_UNKNOWN
         MOV     AX,WORD PTR [HDR_BUF+14]
+        MOV     DX,WORD PTR [HDR_BUF+16]
+KWAJ_OPEN:
         MOV     [REM_OUT_LO],AX
-        MOV     AX,WORD PTR [HDR_BUF+16]
-        MOV     [REM_OUT_HI],AX
+        MOV     [REM_OUT_HI],DX
         CALL    OPEN_DEST_FILE
         JC      EOF_OPEN_OUT_FAIL
         MOV     CX,WORD PTR [HDR_BUF+10]        ; where the data starts
@@ -436,6 +439,9 @@ RING_PUT        ENDP
 ; run, lengths have a table of their own.
 ; A table is 16 words, the number of codes of each length, and the symbols in
 ; the order of their codes.
+; The data ends with the last byte of the text, filled up with 1 bits.  A text
+; that is longer or shorter than the length in the header is damaged; without
+; a length it goes on to the end of the data.
 ; ---------------------------------------------------------------------------
 DECOMPRESS_LZH  PROC    NEAR
         MOV     [LZH_SP],SP
@@ -467,7 +473,7 @@ LH_NEXT:
         MOV     BX,OFFSET T_LENGTH
 LH_ITEM:
         CALL    CHECK_OUT_REMAINING
-        JZ      LH_RET
+        JZ      LH_END
         CALL    GET_SYMBOL
         OR      AX,AX
         JNZ     LH_MATCH
@@ -478,7 +484,7 @@ LH_ITEM:
         MOV     DX,AX
 LH_LITERAL:
         CALL    CHECK_OUT_REMAINING
-        JZ      LH_RET
+        JZ      LH_DAMAGED
         MOV     BX,OFFSET T_LITERAL
         CALL    GET_SYMBOL
         CALL    RING_PUT
@@ -500,14 +506,26 @@ LH_MATCH:
         SUB     DI,AX
         AND     DI,0FFFh
         CALL    COPY_MATCH
-        JNC     LH_NEXT
-LH_RET:
-        RET
-
+        JC      LH_RET
+        JCXZ    LH_NEXT                 ; else it goes over the end
 LH_DAMAGED:                             ; from any depth of calls
         MOV     SP,[LZH_SP]
         POP     AX                      ; not back to the caller
         JMP     EOF_DAMAGED
+
+LH_END:
+        CALL    GET_BYTE                ; is there more data?
+        JNC     LH_DAMAGED
+LH_OK:
+        CLC
+LH_RET:
+        RET
+
+LH_NO_DATA:                             ; from any depth of calls
+        TEST    BYTE PTR [HDR_BUF+12],1
+        JNZ     LH_DAMAGED
+        MOV     SP,[LZH_SP]
+        JMP     LH_OK
 DECOMPRESS_LZH  ENDP
 
 ; Returns the next bit in CF
@@ -516,7 +534,7 @@ GET_BIT         PROC    NEAR
         JNZ     GBI_RET
         PUSH    AX
         CALL    GET_BYTE
-        JC      LH_DAMAGED
+        JC      LH_NO_DATA
         STC
         RCL     AL,1
         MOV     [BIT_BUF],AL
