@@ -971,20 +971,25 @@ int DisplayEMSDetail()                  /* the number of lines it gave */
                                                                                                                                 /* ;an000; */
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-/* Extended memory that INT 15h still gives; an XMS driver in use keeps it all. */
-unsigned long ContiguousMemory()
-{
-  InRegs.x.ax = GetExtended;
-  int86(CASSETTE, &InRegs, &OutRegs);
-  return (unsigned long) OutRegs.x.ax * 1024l;
-}
-
 char DosInHma()
 {
   InRegs.x.ax = 0x3306;
   InRegs.x.dx = 0;
   intdos(&InRegs, &OutRegs);
   return (OutRegs.h.dh & 0x10) != 0;
+}
+
+/* Extended memory that INT 15h still gives; an XMS driver in use keeps it all.
+   What HIMEM.SYS /INT15= leaves begins with the HMA, which DOS may have. */
+unsigned long ContiguousMemory()
+{
+  unsigned Kb;
+
+  InRegs.x.ax = GetExtended;
+  int86(CASSETTE, &InRegs, &OutRegs);
+  Kb = OutRegs.x.ax;
+  if (Kb >= 64 && DosInHma()) Kb -= 64;
+  return (unsigned long) Kb * 1024l;
 }
 
 /* Only a request tells whether the HMA is there and nobody has it. */
