@@ -1899,18 +1899,13 @@ FATSUB:
 	LOOP	FATSUB
 	SUB	AX,[DIRSEC]	; Sub off directory sectors, AX is # data sectors
 	MOV	BX,1		; Start at 1 sec per alloc unit
-	CMP	AX,4096-10
-	JB	CSET		; 1 sector per cluster is OK
-	MOV	BX,2
-	CMP	AX,(4096-10) * 2
-	JB	CSET		; 2 sector per cluster is OK
-	MOV	BX,4
-	CMP	AX,(4096-10) * 4
-	JB	CSET		; 4 sector per cluster is OK
-	MOV	BX,8
-	CMP	AX,(4096-10) * 8
-	JB	CSET		; 8 sector per cluster is OK
-	MOV	BX,16		; 16 sector per cluster is OK
+	MOV	CX,4096-10	; the FAT has 12-bit entries
+CSIZELP:
+	CMP	AX,CX
+	JB	CSET
+	SHL	BX,1
+	SHL	CX,1
+	JNC	CSIZELP 	; at 32 any number of sectors is OK
 CSET:
     ; Figure FAT size. AX is reasonable approx to number of DATA sectors
     ;  BX is reasonable sec/cluster
