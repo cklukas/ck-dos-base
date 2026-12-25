@@ -23,7 +23,7 @@ LINK	= link
 
 all: ramdrive.sys
 
-ramdrive.obj: ramdrive.asm above.inc loadall.inc emm.inc mi.inc \
+ramdrive.obj: ramdrive.asm above.inc ab_macro.inc \
 	 dirent.inc syscall.inc devsym.inc
 	masm $(AFLAGS) $(AINC) ramdrive;
 

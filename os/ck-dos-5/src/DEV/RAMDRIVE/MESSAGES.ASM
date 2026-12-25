@@ -19,44 +19,30 @@ ASSUME	CS:RAMCODE,DS:RAMCODE,ES:NOTHING,SS:NOTHING
 ;	Init data. This data is disposed of after initialization.
 ;	it is mostly texts of all of the messages
 ;
-;	COMMON to TYPE 1,2,3 and 4 drivers
+;	COMMON TO ALL drivers
 ;
 ; THIS IS THE START OF DATA SUBJECT TO TRANSLATION
 
-	PUBLIC	NO_ABOVE,BAD_ABOVE,BAD_AT,NO_MEM,ERRMSG1,ERRMSG2
-	PUBLIC	ERRMSG2,INIT_IO_ERR,BADVERMES
-	PUBLIC	HEADERMES,PATCH2X,DOS_DRV
+	PUBLIC	NO_ABOVE,BAD_ABOVE,NO_XMS,BAD_XMS,NO_MEM,ERRMSG1,ERRMSG2
+	PUBLIC	SSIZE_MES,INIT_IO_ERR
+	PUBLIC	HEADERMES,DOS_DRV
 	PUBLIC	STATMES1,STATMES2,STATMES3,STATMES4,STATMES4,STATMES5
 
 NO_ABOVE db	"RAMDrive: Expanded Memory Manager not present",13,10,"$"
 BAD_ABOVE db	"RAMDrive: Expanded Memory Status shows error",13,10,"$"
-BAD_AT	db	"RAMDrive: Computer must be PC-AT, or PC-AT compatible",13,10,"$"
-NO_MEM	db	"RAMDrive: No extended memory available",13,10,"$"
+NO_XMS	db	"RAMDrive: Extended Memory Manager not present",13,10,"$"
+BAD_XMS db	"RAMDrive: Error in extended memory allocation",13,10,"$"
+SSIZE_MES db	"RAMDrive: Incompatible parameters: sector size adjusted",13,10,"$"
+NO_MEM	db	"RAMDrive: No expanded memory available",13,10,"$"
 ERRMSG1 db	"RAMDrive: Invalid parameter",13,10,"$"
 ERRMSG2 db	"RAMDrive: Insufficient memory",13,10,"$"
 INIT_IO_ERR db	"RAMDrive: I/O error accessing drive memory",13,10,"$"
-BADVERMES db	13,10,"RAMDrive: Incorrect DOS version",13,10,"$"
 
 ;
-; This is the Ramdrive header message. THE MESSAGE IS DYNAMICALLY
-;   PATCHED AT RUNTIME. The DOS drive letter of the RAMDRIVE
-;   is patched in at DOS_DRV for DOS versions >= 3.00. For
-;   DOS versions < 3.00 the three bytes  13,10,"$" are placed
-;   at the label PATCH2X eliminating the drive specifier since
-;   this information cannot be determined on 2.X DOS.
-;   NO PART OF THIS MESSAGE WHICH MUST BE PRINTED ON ALL VERSIONS
-;   OF DOS CAN BE PLACED AFTER THE LABEL PATCH2X. This may cause
-;   translation problems for some languages, if this is so
-;   the only solution is to eliminate the drive letter part of
-;   the message totally for ALL DOS versions:
+; This is the Ramdrive header message. The DOS drive letter of the RAMDRIVE
+;   is added at DOS_DRV.
 ;
-;	HEADERMES db	13,10,"Microsoft RAMDrive version 1.17 "
-;	PATCH2X   db	13,10,"$"
-;	DOS_DRV   db	"A"
-;
-;
-HEADERMES db	13,10,"Microsoft RAMDrive version 2.12 "
-PATCH2X   db	"virtual disk "
+HEADERMES db	13,10,"Microsoft RAMDrive version 2.12 virtual disk "
 DOS_DRV   db	"A"
 	  db	":",13,10,"$"
 

@@ -1543,6 +1543,9 @@ Got_Device_Com:
 Got_Device_Com_Cont:			;AN017;
 	pop	si			;AN017;
 	pop	ds			;AN017;
+	mov	ax, cs:[ALLOCLIM]	; tell the driver where its memory ends
+	mov	word ptr cs:[BREAK_ADDR+2], ax
+	mov	word ptr cs:[BREAK_ADDR], 0
 	MOV	BX,SDEVSTRAT
 	invoke	CALLDEV 		;   CallDev (SDevStrat);
 	MOV	BX,SDEVINT
