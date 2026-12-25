@@ -76,11 +76,11 @@ DEF_INSERT      DB      0               ; 1 = insert, 0 = overstrike
 CUR_INSERT      DB      0
 
 HIST_CAP        DW      512             ; history buffer capacity (bytes)
-HIST_USED       DW      0               ; bytes currently stored in HIST_BUF
+HIST_USED       DW      0               ; bytes in use at HIST_OFS
 HIST_IDX        DW      0FFFFh          ; current recall entry byte offset (FFFF=end)
 
 MAC_CAP         DW      512             ; macro buffer capacity (bytes)
-MAC_USED        DW      0               ; bytes currently stored in MAC_BUF
+MAC_USED        DW      0               ; bytes in use at MAC_OFS
 
 HIST_OFS        DW      OFFSET RES_POOL + 512 ; offset of history buffer in CS
 MAC_OFS         DW      OFFSET RES_POOL       ; offset of macro buffer in CS
@@ -89,6 +89,7 @@ MAC_OFS         DW      OFFSET RES_POOL       ; offset of macro buffer in CS
 ; out one by one; each pointer is 0 when nothing is left.
 LINE_PTR        DW      0               ; -> rest of the typed line in PEND_LINE
 BODY_PTR        DW      0               ; -> rest of the macro in MAC_BODY
+NO_MACROS       DB      0               ; 1 after a command that is none
 
 TMPL_LEN        DB      0               ; the template of F1 to F5
 TMPL_POS        DB      0               ; the character the cursor has reached
@@ -103,7 +104,7 @@ SHAPE           DW      0               ; the cursor's own shape
 
 WORK_LINE       DB      128 DUP (0)     ; the line being edited
 TEMPLATE        DB      128 DUP (0)
-PEND_LINE       DB      128 DUP (0)     ; once handed out: the last line
+PEND_LINE       DB      128 DUP (0)
 MAC_BODY        DB      128 DUP (0)
 MAC_ARGS        DB      128 DUP (0)
 
@@ -211,6 +212,7 @@ RCL_LINE:
         MOV     DI,OFFSET PEND_LINE
         CALL    COPY_LINE
         MOV     [LINE_PTR],OFFSET PEND_LINE
+        MOV     [NO_MACROS],0
         PUSH    CX
         CALL    TAKE_COMMAND
         POP     AX
@@ -244,11 +246,6 @@ RCL_ECHO_OUT:
         JBE     RCL_ECHO_CHAR
 
 RCL_RETURN:
-        CMP     [LINE_PTR],0
-        JNE     RCL_TO_CALLER
-        MOV     DI,OFFSET PEND_LINE     ; the next line's template
-        CALL    COPY_LINE
-RCL_TO_CALLER:
         MOV     ES:[BP+1],CL
         XOR     CH,CH
         MOV     SI,OFFSET WORK_LINE
@@ -363,16 +360,35 @@ K_BREAK         ENDP
 
 ; The typed text goes and the numbered history follows, the entry reached
 ; marked, each on a new line and the last one unterminated: the empty line
-; handed back makes COMMAND.COM prompt again below it.
+; handed back makes COMMAND.COM prompt again below it. As in MS-DOS 5 a page
+; is 23 entries, whatever the screen's rows and the entries' lengths are.
+MSG_MORE        DB      '-- More --',0
+HIST_PAGE       EQU     23
 K_F7            PROC    NEAR
         CALL    K_CLEAR
         CALL    SHOW
         XOR     SI,SI
         MOV     BX,1
+        MOV     DL,HIST_PAGE
 KF7_ENTRY:
         CMP     SI,[HIST_USED]
         JAE     KE_DONE
         CALL    CON_CRLF
+        SUB     DL,1
+        JNC     KF7_NUMBER
+        MOV     DI,OFFSET MSG_MORE
+KF7_MORE:
+        MOV     AL,[DI]
+        CALL    CON_PUTC
+        INC     DI
+        CMP     BYTE PTR [DI],0
+        JNE     KF7_MORE
+        CALL    GET_KEY
+        CMP     AX,0003h
+        JE      K_BREAK
+        CALL    CON_CRLF
+        MOV     DL,HIST_PAGE-1
+KF7_NUMBER:
         MOV     AX,BX
         CALL    CON_PRINT_UINT
         MOV     AL,':'
@@ -400,10 +416,10 @@ K_F7            ENDP
 ; --- Cursor keys; the template follows the cursor ---------------------------
 K_LEFT          PROC    NEAR
         OR      CH,CH
-        JZ      K_NONE
+        JZ      ST_RET
         DEC     CH
         CMP     [TMPL_POS],0
-        JE      K_NONE
+        JE      ST_RET
         DEC     [TMPL_POS]
         RET
 K_LEFT          ENDP
@@ -417,7 +433,7 @@ K_RIGHT         PROC    NEAR
 KR_COPY:
         MOV     BL,[TMPL_POS]
         CMP     BL,[TMPL_LEN]
-        JAE     K_NONE
+        JAE     ST_RET
         XOR     BH,BH
         MOV     AL,[TEMPLATE+BX]
         CALL    INSERT_CHAR
@@ -443,10 +459,12 @@ K_END           PROC    NEAR
         JMP     K_END
 K_END           ENDP
 
-; CF = 1 if the character at BL is a blank
+; CF = 1 if the character at BL is a blank or a tab
 AT_BLANK        PROC    NEAR
         XOR     BH,BH
         CMP     [WORK_LINE+BX],' '
+        JE      AB_YES
+        CMP     [WORK_LINE+BX],9
         JE      AB_YES
         CLC
         RET
@@ -576,17 +594,24 @@ KDH_LOOP:
         JMP     KDH_LOOP
 K_DELHOME       ENDP
 
-; An empty line, with the last line for a template
+; An empty line, with what the caller's buffer holds for a template, as INT 21h
+; AH=0Ah has it: the last line, the one that loaded DOSKEY too
 K_ESC           PROC    NEAR
-        MOV     SI,OFFSET PEND_LINE
         XOR     BX,BX
+        MOV     CL,ES:[BP+1]
+        CMP     CL,[MAX_LEN]
+        JA      KE_END
 KE_COPY:
-        LODSB
+        MOV     SI,BX
+        MOV     AL,ES:[BP+SI+2]
+        CMP     BL,CL
+        JAE     KE_END
+        CMP     AL,0Dh
+        JE      KE_END
         MOV     [TEMPLATE+BX],AL
         INC     BX
-        OR      AL,AL
-        JNZ     KE_COPY
-        DEC     BX
+        JMP     KE_COPY
+KE_END:
         MOV     [TMPL_LEN],BL
 K_CLEAR:
         XOR     CX,CX
@@ -796,10 +821,12 @@ KF8_FOUND:
         RET
 K_F8            ENDP
 
-; F9 asks for the number of an entry, in place of the line.
+; F9 asks for the number of an entry, in place of the line, if there is one.
 MSG_LINE_NO     DB      'Line number: '
 MSG_LINE_NO_LEN EQU     $ - MSG_LINE_NO
 K_F9            PROC    NEAR
+        CMP     [HIST_USED],0
+        JE      LE_RET
         CALL    K_CLEAR
         MOV     SI,OFFSET MSG_LINE_NO
 KF9_TEXT:
@@ -810,6 +837,8 @@ KF9_TEXT:
 KF9_LOOP:
         CALL    SHOW
         CALL    GET_KEY
+        CMP     AX,0003h
+        JE      KF9_BREAK
         CMP     AX,001Bh
         JE      KF9_CLEAR
         CMP     AX,000Dh
@@ -831,6 +860,8 @@ KF9_DIGIT:
         JMP     KF9_LOOP
 KF9_CLEAR:
         JMP     K_CLEAR
+KF9_BREAK:
+        JMP     K_BREAK
 
 KF9_ENTER:
         CMP     CL,MSG_LINE_NO_LEN
@@ -1020,12 +1051,15 @@ ROW_COLUMN      PROC    NEAR
         RET
 ROW_COLUMN      ENDP
 
-; BX = columns that AL takes at column DX: two as ^X, but one for Ctrl+T
+; BX = columns that AL takes at column DX: two as ^X, but one for Ctrl+T and
+; Ctrl+U
 CHAR_WIDTH      PROC    NEAR
         MOV     BX,1
         CMP     AL,20h
         JAE     CW_RET
         CMP     AL,14h
+        JE      CW_RET
+        CMP     AL,15h
         JE      CW_RET
         INC     BX
         CMP     AL,9
@@ -1041,7 +1075,7 @@ CHAR_WIDTH      ENDP
 ; ---------------------------------------------------------------------------
 ; History Ring/List Helpers (entries stored back-to-back as ASCIIZ strings)
 ; ---------------------------------------------------------------------------
-; In: SI = byte offset in HIST_BUF (> 0) -> Out: SI = start of previous entry
+; In: SI = byte offset in the history (> 0) -> Out: SI = start of previous entry
 PREV_HIST_ENTRY PROC    NEAR
         OR      SI,SI
         JZ      PHE_RET
@@ -1058,7 +1092,7 @@ PHE_RET:
         RET
 PREV_HIST_ENTRY ENDP
 
-; In: SI = byte offset in HIST_BUF -> Out: SI = start of next entry (<= HIST_USED)
+; In: SI = byte offset in the history -> Out: SI = start of next entry (<= HIST_USED)
 NEXT_HIST_ENTRY PROC    NEAR
         MOV     BX,[HIST_OFS]
 NHE_LP:
@@ -1162,12 +1196,13 @@ TUA_RET:
 TO_UPPER_AL     ENDP
 
 ; ---------------------------------------------------------------------------
-; Macros (MAC_BUF stores entries as UPPER_NAME,0,BODY,0; the installer lets
+; Macros (stored at MAC_OFS as UPPER_NAME,0,BODY,0; the installer lets
 ; only the $ codes into a body that are read here)
 ; ---------------------------------------------------------------------------
 
 ; The next command of PEND_LINE to WORK_LINE, CL = its length. CF = 1 if it is
-; a macro, whose body and arguments are then ready for EXPAND_COMMAND.
+; a macro, whose body and arguments are then ready for EXPAND_COMMAND. After
+; the line's first command that is none, MS-DOS 5 looks for no more macros.
 TAKE_COMMAND    PROC    NEAR
         MOV     SI,[LINE_PTR]
         XOR     BX,BX
@@ -1192,6 +1227,8 @@ TC_REST:
         MOV     CL,BL
 
         ; Search the name; a blank before a command keeps it from the macros.
+        CMP     [NO_MACROS],0
+        JNE     TC_NONE
         MOV     DI,[MAC_OFS]
         MOV     DX,DI
         ADD     DX,[MAC_USED]
@@ -1223,6 +1260,7 @@ TC_SKIP:
         CALL    SKIP_STRING             ; the body
         JMP     TC_MACRO
 TC_NONE:
+        MOV     [NO_MACROS],1
         CLC
         RET
 
@@ -1583,7 +1621,7 @@ AMD_BODY_PUT:
         OR      AL,AL
         JNZ     AMD_BODY_CHAR
 
-        ; First remove any existing macro with TMP_MNAME in ES:[MAC_OFS..+MAC_USED]
+        ; First remove the macro of this name in ES:[MAC_OFS..+MAC_USED]
         MOV     DI,ES:[MAC_OFS]
         MOV     BX,DI
         ADD     BX,ES:[MAC_USED]
