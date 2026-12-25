@@ -328,7 +328,7 @@ SECTRACK	DW	?	; Sectors per track
 
 current_dev_size dw	?	; Current size in K of cache
 
-MIN_SIZE	DW	MIN_CACHE_SIZE_K ; Size in K below which the cache is
+MIN_SIZE	DW	0	; Size in K below which the cache is
 				;    not reduced
 
 ;
@@ -603,6 +603,7 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
     ;
 	MOV	SI,[CACHE_HEAD]
 	INC	SI
+	JZ	STATCC			; An empty cache
 NEXTCC:
 	DEC	SI
 	TEST	[SI.TRACK_FLAGS],TRACK_FREE
@@ -615,6 +616,7 @@ SKIPCC:
 	MOV	SI,[SI.FWD_LRU_LNK]
 	INC	SI
 	JNZ	NEXTCC
+STATCC:
 	MOV	AX,[CACHE_HITS]
 	CALL	PERCENT
 	MOV	[CACHE_RATE],AL
@@ -770,6 +772,7 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
     ;
 	MOV	SI,[CACHE_HEAD]
 	INC	SI
+	JZ	LOCKED			; An empty cache
 NEXTCS:
 	DEC	SI
 	TEST	[SI.TRACK_FLAGS],TRACK_FREE
@@ -779,6 +782,7 @@ SKIPCS:
 	MOV	SI,[SI.FWD_LRU_LNK]
 	INC	SI
 	JNZ	NEXTCS
+LOCKED:
 	JMP	DEVEXIT
 
 ;**	IOCTL_UNLOCK --  Unlock the cache
@@ -799,12 +803,14 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
     ;
 	MOV	SI,[CACHE_HEAD]
 	INC	SI
+	JZ	UNLOCKED			; An empty cache
 NEXTCX:
 	DEC	SI
 	AND	[SI.TRACK_FLAGS],NOT TRACK_LOCKED
 	MOV	SI,[SI.FWD_LRU_LNK]
 	INC	SI
 	JNZ	NEXTCX
+UNLOCKED:
 	JMP	DEVEXIT
 
 ;**	IOCTL_STAT_RESET -- Reset the INT 13 statistics counters
@@ -1029,8 +1035,14 @@ increase_size_ok:
 add_cache_entries:
 	mov	di,si			; Place element at LRU position
 	xchg	di,[cache_tail]
-	mov	[di].fwd_lru_lnk,si
 	mov	[si].back_lru_lnk,di
+	cmp	di,-1			; First one of an empty cache?
+	je	add_head
+	mov	[di].fwd_lru_lnk,si
+	jmp	short add_linked
+add_head:
+	mov	[cache_head],si
+add_linked:
 	mov	[si].fwd_lru_lnk,-1
 	mov	[si].track_flags,TRACK_FREE
 
@@ -2242,6 +2254,7 @@ track_in_cache	proc	near
 				; element, -1 if none
 	mov	si,[cache_head] ; start with mru cache entry
 	inc	si		; to counter next instruction
+	jz	no_track	; an empty cache
 nexte:
 	dec	si		; to counter last instruction in the loop
 	test	[si.track_flags],track_locked ; is the track locked?
@@ -2258,6 +2271,7 @@ skipe:
 	mov	si,[si.fwd_lru_lnk]	; else go to check next cache element
 	inc	si		; if last element was end then si = -1
 	jnz	nexte		; and incrementing it will set zero flag
+no_track:
 	stc
 	ret
 tic$1:	clc
@@ -2273,6 +2287,7 @@ get_cache	proc	near
 ;
 	mov	si,[cache_tail] ;start with lru element
 	inc	si		;to counter next instruction
+	jz	gc$3		;an empty cache
 gc$1:
 	dec	si		; to counter last instruction in loop
 	test	[si.track_flags],track_locked ; is the element locked
@@ -2283,7 +2298,7 @@ gc$1:
 	inc	si		; as before -1 is the end of chain
 	jnz	gc$1		; incrementing it will set zero flag
 ;
-	dec	si		; no element found, si = -1
+gc$3:	dec	si		; no element found, si = -1
 ;
 gc$2:	ret
 ;
@@ -2320,12 +2335,14 @@ INVALIDATE_CACHE PROC NEAR
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 	MOV	BX,[CACHE_HEAD]
 	INC	BX		; Counter next instruction
+	JZ	NO_ELEMENT	; An empty cache
 NEXTC:
 	DEC	BX
 	MOV	[BX.TRACK_FLAGS],TRACK_FREE
 	MOV	BX,[BX.FWD_LRU_LNK]
 	INC	BX
 	JNZ	NEXTC
+NO_ELEMENT:
     ;
     ; Track buffer invalid too
     ;
@@ -2407,16 +2424,14 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 	JZ	NEW_TAIL		; Yes
 	DEC	BX
 	MOV	[BX.BACK_LRU_LNK],DI	; Next back is my back
-NULL_CACHE:
 	POP	BX
 	RET
 
 NEW_HEAD:
-	MOV	DI,[SI.FWD_LRU_LNK]	; Is head also tail?
-	INC	DI
-	JZ	NULL_CACHE		; Yes
-	DEC	DI
+	MOV	DI,[SI.FWD_LRU_LNK]
 	MOV	[CACHE_HEAD],DI 	; New head
+	CMP	DI,-1			; Is head also tail?
+	JZ	NEW_TAIL		; Yes, the cache is empty
 	MOV	[DI.BACK_LRU_LNK],-1	; New head has no back link
 	POP	BX
 	RET
@@ -3492,9 +3507,7 @@ SET_SIZE:
 	JMP	SHORT NUM_DONE
 
 SET_MIN:
-	CMP	BX,MIN_CACHE_SIZE_K
-	JBE	NUM_DONE
-	CMP	BX,[DEV_SIZE]
+	CMP	BX,8192
 	JA	BAD_PARMJ
 	ADD	BX,15
 	AND	BL,NOT 15
