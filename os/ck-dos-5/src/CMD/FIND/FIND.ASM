@@ -360,7 +360,8 @@ parmsx  label   word            ;AN000;
         dw      0               ;AN000; THERE ARE NO KEYWORDS IN FIND SYNTAX
 
 parmsx1 label   word            ;AN005;
-        db      0,0             ;AN005; THERE ARE BETWEEN 1 AND 2 POSITIONAL PARMS
+        db      0,1             ;the string: a / in it is not a switch
+        dw      pos1
         db      1               ;AN005; THERE IS 1 SWITCH DEF AREA FOR "/V, /C, AND /N"
         dw      sw1             ;AN005; POINTER TO FIRST SWITCH DEFINITION AREA
         dw      0               ;AN005; THERE ARE NO KEYWORDS IN FIND SYNTAX
@@ -1491,6 +1492,7 @@ pre_parse proc near                     ;AN005;
         push    es                      ;AN005;
         push    ds                      ;AN005;
 ;
+        xor     cx,cx                   ;no positional parameter yet
 pp_loop:                                ;AN005;
         mov     di,offset parms1        ;AN005; Address of parse control block at ES:DI
         xor     dx,dx                   ;AN005; Reserved
