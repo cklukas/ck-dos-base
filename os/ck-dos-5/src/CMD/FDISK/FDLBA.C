@@ -201,6 +201,19 @@ unsigned char id;
     return "NON-DOS";
 }
 
+/* The number of hard disks that the BIOS knows */
+unsigned char fdisk_disk_count()
+{
+    union REGS r;
+    struct SREGS sr;
+
+    segread(&sr);
+    r.h.ah = 0x08;
+    r.h.dl = 0x80;
+    int86x(0x13, &r, &r, &sr);
+    return (r.x.cflag & 1) ? 0 : r.h.dl;
+}
+
 void fdisk_do_status()
 {
     union REGS r;
@@ -210,15 +223,11 @@ void fdisk_do_status()
     unsigned long ext_base, ebr_lba, log_num, pct;
     int hops;
 
-    segread(&sr);
-    r.h.ah = 0x08;
-    r.h.dl = 0x80;
-    int86x(0x13, &r, &r, &sr);
-    if ((r.x.cflag & 1) != 0 || r.h.dl == 0) {
+    ndisks = fdisk_disk_count();
+    if (ndisks == 0) {
         printf("No fixed disks present.\n");
         return;
     }
-    ndisks = r.h.dl;
     if (ndisks > 4) ndisks = 4;
 
     /* Pass 1: Assign primary DOS partition drive letters across all disks first

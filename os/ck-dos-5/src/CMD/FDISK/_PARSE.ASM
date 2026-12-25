@@ -89,6 +89,12 @@ CallParser      proc    far
 
 CallParser      endp
 
+                public  _help_switch
+_help_switch    proc    far             ; HELPSW.INC, for main()
+        call    HELP_SWITCH
+        ret
+_help_switch    endp
+
 
 
 _DATA   ends

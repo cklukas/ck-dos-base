@@ -167,6 +167,8 @@ BEGIN
 
     no_fatal_error = TRUE;                                              /* AN000 */
 
+    help_switch();                      /* /?: print the help and end */
+
     /* CK-DOS 5: clean-room /STATUS and /MBR CLI commands */
     if (argc >= 2 && (argv[1][0] == '/' || argv[1][0] == '-')) {
         if (strcmpi(argv[1] + 1, "STATUS") == 0) {
@@ -174,10 +176,15 @@ BEGIN
             DOSEXIT((unsigned)0, (unsigned)0);
         }
         if (strcmpi(argv[1] + 1, "MBR") == 0) {
-            unsigned char mbr_drv = 0;
-            if (argc >= 3 && argv[2][0] >= '1' && argv[2][0] <= '4')
-                mbr_drv = (unsigned char)(argv[2][0] - '1');
-            DOSEXIT((unsigned)0, (unsigned)fdisk_do_mbr(mbr_drv));
+            /* disk 1, or the one that is named, and nothing else */
+            if (argc == 2)
+                DOSEXIT((unsigned)0, (unsigned)fdisk_do_mbr(uc(0)));
+            if (argc == 3 && argv[2][1] == '\0' && argv[2][0] >= '1' &&
+                argv[2][0] - '0' <= (int)fdisk_disk_count())
+                DOSEXIT((unsigned)0, (unsigned)fdisk_do_mbr(uc(argv[2][0] - '1')));
+            if (preload_messages())
+                display_msg((int)8,(int)DosStdEr,(int)nosubcnt,(int)nosubptr,c(noinput),c(Utility_Msg_Class));
+            DOSEXIT((unsigned)0, (unsigned)1);
         }
     }
 

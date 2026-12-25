@@ -52,8 +52,10 @@ int      fdisk_is_ext_id(unsigned char);
 int      fdisk_edd_present(unsigned char);
 int      fdisk_edd_get_sectors(unsigned char, unsigned long *);
 int      fdisk_lba_rw(unsigned char, unsigned long, unsigned char, unsigned char far *);
+unsigned char fdisk_disk_count(void);
 void     fdisk_do_status(void);
 int      fdisk_do_mbr(unsigned char);
+void far help_switch(void);             /* _PARSE.ASM */
 
 /*************************************************************/
 /* INPUT.C ROUTINES                                          */
