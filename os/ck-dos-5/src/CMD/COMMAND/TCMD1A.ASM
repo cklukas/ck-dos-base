@@ -130,7 +130,7 @@ cat_dir:
 	jmp	TLFN_DIR
 
 ;
-; The bytes free on drive DL (0: the default drive), below the bytes of
+; The bytes free on drive DL (1 = A), below the bytes of
 ; dir_sum.  INT 21h AX=7303h counts past 4 GB (FAT32); AH=36h is the fallback.
 ;
 dir_free proc near
@@ -141,12 +141,6 @@ df_blank:
 	loop	df_blank
 	mov	al,dl
 	add	al,'@'
-	or	dl,dl
-	jnz	df_drive
-	mov	ah,19h
-	int	int_command
-	add	al,'A'
-df_drive:
 	push	bp
 	push	ds
 	push	es
@@ -337,8 +331,6 @@ dir_line endp
 ; /P: lines per page from the display, less two
 dir_pause_init proc near
 	or	bits,switchp
-	push	cx
-	push	si
 	mov	linperpag,linesperpage		;AC000; Set default for lines per page
 	mov	ax,(IOCTL SHL 8) + generic_ioctl_handle ;AN000; get lines per page on display
 	mov	bx,stdout			;AN000; lines for stdout
@@ -350,8 +342,6 @@ dir_pause_init proc near
 	dec	linperpag			;AN000;     two less than the max
 	mov	ax,linperpag			;AN000; get number of lines into
 	mov	[fullscr],ax			;AC000;    screen line counter
-	pop	si
-	pop	cx
 	ret
 dir_pause_init endp
 

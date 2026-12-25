@@ -155,6 +155,7 @@ With `CKLFN` loaded:
 
 - `DIR` adds each long name to its line. As in Windows 95, `/W` prints the 8.3 names, five to a row with folders in brackets, `/O:N`, `/O:E` and the folders of `/S` go by the 8.3 names, and `/L` leaves the long name beside an 8.3 name as it is. `/S` ends with the total of all folders; after a `/P` pause the listing names the folder it goes on with.
 - Redirection takes long and quoted names: `DIR >"My list.txt"`, `ECHO more >>"My list.txt"`, `SORT <"My list.txt"`. A new file keeps its lower case, as with `COPY`. Without `CKLFN` a quote in the name is a syntax error, as in MS-DOS 5.
+- New names follow Windows 95: dots and blanks at the end are dropped (`MD notes.` makes `notes`), and `" * / : < > ? |`, control characters or a name of a device (`REN A.TXT con`) are refused. A path longer than 259 characters is an error, never cut.
 - `DEL` of a long wildcard asks for each file with `/P`, showing its full long path. Without `/P` it skips read-only files and reports `Access denied` only when nothing could be deleted, as the MS-DOS 5 FCB delete does.
 - `COPY A+B dest`, `COPY`, `REN` and `MD` keep a lower-case or mixed-case 8.3 name as typed (`readme.txt` beside the alias `README.TXT`), as Windows 95 does; `REN readme.txt README.TXT` gives the upper-case name again. Without `CKLFN` names are upper-cased as in MS-DOS 5.
 

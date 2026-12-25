@@ -36,6 +36,7 @@ SW_A    equ     20h
 SW_O    equ     40h
 
 TRANDATA        SEGMENT PUBLIC BYTE
+        EXTRN   baddrv_ptr:word
         EXTRN   badcd_ptr:word
         EXTRN   badmkd_ptr:word
         EXTRN   badrmd_ptr:word
@@ -44,7 +45,6 @@ TRANDATA        SEGMENT PUBLIC BYTE
         EXTRN   totmes_ptr:word
 
 tlfn_msg_star   db      '*.*',0
-tlfn_msg_dot    db      '.',0
 tlfn_dircmd     db      'DIRCMD='
 tlfn_sw_chars   db      'BWSLPAO'
 tlfn_attr_chars db      'RHS',0FFh,'DA' ; bit n of an attribute byte
@@ -138,7 +138,15 @@ TRANCODE        SEGMENT PUBLIC BYTE
 ;==============================================================================
 ; tlfn_is_active: CF=0 if the LFN API answers for the current drive, or
 ; (tlfn_drive_lfn) for the drive AL.  Keeps all registers; ES may be any.
+; tlfn_chars_lfn: for the drive of the name that begins with the characters AX
 ;==============================================================================
+tlfn_chars_lfn  proc    near
+        cmp     ah, ':'
+        jne     tlfn_is_active
+        and     al, 0DFh
+        jmp     short tlfn_drive_lfn
+tlfn_chars_lfn  endp
+
 tlfn_is_active  proc    near
         push    ax
         mov     ah, 19h
@@ -783,19 +791,36 @@ TLFN_MD         proc    near
         mov     si, 81h
         call    tlfn_arg_one
         jc      tmd_ret
+        mov     [parse_last], si
         mov     si, offset TRANGROUP:tlfn_arg1
         call    tlfn_needs_case
-        mov     dx, offset TRANGROUP:badmkd_ptr
-        jc      tmd_long
-        jmp     tlfn_legacy
-tmd_long:
-        push    dx
+        jnc     tmd_legacy
+        cmp     byte ptr [si], '/'
+        je      tmd_legacy
+        mov     si, [parse_last]
+        mov     di, offset TRANGROUP:tlfn_tmp
+        call    tlfn_next_token
+        jnc     tmd_more
         mov     ax, 7139h
-        mov     dx, si
+        mov     dx, offset TRANGROUP:tlfn_arg1
         stc
         int     21h
-        pop     dx
         jnc     tmd_ret
+        cmp     ax, 5                   ; Directory already exists?
+        mov     dx, offset TRANGROUP:badmkd_ptr
+        je      tmd_exists
+        jmp     tlfn_msg_err
+tmd_legacy:
+        mov     dx, offset TRANGROUP:badmkd_ptr
+tmd_exists:
+        jmp     tlfn_legacy
+tmd_more:
+        mov     ax, 1                   ; Too many parameters
+        cmp     byte ptr [tlfn_tmp], '/'
+        jne     tmd_bad
+        mov     al, 3                   ; Invalid switch
+tmd_bad:
+        call    setup_parse_error_msg   ; AX, [parse_last] up to SI
         jmp     tlfn_msg_err
 tmd_ret:
         ret
@@ -926,10 +951,21 @@ tcp_new:
         mov     di, offset TRANGROUP:tlfn_wfd
         stc
         int     21h
-        jc      tcp_plain
+        jc      tcp_device
         mov     bx, ax
         mov     ax, 71A1h
         int     21h
+        jmp     short tcp_create
+tcp_device:
+        mov     ah, 60h                 ; "C:/CON" for a device
+        mov     si, dx
+        mov     di, offset TRANGROUP:tlfn_tmp
+        int     21h
+        jc      tcp_no_long
+        cmp     byte ptr [tlfn_tmp + 2], '/'
+        je      tcp_create
+tcp_no_long:
+        jmp     tcp_plain
 
 tcp_create:
         mov     si, offset TRANGROUP:tlfn_pat
@@ -965,14 +1001,20 @@ tlfn_make       endp
 ; name; that of '>' and '>>' also if it has a lower-case letter, creating the
 ; file first, so that it keeps its name as COPY's destination does.
 ;------------------------------------------------------------------------------
-; AL = the character read of the name.  A quote with the LFN API: ZF=1, the
-; part from DS:SI to the next quote copied to ES:DI and CH, the quotes still to
-; come, counted down; without: CF=1 (a syntax error, as in MS-DOS 5)
+; AL = the character read of the name at ES:BX.  A quote with the LFN API: ZF=1,
+; the part from DS:SI to the next quote copied to ES:DI and CH, the quotes still
+; to come, counted down; without: CF=1 (a syntax error, as in MS-DOS 5)
 tlfn_quotes     proc    near
         cmp     al, '"'
         clc
         jne     tqu_ret
-        call    tlfn_is_active
+        mov     ax, [si]
+        cmp     di, bx
+        je      tqu_drive
+        mov     ax, es:[bx]
+tqu_drive:
+        call    tlfn_chars_lfn
+        mov     al, 1
         inc     al                      ; ZF=0, CF kept
         jc      tqu_ret
         dec     ch
@@ -1014,16 +1056,21 @@ tlfn_redir      proc    near
         push    si
         call    tlfn_strcpy
         pop     si
+        or      ah, ah
+        jz      trd_in
+        call    tlfn_needs_case
+        jmp     short trd_long
+trd_in:
+        call    tlfn_needs_lfn
+trd_long:
+        jnc     trd_ret
         call    tlfn_name_lfn
         cmc
         jnc     trd_ret                 ; no LFN API: the name as it is
         or      ah, ah
-        jz      trd_in
-        call    tlfn_needs_case
-        jnc     trd_ret
+        jz      trd_alias
         call    tlfn_make
         jnc     trd_alias
-trd_in:
         call    tlfn_needs_lfn
         jnc     trd_ret
 trd_alias:
@@ -1039,15 +1086,9 @@ tlfn_redir      endp
 
 ; CF=0 if the LFN API answers for the drive of the name at SI
 tlfn_name_lfn   proc    near
-        cmp     byte ptr [si + 1], ':'
-        je      tnm_drive
-        jmp     tlfn_is_active
-tnm_drive:
         push    ax
-        lodsb
-        dec     si
-        and     al, 0DFh
-        call    tlfn_drive_lfn
+        mov     ax, [si]
+        call    tlfn_chars_lfn
         pop     ax
         ret
 tlfn_name_lfn   endp
@@ -1223,6 +1264,13 @@ tdir_volume:
         mov     al, [tlfn_tmp]          ; the drive it asked for
         sub     al, '@'
         mov     ds:[5Ch], al            ; the FCB drive of the volume label
+        mov     bl, al
+        mov     ax, 4409h
+        int     21h
+        mov     dx, offset TRANGROUP:baddrv_ptr
+        jnc     tdir_drive
+        jmp     tlfn_msg_err
+tdir_drive:
         test    byte ptr [tlfn_sw], SW_B
         jnz     tdir_spec
         call    dir_volume
@@ -1242,6 +1290,8 @@ tdir_spec:
         pop     si
         jnc     tdir_all
         cmp     word ptr [si], '..'
+        jne     tdir_split
+        cmp     byte ptr [si + 2], 0
         je      tdir_nodir              ; ".." in the root
 tdir_split:
         mov     di, offset TRANGROUP:tlfn_pat
@@ -1275,8 +1325,7 @@ tdir_prefix:
         mov     di, offset TRANGROUP:tlfn_arg2
         call    tlfn_copy_dir_prefix
         dec     di
-        mov     si, offset TRANGROUP:tlfn_msg_dot
-        call    tlfn_strcpy
+        mov     word ptr [di], '.'
         mov     dx, offset TRANGROUP:tlfn_arg2
         call    tdir_enter
         jnc     tdir_tree_go
@@ -1319,7 +1368,6 @@ tdir_free:
         mov     dl, ds:[5Ch]
         call    dir_free
 tdir_ret:
-        clc
         ret
 TLFN_DIR        endp
 
@@ -1405,6 +1453,7 @@ tpa_tok:
         cmp     bp, 1
         jne     tpa_bad
         mov     di, offset TRANGROUP:tlfn_arg1
+        mov     word ptr [di], 0        ; "" has no "X:"
         call    tlfn_strcpy
         jmp     short tpa_next
 tpa_sw:

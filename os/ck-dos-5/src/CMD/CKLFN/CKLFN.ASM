@@ -99,6 +99,8 @@ lfn_text        db      264 dup (0)     ; assembled OEM LFN string
 ; Resolved path / target entry results
 res_drv         db      0               ; 1-based drive
 res_found       db      0               ; 1 if target exists
+res_slash       db      0               ; 1 if a '\' follows its last component
+lfn_over        db      0               ; components that did not fit path_lfn
 res_par_lo      dw      0               ; parent directory cluster
 res_par_hi      dw      0
 res_ent_sec_lo  dw      0               ; volume sector of matched 8.3 entry
@@ -116,8 +118,10 @@ PATH_SFN_SZ     equ     128             ; what AX=7160h returns, with the NUL
 PATH_LFN_SZ     equ     260
 path_sfn        db      PATH_SFN_SZ dup (0) ; resolved 8.3 path ("C:\DIR~1\FILE~1.TXT")
 path_lfn        db      PATH_LFN_SZ dup (0) ; resolved canonical LFN path
+                db      0               ; stops the trim of rlp_trim
 comp_buf        db      264 dup (0)     ; single path component
 sfn_work        db      16 dup (0)      ; 11-byte FCB name + NUL
+sfn_drive       dw      0               ; "X:" in front of it (sfn_is_device)
 sfn_dot_buf     db      16 dup (0)      ; "NAME.EXT",0
 cwd_tmp         db      128 dup (0)     ; temp for old_int21 AH=47h
 
@@ -1215,20 +1219,39 @@ s11_done:
         ret
 sfn11_to_dot    endp
 
-; Copy caller ASCIIZ string from CallerSeg:CallerOff into CS:DI (max CX bytes incl NUL)
+; The caller's path at AX:SI -> path_in (get_path_at: DI) and SI; one that does
+; not fit ends the function with error 3: cut, it would name another file
+get_path        proc    near
+        mov     di, offset path_in
+get_path_at:
+        mov     cx, 260
+        push    di
+        call    copy_from_user
+        pop     si
+        jnc     gpa_ret
+        pop     ax
+        mov     ax, 3
+        jmp     ret_err
+gpa_ret:
+        ret
+get_path        endp
+
+; Copy caller ASCIIZ string from CallerSeg:CallerOff into CS:DI (max CX bytes
+; incl NUL).  CF=1: it is longer, and cut
 copy_from_user  proc    near
         push    ds
         mov     ds, ax
         dec     cx                      ; max non-NUL chars
-        jcxz    cfu_nul
 cfu_lp:
         lodsb
         stosb
-        or      al, al
+        or      al, al                  ; CF=0
         jz      cfu_done
         loop    cfu_lp
-cfu_nul:
-        mov     byte ptr [di], 0
+        cmp     byte ptr [si], 1        ; CF=1 if it ends here
+        cmc
+        mov     al, 0
+        stosb
 cfu_done:
         pop     ds
         ret
@@ -1636,13 +1659,53 @@ seid_no:
         ret
 sfn_exists_in_dir endp
 
+; check_new_name: CF=1 if no file may get the name at SI, the last component of
+; the path resolved: it is empty or longer than 255 characters, holds a
+; character no long name has, or a '\' follows it.  Preserves SI.
+;------------------------------------------------------------------------------
+bad_lfn_chars   db      '"*/:<>?|'
+BAD_LFN_CNT     equ     $ - bad_lfn_chars
+
+check_new_name  proc    near
+        push    si
+        cmp     byte ptr [res_slash], 1
+        cmc
+        jc      cnn_ret
+        cmp     byte ptr [si], 1
+        jc      cnn_ret
+cnn_lp:
+        lodsb
+        or      al, al
+        jz      cnn_end
+        cmp     al, ' '
+        jb      cnn_ret
+        mov     di, offset bad_lfn_chars
+        mov     cx, BAD_LFN_CNT
+        repne   scasb
+        jne     cnn_lp
+        stc
+cnn_ret:
+        pop     si
+        ret
+cnn_end:
+        mov     ax, si
+        pop     si
+        sub     ax, si
+        cmp     ax, 255 + 2
+        cmc
+        ret
+check_new_name  endp
+
 ;------------------------------------------------------------------------------
 ; generate_unique_sfn: Given LFN at SI and parent dir DX:AX on g_drv, generates
 ; non-colliding 11-byte FCB name in sfn_work and sets gen_need_lfn.
+; CF=1: AX = DOS error
 ;------------------------------------------------------------------------------
 generate_unique_sfn proc near
         push    ax
         push    dx
+        call    check_new_name
+        jc      gus_bad
         call    parse_lfn_basis
         pop     dx
         pop     ax
@@ -1674,12 +1737,36 @@ gus_lp:
         inc     word ptr [tail_num]
         cmp     word ptr [tail_num], 9999
         jbe     gus_lp
+        mov     ax, 82                  ; cannot make
+        stc
+        ret
+gus_bad:
+        pop     dx
+        pop     ax
+        mov     ax, 3
         stc
         ret
 gus_ok:
         clc
         ret
 generate_unique_sfn endp
+
+; The new 8.3 name sfn_work -> sfn_dot_buf.  ZF=1 if it is a device's (NUL,
+; CON): AH=60h then gives "X:/NUL".  X is the drive of path_sfn.
+sfn_is_device   proc    near
+        mov     si, offset sfn_work
+        mov     di, offset sfn_dot_buf
+        call    sfn11_to_dot
+        mov     ax, word ptr [path_sfn]
+        mov     [sfn_drive], ax
+        mov     byte ptr [phys_path + 2], 0
+        mov     ah, 60h
+        mov     si, offset sfn_drive
+        mov     di, offset phys_path
+        call    dos_call
+        cmp     byte ptr [phys_path + 2], '/'
+        ret
+sfn_is_device   endp
 
 ;==============================================================================
 ; Full LFN Path Resolver (Supports Absolute, Relative, Drive-Relative, ., ..)
@@ -1689,17 +1776,19 @@ generate_unique_sfn endp
 ;         AL = 0: resolve full path (target must exist -> res_found=1)
 ;         AL = 1: resolve parent dir only; final component left in comp_buf
 ;                 and res_found=1 if final component also exists!
+;         AL = 2: the same for a search pattern, whose final dots count
 ; Output: CF=0 -> g_drv / res_drv loaded, res_par_lo/hi = parent dir cluster,
 ;                 path_sfn = resolved 8.3 path, path_lfn = resolved LFN path,
 ;                 res_found = 1 if target found (with res_ent_copy/res_lfn_locs).
-;                 A path too long for its buffer is empty: DOS and AX=7160h
-;                 then fail with it, and the other one still holds.
+;                 A path_sfn too long for its buffer is empty: DOS then fails
+;                 with it.  A path_lfn that is ends early, lfn_over != 0.
 ;         CF=1 -> AX = DOS error code (2=not found, 3=path not found, 15=bad drv)
 ;==============================================================================
 resolve_lfn_path proc   near
         mov     byte ptr [tmp_b0], al   ; save need_parent_only flag
         mov     byte ptr [res_found], 0
         mov     byte ptr [res_lfn_cnt], 0
+        mov     byte ptr [lfn_over], 0
 
         ; 1. Extract drive letter ("X:...") or default drive
         cmp     byte ptr [si], 0
@@ -1827,7 +1916,7 @@ rlp_bad_path:
 rlp_next_comp:
         ; Extract next path component up to '\', '/', or NUL -> comp_buf
         mov     di, offset comp_buf
-        mov     cx, 255
+        mov     byte ptr [res_slash], 0
 rlp_cp_c:
         mov     al, [si]
         or      al, al
@@ -1838,7 +1927,7 @@ rlp_cp_c:
         je      rlp_c_end
         stosb
         inc     si
-        loop    rlp_cp_c
+        jmp     short rlp_cp_c
 rlp_c_end:
         mov     byte ptr [di], 0
 
@@ -1850,6 +1939,7 @@ rlp_tr_sl:
         cmp     al, '/'
         jne     rlp_tr_done
 rlp_tr_inc:
+        mov     byte ptr [res_slash], 1
         inc     si
         jmp     short rlp_tr_sl
 rlp_tr_done:
@@ -1879,8 +1969,14 @@ rlp_dd_ok:
         ; Trim last component from path_sfn and path_lfn, move up to parent
         mov     di, offset path_sfn
         call    trim_last_comp
+        cmp     byte ptr [lfn_over], 0
+        je      rlp_dd_lfn
+        dec     byte ptr [lfn_over]
+        jmp     short rlp_dd_up
+rlp_dd_lfn:
         mov     di, offset path_lfn
         call    trim_last_comp
+rlp_dd_up:
         call    enter_entry_dir
         jc      rlp_bad_path_j
         cmp     byte ptr [si], 0
@@ -1890,6 +1986,19 @@ rlp_dd_more:
         jmp     rlp_next_comp
 
 rlp_not_dot:
+        ; No name ends in a dot or a blank (the byte before comp_buf is NUL)
+        cmp     byte ptr [si], 0
+        jne     rlp_trim
+        cmp     byte ptr [tmp_b0], 2
+        je      rlp_last_comp
+rlp_trim:
+        dec     di
+        cmp     byte ptr [di], '.'
+        je      rlp_trim
+        cmp     byte ptr [di], ' '
+        je      rlp_trim
+        mov     byte ptr [di + 1], 0
+
         ; Check if there are MORE components after comp_buf
         cmp     byte ptr [si], 0
         je      rlp_last_comp
@@ -2126,27 +2235,45 @@ append_matched_to_paths proc near
         ret
 append_matched_to_paths endp
 
-; path_sfn + '\' + sfn_dot_buf, or path_lfn + '\' + the component at SI; a path
-; that does not fit its buffer becomes, and stays, empty
+; path_sfn + '\' + sfn_dot_buf.  If that does not fit, path_sfn is and stays
+; empty
 append_path_sfn proc    near
         mov     si, offset sfn_dot_buf
         mov     di, offset path_sfn
         mov     cx, PATH_SFN_SZ
-        jmp     short append_path
+        cmp     byte ptr [di], 0
+        je      aps_ret
+        call    append_path
+        jnc     aps_ret
+        mov     byte ptr [path_sfn], 0
+aps_ret:
+        ret
 append_path_sfn endp
 
+; path_lfn + '\' + the component at SI, or one more in lfn_over: ".." may make
+; it fit again
 append_path_lfn proc    near
+        cmp     byte ptr [lfn_over], 0
+        jne     apl_over
         mov     di, offset path_lfn
         mov     cx, PATH_LFN_SZ
-append_path:
-        push    di
-        cmp     byte ptr [di], 0
-        je      acp_done
+        call    append_path
+        jnc     apl_ret
+apl_over:
+        inc     byte ptr [lfn_over]
+apl_ret:
+        ret
+append_path_lfn endp
+
+; The path at DI, CX bytes, + '\' + the component at SI.  CF=1: it does not
+; fit, and the path is as it was
+append_path     proc    near
 acp_end:
         inc     di                      ; the NUL is always within CX bytes
         dec     cx
         cmp     byte ptr [di], 0
         jne     acp_end
+        push    di
         cmp     byte ptr [di - 1], '\'
         je      acp_cp
         mov     al, '\'
@@ -2156,17 +2283,18 @@ acp_end:
 acp_cp:
         lodsb
         stosb
-        or      al, al
+        or      al, al                  ; CF=0
         jz      acp_done
         loop    acp_cp
 acp_long:
         pop     di
         mov     byte ptr [di], 0
+        stc
         ret
 acp_done:
         pop     di
         ret
-append_path_lfn endp
+append_path     endp
 
 ; Remove last path component from DI (keeping "X:\" minimum)
 trim_last_comp  proc    near
@@ -2705,11 +2833,7 @@ fn_71a0_getvolinfo endp
 fn_713b_chdir   proc    near
         mov     ax, [r_ds]
         mov     si, [r_dx]
-        mov     di, offset path_in
-        mov     cx, 260
-        call    copy_from_user
-
-        mov     si, offset path_in
+        call    get_path
         xor     al, al                  ; target must exist
         call    resolve_lfn_path
         jnc     f713b_go
@@ -2763,8 +2887,8 @@ f7147_cp:
         call    resolve_lfn_path
         jc      f7147_err
         mov     ax, 3
-        cmp     byte ptr [path_lfn], 0
-        jne     f7147_copy_out
+        cmp     byte ptr [lfn_over], 0
+        je      f7147_copy_out
 f7147_err:
         jmp     ret_err
 f7147_copy_out:
@@ -2784,9 +2908,7 @@ fn_7147_getcwd  endp
 fn_7160_truename proc   near
         mov     ax, [r_ds]
         mov     si, [r_si]
-        mov     di, offset path_in
-        mov     cx, 260
-        call    copy_from_user
+        call    get_path
 
         mov     al, byte ptr [r_cx]     ; CL: 0=canonical, 1=short, 2=long
         cmp     al, 2
@@ -2821,15 +2943,16 @@ f7160_out:
         je      f7160_sfn
         mov     si, offset path_lfn
         mov     cx, PATH_LFN_SZ
-        jmp     short f7160_copy
+        cmp     byte ptr [lfn_over], 0
+        je      f7160_fits
+f7160_long:
+        mov     ax, 3                   ; too long a path
+        jmp     ret_err
 f7160_sfn:
         mov     si, offset path_sfn
         mov     cx, PATH_SFN_SZ
-f7160_copy:
         cmp     byte ptr [si], 0
-        jne     f7160_fits
-        mov     ax, 3                   ; too long a path
-        jmp     ret_err
+        je      f7160_long
 f7160_fits:
         mov     ax, [r_es]
         mov     di, [r_di]
@@ -2888,11 +3011,7 @@ fn_71a8_genshort endp
 fn_7139_mkdir   proc    near
         mov     ax, [r_ds]
         mov     si, [r_dx]
-        mov     di, offset path_in
-        mov     cx, 260
-        call    copy_from_user
-
-        mov     si, offset path_in
+        call    get_path
         mov     al, 1                   ; resolve parent
         call    resolve_lfn_path
         jnc     f7139_par_ok
@@ -2910,7 +3029,6 @@ f7139_not_exist:
         mov     dx, [res_par_hi]
         call    generate_unique_sfn
         jnc     f7139_sfn_ok
-        mov     ax, 82                  ; cannot make
         jmp     ret_err
 
 f7139_sfn_ok:
@@ -2989,11 +3107,7 @@ fn_7139_mkdir   endp
 fn_713a_rmdir   proc    near
         mov     ax, [r_ds]
         mov     si, [r_dx]
-        mov     di, offset path_in
-        mov     cx, 260
-        call    copy_from_user
-
-        mov     si, offset path_in
+        call    get_path
         xor     al, al                  ; target must exist
         call    resolve_lfn_path
         jnc     f713a_found
@@ -3021,11 +3135,7 @@ fn_713a_rmdir   endp
 fn_7141_unlink  proc    near
         mov     ax, [r_ds]
         mov     si, [r_dx]
-        mov     di, offset path_in
-        mov     cx, 260
-        call    copy_from_user
-
-        mov     si, offset path_in
+        call    get_path
         xor     al, al
         call    resolve_lfn_path
         jnc     f7141_found
@@ -3052,11 +3162,7 @@ fn_7141_unlink  endp
 fn_7143_chmod   proc    near
         mov     ax, [r_ds]
         mov     si, [r_dx]
-        mov     di, offset path_in
-        mov     cx, 260
-        call    copy_from_user
-
-        mov     si, offset path_in
+        call    get_path
         xor     al, al
         call    resolve_lfn_path
         jnc     f7143_found
@@ -3157,11 +3263,7 @@ fn_7143_chmod   endp
 fn_716c_extopen proc    near
         mov     ax, [r_ds]
         mov     si, [r_si]
-        mov     di, offset path_in
-        mov     cx, 260
-        call    copy_from_user
-
-        mov     si, offset path_in
+        call    get_path
         mov     al, 1                   ; resolve parent dir; check if file exists
         call    resolve_lfn_path
         jnc     f716c_par_ok
@@ -3197,36 +3299,25 @@ f716c_ex_err:
         jmp     ret_err
 
 f716c_missing:
-        ; File does NOT exist -> check bit 4 (10h) of r_dx (create flag)
-        test    byte ptr [r_dx], 10h
-        jnz     f716c_create
-        mov     ax, 2                   ; ERROR_FILE_NOT_FOUND
-        jmp     ret_err
-
-f716c_create:
-        ; Generate unique 8.3 SFN in parent dir
+        ; File does NOT exist: generate unique 8.3 SFN in parent dir
         mov     si, offset comp_buf
         mov     ax, [res_par_lo]
         mov     dx, [res_par_hi]
         call    generate_unique_sfn
         jnc     f716c_sfn_ok
-        mov     ax, 82
         jmp     ret_err
 
 f716c_sfn_ok:
-        mov     si, offset sfn_work
-        mov     di, offset sfn_dot_buf
-        call    sfn11_to_dot
+        call    sfn_is_device
+        pushf
         call    append_path_sfn
-        ; A device (nul, con) gets no entry: DOS calls the bare name "C:/NUL"
-        mov     ah, 60h
-        mov     si, offset sfn_dot_buf
-        mov     di, offset phys_path
-        call    dos_call
-        jc      f716c_stub
+        popf
         mov     dx, 0001h
-        cmp     byte ptr [phys_path + 2], '/'
-        je      f716c_open_dev
+        je      f716c_open_dev          ; a device: open it, make no entry
+        test    byte ptr [r_dx], 10h    ; create flag
+        jnz     f716c_stub
+        mov     ax, 2                   ; ERROR_FILE_NOT_FOUND
+        jmp     ret_err
 f716c_stub:
         ; Build zero-length 32-byte 8.3 entry in wr_ent_32
         mov     di, offset wr_ent_32
@@ -3297,15 +3388,12 @@ fn_7156_rename  proc    near
         ; Copy both paths from caller
         mov     ax, [r_ds]
         mov     si, [r_dx]
-        mov     di, offset path_in
-        mov     cx, 260
-        call    copy_from_user
+        call    get_path
 
         mov     ax, [r_es]
         mov     si, [r_di]
         mov     di, offset path_in2
-        mov     cx, 260
-        call    copy_from_user
+        call    get_path_at
 
         ; 1. Resolve source (must exist)
         mov     si, offset path_in
@@ -3417,9 +3505,12 @@ f7156_gen:
         mov     ax, [res_par_lo]
         mov     dx, [res_par_hi]
         call    generate_unique_sfn
-        jnc     f7156_gen_ok
-        mov     ax, 82
+        jnc     f7156_dev
         jmp     ret_err
+f7156_dev:
+        call    sfn_is_device
+        jne     f7156_gen_ok
+        jmp     f7156_exists
 
 f7156_gen_ok:
         ; Build new 32-byte entry: new sfn_work[0..10] + preserved attributes/cluster/size/time[11..31]
@@ -3469,9 +3560,7 @@ fn_7156_rename  endp
 fn_714e_findfirst proc  near
         mov     ax, [r_ds]
         mov     si, [r_dx]
-        mov     di, offset path_in
-        mov     cx, 260
-        call    copy_from_user
+        call    get_path
 
         ; Allocate a free find handle (1..FIND_MAX)
         mov     bx, offset find_tbl
@@ -3492,7 +3581,7 @@ f714e_got_h:
 
         ; Resolve parent dir of pattern (leaving final wildcard pattern in comp_buf)
         mov     si, offset path_in
-        mov     al, 1
+        mov     al, 2
         call    resolve_lfn_path
         jnc     f714e_par_ok
         jmp     ret_err
