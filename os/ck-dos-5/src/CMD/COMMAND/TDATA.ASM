@@ -205,6 +205,7 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	Losterr_ptr		;AN000;
 	PUBLIC	md_exists_ptr		;AN006;
 	PUBLIC	msg_cont_flag		;AN000;
+	PUBLIC	No_Country_Ptr
 	PUBLIC	msg_disp_class		;AN000;
 	PUBLIC	needbat_ptr		;AN000;
 	PUBLIC	newdat_format		;AN000;

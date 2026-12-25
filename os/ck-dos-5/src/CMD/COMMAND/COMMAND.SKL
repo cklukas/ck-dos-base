@@ -220,6 +220,7 @@
 :def 1089 "Unrecognized switch",CR,LF
 :def 1090 "LoadHigh: Invalid argument",CR,LF
 :def 1091 "A bad UMB number has been specified",CR,LF
+:def 1092 "Cannot open specified country information file",CR,LF
 
 :end				;AC000;
 

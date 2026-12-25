@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "test_harness.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -186,11 +187,13 @@ DOSBASE_TEST(dos5_dosui_edit_and_help_assemble_link_and_convert) {
             static_cast<unsigned int>(img[8]) | (static_cast<unsigned int>(img[9]) << 8);
         const std::size_t code_off = hdr_paras * 16u;
         DOSBASE_TEST_EXPECT(code_off + 24u < img.size());
-        // Dual device-driver header at CODE:0000h ('SETVERXX' + 'CKSV')
+        // Device-driver header at CODE:0000h; the version table behind the driver
+        // code starts with 'CKSV'
         DOSBASE_TEST_EXPECT_EQ(std::string(reinterpret_cast<const char*>(&img[code_off + 10]), 8),
                                "SETVERXX");
-        DOSBASE_TEST_EXPECT_EQ(std::string(reinterpret_cast<const char*>(&img[code_off + 18]), 4),
-                               "CKSV");
+        const std::string signature = "CKSV";
+        DOSBASE_TEST_EXPECT(std::search(img.begin() + static_cast<long>(code_off), img.end(),
+                                        signature.begin(), signature.end()) != img.end());
     }
 
     // Verify clean-room HIMEM.SYS (DEV/HIMEM/HIMEM.ASM -> XMSXXXX0 character device)

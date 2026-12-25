@@ -9,7 +9,7 @@
 ;      add/update, or delete per-program reported-version overrides in both the
 ;      live kernel and persistent session profile with zero resident memory.
 ;   2. Boot / Standalone DOS Mode (CONFIG.SYS DEVICE=SETVER.EXE & disk table):
-;      Character device 'SETVERXX' ('CKSV') installs CS:EMB_TABLE into DOS 5+
+;      Character device 'SETVERXX' installs CS:EMB_TABLE into DOS 5+
 ;      SysInitVars+34h (SYSI_SETVER_TAB); the CLI changes the table in
 ;      SETVER.EXE on disk, which counts from the next start, as MS-DOS 5's.
 
@@ -26,39 +26,6 @@ DEV_ATTR        DW      8000h
 DEV_STRAT       DW      OFFSET DEV_STRATEGY
 DEV_INTR        DW      OFFSET DEV_INTERRUPT
 DEV_NAME        DB      'SETVERXX'
-
-SIG_MAGIC       DB      'CKSV'
-EMB_CAPACITY    DW      1024
-
-EMB_TABLE       LABEL   BYTE
-                DB      10,'WIN200.BIN',3,40
-                DB      10,'WIN100.BIN',3,40
-                DB      11,'WINWORD.EXE',4,10
-                DB      9,'EXCEL.EXE',4,10
-                DB      11,'HITACHI.SYS',4,0
-                DB      10,'MSCDEX.EXE',4,0
-                DB      10,'REDIR4.EXE',4,0
-                DB      7,'NET.EXE',4,0
-                DB      7,'NET.COM',3,30
-                DB      12,'NETWKSTA.EXE',4,0
-                DB      12,'DXMA0MOD.SYS',3,30
-                DB      7,'BAN.EXE',4,0
-                DB      7,'BAN.COM',4,0
-                DB      11,'MSREDIR.EXE',4,0
-                DB      9,'METRO.EXE',3,31
-                DB      12,'IBMCACHE.SYS',3,40
-                DB      11,'REDIR40.EXE',4,0
-                DB      6,'DD.EXE',4,1
-                DB      6,'DD.BIN',4,1
-                DB      7,'LL3.EXE',4,1
-                DB      9,'REDIR.EXE',4,0
-                DB      9,'SYQ55.SYS',4,0
-                DB      12,'SSTDRIVE.SYS',4,0
-                DB      8,'ZDRV.SYS',4,1
-                DB      8,'ZFMT.SYS',4,1
-                DB      11,'TOPSRDR.EXE',4,0
-                DB      0
-                DB      (1024 - ($ - EMB_TABLE)) DUP (0)
 
 REQ_PTR         DD      0
 
@@ -80,8 +47,20 @@ DEV_INTERRUPT   PROC    FAR
         CMP     BYTE PTR ES:[DI+2],0    ; INIT command?
         JNE     DEV_DONE
 
-        ; Set break address immediately after RESIDENT_END
-        MOV     WORD PTR ES:[DI+14],OFFSET RESIDENT_END
+        ; The break address is behind the 0 that ends the table.
+        MOV     BX,OFFSET EMB_TABLE
+        XOR     AH,AH
+DEV_TABLE_END:
+        MOV     AL,CS:[BX]
+        INC     BX
+        OR      AL,AL
+        JZ      DEV_BREAK
+        ADD     BX,AX
+        INC     BX
+        INC     BX
+        JMP     DEV_TABLE_END
+DEV_BREAK:
+        MOV     WORD PTR ES:[DI+14],BX
         MOV     WORD PTR ES:[DI+16],CS
 
         ; Point DOS 5+ SETVER table pointer at CS:EMB_TABLE:
@@ -119,8 +98,41 @@ DEV_DONE:
         RET
 DEV_INTERRUPT   ENDP
 
-        EVEN
-RESIDENT_END    LABEL   BYTE
+; The version table, the last of the resident part: the device keeps only the
+; entries, not the room behind them.
+TABLE_SIZE      EQU     2048            ; as MS-DOS 5's
+SIG_MAGIC       DB      'CKSV'
+EMB_CAPACITY    DW      TABLE_SIZE
+
+EMB_TABLE       LABEL   BYTE
+                DB      10,'WIN200.BIN',3,40
+                DB      10,'WIN100.BIN',3,40
+                DB      11,'WINWORD.EXE',4,10
+                DB      9,'EXCEL.EXE',4,10
+                DB      11,'HITACHI.SYS',4,0
+                DB      10,'MSCDEX.EXE',4,0
+                DB      10,'REDIR4.EXE',4,0
+                DB      7,'NET.EXE',4,0
+                DB      7,'NET.COM',3,30
+                DB      12,'NETWKSTA.EXE',4,0
+                DB      12,'DXMA0MOD.SYS',3,30
+                DB      7,'BAN.EXE',4,0
+                DB      7,'BAN.COM',4,0
+                DB      11,'MSREDIR.EXE',4,0
+                DB      9,'METRO.EXE',3,31
+                DB      12,'IBMCACHE.SYS',3,40
+                DB      11,'REDIR40.EXE',4,0
+                DB      6,'DD.EXE',4,1
+                DB      6,'DD.BIN',4,1
+                DB      7,'LL3.EXE',4,1
+                DB      9,'REDIR.EXE',4,0
+                DB      9,'SYQ55.SYS',4,0
+                DB      12,'SSTDRIVE.SYS',4,0
+                DB      8,'ZDRV.SYS',4,1
+                DB      8,'ZFMT.SYS',4,1
+                DB      11,'TOPSRDR.EXE',4,0
+                DB      0
+                DB      (TABLE_SIZE - ($ - EMB_TABLE)) DUP (0)
 
 ; ---------------------------------------------------------------------------
 ; Command-line utility entry point (MZ CS:IP)
@@ -203,12 +215,22 @@ PARSE:
         JMP     EXIT_MSG
 
 PARSE_PATH:
-        CMP     BYTE PTR [TOKEN+1],':'
-        JNE     PARSE_NAME
+        MOV     DI,OFFSET TOKEN
+FIND_COLON:
+        MOV     AL,[DI]
+        INC     DI
+        OR      AL,AL
+        JZ      PARSE_NAME
+        CMP     AL,':'
+        JNE     FIND_COLON
+        CMP     DI,OFFSET TOKEN+2       ; a word with a : begins with a drive
+        STC
+        JNE     BAD_DRIVE
         MOV     BL,[TOKEN]
         SUB     BL,'A'-1
         MOV     AX,4409h                ; does the drive exist?
         INT     21h
+BAD_DRIVE:
         MOV     AL,7
         MOV     DX,OFFSET MSG_BAD_DRIVE
         JC      EXIT_ERROR_JMP
@@ -247,22 +269,22 @@ TOO_MANY:
 EXIT_ERROR_JMP:
         JMP     EXIT_ERROR
 
+; Behind /DELETE, only /QUIET once is not too much.
 PARSE_SWITCH:
         CALL    SET_SWITCH
-        JC      BAD_SWITCH
-SWITCH_LOOP:
+        JC      SWITCH_REFUSED
         CALL    NEXT_TOKEN
-        JC      SWITCH_END
-        CALL    SET_SWITCH
-        JNC     SWITCH_LOOP
-        JMP     TOO_MANY
-SWITCH_END:
+        JNC     PARSE_SWITCH
         CMP     BYTE PTR [OPT_DELETE],0 ; /QUIET is for /DELETE only
         JNE     DELETE_ENTRY
 BAD_SWITCH:
         MOV     AL,1
         MOV     DX,OFFSET MSG_BAD_SW
         JMP     EXIT_ERROR
+SWITCH_REFUSED:
+        CMP     BYTE PTR [OPT_DELETE],0
+        JE      BAD_SWITCH
+        JMP     TOO_MANY
 
 ; ---------------------------------------------------------------------------
 ADD_ENTRY:
@@ -273,7 +295,7 @@ ADD_ENTRY:
         CALL    LOAD_TABLE
         JC      NO_FILE
         MOV     DI,OFFSET DISK_TAB_BUF
-        MOV     CX,1024
+        MOV     CX,TABLE_SIZE
         CALL    TABLE_SET_ENTRY
         JC      TABLE_FULL
         JMP     SHORT STORE_TABLE
@@ -285,7 +307,7 @@ ADD_HOSTED:
         OR      DL,DL
         JZ      UPDATED
 TABLE_FULL:
-        MOV     AL,14
+        MOV     AL,13
         MOV     DX,OFFSET MSG_FULL
         JMP     SHORT EXIT_ERROR
 
@@ -295,7 +317,7 @@ DELETE_ENTRY:
         CALL    LOAD_TABLE
         JC      NO_FILE
         MOV     DI,OFFSET DISK_TAB_BUF
-        MOV     CX,1024
+        MOV     CX,TABLE_SIZE
         CALL    TABLE_DEL_ENTRY
         JC      NOT_FOUND
 STORE_TABLE:
@@ -379,7 +401,7 @@ HOSTED_LIST     PROC    NEAR
         MOV     BX,0005h
         MOV     CX,1
         MOV     DX,OFFSET EXT_REQ
-        MOV     SI,1024
+        MOV     SI,TABLE_SIZE
         MOV     DI,OFFSET DISK_TAB_BUF
         INT     2Fh
         RET
@@ -669,7 +691,7 @@ LDT_DISK:
         CALL    FIND_CKSV_IN_IOBUF
         JC      LDT_RET
         MOV     DI,OFFSET DISK_TAB_BUF
-        MOV     CX,1024
+        MOV     CX,TABLE_SIZE
         REP     MOVSB
         CLC
 LDT_RET:
@@ -677,16 +699,15 @@ LDT_RET:
 LOAD_TABLE      ENDP
 
 FIND_CKSV_IN_IOBUF PROC NEAR
-        CMP     CX,1060
-        JB      FCI_FAIL
-        SUB     CX,1030
+        SUB     CX,TABLE_SIZE+5         ; where the signature can begin
+        JBE     FCI_FAIL
         MOV     SI,OFFSET IO_BUF
 FCI_LP:
         CMP     WORD PTR [SI],4B43h     ; 'CK'
         JNE     FCI_NX
         CMP     WORD PTR [SI+2],5653h   ; 'SV'
         JNE     FCI_NX
-        CMP     WORD PTR [SI+4],1024
+        CMP     WORD PTR [SI+4],TABLE_SIZE
         JE      FCI_OK
 FCI_NX:
         INC     SI
@@ -732,11 +753,11 @@ WDT_WRITE:
         INT     21h
         JC      WDT_CLOSE_ERR
         MOV     AH,40h
-        MOV     CX,1024
+        MOV     CX,TABLE_SIZE
         MOV     DX,OFFSET DISK_TAB_BUF
         INT     21h
         JC      WDT_CLOSE_ERR
-        CMP     AX,1024
+        CMP     AX,TABLE_SIZE
         JNE     WDT_CLOSE_ERR
         MOV     AH,3Eh
         INT     21h
@@ -781,7 +802,7 @@ NT_END:
         RET
 NEXT_TOKEN      ENDP
 
-; The switch in TOKEN, which may be shortened; CF = 1: unknown
+; The switch in TOKEN, which may be shortened; CF = 1: unknown or given before
 SET_SWITCH      PROC    NEAR
         PUSH    SI
         CMP     BYTE PTR [TOKEN],'/'
@@ -800,6 +821,8 @@ SS_NEXT:
         CMP     BYTE PTR [SI-1],0
         JNE     SS_BAD
         CMP     SI,OFFSET TOKEN+2       ; a / alone
+        JE      SS_BAD
+        CMP     BYTE PTR [BX],1
         JE      SS_BAD
         MOV     BYTE PTR [BX],1
         POP     SI
@@ -821,7 +844,8 @@ TU_RET:
         RET
 TO_UPPER        ENDP
 
-; TOKEN to TARGET_NAME: validates strict 8.3 DOS filename (1..8 stem, optional '.' + 1..3 ext, no wildcards/separators)
+; TOKEN to TARGET_NAME: validates strict 8.3 DOS filename (1..8 stem, optional '.' + 1..3 ext, no wildcards/separators,
+; no device)
 VALID_PROG_NAME PROC    NEAR
         PUSH    SI
         MOV     SI,OFFSET TOKEN
@@ -880,6 +904,12 @@ VPN_END:
         DEC     CL
 VPN_LEN:
         MOV     [TARGET_LEN],CL
+        MOV     SI,OFFSET TARGET_NAME
+        MOV     DI,OFFSET DISK_TAB_BUF
+        MOV     AX,6000h                ; full name: a device's is C:/NAME
+        INT     21h
+        CMP     BYTE PTR [DISK_TAB_BUF+2],'/'
+        JE      VPN_BAD
         POP     SI
         CLC
         RET
@@ -1019,7 +1049,7 @@ MSG_NO_FILE     DB      'Could not find the file SETVER.EXE.',0
 MSG_BAD_DRIVE   DB      'Invalid drive specifier.',0
 MSG_TOO_MANY    DB      'Too many command line parameters.',0
 MSG_MISSING     DB      'Missing parameter.',0
-MSG_FULL        DB      'Insufficient space in version table for new entry.',0
+MSG_FULL        DB      'There is no more space in version table new entries.',0
 MSG_EMPTY       DB      13,10,'No entries found in version table',13,10,0
 MSG_WARNING     DB      13,10,'WARNING - A program that is told another version number may not run',13,10
                 DB      'correctly under this version of CK-DOS and could damage data. Ask its',13,10
@@ -1047,7 +1077,7 @@ EXT_RESP        DB      24 DUP (0)
 CMD_LINE        DB      132 DUP (0)
 TOKEN           DB      132 DUP (0)
 FILE_PATH       DB      148 DUP (0)
-DISK_TAB_BUF    DB      1024 DUP (0)
+DISK_TAB_BUF    DB      TABLE_SIZE DUP (0)
 IO_BUF          DB      4096 DUP (0)
 
 CODE    ENDS

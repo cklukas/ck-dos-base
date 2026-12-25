@@ -35,6 +35,7 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	Extend_buf_ptr:word	;AN000;
 	EXTRN	Extend_buf_sub:byte	;AN000;
 	EXTRN	inv_code_page:word	;AC000;
+	EXTRN	no_country_ptr:word
 	EXTRN	msg_disp_class:byte	;AN000;
 	EXTRN	NLSFUNC_Ptr:word	;AC000;
 	EXTRN	parse_chcp:byte 	;AC000;
@@ -276,14 +277,9 @@ got_NLS:
 	xor	bx,bx				;  which is file was found but CP
 	int	int_command			;  information was not found.
 	cmp	ax,error_invalid_data		;AC000; invalid code page
-	jnz	no_countrysys			;no - use file not found
 	mov	dx,offset trangroup:inv_code_page ;AN000; get message
-	jmp	short cp_error			;AC000; error exit
-
-no_countrysys:
-	mov	msg_disp_class,ext_msg_class	;AN000; set up extended error msg class
-	mov	dx,offset TranGroup:Extend_Buf_ptr  ;AC000; get extended message pointer
-	mov	Extend_Buf_ptr,error_file_not_found ;AN000; get message number in control block
+	jz	cp_error
+	mov	dx,offset trangroup:no_country_ptr
 	jmp	short cp_error			;AC000; error exit
 
 chcp_other_error:

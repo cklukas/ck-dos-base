@@ -666,7 +666,8 @@ char Upper;
 /* MEM /CLASSIFY as MS-DOS 5 counts it: each block's data goes to its owner's
    name (a driver's sub-block to the driver, other system data to MSDOS, or
    SYSTEM above conventional memory); arena headers count nowhere, except
-   between adjacent free blocks, which merge; MEM's own blocks are free.   */
+   between adjacent free blocks, which have one row; MEM's own are free.   */
+#define ISFREE(Arena)   ((Arena) -> Owner == 0 || (Arena) -> Owner == MemPsp)
 struct CLASS Class[MAXCLASS];
 int      ClassCount;
 unsigned long FreeBytes[2];
@@ -775,6 +776,31 @@ unsigned long Bytes;
         printf("  %s%16lu     %s%11lX\n",Padded(Name,8),Bytes,Kilo(Bytes),Bytes);
 }
 
+void PrintFreeRows(Column)
+int Column;
+{
+        struct ARENA far *Arena;
+        unsigned long Bytes = 0l;       /* of the free blocks so far, with headers */
+        char IsFree;
+
+        FP_SEG(Arena) = *ArenaHeadPtr;
+        FP_OFF(Arena) = 0;
+        for (;;)
+                {
+                IsFree = ISFREE(Arena) && Column == (FP_SEG(Arena) < ConvTop ? CONV : UPPER);
+                if (IsFree) Bytes += (unsigned long) (Arena -> Paragraphs + 1) * 16l;
+                if (Bytes != 0l && (!IsFree || Arena -> Signature == (char) 'Z'))
+                        {
+                        Bytes -= 16l;
+                        PrintClassRow(MsgName(FreeNameMsg),Bytes);
+                        FreeBytes[Column] += Bytes;
+                        Bytes = 0l;
+                        }
+                if (Arena -> Signature == (char) 'Z') return;
+                FP_SEG(Arena) += Arena -> Paragraphs + 1;
+                }
+}
+
 void PrintClassTable(Title,Column)
 int Title;
 int Column;
@@ -789,7 +815,7 @@ int Column;
         for (i = 0; i < ClassCount; i++)
                 if (Class[i].Bytes[Column] != 0l)
                         PrintClassRow(Class[i].Name,Class[i].Bytes[Column]);
-        PrintClassRow(MsgName(FreeNameMsg),FreeBytes[Column]);
+        PrintFreeRows(Column);
         Sub0_Message(NewLineMsg,STDOUT,Utility_Msg_Class);
         PrintTotal(TotalFreeMsg,FreeBytes[Column]);
 }
@@ -802,8 +828,6 @@ void DisplayClassification()
         unsigned End;
         unsigned Low;
         unsigned long Bytes;
-        char IsFree;
-        char FreeBefore = FALSE;
 
         FP_SEG(Arena) = *ArenaHeadPtr;
         FP_OFF(Arena) = 0;
@@ -813,13 +837,7 @@ void DisplayClassification()
                 {
                 Column = FP_SEG(Arena) < ConvTop ? CONV : UPPER;
                 Bytes = (unsigned long) Arena -> Paragraphs * 16l;
-                IsFree = Arena -> Owner == 0 || Arena -> Owner == MemPsp;
-                if (IsFree)
-                        {
-                        if (FreeBefore) Bytes += 16l;
-                        FreeBytes[Column] += Bytes;
-                        }
-                else if (Arena -> Owner == 8 && IsSystemCode(Arena))
+                if (Arena -> Owner == 8 && IsSystemCode(Arena))
                         {
                         /* Split where it crosses the top of conventional
                            memory, counting from its header as MS-DOS 5 does. */
@@ -843,8 +861,8 @@ void DisplayClassification()
                                 }
                         AddClass(Column,0,Column == CONV ? "MSDOS" : MsgName(SystemMsg),Bytes);
                         }
-                else AddClass(Column,Arena -> Owner,OwnerOf(Arena),Bytes);
-                FreeBefore = IsFree;
+                else if (!ISFREE(Arena))
+                        AddClass(Column,Arena -> Owner,OwnerOf(Arena),Bytes);
                 if (Arena -> Signature == (char) 'Z') break;
                 FP_SEG(Arena) += Arena -> Paragraphs + 1;
                 }

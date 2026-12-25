@@ -97,7 +97,6 @@ Share	    SEGMENT PARA PUBLIC 'SHARE'
 	ENDIF
 
 	extrn	MFT:BYTE
-	extrn	skip_check:BYTE
 
 	include mft.inc
 
@@ -1857,15 +1856,7 @@ mget11: mov ds,dx
    mov	ax,Proc_ID
    mov	[si].sf_PID,ax
 
-   cmp	skip_check,1
-;  $if	ne				;
-   JE $$IF24
-
-       call CUC 			; check use conflicts
-
-;  $endif
-$$IF24:
-
+   call	CUC				; check use conflicts
    jc	asc8				; use conflicts - forget it
 
 ;	MessageNum   AX

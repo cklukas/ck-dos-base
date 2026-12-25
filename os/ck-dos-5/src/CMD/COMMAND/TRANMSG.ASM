@@ -264,6 +264,11 @@ NLSFUNC_Ptr	dw	1025				;AN000;message number
 Inv_Code_Page	dw	1026				;AN000;message number
 		db	no_subst			;AN000;number of subst
 
+;  "Cannot open specified country information file",13,10
+;
+No_Country_Ptr	dw	1092				;message number
+		db	no_subst			;number of subst
+
 ;  "Current drive is no longer valid"
 ;
 BadCurDrv	dw	1027				;AN000;message number

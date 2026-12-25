@@ -282,6 +282,35 @@ DOSBASE_TEST(masm_keeps_parenthesized_offset_data_relocations) {
         std::string{"c4000001010600c4020001010600c4040001010600"});
 }
 
+DOSBASE_TEST(masm_label_distance_in_a_memory_operand_has_no_fixup) {
+    // `s[bx-offset x]` addresses BX plus the distance from X to S.  Only the
+    // first label was relocated, so the linker added the segment's address in
+    // its group once more.  A single label keeps its fixup.
+    const auto fixups_of = [](const std::string& operand, const char* code) {
+        const auto object = assemble("labdist.asm",
+                                     "code segment word public 'code'\n"
+                                     "        assume cs:code,ds:code\n"
+                                     "        db 16 dup (0)\n"
+                                     "x       db 4 dup (0)\n"
+                                     "s       dw 1\n"
+                                     "        mov ax," + operand + "\n"
+                                     "code ends\n"
+                                     "        end\n");
+        const std::string bytes = hex(code_bytes(object));
+        DOSBASE_TEST_EXPECT_EQ(bytes.substr(bytes.size() - 8), std::string{code});
+        std::size_t count = 0;
+        for (const auto& record : parse_omf_records(object, 0, true)) {
+            if (record.type == 0x9C) ++count;
+        }
+        return count;
+    };
+    DOSBASE_TEST_EXPECT_EQ(fixups_of("s[bx-offset x]", "8b870400"), std::size_t{0});
+    DOSBASE_TEST_EXPECT_EQ(fixups_of("[bx+offset s-offset x]", "8b870400"), std::size_t{0});
+    DOSBASE_TEST_EXPECT_EQ(fixups_of("s-x[bx]", "8b870400"), std::size_t{0});
+    DOSBASE_TEST_EXPECT_EQ(fixups_of("s[bx]", "8b870000"), std::size_t{1});
+    DOSBASE_TEST_EXPECT_EQ(fixups_of("s[bx-2]", "8b870000"), std::size_t{1});
+}
+
 DOSBASE_TEST(masm_keeps_seg_relocation_kind_in_memory_immediates) {
     // Real MASM 5.10 OFFPAREN.OBJ: storing SEG directly to memory carries a
     // base relocation at data offset 2; storing OFFSET carries offset16 at 7.

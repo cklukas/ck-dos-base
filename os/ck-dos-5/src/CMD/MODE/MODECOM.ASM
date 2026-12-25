@@ -103,7 +103,6 @@ EXTRN  fourtyeighthundred_str:BYTE											   ;AN000;
 EXTRN  illegal_device_ptr:WORD	  ;see modesubs.inc									   ;AN000;
 EXTRN  INITMSG:BYTE,DEVICE:BYTE,PPARITY:BYTE,PDATA:BYTE,PSTOP:BYTE,PPARM:BYTE						   ;AN000;
 EXTRN  keyword:ABS													   ;AN000;
-EXTRN  machine_type:BYTE	 ;see 'rescode'                                                                            ;AN000;
 EXTRN  mark_item_tag:ABS	 ;see modepars										   ;AN000;
 EXTRN  MODELOAD:NEAR													   ;AN000;
 EXTRN  MODETO:WORD													   ;AN000;
