@@ -274,6 +274,7 @@ Sublist_msgParse_Error	      label dword	;				;AN000;
 	db		01			;				;AN000;
 	db		Blank			;				;AN000;
 ;---------------------------			;
+	public	Sublist_MsgVerify
 Sublist_MsgVerify	label dword		;				;AN000;
 						;
 	db		Sublist_Length		;				;AN000;
@@ -282,8 +283,8 @@ Sublist_MsgVerify	label dword		;				;AN000;
 	dw		data			;				;AN000;
 	db		1			;				;AN000;
 	db		Right_Align+Unsgn_Bin_DWord;				;AN000;
-	db		8			;				;AN000;
-	db		8			;				;AN000;
+	db		5			;				;AN000;
+	db		5			;				;AN000;
 	db		Blank
 ;
 ;*****************************************************************************
@@ -788,6 +789,7 @@ Create_Msg msgQuickFormatAnother?,60,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_
 Create_Msg msgFormatDiffers,61,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
 Create_Msg msgInvalidFormat,62,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
 Create_Msg msgNoLabelWith8,63,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgNoRoomForSystem,64,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
 ;---------------------- 			;
 Message_Number	= 0				;				;AN000;
 Handle		= STDERR			;				;AN000;

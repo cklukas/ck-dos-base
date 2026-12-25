@@ -5,6 +5,7 @@
 ;
 ; Implements:
 ;   FAT32_LOAD_FSINFO   - Read & validate FSInfo free-count / next-free hints
+;   FAT32_NEED_FSINFO   - The same if the free count is unknown
 ;   FAT32_FLUSH_FSINFO  - Write updated free-count / next-free back to FSInfo
 ;   FAT32_CALC_FREE     - Fast O(1) FSInfo or direct FAT32 sector-scan free count
 ;   $FAT32_API          - INT 21h AX=7300h..7305h (FAT32 / DOS 7.1 compatible)
@@ -46,6 +47,24 @@ INCLUDE DEVSYM.INC
         i_need  DIRSTART_HI,WORD
         i_need  CKLFN_PKT_OFF,WORD
         i_need  CKLFN_PKT_SEG,WORD
+
+;==============================================================================
+; FAT32_NEED_FSINFO
+; Load FSInfo if the free count is unknown: before the FAT changes, or the
+; count of the disk would miss the change.  Input and registers as below.
+;==============================================================================
+        procedure FAT32_NEED_FSINFO,NEAR
+        DOSAssume CS,<DS>,"FAT32_Need_FSInfo"
+        ASSUME  ES:NOTHING
+
+        CMP     ES:[BP.dpb_free_cnt],-1
+        JNE     fnf_ret
+        CMP     ES:[BP.dpb_x_free_cnt_hi],-1
+        JNE     fnf_ret
+        invoke  FAT32_LOAD_FSINFO
+fnf_ret:
+        return
+EndProc FAT32_NEED_FSINFO
 
 ;==============================================================================
 ; FAT32_LOAD_FSINFO

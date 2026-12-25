@@ -25,7 +25,7 @@
 
 ;msgFormatComplete
 ;"Format complete              ",CR,LF,0
-:def 4 CR,"Format complete.                       ",CR,LF
+:def 4 CR,"Format complete.                        ",CR,LF
 
 ;msgBadSpace
 ;"%l10d bytes in bad sectors", CR, LF, 0
@@ -103,7 +103,7 @@
 ;msgFormatFailure
 ; Note: This message must be long enough to wipe out message msgCurrentTrack
 ;"Format terminated            ",CR,LF,0
-:def 22 CR,"Format terminated.                     ",CR,LF
+:def 22 CR,"Format terminated.                                                  ",CR,LF
 
 ;msgNotSystemDisk
 ;"Disk unsuitable for system disk", CR, LF, 0
@@ -111,7 +111,7 @@
 
 ;msgDiskUnusable
 ;"Invalid media or Track 0 bad - disk unusable", CR, LF, 0
-:def 24 CR,"Invalid media or Track 0 bad - disk unusable",CR,LF
+:def 24 CR,"Invalid media or Track 0 bad - disk unusable.",CR,LF
 
 ;msgBootWriteError
 ;"Unable to write BOOT", CR, LF, 0
@@ -130,8 +130,8 @@
 :def 28 CR,"and press ENTER when ready..."
 
 ;msgBadVolumeId
-;"Invalid Volume ID", CR, LF, 0
-:def 29 CR,"Invalid Volume ID                        ",CR,LF
+;"Invalid Volume ID.", CR, LF, 0
+:def 29 CR,"Invalid Volume ID.                           ",CR,LF
 
 ;msgSystemTransfered
 ;"System transferred",CR,LF,0
@@ -220,7 +220,7 @@
 :def 54 CR,"Must enter both /T and /N parameters.",CR,LF
 
 ;MsgVerify
-:def 55  CR,"Attempting to recover allocation unit %1                          ",CR
+:def 55  CR,"Trying to recover allocation unit %1.                         ",CR
 
 ;msgCheckingFormat
 :def 56 CR,"Checking existing disk format.",CR,LF
@@ -249,5 +249,15 @@
 
 ;msgNoLabelWith8
 :def 63 CR,"Volume label is not supported with /8 parameter.",CR,LF
+
+;msgNoRoomForSystem
+:def 64 CR,"There is not enough disk space for system files. ",CR,LF
+
+;From 6.20 on, for 2, 4 and 45
+:def 65 CR,"%1 percent completed.                   ",CR
+:def 66 CR,"Format complete.                         ",CR,LF
+:def 67 CR,LF,"WARNING: ALL DATA ON NON-REMOVABLE DISK",CR,LF
+"DRIVE %1: WILL BE LOST!",CR,LF
+"Proceed with Format (Y/N)?"
 :end
 

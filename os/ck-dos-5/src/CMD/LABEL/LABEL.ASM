@@ -57,14 +57,12 @@
 ;*	SETUP_CRLF - Carriage return, line feed 			     *
 ;*	SETUP_DELLABEL - "Delete current volume label (Y/N)?"		     *
 ;*	SETUP_HASLABEL - "Volume in drive %1 is %2"			     *
-;*	SETUP_INVCHAR - "Invalid characters in volume label"		     *
 ;*	SETUP_INVDRIVE - "Invalid drive specification"			     *
 ;*	SETUP_NETDRIVE - "Cannot %1 a Network drive"			     *
 ;*	SETUP_NEWLABEL - "Volume label (11 characters, ENTER for none)?"     *
 ;*	SETUP_NOLABEL - "Volume in drive %1 has no label"		     *
 ;*	SETUP_NOROOM - "Cannot make directory entry"			     *
 ;*	SETUP_SERIALNUM - "Volume Serial Number is %1-%2"		     *
-;*	SETUP_SUBSTASGN - "Cannot label a JOINed, SUBSTed or ASSIGNed drive"	     *
 ;*	SETUP_TOOMANY - "Too many files open"				     *
 ;*									     *
 ;*    Data Areas:							     *
@@ -166,6 +164,7 @@ ASCII_DRV	   equ	"A"-1	   ;AN000;D Convert to Ascii drive
 BLANK		   equ	" "
 CHAR_ZERO	   equ	"0"	   ;AN000;K Padding for serial number
 COLON		   equ	":"
+TAB		   equ	9
 DEFAULT_DRIVE	   equ	0
 DOT_LOCATION	   equ	8
 END_OF_STRING	   equ	0
@@ -179,8 +178,18 @@ ZERO		   equ	0
 ERRORLEVEL_0	   equ	0
 ERRORLEVEL_1	   equ	1
 ERRORLEVEL_SUBST   equ	2	   ;SUBSTed or ASSIGNed drive
-ERRORLEVEL_DRIVE   equ	14	   ;Drive or directory entry not possible
+ERRORLEVEL_DRIVE   equ	14	   ;No such drive
+ERRORLEVEL_ENTRY   equ	16	   ;Directory entry not possible
 ERRORLEVEL_MANY    equ	18	   ;More than one drive letter
+ERRORLEVEL_INSIDE  equ	20	   ;Drive letter with label text on both sides
+
+;		UTILITY MESSAGES WITHOUT PARAMETERS (Error_Msg)
+
+MSG_SUBSTASGN	   equ	2	   ;"Cannot label a JOINed, SUBSTed or ASSIGNed drive"
+MSG_INVCHAR	   equ	3	   ;"Invalid characters in volume label"
+MSG_MANYDRIVES	   equ	11	   ;"Multiple drive letters specified"
+MSG_TOOLONG	   equ	12	   ;"Too many characters in volume label"
+MSG_INSIDE	   equ	13	   ;"Drive letter cannot be inside volume label"
 
 ;		ATTRIBUTE OF DIRECTORY ENTRY
 
@@ -326,14 +335,14 @@ DBCSev_Seg	   dw	0	   ;AC000;D segment of DBCS EV
 ;*			  Chk_DBCS		      Setup_CRLF	     *
 ;*			  Chk_DBCS_Blank	      Setup_DelLabel	     *
 ;*			  Create_New_Label	      Setup_HasLabel	     *
-;*			  Delete_Old_Label	      Setup_InvChar	     *
+;*			  Delete_Old_Label	      Error_Msg 	     *
 ;*			  Display_Msg		      Setup_InvDrive	     *
 ;*			  Drive_Setup		      Setup_NetDrive	     *
 ;*			  Error_Exit		      Setup_NewLabel	     *
 ;*			  New_Line		      Setup_NoLabel	     *
 ;*			  Find_Old_Label	      Setup_NoRoom	     *
 ;*			  Get_New_Label 	      Setup_SerialNum	     *
-;*			  Get_Serial_Num	      Setup_SubstAsgn	     *
+;*			  Get_Serial_Num				     *
 ;*			  Get_User_Input	      Setup_TooMany	     *
 ;*									     *
 ;*****************************************************************************
@@ -391,20 +400,43 @@ Main_Begin ENDP
 Drive_Setup PROC NEAR
    mov	si,offset Parm_Area	   ;A drive is one character and a colon at
    mov	dl,BLANK		   ;the start of a word, before or after the
-Next_Drive_Char:		   ;label
+   mov	bh,0			   ;label: BH = 1 after label text, 2 after a
+Next_Drive_Char:		   ;drive that follows label text
    lodsb
    cmp	al,CR
    je	Drive_Scanned
+   cmp	al,TAB			   ;Separates words like a blank
+   jne	Not_Tab
+   mov	al,BLANK
+   mov	[si-1],al
+Not_Tab:
    cmp	dl,BLANK		   ;Start of a word?
    mov	dl,al
-   jne	Next_Drive_Char
+   jne	Label_Text
    cmp	byte ptr [si],COLON
+   je	Drive_Letter
+Label_Text:
+   cmp	al,BLANK
+   je	Next_Drive_Char
+   cmp	bh,2
+   mov	bh,1
    jne	Next_Drive_Char
-   mov	word ptr [si-1],SBCSBLANKS ;Yes, take the drive out of the label
+   mov	ax,MSG_INSIDE
+   call Error_Msg
+   mov	al,ERRORLEVEL_INSIDE
+   jmp	Error_Exit
+Drive_Letter:
+   shl	bh,1
+   mov	word ptr [si-1],SBCSBLANKS ;Take the drive out of the label
    inc	si
    mov	dl,COLON
-   and	al,0DFh 		   ;Make it upper case
    sub	al,ASCII_DRV		   ;A: is 1
+   cmp	al,"a"-ASCII_DRV
+   jb	Drive_Upper
+   sub	al,"a"-"A"
+Drive_Upper:
+   or	al,al
+   jz	Not_Real_Drive		   ;"@" would be the current drive
    mov	bl,al
    push dx
    mov	ax,(IOCTL SHL 8)+LOC_OR_NET ;Does the drive exist?
@@ -414,8 +446,8 @@ Next_Drive_Char:		   ;label
    cmp	FCB_Drive,DEFAULT_DRIVE    ;Is it the first one?
    mov	FCB_Drive,bl
    je	Next_Drive_Char
-   call Setup_ManyDrives
-   call Display_Msg
+   mov	ax,MSG_MANYDRIVES
+   call Error_Msg
    mov	al,ERRORLEVEL_MANY
    jmp	Error_Exit
 Bad_Drive:
@@ -454,8 +486,9 @@ $$IF5:
    call Check_Trans_Drive	   ;AN000;A Is drv SUBSTed/ASSIGNed?
 ;  $if	nz			   ;AN000;K Yes
    JZ $$IF7
-       call Setup_SubstAsgn	   ;AN000;M
-       call Display_Msg 	   ;AN000;A Display the message
+Not_Real_Drive:
+       mov  ax,MSG_SUBSTASGN
+       call Error_Msg
        call New_Line
        mov  al,ERRORLEVEL_SUBST
        jmp  Error_Exit
@@ -775,12 +808,12 @@ Get_Serial_Num ENDP		   ;AN000;S
 Get_User_Input PROC NEAR
    test Program_Flag,CHAR_BAD+TOO_LONG
    jz	Input_Ask		   ;No message needed
-   call Setup_InvChar		   ;AN000;M
+   mov	ax,MSG_INVCHAR
    test Program_Flag,TOO_LONG
    jz	Input_Bad
-   call Setup_TooLong
+   mov	ax,MSG_TOOLONG
 Input_Bad:
-   call Display_Msg		   ;AC000;M Set up msg and display
+   call Error_Msg
    call New_Line
 Input_Ask:
    test Program_Flag,USER_INPUT    ;Is this the first time here?
@@ -922,7 +955,7 @@ $$IF61:
 	       call Display_Msg    ;AN000;M
 ;	   $endif		   ;AN000;K
 $$EN61:
-	   mov	al,ERRORLEVEL_DRIVE
+	   mov	al,ERRORLEVEL_ENTRY
 	   jmp	Error_Exit	   ;Tell user bad news and quit
 ;      $endif			   ;AN000;K
 $$EN59:
@@ -967,6 +1000,21 @@ $$IF68:
    pop	ax			   ;AN000;M
    ret				   ;AN000;M
 Preload_Messages ENDP		   ;AN000;M
+
+   HEADER <ERROR_MSG - DISPLAY AN ERROR MESSAGE WITHOUT PARAMETERS>
+;*****************************************************************************
+;  Display a utility message without parameters on stderr
+;*****************************************************************************
+;  Input:  AX = message number
+
+   PUBLIC ERROR_MSG
+Error_Msg PROC NEAR
+   mov	bx,STDERR
+   mov	cx,0			   ;Substitution count
+   mov	dl,NO_INPUT
+   mov	dh,UTILITY_MSG_CLASS
+   jmp	Display_Msg
+Error_Msg ENDP
 
    HEADER <DISPLAY_MSG - SEND MSG TO SYSTEM MESSAGE HANDLER>
 ;*****************************************************************************
@@ -1041,57 +1089,6 @@ Setup_NoRoom PROC NEAR		   ;AN000;M
    ret				   ;AN000;M
 Setup_NoRoom ENDP
 
-   HEADER <SETUP_INVCHAR - "Invalid characters in volume label">
-;*****************************************************************************
-;  Setup for utility messages
-;*****************************************************************************
-;  Input:  None
-;  Output: None
-
-   PUBLIC SETUP_INVCHAR
-Setup_InvChar PROC NEAR 	   ;AN000;M
-   mov	ax,3			   ;AN000;M Utility's message number
-   mov	bx,STDERR		   ;AN000;M Error msg, so stderr
-   mov	cx,0			   ;AN000;M Substitution count
-   mov	dl,NO_INPUT		   ;AN000;M No input characters
-   mov	dh,UTILITY_MSG_CLASS	   ;AN000;M Utility message class
-   ret				   ;AN000;M
-Setup_InvChar ENDP		   ;AN000;M
-
-   HEADER <SETUP_TOOLONG - "Too many characters in volume label">
-;*****************************************************************************
-;  Setup for utility messages
-;*****************************************************************************
-;  Input:  None
-;  Output: None
-
-   PUBLIC SETUP_TOOLONG
-Setup_TooLong PROC NEAR
-   mov	ax,12			   ;Utility's message number
-   mov	bx,STDERR		   ;Error msg, so stderr
-   mov	cx,0			   ;Substitution count
-   mov	dl,NO_INPUT		   ;No input characters
-   mov	dh,UTILITY_MSG_CLASS	   ;Utility message class
-   ret
-Setup_TooLong ENDP
-
-   HEADER <SETUP_MANYDRIVES - "Multiple drive letters specified">
-;*****************************************************************************
-;  Setup for utility messages
-;*****************************************************************************
-;  Input:  None
-;  Output: None
-
-   PUBLIC SETUP_MANYDRIVES
-Setup_ManyDrives PROC NEAR
-   mov	ax,11			   ;Utility's message number
-   mov	bx,STDERR		   ;Error msg, so stderr
-   mov	cx,0			   ;Substitution count
-   mov	dl,NO_INPUT		   ;No input characters
-   mov	dh,UTILITY_MSG_CLASS	   ;Utility message class
-   ret
-Setup_ManyDrives ENDP
-
    HEADER <SETUP_NEWLABEL - "Volume label (11 characters, ENTER for none)?">
 ;*****************************************************************************
 ;  Setup for utility messages
@@ -1156,23 +1153,6 @@ Setup_NetDrive PROC NEAR	   ;AN000;M
    mov	dh,UTILITY_MSG_CLASS	   ;AN000;M Utility message class
    ret				   ;AN000;M
 Setup_NetDrive ENDP		   ;AN000;M
-
-   HEADER <SETUP_SUBSTASGN - "Cannot label a JOINed, SUBSTed or ASSIGNed drive">
-;*****************************************************************************
-;  Setup for utility messages
-;*****************************************************************************
-;  Input:  None
-;  Output: None
-
-   PUBLIC SETUP_SUBSTASGN
-Setup_SubstAsgn PROC NEAR	   ;AN000;M
-   mov	ax,2			   ;AN000;M Utility's message number
-   mov	bx,STDERR		   ;AN000;M Error msg, so stderr
-   mov	cx,0			   ;AN000;M Substitution count
-   mov	dl,NO_INPUT		   ;AN000;M No input characters
-   mov	dh,UTILITY_MSG_CLASS	   ;AN000;M Utility message class
-   ret				   ;AN000;M
-Setup_SubstAsgn ENDP		   ;AN000;M
 
    HEADER <SETUP_NOLABEL - "Volume in drive %1 has no label">
 ;*****************************************************************************

@@ -34,9 +34,6 @@ debug	equ	0
 	public	DirectoryRead
 	public	wrtdir
 	public	DirectoryWritten
-	public	CopyVolumeId
-	public	CompareVolumeIds
-	public	BadVolumeId
 
 	public	boot2
 	public	boot
@@ -79,6 +76,7 @@ data	segment public	para	'DATA'
 	extrn	drive:byte
 	extrn	driveLetter:byte
 	extrn	fBigFAT:byte
+	extrn	fFat32:byte
 	extrn	inbuff:byte
 	extrn	switchmap:word
 	extrn	Old_Dir:byte
@@ -286,7 +284,7 @@ ExclChkDone:
 ; Formatting a hard disk so we must repatch the boot sector
 ;	 mov	 Boot.Boot_PhyDrv, 80H		 ;AC000;
 	mov	Boot.EXT_PHYDRV, 80H		;AN00?;
-	test	switchmap, not (SWITCH_HOW or SWITCH_S or SWITCH_V or SWITCH_Select or SWITCH_AUTOTEST or Switch_B) ;AN007;
+	test	switchmap, not (SWITCH_HOW or SWITCH_FS or SWITCH_S or SWITCH_V or SWITCH_Select or SWITCH_AUTOTEST or Switch_B) ;AN007;
 	jz	SwitchesOkForHardDisk
 
 	Message msgIncompatibleParametersForHardDisk ;			     ;AC000;
@@ -1047,10 +1045,6 @@ Procedure WriteBootSector			;				;AN000;
 ;	$ELSE					;Good write of boot record!	;AN000;
 	JMP SHORT $$EN62
 $$IF62:
-	   mov	   cx,Dummy_Label_Size		;Put in dummy volume label size ;ac026;ac028;
-	   lea	   si,Dummy_Label		;  "  "       "  "		;AN000;
-	   lea	   di,Media_ID_Buffer.Media_ID_Volume_Label  ;	"  "	   "  " ;AN000;
-	   rep	   movsb			;  "  "       "  "		;AN000;
 	   call    Create_Serial_ID		;Go create unique ID number	;AN000;
 	   lea	   si,FAT12_String		;Assume 12 bit FAT		;AN000;
 	   cmp	   fBigFAT,TRUE 		;Is it? 			;AN000;
@@ -1059,6 +1053,26 @@ $$IF62:
 	      lea     si,FAT16_String		;Got 16 bit FAT 		;AN000;
 ;	   $ENDIF				;				;AN000;
 $$IF64:
+	   call    Write_Media_ID
+;	$ENDIF					;				;AN000;
+$$EN62:
+WBS_Done:
+	ret					;				;AN000;
+
+WriteBootSector endp				;				;AN000;
+
+; Set the media ID: an empty label, the serial number of Create_Serial_ID and
+; the name of the file system at SI.  Carry set, AX = 0 and the message is out
+; if that fails.
+
+Procedure Write_Media_ID
+
+	   push    si
+	   mov	   cx,Dummy_Label_Size		;Put in dummy volume label size ;ac026;ac028;
+	   lea	   si,Dummy_Label		;  "  "       "  "		;AN000;
+	   lea	   di,Media_ID_Buffer.Media_ID_Volume_Label  ;	"  "	   "  " ;AN000;
+	   rep	   movsb			;  "  "       "  "		;AN000;
+	   pop	   si
 						;Copy file system string	;     ;
 	   mov	   cx,8 			; to buffer			;AN000;
 	   lea	   di,Media_ID_Buffer.Media_ID_File_System ;	 "  "		;AN000;
@@ -1071,23 +1085,13 @@ $$IF64:
 	   mov	   cl,Set_Media_ID
 	   mov	   dx,offset Media_ID_Buffer	;Point at buffer		;AN000;
 	   DOS_Call IOCtl			;Do function call		;AN000;
-;	   $IF	   C				;Error ? (Write or old boot rec);AN000;
-	   JNC $$IF66
-	      Message msgBootWriteError 	;Indicate we couldn't write it  ;AN000;
-	      xor     ax,ax
-	      stc				;CY=1 for error return		;AN000;
-;	   $ELSE				;Set Media ID okay		;AN000;
-	   JMP SHORT $$EN66
-$$IF66:
-	      clc				;CY=0 for good return		;AN000;
-;	   $ENDIF				;				;AN000;
-$$EN66:
-;	$ENDIF					;				;AN000;
-$$EN62:
-WBS_Done:
-	ret					;				;AN000;
+	   retnc
+	   Message msgBootWriteError		;Indicate we couldn't write it  ;AN000;
+	   xor	   ax,ax
+	   stc					;CY=1 for error return		;AN000;
+	   ret
 
-WriteBootSector endp				;				;AN000;
+Write_Media_ID endp
 
 
 ;*****************************************************************************
@@ -1159,6 +1163,9 @@ Switch8?:
 
 HardDisk?:
 	cmp	deviceParameters.DP_DeviceType, DEV_HARDDISK
+	clc
+	retnz
+	cmp	fFat32,0
 	clc
 	retnz
 	call	SetPartitionTable
@@ -1244,16 +1251,9 @@ WriteBogusDos proc near
 	mov	ah,CLOSE
 	int	21h
 ; Comunicate system size to the main format program
-	mov	word ptr DOS.FileSizeInBytes,DOS_SIZE				;an000; dms;get size of DOS
-	mov	word ptr DOS.FileSizeInBytes+2,00h				;an000; dms;
-
 	xor	dx,dx
 	mov	ax,DOS_SIZE
 	call	AddToSystemSize
-
-	mov	word ptr Bios.FileSizeInBytes,BIOS_SIZE 			;an000; dms;get size of BIOS
-	mov	word ptr Bios.FileSizeInBytes+2,00h				;an000; dms;
-
 	xor	dx,dx
 	mov	ax,BIOS_SIZE
 	call	AddToSystemSize

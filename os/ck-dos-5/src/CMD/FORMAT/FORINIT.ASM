@@ -74,7 +74,6 @@ data	ends
 
 code	segment public para 'CODE'
 	assume	cs:code,ds:data,es:data
-	extrn	FMT_TRY_FAT32:near
 code	ends
 
 ;
@@ -145,6 +144,7 @@ ENDIF						;/FS: conditional assembly end	;an018;dms;
 
 	Extrn	Trust_Bad_Marks:Byte
 	Extrn	Sublist_msgNumbers:Byte
+	Extrn	Sublist_MsgVerify:Byte
 	Extrn	SwitchMap:Word
 	Extrn	ExitStatus:Byte
 	Extrn	Drive:Byte
@@ -157,6 +157,9 @@ ENDIF						;/FS: conditional assembly end	;an018;dms;
 	Extrn	CommandFile:Byte
 	Extrn	MsgNeedDrive:Byte
 	Extrn	MsgBadVolumeID:Byte
+	Extrn	msgCurrentTrack:Byte
+	Extrn	msgFormatComplete:Byte
+	Extrn	msgHardDiskWarning:Byte
 	Extrn	MsgBadDrive:Byte
 	Extrn	MsgAssignedDrive:Byte
 	Extrn	MsgNetDrive:Byte
@@ -214,7 +217,6 @@ Procedure Main_Init				;				;AN000;
 	Set_Data_Segment			;Set DS,ES to Data segment	;AN000;
 	DOS_Call GetCurrentPSP			;Get PSP segment address
 	mov	PSP_Segment,bx			;Save it for later
-	call	FMT_TRY_FAT32			;CK-DOS 5: clean-room FAT32 format path
 	mov	Fatal_Error,No			;Init the error flag		;AN000;
 	call	Init_Input_Output		;Setup messages and parse	;AN000;
 	cmp	Fatal_Error,Yes 		;Error occur?			;AN000;
@@ -322,7 +324,8 @@ Init_Input_Output endp				;				;AN000;
 ;
 ;Description: From 6.20 on (INT 21h AH=30h, VERSION= in CONFIG.SYS) bad
 ;	      clusters stay bad unless /C is given, and the numbers of the
-;	      report have the thousands separator and three more columns.
+;	      report have the thousands separator and three more columns;
+;	      three messages differ.  The unit tried has them too, in one.
 ;	      Below, there is no /C.
 ;
 ;*****************************************************************************
@@ -337,6 +340,11 @@ Procedure Set_Version				;
 	ret					;
 
 SV_622: mov	Trust_Bad_Marks,YES		;
+	mov	word ptr msgCurrentTrack,65	;Messages with other texts
+	mov	word ptr msgFormatComplete,66	;
+	mov	word ptr msgHardDiskWarning,67	;
+	mov	word ptr Sublist_MsgVerify+8,0606h ;
+	mov	byte ptr Sublist_MsgVerify+10,"," ;
 	mov	bx,offset Sublist_msgNumbers	;
 	mov	cx,Report_Numbers		;
 SV_Number:					;
@@ -842,6 +850,12 @@ IP_NotU:
 	mov	Switch_C_Control.Keyword,20h	;remove switch from table
 	mov	Trust_Bad_Marks,NO		;
 IP_NotC:
+	cmp	Switch_String_Buffer.Switch_Pointer,offset Switch_FS_Control.Keyword
+	jne	IP_NotFS
+	mov	Switch_FS_Control.Keyword,20h	;remove switch from table
+	mov	Switch_String_Buffer.Switch_Pointer,0 ;Init for next switch
+	or	SwitchMap,SWITCH_FS		;
+IP_NotFS:
 	cmp	Switch_Num_Buffer.Switch_Num_Pointer,offset es:Switch_T_Control.Keyword ;AN000;
 ;	$IF	E				;				;AN000;
 	JNE $$IF52
@@ -900,7 +914,7 @@ $$IF57:
 	      mov     si,es:Switch_String_Buffer.Switch_String_Off ;		   ;AN000;
 	      cmp     byte ptr ds:[si],None	;Is there a string there?	;AN000;
 ;	      $IF     NE			;Yep				;AN000;
-	      JE $$IF64
+	      JE IP_NoLabel
 		 cld				;				;AN000;
 		 mov	 di,offset es:Vol_Label_Buffer ;Point at buffer to move string;AN000;
 		 mov	 cx,Label_Length+1	;Max length of string		;AN000;
@@ -918,6 +932,11 @@ $$IF57:
 ;		 $ENDIF 			;				;AN000;
 $$IF65:
 ;	      $ENDIF				;				;AN000;
+	      jmp     short $$IF64
+IP_NoLabel:				;/V:"" is an empty label, /V a question
+	      cmp     es:Switch_String_Buffer.Switch_String_Type,Type_Quoted_String
+	      jne     $$IF64
+	      mov     es:Command_Line,YES
 $$IF64:
 ;	   $ELSE				;				;AN002;
 	   JMP SHORT $$EN63

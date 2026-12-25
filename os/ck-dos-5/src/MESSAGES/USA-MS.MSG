@@ -433,9 +433,9 @@ EXE2BIN  3f50 0008
 0012 U 0000 "File name must be specified",CR,LF
 FIND     40ba 0001
 0004 U 0000 "FIND: "
-FORMAT   40e4 0050
+FORMAT   40e4 0054
 0002 U 0000 CR,"%1 percent completed.                  ",CR
-0004 U 0003 CR,"Format complete.                       ",CR,LF
+0004 U 0003 CR,"Format complete.                        ",CR,LF
 0007 U 0000 "Insert new diskette for drive %1:",CR,LF
 0009 U 0000 "Re-insert diskette for drive %1:",CR,LF
 0011 U 0000 CR,"Format not supported on drive %1:", CR,LF
@@ -448,13 +448,13 @@ FORMAT   40e4 0050
 0018 U 0000 CR,"Cannot find System Files",CR,LF
 0019 U 0000 CR,"Cannot FORMAT a network drive",CR,LF
 0021 U 0000 CR,"Parameters not supported",CR,LF
-0022 U 0003 CR,"Format terminated.                     ",CR,LF
+0022 U 0003 CR,"Format terminated.                                                  ",CR,LF
 0023 U 0000 CR,"Disk unsuitable for system disk",CR,LF
-0024 U 0000 CR,"Invalid media or Track 0 bad - disk unusable",CR,LF
+0024 U 0000 CR,"Invalid media or Track 0 bad - disk unusable.",CR,LF
 0025 U 0000 CR,"Unable to write BOOT                        ",CR,LF
 0026 U 0000 CR,"Error reading directory",CR,LF
 0028 U 0000 CR,"and press ENTER when ready..."
-0029 U 0000 CR,"Invalid Volume ID                           ",CR,LF
+0029 U 0000 CR,"Invalid Volume ID.                           ",CR,LF
 0032 U 0000 CR,"Parameters not compatible",CR,LF,"with fixed disk.",CR,LF
 0035 U 0000 CR,"Error reading partition table",CR,LF
 0037 U 0000 CR,"Format broken",CR,LF
@@ -477,7 +477,7 @@ FORMAT   40e4 0050
 0052 U 0000 CR, "Error writing partition table",CR,LF
 0053 U 0000 CR,"Same parameter entered twice",CR,LF
 0054 U 0000 CR,"Must enter both /T and /N parameters.",CR,LF
-0055 U 0000 CR,"Attempting to recover allocation unit %1                          ",CR
+0055 U 0000 CR,"Trying to recover allocation unit %1.                         ",CR
 0056 U 0000 CR,"Checking existing disk format.",CR,LF
 0057 U 0000 CR,"Verifying %1",CR,LF
 0058 U 0000 CR,"Formatting %1",CR,LF
@@ -490,6 +490,12 @@ FORMAT   40e4 0050
 	"This disk cannot be QuickFormatted.",CR,LF
 	"Proceed with Unconditional Format (Y/N)?"
 0063 U 0000 CR,"Volume label is not supported with /8 parameter.",CR,LF
+0064 U 0000 CR,"There is not enough disk space for system files. ",CR,LF
+0065 U 0000 CR,"%1 percent completed.                   ",CR
+0066 U 0003 CR,"Format complete.                         ",CR,LF
+0067 U 0000 CR,LF,"WARNING: ALL DATA ON NON-REMOVABLE DISK",CR,LF
+	"DRIVE %1: WILL BE LOST!",CR,LF
+	"Proceed with Format (Y/N)?"
 JOIN     4ae6 0001
 0002 U 0001 "Directory not empty",CR,LF
 MORE     4b23 0001
@@ -661,7 +667,7 @@ DISKCOMP 6326 0016
 0020 U 0000 CR,LF,"Compare process ended",CR,LF
 0021 U 0000 CR,LF,"Compare OK",CR,LF
 0022 U 0000 CR,LF
-DISKCOPY 67b8 0019
+DISKCOPY 67b8 0020
 0002 U 0000 CR,LF
 0004 U 0000 "Do not specify filename(s)",CR,LF
 	"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V]",CR,LF
@@ -691,11 +697,13 @@ DISKCOPY 67b8 0019
 0023 U 0000 CR,LF,"TARGET diskette bad or incompatible"
 0024 U 0000 "Do not specify filename(s)",CR,LF
 	"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V] [/M]",CR,LF
-LABL     6cc4 0004
+0027 U 0000 CR,LF,"Copying %1 tracks, %2 sectors per track, %3 side(s)",CR,LF
+LABL     6cc4 0005
 0002 U 0000 "Cannot label a JOINed, SUBSTed or ASSIGNed drive",CR,LF
 0009 U 0003 CR,LF,"Delete current volume label (Y/N)? "
 0011 U 0000 "Multiple drive letters specified",CR,LF
 0012 U 0000 "Too many characters in volume label",CR,LF
+0013 U 0000 "Drive letter cannot be inside volume label",CR,LF
 MODE     6d11 0068
 0003 U 0000 CR,LF,"Must specify COM1, COM2, COM3 or COM4",CR,LF
 0004 U 0000 CR,LF,"Resident portion of MODE loaded",CR,LF

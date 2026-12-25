@@ -23,6 +23,7 @@
 :use 10 COMMON38                        ;CR,LF                          ;AN001;
 :def 11 "Multiple drive letters specified",CR,LF
 :def 12 "Too many characters in volume label",CR,LF
+:def 13 "Drive letter cannot be inside volume label",CR,LF
 
 :end                                    ;END UTIL                       ;AN000;
 
