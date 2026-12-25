@@ -932,16 +932,16 @@ unsigned date ;
   strcpy(target,tdir) ;
   strcat(target,file->name) ;
 
-  status = strcmp(source,target) ;
-  if (status == NOERROR)
+  if (strcmp(source,target) == 0)
   {
     display_msg(MSG_WARNSAME,source) ;                                         /* ;AC000; File cannot be copied... */
-    return(status) ;
+    return(NOERROR) ;
   }
 
   /* We can replace!  if prompting, check to see */
   /* if this file is to be replaced or not       */
 
+  status = NOERROR ;
   while ( (prompt) && (not_valid_input) )                                      /* ;AN000;M Flag set in dcompare */
   {
     if (add)
