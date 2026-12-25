@@ -895,6 +895,7 @@ start_lpt_keyword_list	 LABEL BYTE  ;AN000;
    DW	    LINES_equal_control     ;AN000;;this and previous MUST OCCUR IN THIS ORDER
    DW	    PREPARE_equal_control   ;AN000;
    DW	    SELECT_equal_control    ;AN000;
+   DW	    nameless_equal_control
 
 max_lpt_keywords   EQU	 ($ - start_lpt_keyword_list) / 2	;AN000;two bytes per entry
 
@@ -1208,6 +1209,16 @@ COLUMNS_value_ptr    DW       CON_COLUMNS_values      ;AN000;setup for CON, chan
 
 COLUMNS_equal	     DB    "COLUMNS=",0      ;AN000;printer keyword
 COLS_equal	     DB    "COLS=",0         ;AN000;
+
+
+nameless_equal_control	LABEL BYTE	     ;"=" without a name before it: known here so that
+					     ;a missing value is a wrong format, as for COLS=
+		     DW       simple_string
+		     DW       0
+		     DW       result
+		     DW       reroute_values
+		     DB       1
+		     DB    "=",0
 
 
 LPT1_colon_equal_control   LABEL BYTE	     ;AN000;
@@ -2515,7 +2526,7 @@ PUBLIC com_keyword_case
 
 	 .ENDWHILE							;AN000;
 
-	 MOV   looking_for,eol		 ;AN000;if haven't already encountered an error then check for extraneous parms
+	 MOV   looking_for,status_or_eol ;if haven't already encountered an error then check for extraneous parms
 
 	 BREAK 0    ;AN000;com_keyword
 
@@ -2525,14 +2536,16 @@ PUBLIC com_keyword_case
 ;     status_or_eol:	;Have found the only or the last status qualifier, must find /STATUS or eol_found NExt
 			;Assume that /STATUS is the only switch in the appropriate parser control block
 			;Assume that request_type has already been set
+			;Behind the parms of a COM port /STATUS changes nothing, however often it is there
 
 	 CALL  parse_parm		  ;AN000;
 
+	 .IF <parser_return_code_AX EQ no_error> AND
 	 .IF <parm_list[current_parm_DI].keyword_switch_ptr EQ <OFFSET slash_sta>> OR		 ;AN000;
 	 .IF <parm_list[current_parm_DI].keyword_switch_ptr EQ <OFFSET slash_stat>> OR	 ;AC004;
 	 .IF <parm_list[current_parm_DI].keyword_switch_ptr EQ <OFFSET slash_status>> THEN   ;AN000;found /status
 
-	    MOV   looking_for,eol			     ;AN000;
+	    MOV   looking_for,status_or_eol
 
 	 .ELSEIF <parser_return_code_AX EQ end_of_command_line> THEN ;AN000;encountered EOL
 
@@ -2725,6 +2738,9 @@ PUBLIC P_case
 		  .IF <parser_return_code_AX EQ no_error> THEN	 ;AN000;found one of: p,e,b,r,n,none,off
 
 	       MOV   looking_for,eol	  ;AN000;found last positional
+	       .IF <request_type EQ initialize_com_port> THEN
+		  MOV	looking_for,status_or_eol
+	       .ENDIF
 	       MOV   retry_requested,true
 
 		  .ELSE
@@ -4081,8 +4097,6 @@ PUBLIC	 dummy4
 	 CALL	parse_parm						;AN000;
 	 .IF <parser_return_code_AX EQ end_of_command_line> THEN NEAR	;AN000;
 	    MOV   eol_found,true				;AN000;
-	 .ELSEIF <request_type EQ initialize_com_port> THEN NEAR
-	    CALL  setup_invalid_parameter
 	 .ELSE NEAR						;AN000;
 	    MOV   message,OFFSET invalid_number_of_parameters		       ;AN000;
 	    MOV   noerror,false 					;AN000;
