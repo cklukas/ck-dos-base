@@ -2839,7 +2839,10 @@ class Assembler {
     // OFFSET-decorated labels/constants are admitted.
     // A term's sign is that of the `+`/`-` before it times the sign its
     // enclosing parentheses carry (`-(OFFSET end-OFFSET start)`).
-    bool instruction_expression_absolute(const std::vector<Token>& tokens) {
+    // With `address` the tokens are a memory operand: brackets add their
+    // contents, and registers, overrides and fields contribute nothing.
+    bool instruction_expression_absolute(const std::vector<Token>& tokens,
+                                         bool address = false) {
         std::map<int, int> net;
         std::vector<int> group{1};
         int sign = 1;
@@ -2857,7 +2860,18 @@ class Assembler {
                     continue;
                 }
                 if (tok.text == "*" || tok.text == "/") continue;
-                return false;
+                if (!address) return false;
+                if (tok.text == "[") {
+                    sign = group.back();
+                    group.push_back(sign);
+                } else if (tok.text == "]" && group.size() > 1) {
+                    group.pop_back();
+                } else if (tok.text == "." && tokens[k + 1].kind == Token::ident) {
+                    ++k;  // a field, never a relocation
+                } else if (tok.text != ":") {
+                    return false;
+                }
+                continue;
             }
             const std::string word = upper(tok.text);
             if (word == "OFFSET" || word == "MOD" || word == "SHL" ||
@@ -2880,6 +2894,10 @@ class Assembler {
             }
             if (symbol != symbols_.end() &&
                 symbol->second.kind == Symbol::constant) {
+                continue;
+            }
+            if (address && (symbol == symbols_.end() || symbol->second.kind != Symbol::label) &&
+                word != "SIZE" && word != "LENGTH" && word != "TYPE" && word != "SEG") {
                 continue;
             }
             return false;
@@ -3976,6 +3994,26 @@ class Assembler {
     }
 
     Operand parse_operand(std::vector<Token>& tokens, std::size_t& at) {
+        const std::size_t start = at;
+        Operand operand = parse_operand_terms(tokens, at);
+        // `table[BX-OFFSET first]`: the displacement is the distance between
+        // two labels of one segment, a constant without a relocation. It keeps
+        // the 16-bit form that pass 1 may have had to reserve.
+        if (operand.kind == Operand::mem && operand.fixup_segment > 0 &&
+            operand.fixup_extern == 0) {
+            std::vector<Token> terms(tokens.begin() + static_cast<long>(start),
+                                     tokens.begin() + static_cast<long>(at));
+            terms.push_back({Token::end, "", 0});
+            if (instruction_expression_absolute(terms, true)) {
+                operand.fixup_loc = 0;
+                operand.fixup_segment = 0;
+                operand.disp_symbolic = true;
+            }
+        }
+        return operand;
+    }
+
+    Operand parse_operand_terms(std::vector<Token>& tokens, std::size_t& at) {
         Operand operand;
         // `$`-based expressions resolve to the location counter
         // (SYSMSG.INC's `JMP $+3`).
