@@ -965,7 +965,8 @@ JumpTabLoop:
 	LOOP	JumpTabLoop
 
 	MOV	DI,DX
-	ADD	DI,2			; DX=029Ch -> arena_head=029Dh, CurrentPDB=029Eh!
+	INC	DI			; arena at DX, PSP behind it: $Dup_PDB below
+					;   builds the process in this same place
 	MOV	[CurrentPDB],DI
 	MOV	ES:[CurrentPDB],DI
 	PUSH	BP
