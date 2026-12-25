@@ -61,6 +61,8 @@ TRANCODE	SEGMENT PUBLIC BYTE
 	EXTRN	TLFN_DEL:NEAR
 	EXTRN	TLFN_REN:NEAR
 	EXTRN	TLFN_TYPE:NEAR
+	EXTRN	fcb_each:NEAR
+	EXTRN	wild_set:NEAR
 
 ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
@@ -173,6 +175,8 @@ ok_to_set_erase_prompt: 			;AN018;
 	jmp	short erase_scan		;AN000; continue parsing
 
 good_line:					;G  We know line is good
+	mov	si,offset trangroup:srcbuf
+	call	wild_set
 	invoke	pathcrunch
 	jnc	checkdr
 	mov	ax,[msg_numb]			;AN022; get message number
@@ -287,13 +291,15 @@ ren_no_drive:
 	invoke	parse_check_eol 		;AC000; are we at end of line?
 	jnz	crename_parse_error		;AN000; no, fail.
 
+	mov	si,offset trangroup:srcbuf
+	call	wild_set
 	invoke	pathcrunch
 	mov	dx,offset trangroup:badcpmes_ptr
 	jz	errj2				; If 1st parm a dir, print error msg
 	jnc	notest3
 	mov	ax,[msg_numb]			;AN022; get message number
 	cmp	ax,0				;AN022; was message flag set?
-	jnz	extend_setup			;AN022; yes - print out message
+	jnz	ren_ext_error			;AN022; yes - print out message
 	cmp	[destisdir],0			; No CHDIRs worked
 	jz	notest3 			; see if they should have
 	Jmp	badpath_err			;AC022; set up error
@@ -306,8 +312,7 @@ notest3:
 						;  filename only.
 
 	mov	ah,FCB_Rename
-	mov	dx,FCB
-	int	int_command
+	call	fcb_each
 	cmp	al, 0FFH			; Did an error occur??
 	jnz	renameok
 
@@ -325,8 +330,11 @@ renameok:
 	RestoreReg  <AX>			;AC022; get the error number back
 	cmp	ax,error_file_not_found 	;AN022; error file not found?
 	jz	use_renerr			;AN022; yes - use generic error message
+	cmp	ax,error_no_more_files		; none found, one at a time
+	jz	use_renerr
 	cmp	ax,error_access_denied		;AN022; error file not found?
 	jz	use_renerr			;AN022; yes - use generic error message
+ren_ext_error:
 	jmp	extend_setup			;AN022; need long jump - use extended error
 
 use_renerr:

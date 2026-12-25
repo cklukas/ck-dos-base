@@ -77,6 +77,8 @@
 
 :def 34 "%1\%2 (Y/N)?"          ;AN000;P_S_PATH_FILE1
 
+:def 36 "Overwrite %1 (Yes/No/All)?"
+
 :use 35 PARSE03                 ;AC023;DUP SW ERROR MSG, 'INVALID SWITCH'
 
 :end                            ;AN000;

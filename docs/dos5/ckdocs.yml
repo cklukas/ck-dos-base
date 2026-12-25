@@ -26,6 +26,8 @@ nav:
     page: docs/dos5/configuration-recipes.md
   - title: Disks, FAT32 & LFN
     page: docs/dos5/storage-and-lfn.md
+  - title: DOS Versions Compared
+    page: docs/dos5/dos-versions.md
   - title: Applications
     pages:
       - docs/dos5/ck-basic.md

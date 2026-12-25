@@ -30,7 +30,7 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	dirhead_ptr:word
 	EXTRN	dirtim_hr_min:word	;AC000;
 	EXTRN	Dirmes_ptr:word
-	EXTRN	disp_file_size_ptr:word
+	EXTRN	Dirsmes_ptr:word
 	EXTRN	Dmes_ptr:word
 	EXTRN	fremes_ptr:word
 	EXTRN	string_buf_ptr:word
@@ -44,8 +44,9 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	dir_total:word
 	EXTRN	display_ioctl:word	;AC000;
 	EXTRN	display_mode:byte	;AC000;
-	EXTRN	file_size_high:word
-	EXTRN	file_size_low:word
+	EXTRN	dos_ver:word
+	EXTRN	dir_width:word
+	EXTRN	dir_sep:byte
 	EXTRN	fullscr:word
 	EXTRN	lincnt:byte		;AC000;
 	EXTRN	linperpag:word		;AC000;
@@ -55,6 +56,7 @@ TRANSPACE	ENDS
 
 TRANCODE	SEGMENT PUBLIC BYTE
 	EXTRN	TLFN_DIR:NEAR
+	EXTRN	dos_version:NEAR
 
 ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
@@ -100,8 +102,27 @@ CATALOG:
 	xor	ax,ax
 	mov	[lincnt],al			; no /W row begun
 	mov	di,offset trangroup:dir_tally	; and dir_total
-	mov	cx,8
+	mov	cx,10
 	rep	stosw
+;
+; Lay the listing out as the DOS version does (INT 21h AH=30h: VERSION= in
+; CONFIG.SYS): from 6.20 on, numbers have four more columns and the thousands
+; separator of the country; 7.xx is Windows 95, which counts directories apart.
+;
+	call	dos_version
+	mov	bx,10				; dir_sep = BH = none
+	mov	[dos_ver],ax
+	cmp	ax,0614h
+	jb	cat_layout
+	mov	ax,3800h
+	mov	dx,offset trangroup:charbuf
+	int	int_command
+	mov	bl,14
+	mov	bh,[charbuf+7]
+cat_layout:
+	mov	[dir_sep],bh
+	mov	bh,0
+	mov	[dir_width],bx
 ;
 ; Check to see if APPEND installed.  If it is installed, set all flags
 ; off.	This will be reset in the HEADFIX routine
@@ -131,14 +152,27 @@ cat_dir:
 
 ;
 ; The bytes free on drive DL (1 = A), below the bytes of
-; dir_sum.  INT 21h AX=7303h counts past 4 GB (FAT32); AH=36h is the fallback.
+; dir_sum; from version 7 on, behind the directories of all, if anything was
+; listed.  INT 21h AX=7303h counts past 4 GB (FAT32); AH=36h is the fallback.
 ;
 dir_free proc near
+	push	dx
 	mov	cx,18
-df_blank:
-	mov	al,blank
-	invoke	print_char
-	loop	df_blank
+	cmp	byte ptr [dos_ver+1],7
+	jb	df_drive
+	inc	cx
+	cmp	[dir_total],0
+	je	df_drive
+	mov	cl,1
+	call	dir_blanks
+	mov	ax,[dir_total+8]
+	mov	dir_num,ax
+	mov	dx,offset trangroup:Dirsmes_ptr
+	call	std_printf
+	mov	cl,1
+df_drive:
+	call	dir_blanks
+	pop	dx
 	mov	al,dl
 	add	al,'@'
 	push	bp
@@ -199,12 +233,22 @@ dc_add:
 	add	[di+2],ax
 	adc	[di+4],dx
 	adc	word ptr [di+6],0
+	test	[si].dir_attr,attr_directory
+	jz	dc_done
+	inc	word ptr [di+8]
+dc_done:
 	ret
 dir_count endp
 
 ; "%1 file(s) %2 bytes" of dir_tally or dir_total at SI
 dir_sum proc near
 	mov	ax,[si]
+	cmp	byte ptr [dos_ver+1],7
+	jb	ds_files
+	mov	cx,1				; files alone, a column further
+	call	dir_blanks
+	sub	ax,[si+8]
+ds_files:
 	mov	dir_num,ax
 	mov	dx,offset trangroup:Dirmes_ptr
 	call	std_printf
@@ -215,14 +259,9 @@ dir_sum proc near
 						; fall into dir_bytes
 dir_sum endp
 
-; End a line with CX:DX:AX, right-aligned in 10 columns, and the message BX
+; End a line with CX:DX:AX, as dir_number, and the message BX
 dir_bytes proc near
-	jcxz	db_32
-	call	u48_print			; ten digits or more: no padding
-	jmp	short db_text
-db_32:
-	call	dir_size
-db_text:
+	call	dir_number
 	mov	dx,bx
 	call	std_printf
 						; fall into dir_crlf
@@ -260,13 +299,71 @@ dir_volume proc near
 	ret
 dir_volume endp
 
-; Print DX:AX, right-aligned in 10 columns
-dir_size proc near
-	mov	file_size_low,ax
-	mov	file_size_high,dx
-	mov	dx,offset trangroup:disp_file_size_ptr
-	jmp	std_printf
-dir_size endp
+; Print CX blanks
+dir_blanks proc near
+	push	ax
+	mov	al,blank
+db_blank:
+	invoke	print_char
+	loop	db_blank
+	pop	ax
+	ret
+dir_blanks endp
+
+; Print CX:DX:AX, right-aligned in dir_width columns, with dir_sep, if there
+; is one, between groups of three digits; keeps BX and SI
+dir_number proc near
+	push	bx
+	push	si
+	push	bp
+	mov	si,ax
+	mov	bp,dx
+	mov	bx,10
+	mov	di,offset trangroup:charbuf+24	; built from its end
+	mov	byte ptr [di],0
+dnu_digit:
+	mov	al,[dir_sep]
+	or	al,al
+	jz	dnu_div
+	mov	dx,offset trangroup:charbuf+24
+	sub	dx,di
+	and	dl,3
+	cmp	dl,3				; three digits since the last one?
+	jne	dnu_div
+	dec	di
+	mov	[di],al
+dnu_div:
+	xor	dx,dx
+	mov	ax,cx
+	div	bx
+	mov	cx,ax
+	mov	ax,bp
+	div	bx
+	mov	bp,ax
+	mov	ax,si
+	div	bx
+	mov	si,ax
+	add	dl,'0'
+	dec	di
+	mov	[di],dl
+	or	ax,bp
+	or	ax,cx
+	jnz	dnu_digit
+	mov	ax,offset trangroup:charbuf+24
+	sub	ax,[dir_width]
+dnu_pad:
+	cmp	di,ax
+	jbe	dnu_print
+	dec	di
+	mov	byte ptr [di],blank
+	jmp	short dnu_pad
+dnu_print:
+	pop	bp
+	pop	si
+	pop	bx
+	mov	dx,di
+	jmp	print_string
+dir_number endp
 
 ;
 ; Print the entry at SI as a DIR line without its end: name, size or <DIR>,
@@ -278,16 +375,33 @@ dir_line proc near
 	pop	si
 	test	[si].dir_attr,attr_directory
 	jz	fileent
+	mov	ax,[dir_width]
+	sub	ax,6				; " <DIR>"
+	cmp	byte ptr [dos_ver+1],7
+	jb	dl_dir
+	mov	cx,2
+	sub	ax,cx
+	call	dir_blanks
+dl_dir:
+	push	ax
 	mov	dx,offset trangroup:Dmes_ptr
 	call	std_printf
+	pop	cx
+	call	dir_blanks
 	jmp	short nofsiz
 
 fileent:
 	mov	ax,[si].dir_size_l
 	mov	dx,[si].dir_size_h
-	call	dir_size
+	xor	cx,cx
+	call	dir_number
 
 nofsiz:
+	cmp	byte ptr [dos_ver+1],7
+	jb	dl_date
+	mov	cx,1
+	call	dir_blanks
+dl_date:
 	mov	ax,[si].dir_date		; Get date
 	or	ax,ax
 	jz	dl_ret				; Skip if no date
@@ -425,13 +539,12 @@ shoname:
 print_charbuf:
 	xor	ax,ax
 	stosb
-	push	dx
 	mov	dx,offset trangroup:charbuf
+; Print the ASCIIZ string DX
+print_string:
 	mov	string_ptr_2,dx
 	mov	dx,offset trangroup:string_buf_ptr
-	call	std_printf
-	pop	DX
-	return
+	jmp	std_printf
 
 	include ..\..\inc\u48math.inc
 

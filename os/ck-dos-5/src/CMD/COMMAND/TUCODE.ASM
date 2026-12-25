@@ -50,9 +50,13 @@ TRANSPACE	ENDS
 
 TRANCODE	SEGMENT PUBLIC BYTE
 
+	PUBLIC	char_in_xlat
+
 	EXTRN	CERROR:NEAR
 	EXTRN	CRLF2:NEAR
 	EXTRN	extend_setup:near	;AN022;
+	EXTRN	fcb_each:near
+	EXTRN	wild_find:near
 
 	PUBLIC	CNTRLC
 	PUBLIC	ECHO
@@ -120,8 +124,7 @@ ASKAGN:
 
 NOPRMPT:
 	MOV	AH,FCB_DELETE
-	MOV	DX,FCB
-	INT	21H
+	call	fcb_each
 	INC	AL
 	jz	eraerr
 	invoke	RESTUDIR
@@ -166,7 +169,8 @@ SLASHP_ERASE:					;AN000; entry point
 	int	21H				;AN000;
 	mov	ah,Dir_Search_First		;AN000; do dir search first int 21h
 	mov	dx,FCB				;AN000; use FCB at 5Ch for target
-	int	21H				;AN000;
+	mov	bx,offset trangroup:destdir
+	call	wild_find
 	inc	al				;AN000; did an error occur
 	jz	eraerr				;AN022; go to error exit
 
@@ -201,7 +205,8 @@ delete_this_file:				;AN000;
 next_del_file:					;AN000;
 	mov	ah,dir_search_next		;AN000; search for another file
 	mov	dx,FCB				;AN000;
-	int	int_command			;AN000;
+	mov	bx,offset trangroup:destdir
+	call	wild_find
 	inc	al				;AN000; was a file found?
 	jz	slash_p_exit			;AN000; no - exit
 	jmp	delete_prompt_loop		;AN000; yes - continue (need long jump)
@@ -238,16 +243,9 @@ da_ask:
 	invoke	std_printf
 	mov	dx,offset trangroup:Del_Y_N_Ptr ; ",    Delete (Y/N)?"
 	invoke	std_printf
-	mov	si,80H				; the answer
-	mov	dx,si
-	mov	word ptr [si],combuflen
-	mov	ax,(std_con_input_flush shl 8) or std_con_string_input
-	int	int_command
-	lodsw
-	or	ah,ah				; anything entered?
-	jz	da_ask
-	invoke	scanoff
-	call	char_in_xlat			; upper case it
+	mov	ax,(std_con_input_flush shl 8) or std_con_input
+	int	int_command			; the answer is one key
+	call	char_in_xlat			; Y or N?
 	jc	da_ret
 	cmp	al,capital_n
 	je	da_ret

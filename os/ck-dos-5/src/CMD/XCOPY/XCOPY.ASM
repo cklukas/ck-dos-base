@@ -259,49 +259,7 @@ HEADER	STRUC
 	TARGET_DRV_LET DB      " :"	;used for writing
 	FILENAME_FOUND DB      13 DUP (0) ;AC015; FILENAME
 	TERMINATE_STRING DB    16 DUP (0) ;AC015;TERM FILENAME STRING FOR DOS
-	ATTRIB_LIST DW	 ?		;AC005;EXTENDED ATTRIBUTE BUFFER
-;-------------------------------------------------------------------
-;	extended attribute list used by extended open & get extended
-;-------------------------------------------------------------------
-;	ATTRIB_LIST LABEL BYTE		 extended attribute buffer
-;
-;EA		STRUC		; EXTENDED ATTRIBUTE
-;EA_TYPE	DB	?	; TYPE
-;EAISUNDEF	EQU	0	; UNDEFINED TYPE	      (ATTRIB SKIPS)
-;				;   (OR TYPE NOT APPLICABLE)
-;				;   LENGTH: 0 TO 64K-1 BYTES
-;EAISLOGICAL	EQU	1	; LOGICAL (0 OR 1)	      (ATTRIB DISPLAYS) 				  ;   LENGTH: 1 BYTE
-;EAISBINARY	EQU	2	; BINARY INTEGER	      (ATTRIB DISPLAYS)
-;				;   LENGTH: 1, 2, 4 BYTES
-;EAISASCII	EQU	3	; ASCII TYPE		      (ATTRIB DISPLAYS)
-;				;   LENGTH: 0 TO 128 BYTES
-;EAISDATE	EQU	4	; DOS FILE DATE FORMAT	      (ATTRIB DISPLAYS)
-;				;   LENGTH: 2 BYTES
-;EAISTIME	EQU	5	; DOS FILE TIME FORMAT	      (ATTRIB DISPLAYS)
-;				;   LENGTH: 2 BYTES
-;				; OTHER VALUES RESERVED
-;EA_FLAGS	DW	?	; FLAGS
-;EASYSTEM	EQU	8000H	; EA IS SYSTEM DEFINED
-;				; (BUILTIN, NOT APPLICATION DEFINED)
-;EAREADONLY	EQU	4000H	; EA IS READ ONLY (CANT BE CHANGED)
-;EAHIDDEN	EQU	2000H	; EA IS HIDDEN FROM ATTRIB
-;EACREATEONLY	EQU	1000H	; EA IS SETABLE ONLY AT CREATE TIME
-;				; OTHER BITS RESERVED
-;EA_RC		DB	?	; FAILURE REASON CODE (SET BY DOS)
-;EARCNOTFOUND	EQU	1	; NAME NOT FOUND
-;EARCNOSPACE	EQU	2	; NO SPACE TO HOLD NAME OR VALUE
-;EARCNOTNOW	EQU	3	; NAME CAN'T BE SET ON THIS FUNCTION
-;EARCNOTEVER	EQU	4	; NAME CAN'T BE SET
-;EARCUNDEF	EQU	5	; NAME KNOWN TO THIS FS BUT NOT SUPPORTED
-;EARCDEFBAD	EQU	6	; EA DEFINTION BAD (TYPE, LENGTH, ETC)
-;EARCACCESS	EQU	7	; EA ACCESS DENIED
-;EARCUNKNOWN	EQU	-1	; UNDETERMINED CAUSE
-;EA_NAMELEN	DB	?	; LENGTH OF NAME
-;EA_VALLEN	DW	?	; LENGTH OF VALUE
-;EA_NAME	DB	?	; FIRST BYTE OF NAME
-;
-;EA_VALUE	DB	?	; FIRST BYTE OF VALUE
-;
+
 HEADER	ENDS
 
 SUB_LIST STRUC
@@ -357,6 +315,8 @@ PUBLIC	S_ARC_DRV
 PUBLIC	S_ARC_PATH
 ;
 PUBLIC	PSP_SEG
+PUBLIC	COPY_ASK
+PUBLIC	T_ROOT_END
 PUBLIC	SAV_DEFAULT_DRV
 PUBLIC	SAV_DEFAULT_DIR
 PUBLIC	SAV_S_DRV
@@ -395,6 +355,8 @@ ERRORLEVEL DB	0			;errorlevel
 INPUT_DATE DW	0
 INPUT_TIME DW	0
 PSP_SEG DW	?
+T_ROOT_END DW	?			;end of the target's starting path in T_DRV_PATH
+COPY_ASK DB	0FFh			;ask before a file is overwritten (0: no)
 SAV_DEFAULT_DRV DB ?			;1 = A, 2 = B etc. saved default
 SAV_DEF_DIR_ROOT DB '\'
 SAV_DEFAULT_DIR DB 80 DUP (0)
@@ -466,6 +428,7 @@ INPUT_FLAG DB	0			;AN000; Type of INT 21 used for KBD input
 MSG_NUM DW	0			;AN000; message number
 
 
+ASK_PATH DB	128 DUP (0)		;name of the file to overwrite
 INPUT_BUFF db	20  dup(0)		;AN000; keyboard input buffer used
 					;for user response (Y/N)
 
@@ -539,7 +502,8 @@ FILE_FLAG DB	0
 ;	reset_eof	   equ	  0FDh
 ;	reset_big_file	   equ	  0FBh
 ;	reset_file_bigger  equ	  0F7h
-;	reset_created	   equ	  0EFh
+;	skip_flag	   equ	   20h
+;	reset_created	   equ	  0CFh	;and skip_flag
 ;	reset_readfile	   equ	  0F0h	;reset FILE_FLAG for read a file
 ;
 COPY_STATUS DB	0
@@ -597,9 +561,8 @@ BUFFER_LEFT DW	0			;para
 BUFFER_PTR DW	0			;para. If buffer_left=0 then invalid value
 DATA_PTR DW	0			;buffer_ptr + HEADER
 OLD_BUFFER_PTR DW 0			;last buffer_ptr
-SIZ_OF_BUFF DW	?			;AN005;para. EXTENDED ATTRIB BUFF SIZE
-BYTS_OF_HDR DW	?			;AN005;bytes TOTAL HEADER SIZE
-PARA_OF_HDR DW	3			;AC008;para. TOTAL HDR SIZE INIT TO 3
+BYTS_OF_HDR EQU	SIZE HEADER		;bytes TOTAL HEADER SIZE
+PARA_OF_HDR EQU	(SIZE HEADER + 15) / 16 ;para. TOTAL HEADER SIZE
 OPEN_FILE_COUNT DW ?			;AN005;TRACKING OF OPEN FLS FOR BUFFER
 ;					      ;SIZE CALCULATION.
 DBCSEV_OFF DW	0			;AN010; remember where dbcs vector is
@@ -989,8 +952,7 @@ $$IF39:
 	MOV	LOW_FILE_SIZE, AX
 	CALL	CMP_FILESIZE_TO_BUFFER_LEFT ;compare sizes
 
-	MOV	AX, PARA_OF_HDR 	;AN005;GET THE HEADER SIZE (para.)
-	CMP	MAX_BUFFER_SIZE, AX	;AN005;IS EA BUFFER TOO LARGE?
+	CMP	MAX_BUFFER_SIZE, PARA_OF_HDR ;no room for a header?
 ;	$IF	B
 	JNB $$IF41
 	    CLC 			;AN005;CLEAR CARRY
@@ -1000,11 +962,9 @@ $$IF39:
 	    MOV     INPUT_FLAG,NO_INPUT ;AN005;NO INPUT = 0
 	    MOV     MSG_CLASS,UTILITY_MSG_CLASS ;AN005;MESSAGE CLASS = -1
 	    CALL    PRINT_STDERR	;AN005;print error. AX points to msg ID
+	    JMP     RIB_ERROR		;AN005;CLOSE THE FILE AND GET THE NEXT
 ;	$ENDIF				;AN005;WE HAVE ENOUGH MEMORY
 $$IF41:
-	MOV	AX, PARA_OF_HDR 	;AN005;GET THE HEADER SIZE (para.)
-	CMP	MAX_BUFFER_SIZE,AX	;AN005;IS EA BUFFER TOO LARGE?
-	JB	RIB_ERROR		;AN005;CLOSE THE FILE AND GET THE NEXT
 
 	TEST	FILE_FLAG, FILE_BIGGER_FLAG ;filesize > buffer_left - HEADER ?
 	JZ	RIB_SMALL		;if not, then small file
@@ -1144,7 +1104,7 @@ BIG_FILE ENDP
 MAKE_HEADER PROC NEAR
 ;When called by READ_A_FILE after the data had been read into the buffer, this
 ;routine will put the header which is just below the data area where the
-;current BUFFER_PTR points.  The header E.A.BUFFER SIZE + (3 para) long. And
+;current BUFFER_PTR points.  The header is PARA_OF_HDR long. And
 ;this routine will also call SET_BUFFER_PTR to set the BUFFER_PTR, BUFFER_LEFT
 ;for the next process.
 ;If called by TREE_COPY for a SUBDIRECTORY handle, this routine should
@@ -1237,20 +1197,6 @@ MH_A_FILE:
 	MOV	SI, OFFSET FILE_DTA.DTA_FILENAME
 	MOV	DI, OFFSET ES:FILENAME_FOUND
 	REP	MOVSB
-
-; Get Extended Attribute list of the opened file and save in attribute buff.
-
-	MOV	BX,S_HANDLE		;AN005; BX = handle
-	MOV	SI,ALL_ATTR		;AN005; SELECT ALL ATTRIBUTES SIZE
-	MOV	CL, PARAGRAPH		;AN005; PARAGRAPH = 4 FOR DIV BY 16
-	MOV	AX,SIZ_OF_BUFF		;AN005; GET THE SIZE EXPRESSED IN para.
-	SHL	AX, CL			;AN005; GET # OF BYTES FROM para.
-	MOV	CX, AX			;AN005; NEEDS TO BE IN CX
-	MOV	DI, OFFSET ES:ATTRIB_LIST ;AN005; ES:DI = E A LIST IN BUFFER
-	MOV	AX, GET_ATTRIB		;AN005; extended attribute code 5702H
-	INT	21H			;AN005; get extended attribute list
-
-	JC	MH_ERROR		;AN000; jump if error
 
 	MOV	AX, OLD_BUFFER_PTR
 	MOV	ES:BEFORE_PTR, AX
@@ -1734,24 +1680,6 @@ CMP_FILESIZE_TO_BUFFER_LEFT PROC NEAR
 ;	$IF	Z			;AN005;NO, THEN GO AHEAD AND OPEN
 	JNZ $$IF93
 	    CALL    OPEN_A_FILE 	;AN005;OPEN A FILE USING FILE_DTA
-
-; Get extended Attribute list size.
-
-	    MOV     BX,S_HANDLE 	;AN005; BX = handle
-	    MOV     AX, GET_ATTRIB	;AN005; extended attribute code 5702H
-	    MOV     SI,ALL_ATTR 	;AN005; SELECT ALL ATTRIBUTES SIZE
-	    XOR     CX,CX		;AN005; JUST QUERY SIZE NEEDED
-	    MOV     DI,NUL_LIST 	;AN005; DI = LIST FOR NO DATA RETURNED
-	    INT     21H 		;AN005; get extended attribute SIZE
-	    ADD     CX,PARA_BOUND	;AN005; TO FIGURE THE NEXT PARAGRAPH
-	    MOV     AX,CX		;AN005;
-	    MOV     CL,PARAGRAPH	;AN005; GET PARAGRAPHS (DIV BY 16)
-	    SHR     AX,CL		;AN005;
-	    MOV     SIZ_OF_BUFF,AX	;AN005;SAVE BUFF SIZE FOR THE HEADER
-	    ADD     AX,FIXD_HD_SIZ	;AN005;GET THE TOTAL HEADER SIZE
-	    MOV     PARA_OF_HDR,AX	;AN005;SAVE FOR LATER
-	    SHL     AX, CL		;AN005;CONVERT BACK TO TOTAL BYTES
-	    MOV     BYTS_OF_HDR,AX	;AN005;SAVE FOR LATER
 ;	$ENDIF				;AN005;
 $$IF93:
 
@@ -1805,7 +1733,7 @@ SET_BUFFER_PTR PROC NEAR
 ;OLD_BUFFER_PTR indicates CS.(This means if old_buffer_ptr = cs, then
 ;it is the start of buffer)
 ;To get the next BUFFER_PTR during multi-copy, just set the AX to the
-;number of bytes read. This routine will add E.A.BUFFER SIZE + 3 para.
+;number of bytes read. This routine will add PARA_OF_HDR.
 ;for header size and will set the next BUFFER_PTR.
 ;input: AX - offset of buffer
 ;	Top_of_memory	in segment
@@ -1930,6 +1858,8 @@ WFB_FILE:				;Handling a file
 	CALL	CREATE_A_FILE		;create a file in the cur dir
 	JC	WFB_ERROR		;file creation error?
 WFB_WRITE:
+	TEST	ES:FILE_FLAG, SKIP_FLAG
+	JNZ	WFB_SKIP
 	CALL	WRITE_A_FILE
 	JC	WFB_EXIT_A		;target file has been already deleted.
 	CMP	DS:CONTINUE_INFO, 0
@@ -1951,11 +1881,22 @@ $$LL111:
 	    CALL    INC_FILE_COUNT	;increase file count
 ;	$ENDIF
 $$IF111:
+WFB_NEXT_FILE:
 	MOV	AX, DS
 	CMP	ES:OLD_BUFFER_PTR, AX	;current header is the last one?
 	JE	WFB_EXIT_A		;then exit
 	MOV	DS, DS:NEXT_PTR 	;else set ds to the next ptr
 	JMP	WFB_CHATT		;handle the next header
+WFB_SKIP:				;not to be overwritten: up to its end
+	CMP	DS:CONTINUE_INFO, 0
+	JE	WFB_SKIPPED
+	CMP	DS:CONTINUE_INFO, 3
+	JNE	WFB_NEXT_FILE
+WFB_SKIPPED:
+	CALL	RESTORE_FILENAME_FOUND
+	AND	ES:FILE_FLAG, RESET_CREATED
+	MOV	DS:CONTINUE_INFO, 1	;RESET_S_ARCHIEVE leaves its bit on
+	JMP	WFB_NEXT_FILE
 WFB_ERROR:
 	jmp	main_exit		;meaningful when MKDIR failed because
 					;of there already exist same named file,
@@ -2312,6 +2253,8 @@ CREATE_A_FILE PROC NEAR
 	test	es:option_flag, slash_p
 ;	$IF	Z
 	JNZ $$IF144
+	CMP	ES:COPY_ASK, 0		;else after the question
+	JNE $$IF144
 	    CALL    SHOW_COPY_MESSAGE	;show the source path, file
 ;	$ENDIF
 $$IF144:
@@ -2377,9 +2320,15 @@ $$IF154:
 $$EN150:
 ;	$ENDIF
 $$EN146:
+	CMP	ES:COPY_ASK, 0
+	JE	CAF_CREATE
+	CALL	ASK_OVERWRITE
+	JNC	CAF_CREATE
+	OR	ES:FILE_FLAG, CREATED_FLAG + SKIP_FLAG
+	JMP	CAF_EXIT
+CAF_CREATE:
 ;-------------------------------------------------------------------------
-; Use extended open DOS call to create the target file, use attribute list
-; obtained from the previous Get Extended attribute DOS call
+; Use extended open DOS call to create the target file
 ;-------------------------------------------------------------------------
 	MOV	AX, Ext_Open		;AN000; = 6Ch
 	MOV	BX,CREATE_MODE		;AN000;CREATE MODE = 0002H
@@ -2393,14 +2342,6 @@ $$EN146:
 	MOV	ES:T_HANDLE, AX 	;AN000;save handle
 
 	CALL	CHK_T_RES_DEVICE	;check target handle is a reserved dev
-
-	MOV	AX,SET_ATTRIB		;AN012;5704H
-	CALL	SWITCH_DS_ES		;AN013;now ds - data, es - buffer
-	MOV	BX,T_HANDLE		;AC013;THE FILE HANDLE
-	LEA	DI,ES:ATTRIB_LIST	;AN013;PARAMETER LIST (ES:DI)
-	INT	21H			;AN012;SET EXTENDED ATTRIBUTES
-	CALL	SWITCH_DS_ES		;AN013;now es - data, ds - buffer
-	JC	CAF_ERROR		;AN012;
 
 	OR	ES:FILE_FLAG, CREATED_FLAG ;set created_flag
 	JMP	CAF_EXIT
@@ -2416,6 +2357,126 @@ CAF_EXIT:
 	POP	DS
 	RET
 CREATE_A_FILE ENDP
+
+;Ask before the file at DS:TARGET_DRV_LET is overwritten: carry set if it is
+;not to be.  If there is none yet, show the copy message instead.  As in
+;MS-DOS 6.22, the last of Y, N and A typed before Enter counts; A asks no more.
+;ES - data seg
+;DS - buffer seg
+ASK_OVERWRITE PROC NEAR
+	MOV	DX, OFFSET TARGET_DRV_LET
+	MOV	AX, 4300h
+	INT	21h
+	JNC	AO_EXISTS
+	TEST	ES:OPTION_FLAG, SLASH_P
+	JNZ	AO_YES
+	CALL	SHOW_COPY_MESSAGE
+AO_YES:
+	CLC
+	RET
+AO_EXISTS:
+	PUSH	DS
+	PUSH	ES
+	POP	DS			;DS = data seg
+	MOV	DI, OFFSET ASK_PATH	;the target as given, the directories
+	MOV	SI, OFFSET DISP_T_PATH	;below it and the name
+	CALL	AO_COPY
+	MOV	SI, T_ROOT_END
+	CMP	BYTE PTR [SI], '\'
+	JNE	AO_BELOW
+	INC	SI
+AO_BELOW:
+	CMP	BYTE PTR [SI], 0
+	JE	AO_NAME
+	CALL	AO_COPY
+	MOV	AL, '\'
+	STOSB
+AO_NAME:
+	POP	DS
+	PUSH	DS
+	MOV	SI, OFFSET TARGET_DRV_LET+2
+	CALL	AO_COPY
+	PUSH	ES
+	POP	DS
+	LEA	SI, SUBLIST1
+	MOV	[SI].DATA_OFF, OFFSET ASK_PATH
+	MOV	[SI].DATA_SEG, DS
+	MOV	[SI].MSG_ID, 1
+	MOV	[SI].FLAGS, 010H	;ASCIIZ string, left align
+	MOV	[SI].MAX_WIDTH, 0
+	MOV	[SI].MIN_WIDTH, 0
+	MOV	MSG_NUM, MSG_OVERWRITE
+	MOV	SUBST_COUNT, PARM_SUBST_ONE
+	MOV	MSG_CLASS, UTILITY_MSG_CLASS
+	MOV	INPUT_FLAG, NO_INPUT
+	CALL	PRINT_STDERR		;seen although XCOPY goes to a file
+	XOR	BX, BX			;BL = answer, BH = it as A, N or Y
+AO_KEY:
+	MOV	AH, 08h
+	INT	21h
+	CMP	AL, 0Dh
+	JE	AO_ENTER
+	MOV	CL, AL
+	MOV	CH, 'A'
+	AND	AL, 0DFh
+	CMP	AL, CH
+	JE	AO_ANSWER
+	MOV	DL, CL
+	MOV	AX, 6523h		;Y or N of the country?
+	INT	21h
+	JC	AO_KEY
+	CMP	AX, 1
+	JA	AO_KEY
+	MOV	CH, AL
+AO_ANSWER:
+	OR	BL, BL
+	JZ	AO_SHOW
+	MOV	AL, 8			;over the answer before it
+	CALL	AO_ECHO
+AO_SHOW:
+	MOV	BX, CX
+	MOV	AL, CL
+	CALL	AO_ECHO
+	JMP	AO_KEY
+AO_ENTER:
+	OR	BL, BL
+	JZ	AO_KEY
+	MOV	MSG_NUM, MSG_CR_LF_STR
+	MOV	SUBST_COUNT, NO_SUBST
+	CALL	PRINT_STDERR
+	CMP	BH, 'A'
+	JNE	AO_POP
+	MOV	COPY_ASK, 0
+AO_POP:
+	POP	DS
+	CMP	BH, 1			;carry for N (0)
+	RET
+ASK_OVERWRITE ENDP
+
+;AL to STDERR
+AO_ECHO PROC NEAR
+	PUSH	BX
+	PUSH	CX
+	MOV	DX, OFFSET ASK_PATH
+	MOV	ASK_PATH, AL
+	MOV	BX, STDERR
+	MOV	CX, 1
+	MOV	AH, 40h
+	INT	21h
+	POP	CX
+	POP	BX
+	RET
+AO_ECHO ENDP
+
+;Copy the ASCIIZ string DS:SI to ES:DI, which ends up at the NUL
+AO_COPY PROC NEAR
+	LODSB
+	STOSB
+	OR	AL, AL
+	JNZ	AO_COPY
+	DEC	DI
+	RET
+AO_COPY ENDP
 ;
 chk_t_res_device proc near
 ;check the target handle if it is for reserved device
@@ -2613,7 +2674,7 @@ WRITE_A_FILE PROC NEAR
 
 	MOV	AH, Write		; = 40h
 	MOV	BX, ES:T_HANDLE 	;handle saved in the program data area
-	MOV	DX, ES:BYTS_OF_HDR	;AC005;skip header
+	MOV	DX, BYTS_OF_HDR 	;AC005;skip header
 	MOV	CX, DS:CX_BYTES 	;get the # from the header
 	INT	21h
 	JC	WAF_ERROR		;write error
@@ -2622,19 +2683,18 @@ WRITE_A_FILE PROC NEAR
 	JMP	WAF_EXIT
 WAF_ERROR:
 	CALL	CLOSE_DELETE_FILE	;close delete troubled file
-	OR	COPY_STATUS, WRITE_ERROR_FLAG
 	CALL	SWITCH_DS_ES		;AN000;DS = DATA SEG, ES = BUFFER
+	OR	COPY_STATUS, WRITE_ERROR_FLAG
 	CALL	EXTENDED_ERROR_HANDLER
 	CALL	SWITCH_DS_ES		;AN000;ES = DATA SEG, DS = BUFFER
 WAF_DISKFULL:
-	MOV	ERRORLEVEL, 4		;set errorlevel
-
 ; Set message parameters
 ; Target disk full, critical error
 
 	PUSH	DS			;AN000;DS = BUFFER
 	PUSH	ES			;AN000;ES = DATA SEG
 	POP	DS			;AN000;ES => DS = DATA SEG
+	MOV	ERRORLEVEL, 4		;set errorlevel
 	MOV	AX,MSG_DISK_FULL	;AN000; message number
 	MOV	MSG_NUM,AX		;AN000; set message number
 	MOV	SUBST_COUNT,NO_SUBST	;AN000; no message substitution
@@ -2866,6 +2926,7 @@ CHK_FILE_NOT_FOUND PROC NEAR
 	    MOV     [SI].FLAGS,010H	;AN000; ASCIIZ string, left align
 	    MOV     [SI].MAX_WIDTH,0	;AN000; MAXIMUM FIELD WITH
 	    MOV     [SI].MIN_WIDTH,0	;AN000; MINIMUM FIELD WITH
+	    MOV     ERRORLEVEL, 1	;no files were found
 	    MOV     AX,MSG_FILE_NOT_ERR ;AN018;
 	    MOV     MSG_NUM,AX		;AN000; set message number
 	    MOV     SUBST_COUNT,PARM_SUBST_ONE ;AN000; substitution count

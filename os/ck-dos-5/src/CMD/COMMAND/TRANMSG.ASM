@@ -81,7 +81,7 @@ LostErr_Ptr	dw	1016				;AN000;message number
 InOrNot_Ptr	dw	1017				;AN000;message number
 		db	no_subst			;AN000;number of subst
 
-;  "%1 File(s) copied",13,10
+;  "%1 file(s) copied",13,10
 ;
 Copied_Ptr	dw	1018				;AN000;message number
 		db	1				;AN000;number of subst
@@ -117,6 +117,68 @@ FreMes_Ptr	dw	1020				;message number
 ;  " bytes"
 ;
 BytMes_Ptr	dw	1079				;message number
+		db	no_subst			;number of subst
+
+;  "%1 dir(s) "
+;
+DirsMes_Ptr	dw	1083				;message number
+		db	1				;number of subst
+		db	parm_block_size 		;size of sublist
+		db	0				;reserved
+		dw	OFFSET	TranGroup:Dir_num	;offset of arg
+		dw	0				;segment of arg
+		db	1				;first subst
+		db	Right_Align+Unsgn_Bin_Word
+		db	9				;maximum width
+		db	9				;minimum width
+		db	blank				;pad character
+
+;  "Overwrite %1 (Yes/No/All)?"
+;
+AskOver_Ptr	dw	1084				;message number
+		db	1				;number of subst
+		db	parm_block_size 		;size of sublist
+		db	0				;reserved
+		dw	OFFSET	TranGroup:String_ptr_2	;offset of arg
+		dw	0				;segment of arg
+		db	1				;first subst
+		db	Char_field_ASCIIZ
+		db	128				;maximum width
+		db	0				;minimum width
+		db	blank				;pad character
+
+;  "Revision %1"
+;
+Revision_Ptr	dw	1085				;message number
+		db	1				;number of subst
+		db	parm_block_size 		;size of sublist
+		db	0				;reserved
+		dw	OFFSET	TranGroup:One_Char_Val	;offset of arg
+		dw	0				;segment of arg
+		db	1				;first subst
+		db	Char_field_Char
+		db	1				;maximum width
+		db	1				;minimum width
+		db	blank				;pad character
+
+;  "DOS is in low memory"
+;
+DosLow_Ptr	dw	1086				;message number
+		db	no_subst			;number of subst
+
+;  "DOS is in HMA"
+;
+DosHma_Ptr	dw	1087				;message number
+		db	no_subst			;number of subst
+
+;  "Cannot Loadhigh batch file"
+;
+LhBat_Ptr	dw	1065				;message number
+		db	no_subst			;number of subst
+
+;  "LoadHigh: Invalid filename"
+;
+LhNam_Ptr	dw	1088				;message number
 		db	no_subst			;number of subst
 
 ;  "Total files listed:"
@@ -542,20 +604,6 @@ File_Name_Ptr	dw	1064				;AN000;message number
 		db	0				;AN000;minimum width
 		db	blank				;AN000;pad character
 
-;  file size output for dir
-;
-Disp_File_Size_Ptr dw	1065				;AN000;message number
-		db	1				;AN000;number of subst
-		db	parm_block_size 		;AN000;size of sublist
-		db	0				;AN000;reserved
-		dw	OFFSET	TranGroup:File_size_low ;AN000;offset of arg
-		dw	0				;AN000;segment of arg
-		db	1				;AN000;first subst
-		db	Right_Align+Unsgn_Bin_DWord	;AN000;long binary to decimal
-		db	10				;AN000;maximum width
-		db	10				;AN000;minimum width
-		db	blank				;AN000;pad character
-
 ;  unformatted string output
 ; %s
 String_Buf_Ptr	dw	1066				;AN000;message number
@@ -576,7 +624,7 @@ String_Buf_Ptr	dw	1066				;AN000;message number
 Tab_ptr 	dw	1067				;AN000;message number
 		db	no_subst			;AN000;number of subst
 
-;  " <DIR>   "
+;  " <DIR>"
 ;
 DMes_Ptr	dw	1068				;AN000;message number
 		db	no_subst			;AN000;number of subst
@@ -688,4 +736,5 @@ MD_exists_ptr	dw	1078				;AN000;message number
 
 PATH_TEXT    DB "PATH="
 PROMPT_TEXT  DB "PROMPT="
+COPYCMD_TEXT DB "COPYCMD="
 comspecstr   db "COMSPEC="

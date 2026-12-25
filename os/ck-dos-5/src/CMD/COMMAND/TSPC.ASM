@@ -90,8 +90,10 @@ TRANSPACE	SEGMENT PUBLIC BYTE
 	PUBLIC	ext_entered		;AN005;
 	PUBLIC	FBUF
 	PUBLIC	FILECNT
-	PUBLIC	file_size_high
-	PUBLIC	file_size_low
+	PUBLIC	copy_ask
+	PUBLIC	dos_ver
+	PUBLIC	dir_width
+	PUBLIC	dir_sep
 	PUBLIC	FILTYP
 	PUBLIC	FIRSTDEST
 	PUBLIC	FRSTSRCH
@@ -265,15 +267,18 @@ system_cpage	DW	0			;AC001; used for CHCP variable
 
 
 arg_buf 	db	128 dup (?)
-file_size_low	dw	?			;AC000;
-file_size_high	dw	?			;AC000;
 string_ptr_2	dw	?
 ;AD061;string_ptr_2_sb dw      ?
 copy_Num	dw	?
 cpyflag 	db	?
 Dir_Num 	DW	?
-dir_tally	dw	4 dup (?)		; DIR: entries and bytes (48 bits) of
-dir_total	dw	4 dup (?)		;  this directory, and of all; adjacent
+dir_tally	dw	5 dup (?)		; DIR: entries, bytes (48 bits) and
+dir_total	dw	5 dup (?)		;  directories of this directory, and
+						;  of all; adjacent
+dos_ver 	dw	?			; DIR: the DOS version, AH major,
+dir_width	dw	?			;  and what follows from it: columns
+dir_sep 	db	?			;  and thousands separator of numbers
+copy_ask	db	?			; COPY: ask before overwriting
 major_ver_num	dw	?
 minor_ver_num	dw	?
 one_char_val	db	?,0

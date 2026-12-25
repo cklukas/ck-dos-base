@@ -41,10 +41,6 @@ EXT_OPEN		EQU    6C00H	;AN000; Extended Open function code
   OPN_MODE		EQU    0000H	;AN000;OPEN MODE (READ)
   NUL_LIST		EQU    -1	;AN005;JUST TO OPEN
 
-GET_ATTRIB		EQU    05702H	;AN000; Get ext. attribute by handle
-  INT_ORDINAL		EQU    0	;AN000;ATTRIBUTE LIST ORDINAL = 0
-  ALL_ATTR		EQU    -1	;AN005;TO SELECT ALL THE ATTRIBUTES
-SET_ATTRIB		EQU    05704H	;AN012; Set ext. attribute by handle
 ;
 ;******************************************************************************
 ; DOS Function Calls

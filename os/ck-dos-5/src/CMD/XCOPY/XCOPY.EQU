@@ -33,11 +33,12 @@
 	big_file_flag equ  04h
 	file_bigger_flag equ  08h
 	created_flag equ  10h
+	skip_flag equ  20h		;the user does not want it overwritten
 	reset_cont equ	0FEh
 	reset_eof equ  0FDh
 	reset_big_file equ  0FBh
 	reset_file_bigger equ  0F7h
-	reset_created equ  0EFh
+	reset_created equ  0CFh	;and skip_flag
 	reset_readfile equ  0F0h	;reset FILE_FLAG for read a file
 
 ;*** COPY_STATUS ***
@@ -111,9 +112,6 @@
 COLON			EQU ":"         ;AN000;FOLLOWS DRV LTR IN FULL FILESPEC
 NUL			EQU 0		;AN000;DELIMITER FOR ASCIIZ STRINGS
 SPACE			EQU " "         ;AN000;TEST FOR DBCS IN 'F D ' MESSAGE
-PARAGRAPH		EQU 4		;AN005;TO CONVERT TO/FROM BYTES/PARA.
-PARA_BOUND		EQU 15		;AN005;BYTES TO ADD FOR PARA. CALCULAT
-FIXD_HD_SIZ		EQU 3		;AC015;PARA COUNT MINIMUM FOR FILE HDR
 SYSPRM_EX_MANY		EQU 1		;AN000;TOO MANY OPERANDS ERR FROM PARSE
 SYSPRM_MISSING_OP	EQU 2		;AN000;MISSING OPERANDS ERR FROM PARSE
 SYSPRM_DUP_SW		EQU 3		;AN004;INVALID SWITCH R-CODE FROM PARSE

@@ -280,7 +280,8 @@ ioctl_check_device:
 					;   others at will.
 	MOV	[EXTERR_LOCUS],errLOC_SerDev
 	MOV	BYTE PTR ES:[DI.sf_flags],DL  ;AC000;MS.; Set flags
-do_exception:
+do_exception:				; DH = 0 turns the 100H bit off again
+	AND	BYTE PTR ES:[DI.sf_flags+1],0FEH
 	OR	BYTE PTR ES:[DI.sf_flags+1],DH;AN000;MS.;set 100H bit for disk full
 
 	transfer    SYS_RET_OK

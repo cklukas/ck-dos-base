@@ -161,7 +161,7 @@ With `CKLFN` loaded:
 
 ---
 
-## 4. Compatibility Guide: `VERSION=5.00` vs. `VERSION=7.10`
+## 4. Compatibility Guide: `VERSION=5.00`, `6.22` and `7.10`
 
 By default, `CK-DOS 5.0` reports **DOS `5.00`** so classic DOS 5 software and Windows 3.1 run without complaints — while FAT32 (`INT 21h 73xxh`) and `CKLFN` (`INT 21h 71xxh`) APIs are **always active** regardless of version number.
 
@@ -174,6 +174,8 @@ Add `VERSION=7.10` to `C:\CONFIG.SYS` only when a third-party DOS 7 utility expl
 | **DOS 7 / Win9x FAT32 & LFN tools** (e.g., DJGPP / GCC, 4DOS, Volkov/DOS Navigator, DOS zip tools) | `VERSION=7.10` + `LH CKLFN` | `INT 21h AH=30h` reports `7.10`; `AX=3306h` keeps the true version `5.00`, as in MS-DOS 5. |
 | **Vintage DOS 3.3 / 4.0 tools** | Default (`5.00`) + `SETVER` | Use `SETVER TOOL.EXE 4.00` for per-program version spoofing. |
 | **Host macOS / Linux / Windows / Windows 95–98 dual-boot** | Any | Standard `FATGEN103` FAT32 + VFAT UCS-2 LFNs; passes `/sbin/fsck_msdos -n` with 0 errors. |
+
+`VERSION=` also chooses how `COPY`, `XCOPY` and `DIR` behave (MS-DOS 5, MS-DOS 6.22 or Windows 95), and `CKLFN` changes which files `*` and `?` match. [DOS Versions Compared](dos-versions.md) explains both.
 
 ---
 

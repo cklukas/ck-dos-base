@@ -333,6 +333,20 @@ int2f_handler   proc    far
         iret
 
 i2f_chk_win:
+        ; Wildcards for COMMAND: AX=CE21h BX=434Bh, DS:SI -> pattern, DS:DI ->
+        ; name -> AX=0 if they match, 1 if not (SI and DI changed)
+        cmp     ax, 0CE21h
+        jne     i2f_chk_term
+        cmp     bx, 434Bh
+        jne     i2f_chain
+        call    wildcard_match
+        mov     ax, 0
+        jz      i2f_match
+        inc     ax
+i2f_match:
+        iret
+
+i2f_chk_term:
         cmp     ax, 1122h               ; DOS: the current process terminates
         jne     i2f_chk_1605
         call    free_proc_finds

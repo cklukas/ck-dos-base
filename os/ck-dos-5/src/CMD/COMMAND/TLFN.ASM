@@ -34,7 +34,7 @@ SW_S    equ     04h
 SW_L    equ     08h
 SW_P    equ     10h
 SW_A    equ     20h
-SW_O    equ     40h
+SW_O    equ     40h                     ; and 80h, /C[H]: compression ratios (6.22)
 
 TRANDATA        SEGMENT PUBLIC BYTE
         EXTRN   baddrv_ptr:word
@@ -42,14 +42,16 @@ TRANDATA        SEGMENT PUBLIC BYTE
         EXTRN   badmkd_ptr:word
         EXTRN   badrmd_ptr:word
         EXTRN   envmes_ptr:word
+        EXTRN   extend_buf_ptr:word
+        EXTRN   msg_disp_class:byte
         EXTRN   renerr_ptr:word
         EXTRN   totmes_ptr:word
 
 tlfn_msg_star   db      '*.*',0
 tlfn_dircmd     db      'DIRCMD='
-tlfn_sw_chars   db      'BWSLPAO'
+tlfn_sw_chars   db      'BWSLPAOC'
 tlfn_attr_chars db      'RHS',0FFh,'DA' ; bit n of an attribute byte
-tlfn_ord_chars  db      'NESDG'
+tlfn_ord_chars  db      'NESDGC'
 tlfn_dst_at     dw      0               ; tail offset of the argument taken
                                         ; from tlfn_pat (-1: append it)
 
@@ -58,6 +60,9 @@ TRANDATA        ENDS
 TRANSPACE       SEGMENT PUBLIC BYTE
         EXTRN   bits:word
         EXTRN   bytcnt:word
+        EXTRN   copy_ask:byte
+        EXTRN   dos_ver:word
+        EXTRN   dirbuf:byte
         EXTRN   dir_tally:word
         EXTRN   dir_total:word
         EXTRN   parse_last:word
@@ -65,6 +70,7 @@ TRANSPACE       SEGMENT PUBLIC BYTE
 
         PUBLIC  tlfn_arg2
         PUBLIC  tlfn_path
+        PUBLIC  tlfn_active
 
 tlfn_arg1       db      264 dup (?)
 tlfn_arg2       db      264 dup (?)
@@ -94,6 +100,8 @@ tlfn_ask        db      ?               ; DEL /P
 tlfn_changed    db      ?
 tlfn_joined     db      ?               ; COPY: '+' before the last name
 tlfn_src        dw      ?               ; COPY: tail offset of the first name
+wild_op         db      ?               ; fcb_each: the function
+wild_rc         db      ?               ;  and its result
 
 TRANSPACE       ENDS
 
@@ -127,6 +135,11 @@ TRANCODE        SEGMENT PUBLIC BYTE
         EXTRN   std_printf:near
 
         PUBLIC  TLFN_DIR
+        PUBLIC  dos_version
+        PUBLIC  fcb_each
+        PUBLIC  wild_find
+        PUBLIC  wild_match
+        PUBLIC  wild_set
         PUBLIC  TLFN_MD
         PUBLIC  TLFN_RD
         PUBLIC  TLFN_CD
@@ -737,6 +750,194 @@ tdel_end:
         ret
 TLFN_DEL        endp
 
+;------------------------------------------------------------------------------
+; Wildcards of COPY, DEL and REN.  Where the LFN API is there, DIR goes by the
+; rule of Windows 95: '?' stands for exactly one character and '*' may be
+; followed by more, so that A*B.TXT is not A*.TXT as in an FCB.  These commands
+; still find their files with FCBs, but pass over every one DIR does not list.
+;------------------------------------------------------------------------------
+; Keep the pattern that ends the path at SI (up to NUL or CR) for wild_find,
+; and in tlfn_active whether the LFN API is there for its drive
+wild_set        proc    near
+        call    tlfn_name_lfn
+ws_name:
+        mov     di, offset TRANGROUP:tlfn_pat
+ws_lp:
+        lodsb
+        cmp     al, 0Dh
+        jne     ws_store
+        xor     al, al
+ws_store:
+        stosb
+        cmp     al, '\'
+        je      ws_name
+        cmp     al, ':'
+        je      ws_name
+        or      al, al
+        jnz     ws_lp
+        ret
+wild_set        endp
+
+; Does CKLFN say that the pattern SI matches the name DI?  AX = 0: yes, 1: no,
+; other: there is no CKLFN to ask.  SI and DI are lost.
+wild_match      proc    near
+        push    bx
+        mov     ax, 0CE21h
+        mov     bx, 434Bh
+        int     2Fh
+        pop     bx
+        ret
+wild_match      endp
+
+; AH = 11h or 12h, DX -> FCB, BX = the DTA: find the first or next file whose
+; 8.3 or long name tlfn_pat matches too.  AL = 0 or 0FFh.  Without a wildcard
+; in tlfn_pat, which may name a directory, the FCB decides.  The directory of
+; the search is kept in tlfn_walk: COPY leaves it after the first file.
+wild_find       proc    near
+        push    ax
+        int     21h
+        pop     cx                      ; CH = function
+        or      al, al
+        jnz     wf_ret
+        cmp     [tlfn_active], 0
+        jne     wf_yes
+        mov     si, offset TRANGROUP:tlfn_pat
+        call    tlfn_has_wild
+        jne     wf_yes
+        push    dx
+        push    bx
+        mov     si, bx
+        lodsb                           ; its drive, 1 = A
+        cmp     ch, 11h
+        jne     wf_name
+        push    si
+        mov     dl, al
+        mov     di, offset TRANGROUP:tlfn_walk  ; "X:\directory"
+        add     al, 'A' - 1
+        mov     ah, ':'
+        stosw
+        mov     al, '\'
+        stosb
+        mov     si, di
+        mov     ah, 47h
+        int     21h
+        pop     si
+wf_name:
+        mov     di, offset TRANGROUP:tlfn_path
+        push    di
+        call    dir_8_3
+        mov     byte ptr [di], 0
+        pop     di
+        push    di
+        mov     si, offset TRANGROUP:tlfn_pat
+        call    wild_match
+        pop     si
+        cmp     ax, 1
+        jne     wf_match
+        call    tdir_path               ; no: its long name?
+        mov     ax, 7160h
+        mov     cx, 2
+        mov     si, dx
+        mov     di, offset TRANGROUP:tlfn_path
+        stc
+        int     21h
+        mov     ax, 1
+        jc      wf_match
+        mov     si, di
+        call    tlfn_basename_ptr
+        mov     di, si
+        mov     si, offset TRANGROUP:tlfn_pat
+        call    wild_match
+wf_match:
+        pop     bx
+        pop     dx
+        cmp     ax, 1
+        mov     ah, 12h
+        je      wild_find
+wf_yes:
+        xor     al, al
+wf_ret:
+        ret
+wild_find       endp
+
+; FCB function AH (13h delete, 17h rename) on the FCB at 5Ch, AL = 0 or 0FFh as
+; from DOS; with the LFN API and a wildcard, on one file of wild_find at a time.
+; As in DOS, DEL passes over a file it may not delete, and REN stops.
+fe_dos:
+        int     21h
+        ret
+fcb_each        proc    near
+        mov     dx, 5Ch
+        cmp     [tlfn_active], 0
+        jne     fe_dos
+        mov     di, dx
+        mov     al, '?'
+        mov     cx, 12
+        repne   scasb
+        jne     fe_dos
+        mov     [wild_op], ah
+        mov     [wild_rc], 1            ; none found
+        mov     si, 6Ch                 ; REN: the new name; DOS keeps the
+        mov     di, offset TRANGROUP:tlfn_arg2  ; place of the search there
+        mov     cx, 6
+        rep     movsw
+        mov     ah, 1Ah
+        mov     dx, offset TRANGROUP:dirbuf
+        int     21h
+        mov     ah, 11h
+fe_lp:
+        mov     dx, 5Ch
+        mov     bx, offset TRANGROUP:dirbuf
+        call    wild_find
+        or      al, al
+        jnz     fe_end
+        mov     si, offset TRANGROUP:tlfn_arg2
+        mov     di, offset TRANGROUP:dirbuf + 10h
+        mov     cx, 6
+        rep     movsw
+        call    fe_one
+        or      al, al
+        jz      fe_ok
+        cmp     [wild_op], 17h
+        je      fe_ret
+        mov     si, offset TRANGROUP:dirbuf     ; DEL: keep it for its error
+        mov     di, offset TRANGROUP:tlfn_arg2
+        mov     cx, 6
+        rep     movsw
+        cmp     [wild_rc], 0
+        je      fe_next
+fe_ok:
+        mov     [wild_rc], al
+fe_next:
+        mov     ah, 12h
+        jmp     short fe_lp
+fe_end:
+        mov     al, [wild_rc]
+        cmp     al, 1
+        jb      fe_ret                  ; done for one at least
+        mov     al, 0FFh
+        je      fe_ret                  ; none found: the error of wild_find
+        mov     si, offset TRANGROUP:tlfn_arg2  ; one that was refused, again
+        mov     di, offset TRANGROUP:dirbuf
+        mov     cx, 6
+        rep     movsw
+fe_one:
+        mov     dx, offset TRANGROUP:dirbuf
+        mov     ah, [wild_op]
+        int     21h
+fe_ret:
+        ret
+fcb_each        endp
+
+; AH = major, AL = minor DOS version, as VERSION= or SETVER has it; BX and CX
+; are lost
+dos_version     proc    near
+        mov     ah, 30h
+        int     21h
+        xchg    al, ah
+        ret
+dos_version     endp
+
 ; REN of one file or directory to a new name: AX=7156h in the source's
 ; directory, which gives the new name exactly as typed (README.TXT for
 ; readme.txt too); with a wildcard or a path for the new name, the MS-DOS 5
@@ -750,6 +951,9 @@ TLFN_REN        proc    near
         mov     di, offset TRANGROUP:tlfn_arg2
         call    tlfn_next_token
         jc      tren_legacy
+        mov     di, offset TRANGROUP:tlfn_tmp
+        call    tlfn_next_token
+        jnc     tren_legacy             ; Too many parameters
         mov     si, offset TRANGROUP:tlfn_arg1
         call    tlfn_name_lfn
         jc      tren_legacy
@@ -985,10 +1189,15 @@ tcp_create:
         jc      tcp_created             ; its alias, or no such name
         jmp     tcp_plain               ; a drive without the LFN API
 tcp_created:
+        cmp     cx, 2                   ; created just now: nothing to ask
+        jne     tcp_ask
+        mov     [copy_ask], 0
+tcp_ask:
         jmp     tcp_legacy
 TLFN_COPY       endp
 
-; Create the file at SI, empty, unless it exists.  CF=1: AX = DOS error
+; Create the file at SI, empty, unless it exists: CX = 2 if it did not.  CF=1:
+; AX = DOS error
 tlfn_make       proc    near
         mov     ax, 716Ch
         mov     bx, 1
@@ -1222,8 +1431,9 @@ tlfn_end_pat    endp
 ; TLFN_DIR: the MS-DOS 5 DIR.  With the LFN API on the drive listed, each line
 ; goes on with the long name and /B lists the long names, as in Windows 95;
 ; /W, /O and the directories of /S go by the 8.3 names either way.  Switches:
-; /P /W /B /S /L /A[[:]attributes] /O[[:]sortorder], each turned off by /-x,
-; after those in DIRCMD.
+; /P /W /B /S /L /A[[:]attributes] /O[[:]sortorder] /C[[:]H] (no effect), each
+; turned off by /-x, after those in DIRCMD.  A path that ends in '\' is that
+; directory, as in Windows 95; MS-DOS refuses it.
 ;==============================================================================
 TLFN_DIR        proc    near
         xor     ax, ax
@@ -1270,9 +1480,14 @@ tdir_parsed:
         jz      tdir_volume
         call    dir_pause_init
 tdir_volume:
-        mov     si, offset TRANGROUP:tlfn_arg1
-        call    tlfn_name_lfn
-        mov     al, [tlfn_tmp]          ; the drive it asked for
+        mov     ax, word ptr [tlfn_arg1]
+        cmp     ah, ':'
+        je      tdir_letter
+        mov     ah, 19h
+        int     21h
+        add     al, 'A'
+tdir_letter:
+        and     al, 0DFh
         sub     al, '@'
         mov     ds:[5Ch], al            ; the FCB drive of the volume label
         mov     bl, al
@@ -1287,6 +1502,7 @@ tdir_drive:
         call    dir_volume
 
 tdir_spec:
+        call    tdir_probe
         ; tlfn_walk = the directory, tlfn_pat = the names to list there: "*.*"
         ; for a directory, else the last component
         mov     si, offset TRANGROUP:tlfn_arg1
@@ -1344,8 +1560,8 @@ tdir_prefix:
         mov     si, offset TRANGROUP:tlfn_arg1
         call    tlfn_basename_ptr
         pop     ax
-        cmp     ax, 3
-        ja      tdir_error
+        cmp     ax, 5
+        ja      tdir_error              ; the drive, not the path
         cmp     byte ptr [si], 0
         je      tdir_nodir              ; "NOSUCH\"
 tdir_error:
@@ -1356,6 +1572,10 @@ tdir_nodir:
 tdir_all:
         call    tdir_pat_all
 tdir_tree_go:
+        cmp     [tlfn_active], 0        ; the disk may have come only now
+        je      tdir_go
+        call    tdir_probe
+tdir_go:
         call    tdir_tree
 
         test    byte ptr [tlfn_sw], SW_B
@@ -1368,7 +1588,15 @@ tdir_tree_go:
         call    tdir_head
 tdir_none:
         mov     ax, 2                   ; File not found
+        cmp     byte ptr [dos_ver + 1], 7
+        jae     tdir_none95
         jmp     tlfn_ext_err
+tdir_none95:                            ; Windows 95: and the bytes free
+        mov     [msg_disp_class], 1     ; ext_msg_class
+        mov     [extend_buf_ptr], ax
+        mov     dx, offset TRANGROUP:extend_buf_ptr
+        call    std_eprintf
+        jmp     short tdir_free
 tdir_total:
         test    byte ptr [tlfn_sw], SW_S
         jz      tdir_free
@@ -1384,6 +1612,32 @@ tdir_free:
 tdir_ret:
         ret
 TLFN_DIR        endp
+
+; Is the LFN API there for the drive listed?  With no disk in it, DIR asks
+; "Abort, Retry, Fail" as often as MS-DOS 5: the question of the API fails.
+tdir_probe      proc    near
+        push    es
+        mov     ax, 3524h
+        int     21h
+        push    es
+        push    bx
+        mov     ax, 2524h
+        mov     dx, offset TRANGROUP:tdir_fail
+        int     21h
+        mov     si, offset TRANGROUP:tlfn_arg1
+        call    tlfn_name_lfn
+        pop     dx
+        pop     ds
+        mov     ax, 2524h
+        int     21h
+        push    cs
+        pop     ds
+        pop     es
+        ret
+tdir_fail:
+        mov     al, 3
+        iret
+tdir_probe      endp
 
 ; tlfn_pat = every name
 tdir_pat_all    proc    near
@@ -1504,11 +1758,11 @@ tdir_switch     proc    near
 tsw_letter:
         and     al, 0DFh
         mov     di, offset TRANGROUP:tlfn_sw_chars
-        mov     cx, 7
+        mov     cx, 8
         repne   scasb
         jne     tsw_bad
         neg     cx
-        add     cx, 6                   ; CL = index of the letter
+        add     cx, 7                   ; CL = index of the letter
         mov     ah, 1
         shl     ah, cl
         or      bx, bx
@@ -1522,6 +1776,18 @@ tsw_on:
         je      tsw_attr
         cmp     al, 'O'
         je      tsw_order
+        cmp     al, 'C'
+        jne     tsw_end
+        call    tsw_colon
+        mov     al, [si]
+        and     al, 0DFh
+        cmp     al, 'H'
+        jne     tsw_ratio
+        inc     si
+tsw_ratio:
+        cmp     byte ptr [si], 0
+        jne     tsw_value
+        ret                             ; CF=0
 tsw_end:
         cmp     byte ptr [si], 0
         je      tsw_ret                 ; CF=0
@@ -1575,7 +1841,7 @@ tso_lp:
 tso_letter:
         and     al, 0DFh
         mov     di, offset TRANGROUP:tlfn_ord_chars
-        mov     cx, 5
+        mov     cx, 6
         repne   scasb
         jne     tsw_value
         cmp     bx, offset TRANGROUP:tlfn_order + 6
@@ -1703,7 +1969,7 @@ tdir_tree       endp
 tdir_list       proc    near
         xor     ax, ax
         mov     di, offset TRANGROUP:dir_tally
-        mov     cx, 4
+        mov     cx, 5
         rep     stosw
         test    byte ptr [tlfn_sw], SW_S
         jnz     tl_find
@@ -2084,6 +2350,8 @@ tc_key:
         je      tc_date
         cmp     al, 'G'
         je      tc_group
+        cmp     al, 'C'
+        je      tc_ratio
         mov     si, offset TRANGROUP:tlfn_dent  ; N and E: the 8.3 name
         push    cx
         mov     cx, 8
@@ -2110,9 +2378,14 @@ tc_date:
         mov     ax, word ptr [tlfn_dent + 22]
         cmp     ax, es:[di + 22]
         jmp     short tc_last
+tc_ratio:
+        mov     al, [tlfn_dent + 11]    ; every file is 1.0 to 1.0, a directory
+        mov     ah, es:[di + 11]        ; has no ratio and goes last
+        jmp     short tc_dirs
 tc_group:
         mov     al, es:[di + 11]        ; directories first
         mov     ah, [tlfn_dent + 11]
+tc_dirs:
         and     ax, 1010h
         cmp     al, ah
 tc_last:

@@ -24,9 +24,12 @@ struct _iobuf _iob[20] = {
     { (char *)0, 0, (char *)0, 0x02, 4 }
 };
 
+/* getc and putc count _cnt down before they come here.  Nothing is buffered,
+ * so it goes back to 0: left alone, it wraps after 32768 characters. */
 int _filbuf(struct _iobuf *f) {
     unsigned char ch;
     int n = read((int)f->_file, &ch, 1);
+    f->_cnt = 0;
     if (n <= 0) {
         f->_flag |= 0x10;
         return -1;
@@ -36,6 +39,7 @@ int _filbuf(struct _iobuf *f) {
 
 int _flsbuf(int c, struct _iobuf *f) {
     unsigned char ch = (unsigned char)c;
+    f->_cnt = 0;
     if (write((int)f->_file, &ch, 1) != 1) {
         f->_flag |= 0x20;
         return -1;

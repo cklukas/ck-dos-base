@@ -57,8 +57,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	DATE_OUTPUT:BYTE	;AC000;
 	EXTRN	Dir_Num:WORD
 	EXTRN	DRIVE_OUTPUT:BYTE	;AC000;
-	EXTRN	file_size_high:WORD
-	EXTRN	file_size_low:WORD
 	EXTRN	major_ver_num:WORD
 	EXTRN	minor_ver_num:WORD
 	EXTRN	one_char_val:BYTE
@@ -173,9 +171,15 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	dircont_ptr
 	PUBLIC	dirhead_ptr		;AN000;
 	PUBLIC	dirmes_ptr		;AN000;
+	PUBLIC	dirsmes_ptr
+	PUBLIC	askover_ptr
+	PUBLIC	revision_ptr
+	PUBLIC	doslow_ptr
+	PUBLIC	doshma_ptr
+	PUBLIC	lhbat_ptr
+	PUBLIC	lhnam_ptr
 	PUBLIC	dirtim_hr_min		;AN000;
 	PUBLIC	dirtim_sec_hn		;AN000;
-	PUBLIC	disp_file_size_ptr	;AN000;
 	PUBLIC	dmes_ptr		;AN000;
 	PUBLIC	echomes_ptr		;AN000;
 	PUBLIC	enverr_ptr		;AN000;
@@ -228,6 +232,7 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	promptdat_yr		;AN000;
 	PUBLIC	PROMPT_TABLE
 	PUBLIC	PROMPT_TEXT
+	PUBLIC	COPYCMD_TEXT
 	PUBLIC	promtim_hr_min		;AN000;
 	PUBLIC	promtim_ptr		;AN000;
 	PUBLIC	promtim_sec_hn		;AN000;
@@ -295,17 +300,17 @@ COMTAB	DB	3,"DIR",fSwitchAllowed+fCheckDrive
 	DW	OFFSET TRANGROUP:ERASE		; In TCMD1.ASM
 	DB	4,"TYPE",fSwitchAllowed+fCheckDrive  ;AC018; P3903
 	DW	OFFSET TRANGROUP:TYPEFIL	; In TCMD1.ASM
-	DB	3,"REM",fSwitchAllowed
+	DB	3,"REM",fSwitchAllowed+fLimitHelp
 	DW	OFFSET TRANGROUP:TCOMMAND	; In TCODE.ASM
 	DB	4,"COPY",fSwitchAllowed+fCheckDrive
 	DW	OFFSET TRANGROUP:COPY		; In COPY.ASM
-	DB	5,"PAUSE",fSwitchAllowed
+	DB	5,"PAUSE",fSwitchAllowed+fLimitHelp
 	DW	OFFSET TRANGROUP:PAUSE		; In TCMD1.ASM
 	DB	4,"DATE",fSwitchAllowed
 	DW	OFFSET TRANGROUP:DATE		; In TPIPE.ASM
 	DB	4,"TIME",fSwitchAllowed         ;AC018; P3903
 	DW	OFFSET TRANGROUP:CTIME		; In TPIPE.ASM
-	DB	3,"VER",0
+	DB	3,"VER",fSwitchAllowed
 	DW	OFFSET TRANGROUP:VERSION	; In TCMD2.ASM
 	DB	3,"VOL",fSwitchAllowed+fCheckDrive   ;AC018; P3903
 	DW	OFFSET TRANGROUP:VOLUME 	; In TCMD1.ASM
@@ -325,9 +330,9 @@ COMTAB	DB	3,"DIR",fSwitchAllowed+fCheckDrive
 	DW	OFFSET TRANGROUP:CNTRLC 	; In TUCODE.ASM
 	DB	6,"VERIFY",fSwitchAllowed       ;AC018; P3903
 	DW	OFFSET TRANGROUP:VERIFY 	; In TUCODE.ASM
-	DB	3,"SET",fSwitchAllowed
+	DB	3,"SET",fSwitchAllowed+fLimitHelp
 	DW	OFFSET TRANGROUP:ADD_NAME_TO_ENVIRONMENT; In TENV.ASM
-	DB	6,"PROMPT",fSwitchAllowed
+	DB	6,"PROMPT",fSwitchAllowed+fLimitHelp
 	DW	OFFSET TRANGROUP:ADD_PROMPT	; In TENV.ASM
 	DB	4,"PATH",fSwitchAllowed
 	DW	OFFSET TRANGROUP:PATH		; In TCMD2.ASM
@@ -335,15 +340,15 @@ COMTAB	DB	3,"DIR",fSwitchAllowed+fCheckDrive
 	DW	OFFSET TRANGROUP:$EXIT		; In TCMD2.ASM
 	DB	4,"CTTY",fCheckDrive+fSwitchAllowed
 	DW	OFFSET TRANGROUP:CTTY		; In TCMD2.ASM
-	DB	4,"ECHO",fSwitchAllowed
+	DB	4,"ECHO",fSwitchAllowed+fLimitHelp
 	DW	OFFSET TRANGROUP:ECHO		; In TUCODE.ASM
-	DB	4,"GOTO",fSwitchAllowed
+	DB	4,"GOTO",fSwitchAllowed+fLimitHelp
 	DW	OFFSET TRANGROUP:GOTO		; In TBATCH.ASM
 	DB	5,"SHIFT",fSwitchAllowed
 	DW	OFFSET TRANGROUP:SHIFT		; In TBATCH.ASM
-	DB	2,"IF",fSwitchAllowed
+	DB	2,"IF",fSwitchAllowed+fLimitHelp
 	DW	OFFSET TRANGROUP:$IF		; In TBATCH.ASM
-	DB	3,"FOR",fSwitchAllowed
+	DB	3,"FOR",fSwitchAllowed+fLimitHelp
 	DW	OFFSET TRANGROUP:$FOR		; In TBATCH.ASM
 	DB	3,"CLS",0
 	DW	OFFSET TRANGROUP:CLS		; In TCMD2.ASM

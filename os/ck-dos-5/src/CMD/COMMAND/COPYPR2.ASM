@@ -28,6 +28,7 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	DESTVARS:BYTE
 	EXTRN	DIRBUF:BYTE
 	EXTRN	DIRCHAR:BYTE
+	EXTRN	expand_star:BYTE
 	EXTRN	FIRSTDEST:BYTE
 	EXTRN	INEXACT:BYTE
 	EXTRN	MELCOPY:BYTE
@@ -416,18 +417,27 @@ BADCDERRJ2:
 
 SETSTARS:
 	mov	[bp.TTAIL],DI
-	add	[bp.SIZ],12
+	mov	ax,'.*' 			; "*.*" where wild_find needs the *
+	cmp	[expand_star],0
+	je	SETSTARS_AX
+	add	[bp.SIZ],12-3
 	mov	ax,dot_qmark
 	mov	cx,8
 	rep	stosb
 	xchg	al,ah
 	stosb
 	xchg	al,ah
-	mov	cl,3
+	mov	cl,2
 	rep	stosb
+SETSTARS_END:
+	stosb
+	add	[bp.SIZ],3
 	xor	al,al
 	stosb
 	return
+SETSTARS_AX:
+	stosw
+	jmp	SETSTARS_END
 
 PUBLIC CompName
 COMPNAME:

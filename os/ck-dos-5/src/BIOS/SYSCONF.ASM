@@ -2890,9 +2890,9 @@ Parse_Dos_Cmd	endp
 ; ---------------------------------------------------------------------------
 ; CK-DOS 5 (Variant 2C): Parse CONFIG.SYS VERSION=x.yy (e.g. VERSION=7.10)
 ; Input: ES:SI -> text after 'V' token in CONFBOT
-; Calls INT 2Fh AX=CE11h BX=434Bh ('CK') CX=(minor SHL 8) + major for a
-; major of 1..99 and a minor of at most two digits; anything else is
-; reported as an unrecognized command.
+; Calls INT 2Fh AX=CE11h BX=434Bh ('CK') CX=(minor SHL 8) + major for 5.00
+; to 7.10 with a minor of at most two digits; anything else is reported as an
+; unrecognized command.
 ; ---------------------------------------------------------------------------
 Parse_Version_Cmd proc near
 	push	ax
@@ -2919,8 +2919,6 @@ PVC_MajStart:
 	dec	dl
 	cmp	dl, 1
 	ja	PVC_Bad			; none, or more than two digits
-	or	cl, cl
-	jz	PVC_Bad			; major 0
 	mov	bl, cl
 
 	; Optional ".yy" minor version (1 digit e.g. ".1" -> 10; 2 digits ".10" -> 10)
@@ -2940,6 +2938,12 @@ PVC_MajStart:
 PVC_Apply:
 	mov	ch, cl
 	mov	cl, bl
+	mov	ah, bl
+	mov	al, ch
+	cmp	ax, 0500h		; COMMAND and the utilities refuse others
+	jb	PVC_Bad
+	cmp	ax, 070Ah
+	ja	PVC_Bad
 	mov	ax, 0CE11h
 	mov	bx, 434Bh		; 'CK'
 	int	2Fh

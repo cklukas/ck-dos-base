@@ -43,11 +43,16 @@ TITLE	COMMAND COPY routines.
 
 
 DATARES 	SEGMENT PUBLIC BYTE	;AC000;
+	EXTRN	BATCH:WORD
+	EXTRN	FORFLAG:BYTE
+	EXTRN	SINGLECOM:WORD
 	EXTRN	VERVAL:WORD
 DATARES ENDS
 
 TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
+	EXTRN	askover_ptr:word
 	EXTRN	BADCD_ptr:word
+	EXTRN	copycmd_text:byte
 	EXTRN	COPIED_ptr:word
 	EXTRN	Extend_buf_ptr:word	;AN000;
 	EXTRN	Extend_buf_sub:byte	;AN000;
@@ -55,10 +60,13 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	INBDEV_ptr:word 	;AC000;
 	EXTRN	msg_disp_class:byte	;AN000;
 	EXTRN	overwr_ptr:word
+	EXTRN	acrlf_ptr:word
+	EXTRN	charbuf:byte
 TRANDATA	ENDS
 
 TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	ALLSWITCH:WORD
+	EXTRN	copy_ask:BYTE
 	EXTRN	ARGC:BYTE
 	EXTRN	ASCII:BYTE
 	EXTRN	BINARY:BYTE
@@ -130,6 +138,12 @@ TRANCODE	SEGMENT PUBLIC BYTE
 	EXTRN	COPERR:NEAR
 	EXTRN	TCOMMAND:NEAR
 	EXTRN	TLFN_COPY:NEAR
+	EXTRN	char_in_xlat:NEAR
+	EXTRN	dos_version:NEAR
+	EXTRN	find_name_in_environment:NEAR
+	EXTRN	wild_find:NEAR
+	EXTRN	wild_match:NEAR
+	EXTRN	wild_set:NEAR
 
 	PUBLIC	COPY
 
@@ -138,6 +152,7 @@ ASSUME	CS:TRANGROUP,DS:TRANGROUP,ES:TRANGROUP,SS:NOTHING
 assume	ds:trangroup,es:trangroup
 
 COPY:
+	call	copy_ask_set
 	call	TLFN_COPY			; CK-DOS 5: clean-room LFN COPY
 	jc	copy_legacy
 	ret
@@ -198,7 +213,14 @@ copy_legacy:
 	mov	[DESTISDIR],al			; Don't know about dest
 	mov	si,81H
 	mov	bl,plus_chr			; include '+' as a delimiter
+	push	si
+	mov	di,si
+	call	wild_match
+	pop	si
+	cmp	ax,1				; With CKLFN wild_find needs the * as it is
+	jbe	copy_stars
 	inc	byte ptr [expand_star]		; want to include * expansion in cparse
+copy_stars:
 	mov	cpyflag,1			; Turn "CPARSE called from COPY flag" on
 
 DESTSCAN:
@@ -439,6 +461,10 @@ SCANSRC:
 nostamp:					;g
 	mov	plus_comma,0			;g  reset +,, flag
 FIRSTENT:
+	push	si
+	mov	si,offset trangroup:SRCBUF
+	call	wild_set
+	pop	si
 	mov	di,FCB
 	mov	ax,PARSE_FILE_DESCRIPTOR SHL 8
 	INT	int_command
@@ -477,6 +503,18 @@ NEXTAMBIG:
 	mov	si,offset trangroup:DIRBUF + 1
 	invoke	FCB_TO_ASCZ			; SRCBUF has complete name
 MELDO:
+	mov	si,offset trangroup:SRCBUF	;g do name translate of source
+	mov	di,offset trangroup:SRCXNAME	;g save for name comparison
+	mov	ah,xnametrans			;g
+	int	int_command			;g
+
+	call	copy_confirm
+	jc	COPY_NOT
+	or	al,al
+	jz	SHOWNAM 			; Not asked
+	cmp	[CONCAT],0
+	jz	DOREAD				; The question showed the name
+SHOWNAM:
 	cmp	[CONCAT],0
 	jnz	SHOWCPNAM			; Show name if concat
 	test	[SRCINFO],2			; Show name if multi
@@ -507,6 +545,13 @@ NOFLUSH:
 	jnz	NEXTSRCJ			; Finished with this source spec
 	mov	[DESTCLOSED],0			; Not created or concat ->...
 	jmp	NEXTAMBIG			; Do next ambig
+
+COPY_NOT:					; Not to be overwritten
+	inc	[DESTCLOSED]			; Nothing to close
+	mov	al,[CONCAT]
+	or	al,[PLUS]
+	jz	NOFLUSH 			; Next file
+	jmp	ENDCOPY2
 
 DOMELCOPY:
 	cmp	[MELCOPY],0FFH
@@ -574,18 +619,15 @@ SEARCH:
 	INT	int_command			; Put result of search in DIRBUF
 	POP	AX				; Restore search first/next command
 	MOV	DX,FCB
-	INT	int_command			; Do the search
+	mov	bx,offset trangroup:DIRBUF
+	call	wild_find			; Do the search
 	OR	AL,AL
 	return
 
 DOCOPY:
-	mov	si,offset trangroup:SRCBUF	;g do name translate of source
-	mov	di,offset trangroup:SRCXNAME	;g save for name comparison
-	mov	ah,xnametrans			;g
-	int	int_command			;g
-
 	mov	[RDEOF],0			; No EOF yet
 
+	mov	si,offset trangroup:SRCBUF
 	MOV	AX,EXTOPEN SHL 8		;AC000; open the file
 	mov	bx,read_open_mode		;AN000; get open mode for COPY
 	xor	cx,cx				;AN000; no special files
@@ -826,6 +868,164 @@ DestDelete:
 	MOV	AH,UNLINK
 	INT	int_command			; And delete it
 	return
+
+;
+; copy_ask = whether COPY asks before it overwrites a file.  The last /Y (no) or
+; /-Y (yes) in the tail at 81h says so, and is blanked out; else a switch in
+; COPYCMD (any that is not /Y means yes); else, as in MS-DOS 6.22, it asks from
+; DOS version 6.20 on, but not in a batch file, FOR or COMMAND /C.
+;
+copy_ask_set	proc near
+	mov	cl,-1
+	mov	si,81H
+cas_char:
+	lodsb
+	cmp	al,0DH
+	je	cas_end
+	cmp	al,'/'
+	jne	cas_char
+	mov	di,si
+	mov	ch,0
+	lodsb
+	cmp	al,'-'
+	jne	cas_y
+	inc	ch
+	lodsb
+cas_y:
+	and	al,0DFH
+	cmp	al,'Y'
+	jne	cas_other
+	mov	al,[si] 			; the switch ends here?
+	cmp	al,0DH
+	je	cas_yes
+	cmp	al,'/'
+	je	cas_yes
+	cmp	al,plus_chr
+	je	cas_yes
+	invoke	DELIM
+	jne	cas_other
+cas_yes:
+	mov	cl,ch
+	dec	di
+	mov	al,' '
+cas_blank:
+	stosb
+	cmp	di,si
+	jb	cas_blank
+	jmp	short cas_char
+cas_other:
+	mov	si,di
+	jmp	short cas_char
+
+cas_end:
+	cmp	cl,-1
+	jne	cas_set
+	mov	si,offset trangroup:copycmd_text
+	call	find_name_in_environment
+	jc	cas_version
+cas_value:
+	mov	al,es:[di]
+	inc	di
+	or	al,al
+	jz	cas_set
+	cmp	al,'/'
+	jne	cas_value
+	mov	cl,es:[di]
+	and	cl,0DFH
+	sub	cl,'Y'
+	jmp	short cas_set
+cas_version:
+	call	dos_version
+	mov	cl,0
+	cmp	ax,0614H
+	jb	cas_set
+	push	ds
+	mov	ds,[RESSEG]
+ASSUME	DS:RESGROUP
+	mov	ax,[BATCH]
+	or	ax,[SINGLECOM]
+	or	al,[FORFLAG]
+	or	al,ah
+	pop	ds
+ASSUME	DS:TRANGROUP
+	jne	cas_set
+	inc	cx
+cas_set:
+	mov	[copy_ask],cl
+	push	cs
+	pop	es
+	ret
+copy_ask_set	endp
+
+;
+; Ask before the file COPY is about to create is overwritten.  CF=1: it is not
+; to be; AL = 0: there was nothing to ask.  As in MS-DOS 6.22, the last of Y, N
+; and A typed before Enter counts; A asks no more.
+;
+copy_confirm	proc near
+	cmp	[copy_ask],0
+	je	cc_no_need
+	cmp	[CFLAG],0			; Already writing to it
+	jne	cc_no_need
+	invoke	BUILDDEST
+	invoke	COMPNAME
+	jnz	cc_exists
+	cmp	[CONCAT],0
+	je	cc_no_need			; Onto itself: an error to come
+cc_exists:
+	mov	dx,offset trangroup:DESTBUF
+	mov	ax,4300H
+	int	int_command
+	jnc	cc_ask
+cc_no_need:
+	xor	ax,ax
+	ret
+cc_ask:
+	mov	string_ptr_2,dx
+	mov	dx,offset trangroup:askover_ptr
+	invoke	std_eprintf			; Seen although COPY goes to a file
+	xor	bx,bx				; BL = answer, BH = it as A, N or Y
+cc_key:
+	mov	ah,8
+	int	int_command
+	cmp	al,0DH
+	je	cc_enter
+	mov	cl,al
+	mov	ch,'A'
+	and	al,0DFH
+	cmp	al,ch
+	je	cc_answer
+	mov	al,cl
+	call	char_in_xlat
+	jc	cc_key
+	cmp	ax,capital_y
+	ja	cc_key
+	mov	ch,al
+cc_answer:
+	mov	bx,cx
+	push	bx
+	mov	word ptr [charbuf],8 shl 8	; The next one goes over it
+	mov	[charbuf],bl
+	mov	dx,offset trangroup:charbuf
+	mov	bx,2
+	mov	cx,bx
+	mov	ah,write
+	int	int_command
+	pop	bx
+	jmp	short cc_key
+cc_enter:
+	or	bl,bl
+	jz	cc_key
+	mov	dx,offset trangroup:acrlf_ptr
+	invoke	std_eprintf
+	cmp	bh,'A'
+	jne	cc_done
+	mov	[copy_ask],0
+cc_done:
+	cmp	bh,1				; CF=1 for N (0)
+	mov	al,1
+	ret
+copy_confirm	endp
 
 source_set	proc near
 

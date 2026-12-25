@@ -38,6 +38,9 @@ features:
   - title: Plain-English CONFIG.SYS Recipes
     details: Ready-to-copy CONFIG.SYS and AUTOEXEC.BAT templates for everyday work, FAT32+LFN, DOS gaming (EMS/VCPI), Windows 3.1/WfW 3.11, and vintage 8086 PCs.
     link: configuration-recipes.md
+  - title: MS-DOS 5, 6.22 or Windows 95 Behaviour
+    details: Commands behave like MS-DOS 5 by default. VERSION=6.22 or VERSION=7.10 in CONFIG.SYS chooses the overwrite questions of MS-DOS 6.22 or the DIR of Windows 95.
+    link: dos-versions.md
   - title: CK Basic, CK Edit, CK Help & 100% Source Build
     details: Full-screen QBASIC.EXE, EDIT.COM, 71-topic HELP.COM, and DOSSHELL — zero prebuilt binaries and zero proprietary MS-DOS 5/6/7 or QBasic code.
     link: provenance.md

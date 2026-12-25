@@ -141,7 +141,7 @@ PARSE    1315 0011
 0009 U 0000 "Parameter format not correct"
 0010 U 0000 "Invalid parameter"
 0011 U 0000 "Invalid parameter combination"
-COMMAND  14c8 0096
+COMMAND  14c8 0102
 0201 U 0000 "A"
 0202 U 0000 "R"
 0203 U 0000 "I"
@@ -185,7 +185,7 @@ COMMAND  14c8 0096
 1011 U 0000 "Bad command or file name",CR,LF
 1016 U 0000 "Content of destination lost before copy",CR,LF
 1017 U 0000 "Invalid filename or file not found",CR,LF
-1018 U 0000 "%1 File(s) copied",CR,LF
+1018 U 0000 "%1 file(s) copied",CR,LF
 1019 U 0000 "%1 file(s) "
 1020 U 0000 " bytes free"
 1022 U 0000 "Code page %1 not prepared for system",CR,LF
@@ -222,10 +222,10 @@ COMMAND  14c8 0096
 1061 U 0000 "Error writing to device",CR,LF
 1063 U 0000 "%1"
 1064 U 0000 "%1"
-1065 U 0000 "%1"
+1065 U 0000 "Cannot Loadhigh batch file",CR,LF
 1066 U 0000 "%1"
 1067 U 0000 9
-1068 U 0000 " <DIR>    "
+1068 U 0000 " <DIR>"
 1069 U 0000 8," ",8
 1070 U 0000 CR,LF
 1071 U 0000 "%1"
@@ -240,6 +240,12 @@ COMMAND  14c8 0096
 1080 U 0000 "Total files listed:"
 1081 U 0000 "(continuing %1)",CR,LF
 1082 U 0000 "(Error occurred in environment variable)",CR,LF,CR,LF
+1083 U 0000 "%1 dir(s) "
+1084 U 0000 "Overwrite %1 (Yes/No/All)?"
+1085 U 0000 "Revision %1",CR,LF
+1086 U 0000 "DOS is in low memory",CR,LF
+1087 U 0000 "DOS is in HMA",CR,LF
+1088 U 0000 "LoadHigh: Invalid filename",CR,LF
 ATTRIB   2290 0016
 0004 U 0000 "Invalid number of parameters",CR,LF
 0005 U 0000 "Invalid path or file not found",CR,LF
@@ -807,7 +813,7 @@ REPLACE  860d 0009
 0017 U 0000 CR,LF,"No files found - %1",CR,LF
 0022 U 0000 CR,LF,"Replace %1? (Y/N)"
 0023 U 0000 CR,LF,"Add %1? (Y/N)"
-XCOPY    8799 0018
+XCOPY    8799 0019
 0004 U 0000 "Does %1 specify a file name",CR,LF
 	"or directory name on the target",CR,LF
 	"(F = file, D = directory)?"
@@ -828,6 +834,7 @@ XCOPY    8799 0018
 0032 U 0000 "%1",CR,LF
 0033 U 0000 "%1%2 (Y/N)?"
 0034 U 0000 "%1\%2 (Y/N)?"
+0036 U 0000 "Overwrite %1 (Yes/No/All)?"
 VDISK    8aa5 0013
 0002 U 0000 "Insufficient memory",CR,LF
 0003 U 0000 "CK-DOS Version 5.00, VDISK virtual disk %1",CR,LF

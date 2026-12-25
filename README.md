@@ -95,6 +95,13 @@ add_subdirectory(external/ck-dos-base)
 target_link_libraries(my_target PRIVATE dosbase::devtools)
 ```
 
+## MS-DOS 5, MS-DOS 6.22 or Windows 95 Behaviour
+
+CK-DOS 5.0 behaves like MS-DOS 5. `VERSION=6.22` in `CONFIG.SYS` chooses MS-DOS
+6.22 (`COPY` and `XCOPY` ask before they overwrite a file), `VERSION=7.10` also
+the `DIR` of Windows 95. [DOS Versions Compared](docs/dos5/dos-versions.md)
+lists every difference.
+
 ## Documentation Portal (`ckdocs`) & Auto-Generated Reference
 
 Documentation is built with [`ckdocs`](https://github.com/cklukas/ck-git-hosting) as a **two-site portal** (`ckdocs.yml`) — one site for **CK-DOS 5.0** (`docs/dos5/`) and one site for **CK-DOS 4.0 & SDK** (`docs/dos4/`) — and published automatically on both `ckgit` Pages and GitHub Pages:

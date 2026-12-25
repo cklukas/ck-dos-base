@@ -111,7 +111,7 @@ VER
 ```
 
 **What's new here:**
-- `VERSION=7.10` — Tells DOS 7 / FAT32-aware third-party utilities that native FAT32 and LFN APIs (`INT 21h 73xxh` / `71xxh`) are present. All built-in CK-DOS 5 utilities accept `5.00` through `7.10` seamlessly. *(Remove `VERSION=7.10` if you also launch Windows 3.1 on this disk.)*
+- `VERSION=7.10` — Tells DOS 7 / FAT32-aware third-party utilities that native FAT32 and LFN APIs (`INT 21h 73xxh` / `71xxh`) are present. All built-in CK-DOS 5 utilities accept `5.00` through `7.10` seamlessly. `DIR` then uses the layout of Windows 95, and `COPY` and `XCOPY` ask before they overwrite a file at the prompt; `SET COPYCMD=/Y` turns that off. For MS-DOS 6.22 behaviour, use `VERSION=6.22`; see [DOS Versions Compared](dos-versions.md). *(Remove `VERSION=7.10` if you also launch Windows 3.1 on this disk.)*
 - `LH C:\DOS\CKLFN.COM` — Loads the clean-room VFAT Long Filename driver completely into Upper Memory (**0 bytes** of conventional RAM!). Immediately enables quoted long filenames in `DIR`, `MD`, `RD`, `CD`, `COPY`, `TYPE`, `REN`, and `DEL`. Run `CKLFN /U` anytime if you want to unload it.
 
 ---

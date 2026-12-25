@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 71 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`a71c20ada68f`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`476b6e6658b4`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.
 
@@ -289,12 +289,14 @@ FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM and work with Windows 3.1. F
 **Copy or combine files** — Copies one or more files to another name or folder.
 
 ```text
-COPY source [+ source ...] [destination] [/A] [/B] [/V]
+COPY source [+ source ...] [destination] [/A] [/B] [/V] [/Y|/-Y]
 ```
 
 COPY copies a file to a new name or folder. Joining sources with plus signs (+) merges them into one destination file. If you omit destination, files copy into the current folder.
 
-/A treats files as text (stopping at Ctrl+Z), /B copies exact raw bytes (recommended for binary files), and /V verifies writes.
+/A treats files as text (stopping at Ctrl+Z), /B copies exact raw bytes (recommended for binary files), and /V verifies writes. /-Y asks before an existing file is overwritten (Yes, No or All), /Y does not ask.
+
+By default COPY overwrites without asking, as MS-DOS 5 does. With VERSION=6.22 or higher in CONFIG.SYS it asks at the prompt, but not in batch files, FOR or COMMAND /C, as MS-DOS 6.22 does. SET COPYCMD=/Y or SET COPYCMD=/-Y chooses for COPY and XCOPY.
 
 When CKLFN is loaded, wrap names containing spaces in quotes: COPY C:\CONFIG.SYS "My Backup Config.txt". A long or lower-case destination (also of A+B) keeps its exact spelling beside an upper-case 8.3 alias, as in Windows 95.
 
@@ -352,7 +354,7 @@ The X commands manage expanded memory: XA allocates pages, XD releases a handle,
 DEL [drive:][path]file [/P]
 ```
 
-DEL removes matching files (wildcards like *.BAK are supported). Folders are not deleted; use RD to remove an empty folder.
+DEL removes matching files (wildcards like *.BAK are supported). With CKLFN loaded, DEL, REN and COPY act only on the files DIR lists for the pattern, by their short or long name: DEL A*1.TXT leaves AB2.TXT alone, which MS-DOS 5 and 6.22 would delete. Folders are not deleted; use RD to remove an empty folder.
 
 /P prompts for confirmation before each deletion. When CKLFN is loaded, quoted Long Filenames and LFN wildcards work directly; /P then asks with each full long path. Read-only files are skipped, and if nothing could be deleted DEL reports Access denied.
 
@@ -366,12 +368,14 @@ Even without CKLFN loaded, deleting a file by its 8.3 short name automatically c
 
 ```text
 DIR [drive:][path][file] [/P] [/W]
-    [/A[[:]attr]] [/O[[:]order]] [/S] [/B] [/L]  (with CKLFN)
+    [/A[[:]attr]] [/O[[:]order]] [/S] [/B] [/L] [/C[H]]
 ```
 
 Lists files, folders, sizes, dates, times, and free disk space (including volumes larger than 2 GB on FAT32). /P pauses per screen and /W uses wide columns.
 
-When CKLFN is loaded, DIR shows both the 8.3 short alias and the full Long Filename, accepts quoted names with spaces such as DIR "My Notes", and adds the MS-DOS 5 switches: /A[:]HSDRA (- negates) selects by attribute, /O[:]NESDG (- reverses) sorts, /S includes subfolders, /B prints bare names (full paths with /S), /L lower case. Preset switches in SET DIRCMD=; /-x turns one off.
+Switches: /A[:]HSDRA (- negates) selects by attribute, /O[:]NESDG (- reverses) sorts, /S includes subfolders, /B prints bare names (full paths with /S), /L lower case. /C, /CH and /O:C of MS-DOS 6.22 are accepted; there is no compressed drive for them to report on. Preset switches in SET DIRCMD=; /-x turns one off.
+
+When CKLFN is loaded, DIR shows both the 8.3 short alias and the full Long Filename and accepts quoted names with spaces such as DIR "My Notes". VERSION= in CONFIG.SYS selects the layout: MS-DOS 5 by default, MS-DOS 6.22 from 6.20 on (numbers as 12,345), Windows 95 from 7.00 on.
 
 **See also:** [`ATTRIB`](#attrib) · [`CD`](#cd) · [`CKLFN`](#cklfn) · [`TREE`](#tree)
 
@@ -697,12 +701,14 @@ With no label on the command line LABEL prompts for one; an empty answer offers 
 
 ```text
 LOADHIGH [drive:][path]filename [parameters]
-LH [drive:][path]filename [parameters]
+LH [/L:region] [drive:][path]filename [parameters]
 ```
 
 Loads background tools (TSRs) such as DOSKEY.COM or CKLFN.COM into Upper Memory Blocks above 640 KB so they consume 0 bytes of conventional RAM.
 
 Requires DOS=UMB (or DOS=HIGH,UMB) plus HIMEM.SYS or EMM386.EXE. Falls back to low RAM if no UMB fits. Check results with MEM /C.
+
+The switches /L:region and /S of MS-DOS 6.22 are accepted, but CK-DOS chooses the memory block itself.
 
 **See also:** [`AUTOEXEC`](#autoexec) · [`CKLFN`](#cklfn) · [`CONFIG`](#config) · [`EMM386`](#emm386) · [`MEM`](#mem)
 
@@ -1054,12 +1060,14 @@ When CKLFN is loaded, quoted Long Filenames with spaces work directly: TYPE "Rel
 **CK-DOS 5 version** — Displays the active CK-DOS 5 operating-system version.
 
 ```text
-VER
+VER [/R]
 ```
 
 VER prints the active CK-DOS version banner (CK-DOS Version 5.00 by default, or the version configured with VERSION=x.yy in CONFIG.SYS such as 7.10).
 
 Individual executables can still receive custom version numbers via SETVER.
+
+/R adds the revision and whether DOS is in low memory or in the HMA.
 
 **See also:** [`CONFIG`](#config) · [`HELP`](#help) · [`SETVER`](#setver) · [`VERSION`](#version) · [`VOL`](#vol)
 
@@ -1085,6 +1093,8 @@ VERSION=major.minor   (in CONFIG.SYS, e.g. 7.10)
 
 CK-DOS defaults to 5.00 for Windows 3.1 and DOS 5 compatibility. VERSION=7.10 in CONFIG.SYS makes INT 21h AH=30h report 7.10 for FAT32/LFN tools; AX=3306h stays 5.00.
 
+The version also selects how the commands behave. CONFIG.SYS accepts VERSION= from 5.00 to 7.10. 5.00: as MS-DOS 5. 6.20 to 6.99: as MS-DOS 6.22, COPY and XCOPY ask before they overwrite a file (at the prompt, not in batch files) and DIR prints 12,345. 7.00 and higher: DIR also counts files and folders apart, as Windows 95.
+
 All built-in CK-DOS 5 utilities accept 5.00-7.10. Keep default 5.00 for Windows 3.1 / WfW 3.11. For single older programs needing 3.30 or 4.00, use SETVER instead.
 
 **See also:** [`CKLFN`](#cklfn) · [`CONFIG`](#config) · [`SETVER`](#setver) · [`VER`](#ver)
@@ -1107,12 +1117,14 @@ VOL prints the volume label and serial number for the selected drive, or for the
 
 ```text
 XCOPY source [dest] [/A|/M] [/D:date] [/E] [/P]
-      [/S] [/V] [/W]
+      [/S] [/V] [/W] [/Y|/-Y]
 ```
 
 Copies matching files into dest (default: current directory), buffering multiple files in RAM for speed. /S copies non-empty subdirectories; /E also copies empty ones.
 
 /A copies files with the archive bit set; /M also clears it. /D copies files on/after date, /P prompts, /V verifies writes, and /W waits for a key first.
+
+/-Y asks before an existing file is overwritten (Yes, No or All), /Y does not. The default is that of COPY: no question, unless VERSION= is 6.20 or higher and XCOPY runs at the prompt. SET COPYCMD=/Y or /-Y presets it.
 
 **See also:** [`COPY`](#copy) · [`REPLACE`](#replace) · [`TREE`](#tree)
 

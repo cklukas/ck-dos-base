@@ -42,5 +42,6 @@ S_PATH_FILE1            EQU     31      ;AN000;
 DISPLAY_S_PATH          EQU     32      ;AN000;
 P_S_PATH_FILE0          EQU     33      ;AN000;
 P_S_PATH_FILE1          EQU     34      ;AN000;
+MSG_OVERWRITE           EQU     36
 ;******************** END OF XCPYMAIN.MSG **************************************
 

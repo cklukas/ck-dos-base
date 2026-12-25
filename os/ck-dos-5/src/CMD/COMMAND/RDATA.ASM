@@ -240,7 +240,11 @@ OldTerm 	DD	?
 ERRCD_24	DW	?
 HANDLE01	DW	?
 LOADING 	DB	0
+		DB	'cox'			; where XCOPY of MS-DOS 6.22 looks for
 BATCH		DW	0			; Assume no batch mode initially
+SINGLECOM	DW	0			; TRUE => single command version
+FORFLAG 	DB	0			; TRUE => FOR statement in progress
+						; (our XCOPY looks at all three)
 COMSPEC 	DB	64 DUP(0)
 comspec_end	dw	?
 TRANS		DW	OFFSET TRANGROUP:COMMAND
@@ -267,7 +271,6 @@ SUPPRESS	DB	1			; used for echo, 1=echo line
 IO_SAVE 	DW	?
 RESTDIR 	DB	0
 PERMCOM 	DB	0			; TRUE => permanent command
-SINGLECOM	DW	0			; TRUE => single command version
 VERVAL		DW	-1
 LH_ACTIVE	DB	0
 LH_APPLIED	DB	0
@@ -276,7 +279,6 @@ LH_OLD_UMB	DB	0
 fFail		DB	0			; TRUE => FAIL all INT 24s
 IFFLAG		DB	0			; TRUE => If statement in progress
 
-FORFLAG 	DB	0			; TRUE => FOR statement in progress
 FORPTR		DW	0
 
 NEST		DW	0			; NESTED BATCH FILE COUNTER

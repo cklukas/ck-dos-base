@@ -133,7 +133,7 @@
 #define BLNK              ' '                                                  /* ;AN000;M For sublist.pad_char */
 #define CARRY             0x0001                                               /* ;AN000;M */
 #define DEC_INPUT         161                                                  /* ;AN000;M Byte def for sublist.flags */
-#define DOS_CON_INPUT     0xC8                                                 /* ;AN000;M Input for Y/N response */
+#define DOS_CON_INPUT     0xC1                                                 /* ;AN000;M Input for Y/N response */
 #define EXT_ERR_CLASS     0x01                                                 /* ;AN000;M DOS Extended error class */
 #define NO_INPUT          0x00                                                 /* ;AN000;M No input characters */
 #define PARSE_ERR_CLASS   0x02                                                 /* ;AN000;M Parse error class */
@@ -268,7 +268,7 @@ unsigned segment ;
 unsigned update     = FALSE ;                                                  /* ;AN000;U /U switch */
 unsigned wait       = FALSE ;                                                  /* /W switch */
 unsigned x_status   = 0 ;                                                      /* ;AN000;A Original append/x state */
-unsigned _psp ;
+extern unsigned _psp ;
 
 long oldint24 ;                                                                /* ;AN000; Rcv cntrl from, then ret to */
 

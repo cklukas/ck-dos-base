@@ -83,6 +83,9 @@ DGROUP	GROUP	DSEG, DSEG_INIT
 DSEG	SEGMENT PARA	PUBLIC
 ;--- EXTERNAL VARIABLES ---
 EXTRN	ERRORLEVEL:BYTE
+COPYCMD	DB	'COPYCMD='
+EXTRN	COPY_ASK:BYTE
+EXTRN	T_ROOT_END:WORD
 EXTRN	PSP_SEG:WORD			;PSP segment ** USE OF ES SHOULD BE EXAMINED FURTHER
 EXTRN	SAV_DEFAULT_DRV:BYTE		;1 = A, 2 = B ...
 EXTRN	SAV_DEFAULT_DIR:BYTE
@@ -244,6 +247,8 @@ EXTRN	SW_P:BYTE			;AN000;
 EXTRN	SW_S:BYTE			;AN000;
 EXTRN	SW_V:BYTE			;AN000;
 EXTRN	SW_W:BYTE			;AN000;
+EXTRN	SW_Y:BYTE
+EXTRN	SW_NOT_Y:BYTE
 EXTRN	SW_D:BYTE			;AN000;
 EXTRN	DATE_YEAR:WORD			;AN000;
 EXTRN	DATE_MONTH:BYTE 		;AN000;
@@ -389,6 +394,7 @@ $$IF14:
 	    TEST    PARM_FLAG, INIT_ERROR_FLAG ;critical syntax error?
 ;	    $IF     Z		    ;if not,
 	    JNZ $$IF30
+		CALL	SET_COPY_ASK
 		CALL	CHK_SLASH_W ;with /w, show "Press any key to begin ... " msg.
 		call	save_for_display ;save source, target parm for display purposes
 		CALL	CHK_SET_PARMS ;check and set each parms.
@@ -411,6 +417,72 @@ $$EN14:
 	RET
 PARSE_INPUT_PARM ENDP
 ;
+
+;Without /Y or /-Y: a switch in COPYCMD says whether to ask before a file is
+;overwritten (/Y: no), else, as in MS-DOS 6.22, it is asked from DOS version
+;6.20 on (VERSION= in CONFIG.SYS, SETVER), but not in a batch file, FOR or
+;COMMAND /C.
+SET_COPY_ASK PROC NEAR
+	CMP	COPY_ASK, 0FFh
+	JNE	SCA_RET
+	PUSH	ES
+	MOV	ES, PSP_SEG
+	MOV	ES, ES:[2Ch]
+	XOR	DI, DI
+SCA_VAR:
+	CMP	BYTE PTR ES:[DI], 0
+	JE	SCA_VERSION
+	MOV	SI, OFFSET DGROUP:COPYCMD
+	MOV	CX, 8
+	REPE	CMPSB
+	JE	SCA_VALUE
+	DEC	DI
+	XOR	AL, AL
+	MOV	CX, -1
+	REPNE	SCASB
+	JMP	SCA_VAR
+SCA_VALUE:
+	MOV	AL, ES:[DI]
+	INC	DI
+	OR	AL, AL
+	JZ	SCA_ASK 			;any that is not /Y means yes
+	CMP	AL, '/'
+	JNE	SCA_VALUE
+	MOV	AL, ES:[DI]
+	AND	AL, 0DFh
+	SUB	AL, 'Y'
+	JMP	SHORT SCA_SET
+SCA_VERSION:
+	MOV	AH, 30h
+	INT	21h
+	XCHG	AL, AH
+	CMP	AX, 0614h
+	MOV	AL, 0
+	JB	SCA_SET
+	MOV	ES, PSP_SEG			;COMMAND keeps "cox" in front of BATCH,
+	MOV	ES, ES:[16h]			;SINGLECOM and FORFLAG
+	XOR	DI, DI
+	MOV	CX, 1000h
+SCA_MARK:
+	MOV	AL, 'c'
+	REPNE	SCASB
+	JNE	SCA_ASK 			;another shell
+	CMP	WORD PTR ES:[DI], 'xo'
+	JNE	SCA_MARK
+	MOV	AX, ES:[DI+2]
+	OR	AX, ES:[DI+4]
+	OR	AL, ES:[DI+6]
+	OR	AL, AH
+	MOV	AL, 0
+	JNZ	SCA_SET
+SCA_ASK:
+	MOV	AL, 1
+SCA_SET:
+	MOV	COPY_ASK, AL
+	POP	ES
+SCA_RET:
+	RET
+SET_COPY_ASK ENDP
 
 CHK_SLASH_W PROC NEAR
 ;if /W option is specified, then
@@ -686,6 +758,12 @@ MFD_NO_FILE2:
 MFD_CHK_TAIL2:
 	CALL	CHK_TAIL_CHR
 MFD_EXIT:
+	LEA	DI, T_DRV_PATH
+	XOR	AL, AL
+	MOV	CX, -1
+	REPNE	SCASB
+	DEC	DI
+	MOV	T_ROOT_END, DI
 	RET
 MODIFY_FOR_DISPLAY ENDP
 ;
@@ -831,7 +909,7 @@ GO_E:
 	    JMP     SHORT  GO_EXIT	;AC000;
 GO_V:
 	    CMP     BYTE PTR ES:[DI+BYTE],ALPHA_V ;AN000;"V"
-	    JNE     GO_W
+	    JNE     GO_Y
 	    MOV     SW_V,SPACE		;AN004;DISALLOW DUPLICATE SWITCHES
 	    MOV     AH, 54h		;get verify setting
 	    INT     21H
@@ -841,6 +919,18 @@ GO_V:
 	    INT     21h
 	    OR	    SYS_FLAG, TURN_VERIFY_OFF_FLAG ;don't forget it off when exit to dos.
 	    JMP     SHORT   GO_EXIT	;AC000;
+GO_Y:
+	    MOV     AL, 0
+	    CMP     BYTE PTR ES:[DI+BYTE], 'Y'
+	    JE	    GO_ASK
+	    INC     AX
+	    CMP     BYTE PTR ES:[DI+BYTE], '-' ;"/-Y"
+	    JNE     GO_W
+GO_ASK:
+	    MOV     COPY_ASK, AL
+	    MOV     SW_Y,SPACE		;only one of the two, once
+	    MOV     SW_NOT_Y,SPACE
+	    JMP     SHORT   GO_EXIT
 GO_W:
 	    OR	    OPTION_FLAG, SLASH_W
 	    MOV     SW_W,SPACE		;AN004;DISALLOW DUPLICATE SWITCHES

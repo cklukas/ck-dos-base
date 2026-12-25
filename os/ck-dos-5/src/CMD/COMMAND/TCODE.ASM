@@ -40,6 +40,8 @@ DATARES ENDS
 
 TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	BadNam_Ptr:word 	;AC000;
+	EXTRN	LhNam_Ptr:WORD
+	EXTRN	extend_setup:NEAR
 TRANDATA	ENDS
 
 TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
@@ -82,6 +84,7 @@ TRANCODE	SEGMENT PUBLIC BYTE	;AC000;
 ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
 	EXTRN	$EXIT:NEAR
+	EXTRN	CERROR:NEAR
 	EXTRN	DRVBAD:NEAR
 	EXTRN	EXTERNAL:NEAR
 	EXTRN	FNDCOM:NEAR
@@ -408,6 +411,10 @@ BadParse:
 	PUSH	CS
 	POP	DS
 	MOV	DX,OFFSET TRANGROUP:BADNAM_ptr
+	INVOKE	lh_off
+	JE	BadParse_Show
+	MOV	DX,OFFSET TRANGROUP:LHNAM_ptr
+BadParse_Show:
 	INVOKE	std_eprintf
 	JMP	TCOMMAND
 
@@ -431,12 +438,18 @@ OkParse:
 	and	DL, NOT 20H			; uppercase the sucker
 	sub	DL, capital_A			; convert it to a drive number, A=0
 
-	CMP	AL,-1				; See what PARSE said about our drive letter.
-	JZ	drvbadj2			; It was invalid.
-
 	mov	DI, arg.argv[0].argstartel
 	cmp	BYTE PTR [DI], 0		; is there actually a command there?
-	jnz	drvgd				; if not, we have:  "d:", "d:\", "d:/"
+	jnz	drv_file			; if not, we have:  "d:", "d:\", "d:/"
+	INVOKE	lh_off				; LOADHIGH needs a program
+	jz	drv_file
+	mov	AX, error_file_not_found
+	jmp	extend_setup
+drv_file:
+	CMP	AL,-1				; See what PARSE said about our drive letter.
+	JZ	drvbadj2			; It was invalid.
+	cmp	BYTE PTR [DI], 0
+	jnz	drvgd
 	jmp	setdrv				; and set drive to new drive spec
 
 drvbadj2:
@@ -533,6 +546,11 @@ externalj1:
 	jmp	external
 
 nullcom:
+	INVOKE	lh_off
+	jz	nullcom_ds
+	mov	AX, error_file_not_found	; LOADHIGH of nothing but delimiters
+	jmp	extend_setup
+nullcom_ds:
 	MOV	DS,[RESSEG]
 ASSUME	DS:RESGROUP
 	TEST	[BATCH], -1			;G Are we in a batch file?
@@ -567,9 +585,6 @@ LH_SKIP_LEAD:
 	JE	LH_ADV1
 	CMP	AL,'/'
 	JNE	LH_GOT_CMD
-	; Check /? switch
-	CMP	BYTE PTR [SI+1],'?'
-	JE	LH_SHOW_HELP
 	; Skip optional /L:... or /S switch before program name
 LH_SKIP_SW:
 	INC	SI
@@ -585,16 +600,12 @@ LH_ADV1:
 	INC	SI
 	JMP	SHORT LH_SKIP_LEAD
 
-LH_SHOW_HELP:
-	MOV	DX,OFFSET TRANGROUP:LH_HELP_MSG
-	MOV	AH,09h
-	INT	int_command
-	JMP	TCOMMAND
-
 LH_GOT_CMD:
 	CMP	BYTE PTR [SI],0Dh
 	JNE	LH_COPY_CMD
-	JMP	BadParse
+	MOV	AX,LessArgs_ptr
+	invoke	setup_parse_error_msg
+	JMP	CERROR
 
 LH_COPY_CMD:
 	MOV	DI,OFFSET TRANGROUP:COMBUF + 2
@@ -617,11 +628,7 @@ LH_CP_DONE:
 	MOV	BYTE PTR [LH_ACTIVE],1
 	POP	DS
 	ASSUME	DS:TRANGROUP
-	JMP	DOCOM1
-
-LH_HELP_MSG	DB	'Loads a program into upper memory.',13,10,13,10
-		DB	'LOADHIGH [drive:][path]filename [parameters]',13,10
-		DB	'LH [drive:][path]filename [parameters]',13,10,'$'
+	JMP	NOPIPEPROC			; Pipes and redirection are done
 
 IF IBM
 	include mshalo.asm

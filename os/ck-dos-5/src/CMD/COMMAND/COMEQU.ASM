@@ -140,6 +140,7 @@ VARSTRUC	ENDS
 
 fCheckDrive	equ	00000001b
 fSwitchAllowed	equ	00000010b
+fLimitHelp	equ	00000100b		; /? asks for help only on its own
 
 ;
 ; Test switches

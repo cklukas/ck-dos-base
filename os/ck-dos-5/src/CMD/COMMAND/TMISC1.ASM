@@ -25,6 +25,7 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	EchoFlag:BYTE
 	EXTRN	EXEC_BLOCK:BYTE
 	EXTRN	EXTCOM:BYTE
+	EXTRN	LH_ACTIVE:BYTE
 	EXTRN	PIPEFLAG:BYTE
 	EXTRN	PIPEPTR:WORD
 	EXTRN	RESTDIR:BYTE
@@ -35,6 +36,7 @@ DATARES ENDS
 TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	BADDRV_PTR:WORD
 	EXTRN	BADNAM_PTR:WORD
+	EXTRN	LHBAT_PTR:WORD
 	EXTRN	COMTAB:BYTE		;AC000;
 	EXTRN	extend_buf_ptr:word	;AN000;
 	EXTRN	msg_disp_class:byte	;AN000;
@@ -77,6 +79,7 @@ ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	EXTRN	APPEND_PARSE:NEAR	;AN010;
 	EXTRN	BATCOM:NEAR
 	EXTRN	DOCOM1:NEAR
+	EXTRN	extend_setup:NEAR
 	EXTRN	PIPEERRSYN:NEAR
 	EXTRN	TCOMMAND:NEAR
 
@@ -171,6 +174,11 @@ contcom:					; continue with internal scan
 	ENDIF
 
 ; barryf code ends here
+
+	call	lh_off
+	je	scancom
+	jmp	not_barryf			; LOADHIGH runs programs only
+scancom:
 
     mov     DI, OFFSET TRANGROUP:COMTAB
     XOR     CX,CX
@@ -314,6 +322,9 @@ RESEARCH:
 	jl	rsrch_br1			; fuckin' sixteen-bit machine ought
 	jmp	execute 			; to be able to handle a SIXTEEN-BIT
 rsrch_br1:					; DISPLACEMENT!!
+	call	lh_off
+	mov	dx,offset trangroup:lhbat_ptr
+	jne	CERROR
 	jmp	batcom				; 02H is .bat
 BADCOMJ45:
 	JMP	BADCOM
@@ -322,7 +333,10 @@ ASSUME	DS:TRANGROUP,ES:TRANGROUP
 
 EXECUTE:
 NeoExecute:
+	call	lh_off
+	jne	exec_ioset			; done for LOADHIGH
 	invoke	IOSET
+exec_ioset:
 	invoke	SETSTDINOFF			;AN026; turn off critical error on STDIN
 	invoke	SETSTDOUTOFF			;AN026; turn off critical error on STDOUT
 	MOV	ES,[TRAN_TPA]
@@ -360,10 +374,28 @@ BADCOM:
 	PUSH	CS
 	POP	DS
 	MOV	DX,OFFSET TRANGROUP:BADNAM_ptr
+	call	lh_off
+	je	CERROR
+	mov	ax,error_file_not_found
+	jmp	extend_setup
 
 CERROR:
 	INVOKE	std_eprintf
 	JMP	TCOMMAND
+
+;
+; ZF=1: the command did not come from LOADHIGH
+;
+	PUBLIC	lh_off
+lh_off	proc near
+	push	ds
+	mov	ds,[RESSEG]
+ASSUME	DS:RESGROUP
+	cmp	[LH_ACTIVE],0
+	pop	ds
+ASSUME	DS:TRANGROUP
+	ret
+lh_off	endp
 
 ;
 ; Prescan converts the input buffer into a canonicalized form.	All
@@ -662,13 +694,25 @@ test_append	proc near
 test_append	endp
 
 ; Checks CS:81h (length CS:80h) for /? on internal commands; prints help & sets CF=1
+; For fLimitHelp commands, whose arguments are text or another command, /? must
+; be all there is.
 check_internal_help proc near
-	cmp	bx, offset TRANGROUP:TCOMMAND	; leave REM untouched in batch files
-	je	cih_no
 	push	ax
 	push	cx
 	push	si
 	mov	si, 81h
+	test	[CHKDRV], fLimitHelp
+	jz	cih_anywhere
+	invoke	scanoff
+	cmp	word ptr [si], '?/'
+	jne	cih_pop_no
+	inc	si
+	inc	si
+	invoke	scanoff
+	cmp	al, 0Dh
+	je	cih_found
+	jmp	short cih_pop_no
+cih_anywhere:
 	mov	cl, ds:[80h]
 	xor	ch, ch
 	xor	ah, ah
@@ -697,7 +741,6 @@ cih_pop_no:
 	pop	si
 	pop	cx
 	pop	ax
-cih_no:
 	clc
 	ret
 

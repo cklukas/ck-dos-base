@@ -28,11 +28,14 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	dback_ptr:word
 	EXTRN	display_ioctl:word	;AN000;
 	EXTRN	display_width:word	;AN000;
+	EXTRN	doshma_ptr:word
+	EXTRN	doslow_ptr:word
 	EXTRN	Extend_buf_ptr:word	;AN049;
 	EXTRN	linperpag:word		;AN000;
 	EXTRN	msg_disp_class:byte	;AN049;
 	EXTRN	nulpath_ptr:word
 	EXTRN	prompt_table:word
+	EXTRN	revision_ptr:word
 	EXTRN	string_buf_ptr:word	;AC000;
 	EXTRN	vermes_ptr:word
 TRANDATA	ENDS
@@ -44,6 +47,8 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	dirchar:byte
 	EXTRN	major_ver_num:word
 	EXTRN	minor_ver_num:word
+	EXTRN	one_char_val:byte
+	EXTRN	parse_last:word
 	EXTRN	srcxname:byte		;AN049;
 	EXTRN	string_ptr_2:word
 TRANSPACE	ENDS
@@ -85,10 +90,52 @@ transpace	ends
 assume	ds:trangroup,es:trangroup
 
 VERSION:
+	mov	si,81h
+	mov	[parse_last],si 		; shown with the blank before it
+	invoke	scanoff
+	xor	bx,bx
+	cmp	al,0Dh
+	je	ver_print
+	mov	ax,MoreArgs_ptr
+	cmp	byte ptr [si],'/'
+	jne	ver_error
+	mov	bx,[si+1]			; the switch and what follows it
+	and	bl,0DFh
+	mov	ax,BadSwt_ptr
+	cmp	bl,'R'
+	jne	ver_error
+	cmp	bh,' '
+	jbe	ver_print
+ver_error:
+	inc	si				; to the end of the line
+	cmp	byte ptr [si],0Dh
+	jne	ver_error
+	invoke	setup_parse_error_msg
+	jmp	cerror
+ver_print:
+	push	bx
 	call	crlf2
 	call	print_version
-	call	crlf2			; MS-DOS 5 leaves a blank line
-	jmp	crlf2			;  after the version
+	call	crlf2
+	pop	bx
+	or	bx,bx
+	jz	ver_blank
+	mov	ax,3306h			; DL = revision, DH = flags
+	int	int_command
+	push	dx
+	add	dl,'A'
+	mov	one_char_val,dl
+	mov	dx,offset trangroup:revision_ptr
+	call	std_printf
+	pop	ax
+	mov	dx,offset trangroup:doshma_ptr
+	test	ah,10h
+	jnz	ver_place
+	mov	dx,offset trangroup:doslow_ptr
+ver_place:
+	jmp	std_printf
+ver_blank:
+	jmp	crlf2
 
 print_version:
 	mov	ah,Get_version

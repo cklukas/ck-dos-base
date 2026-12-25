@@ -155,7 +155,7 @@
 :use 1014 EXTEND5					;AC000;
 :def 1016 "Content of destination lost before copy",CR,LF ;AC000;
 :def 1017 "Invalid filename or file not found",CR,LF    ;AC000;
-:def 1018 "%1 File(s) copied",CR,LF                     ;AC000;
+:def 1018 "%1 file(s) copied",CR,LF                     ;AC000;
 :def 1019 "%1 file(s) "                                 ;AC000;
 :def 1020 " bytes free"
 :use 1021 EXTEND15					;AC000;
@@ -193,10 +193,10 @@
 :def 1061 "Error writing to device",CR,LF       ;AC000;
 :def 1063 "%1"                                  ;AC000;
 :def 1064 "%1"                                  ;AC000;
-:def 1065 "%1"                                  ;AC000;
+:def 1065 "Cannot Loadhigh batch file",CR,LF
 :def 1066 "%1"                                  ;AC000;
 :def 1067 9					;AC000;
-:def 1068 " <DIR>    "                          ;AC000;
+:def 1068 " <DIR>"                          ;AC000;
 :def 1069 8," ",8                               ;AC000;
 :def 1070 CR,LF 				;AC000;
 :def 1071 "%1"                                  ;AC000;
@@ -211,6 +211,12 @@
 :def 1080 "Total files listed:"
 :def 1081 "(continuing %1)",CR,LF
 :def 1082 "(Error occurred in environment variable)",CR,LF,CR,LF
+:def 1083 "%1 dir(s) "
+:def 1084 "Overwrite %1 (Yes/No/All)?"
+:def 1085 "Revision %1",CR,LF
+:def 1086 "DOS is in low memory",CR,LF
+:def 1087 "DOS is in HMA",CR,LF
+:def 1088 "LoadHigh: Invalid filename",CR,LF
 
 :end				;AC000;
 
