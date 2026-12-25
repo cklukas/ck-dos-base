@@ -912,9 +912,7 @@ Procedure Check_Target_Drive			;				;an000;bgb;AN000;
     cmp     al,0ffh			;save drive spec			;an000;bgb
 ;   $IF     E									;an000;bgb
     JNE $$IF46
-	   Message BadDrv_Arg			;Print message			;an000;bgb;AC000;
-	   mov	   Fatal_Error,Yes		;Indicate error 		;an000;bgb;AN000;
-	   jmp	   Exit_Baddrv			;dont do rest of proc		;an000;bgb;an021;bgb;an099;
+	   jmp	   Invalid_Target
 ;   $ENDIF									;an000;bgb
 $$IF46:
 	DOS_Call Get_Default_Drive		;Find the current drive  19	;an000;bgb;AC000;
@@ -937,8 +935,12 @@ $$IF48:
 	DOS_Call IOCtl				;-this will fail if bad drive	;an000;bgb;AC000;
 ;	$IF	C				;CY means invalid drive 	;an000;bgb;AC000;
 	JNC $$IF50
+Invalid_Target:
 	   Message BadDrv_Arg			;Print message			;an000;bgb;AC015;bgb
 	   mov	   Fatal_Error,Yes		;Indicate error 		;an000;bgb;AN015;bgb
+	   cmp	   Error_Exit,0 		;MS-DOS 6 adds the media type
+	   jne	   baddrv
+	   jmp	   Exit_Baddrv
 ;	$ENDIF					;				;an000;bgb;AN000;
 $$IF50:
 	cmp	fatal_error,no							;an000;bgb

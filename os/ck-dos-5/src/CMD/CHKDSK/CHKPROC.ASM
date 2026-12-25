@@ -660,8 +660,6 @@ DPROC1: 				;1st pass
 CONVDIR:				;yes, dir size truncated
 	AND	[SI.DIRATT],NOT ISDIR		;Turn into file
 	CALL	FIXENT
-	POP	BX			;Get my SRCH FCB pointer back
-	POP	[ERRSUB]		;restore from prev dir
 	JMP	ddsizok 			;Next
 DPROC2:
 	add	dirsiz,cx		;add in siz of clusters 		;an049;bgb
