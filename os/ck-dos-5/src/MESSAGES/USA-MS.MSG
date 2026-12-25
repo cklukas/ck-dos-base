@@ -684,11 +684,12 @@ DISKCOPY 67b8 0019
 0023 U 0000 CR,LF,"TARGET diskette bad or incompatible"
 0024 U 0000 "Do not specify filename(s)",CR,LF
 	"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V] [/M]",CR,LF
-LABL     6cc4 0004
+LABL     6cc4 0005
 0002 U 0000 "Cannot label a JOINed, SUBSTed or ASSIGNed drive",CR,LF
 0009 U 0003 CR,LF,"Delete current volume label (Y/N)? "
 0011 U 0000 "Multiple drive letters specified",CR,LF
 0012 U 0000 "Too many characters in volume label",CR,LF
+0013 U 0000 "Drive letter cannot be inside volume label",CR,LF
 MODE     6d11 0068
 0003 U 0000 CR,LF,"Must specify COM1, COM2, COM3 or COM4",CR,LF
 0004 U 0000 CR,LF,"Resident portion of MODE loaded",CR,LF
