@@ -75,6 +75,8 @@ ENDIF
         mov     bp, sp
         push    si
         push    di
+        push    ds              ; ES:DI and ES:BX are near pointers too
+        pop     es
         mov     bx, [bp+4+AP]
         mov     ax, [bx+0]
         mov     cx, [bx+4]
@@ -168,6 +170,8 @@ ENDIF
         mov     bp, sp
         push    si
         push    di
+        push    ds
+        pop     es
         mov     ax, [bp+4+AP]
         cmp     al, 21h
         jne     chk_10
