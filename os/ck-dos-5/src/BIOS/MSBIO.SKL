@@ -116,6 +116,12 @@
 ;AN003; - PRINTED when SHARE.EXE is not loaded and has a large media > 32 MB.
 :def 23 SHAREWARNMSG db "WARNING! SHARE should be loaded for large media",13,10,"$"
 
+;PRINTED behind a CONFIG.SYS line written as COMMAND?=, with VERSION=6.20 and up
+:def 24 ASKLINE DB	" [Y,N]?$"
+
+;PRINTED when DOS=HIGH does not get the HMA
+:def 25 NOHMA	DB	"HMA not available : Loading DOS low",13,10,"$"
+
 ;==================
 :class 4
 ;==================

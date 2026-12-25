@@ -17,3 +17,4 @@ mkcntry.exe: mkcntry.obj
 
 country.sys: mkcntry.exe
 	mkcntry
+	del mkcntry.exe

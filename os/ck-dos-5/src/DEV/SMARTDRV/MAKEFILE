@@ -7,8 +7,8 @@
 
 all: smartdrv.sys
 
-smartdrv.obj: smartdrv.asm mi.asm loadall.asm \
-    syscall.asm emm.asm above.asm \
+smartdrv.obj: smartdrv.asm mi.asm \
+    syscall.asm above.asm ab_macro.asm \
     devsym.asm
 	masm smartdrv.asm;
 
@@ -17,3 +17,4 @@ smartdrv.exe: smartdrv.obj
 
 smartdrv.sys: smartdrv.exe
 	exe2bin smartdrv smartdrv.sys
+	del smartdrv.exe

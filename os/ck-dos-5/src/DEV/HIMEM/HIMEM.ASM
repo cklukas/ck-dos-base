@@ -16,6 +16,10 @@
 ;       AH=08h..0Fh (+ 88h/89h) EMB Query, Alloc, Free, Move, Lock, Unlock,
 ;                  Get Handle Info, Realloc (hooks INT 15h AH=88h)
 ;       AH=10h/11h Request / Release Upper Memory Blocks (D000h..DFFFh)
+;
+; DEVICE=HIMEM.SYS [/INT15=kb] [/NUMHANDLES=n] [/HMAMIN=kb] [/NOUMB]
+; Names may be shortened. The machine switches of MS-DOS are accepted and have
+; no effect.
 
 .8086
 
@@ -46,15 +50,18 @@ INSTALLED_OK    DB      0
 LOCAL_A20_CNT   DW      0
 POOL_BASE_KB    DW      1088            ; 1024 KB + 64 KB HMA = 1088 KB
 POOL_END_KB     DW      1088            ; end of extended memory in KB
+INT15_KB        DW      0               ; /INT15=: KB left to INT 15h
+HMA_MIN         DW      0               ; /HMAMIN=, in bytes
+NUM_HANDLES     DW      32              ; /NUMHANDLES=, up to MAX_HANDLES
 
-MAX_HANDLES     EQU     32
+MAX_HANDLES     EQU     128
 ; Handle entry (8 bytes):
 ;   +0 BYTE  flags (0=unusedslot, 1=allocated, 2=free_hole)
 ;   +1 BYTE  lock_count
 ;   +2 WORD  base_kb
 ;   +4 WORD  size_kb
 ;   +6 WORD  reserved
-EMB_TABLE       DB      (MAX_HANDLES * 8) DUP (0)
+; EMB_TABLE is the last part of the resident driver: NUM_HANDLES entries.
 
 MAX_UMBS        EQU     8
 ; UMB entry (6 bytes):
@@ -117,7 +124,7 @@ NEW_INT15       PROC    FAR
         JE      I15_88
         JMP     DWORD PTR CS:[OLD_INT15]
 I15_88:
-        XOR     AX,AX
+        MOV     AX,CS:[INT15_KB]
         PUSH    BP
         MOV     BP,SP
         AND     BYTE PTR [BP+6],NOT 1   ; clear CF on return
@@ -189,12 +196,14 @@ FN_GET_VER:
         MOV     DL,CS:[HMA_EXISTS]
         RET
 
-; --- AH=01h: Request HMA ---
+; --- AH=01h: Request HMA (DX = bytes wanted) ---
 FN_REQ_HMA:
         CMP     BYTE PTR CS:[HMA_EXISTS],0
         JE      HMA_NO_EXIST
         CMP     BYTE PTR CS:[HMA_USED],0
         JNE     HMA_IN_USE
+        CMP     DX,CS:[HMA_MIN]
+        JB      HMA_TOO_SMALL
         MOV     BYTE PTR CS:[HMA_USED],1
         MOV     AX,1
         XOR     BL,BL
@@ -206,6 +215,10 @@ HMA_NO_EXIST:
 HMA_IN_USE:
         XOR     AX,AX
         MOV     BL,91h
+        RET
+HMA_TOO_SMALL:
+        XOR     AX,AX
+        MOV     BL,92h                  ; less than /HMAMIN=
         RET
 
 ; --- AH=02h: Release HMA ---
@@ -274,7 +287,7 @@ FN_QUERY_EMB:
         XOR     AX,AX                   ; AX = max free block (KB)
         XOR     DX,DX                   ; DX = total free (KB)
         MOV     SI,OFFSET EMB_TABLE
-        MOV     CX,MAX_HANDLES
+        MOV     CX,CS:[NUM_HANDLES]
 QEMB_LP:
         CMP     BYTE PTR CS:[SI],2      ; 2 = free hole
         JNE     QEMB_NX
@@ -304,7 +317,7 @@ FN_ALLOC_EMB:
         JZ      AEMB_ZERO
         ; Find first free hole (flag=2) with size_kb >= DX
         MOV     SI,OFFSET EMB_TABLE
-        MOV     CX,MAX_HANDLES
+        MOV     CX,CS:[NUM_HANDLES]
 AEMB_FIND:
         CMP     BYTE PTR CS:[SI],2
         JNE     AEMB_FNX
@@ -475,7 +488,7 @@ FN_INFO_EMB:
         ; Count free slots (flag=0)
         XOR     BL,BL
         MOV     SI,OFFSET EMB_TABLE
-        MOV     CX,MAX_HANDLES
+        MOV     CX,CS:[NUM_HANDLES]
 INF_CNT:
         CMP     BYTE PTR CS:[SI],0
         JNE     INF_NX
@@ -505,7 +518,7 @@ FN_REALLOC_EMB:
         JNE     RA_LOCKED
         CMP     BX,CS:[SI+4]
         JE      RA_OK
-        JA      RA_FAIL_MEM             ; shrinking supported in-place; growing if adjacent free
+        JA      RA_GROW
         ; Shrink in-place
         MOV     CX,CS:[SI+4]
         SUB     CX,BX
@@ -547,6 +560,42 @@ RA_FAIL_MEM:
         XOR     AX,AX
         MOV     BL,0A0h
         RET
+
+; Grow into the free hole behind the block; an empty block takes any hole.
+RA_GROW:
+        PUSH    DX
+        MOV     DX,BX
+        SUB     DX,CS:[SI+4]            ; KB to add
+        MOV     AX,CS:[SI+2]
+        ADD     AX,CS:[SI+4]            ; end_kb of the block
+        MOV     DI,OFFSET EMB_TABLE
+        MOV     CX,CS:[NUM_HANDLES]
+RG_LP:
+        CMP     BYTE PTR CS:[DI],2
+        JNE     RG_NX
+        CMP     CS:[DI+4],DX
+        JB      RG_NX
+        CMP     WORD PTR CS:[SI+4],0
+        JE      RG_EMPTY
+        CMP     CS:[DI+2],AX
+        JE      RG_TAKE
+RG_NX:
+        ADD     DI,8
+        LOOP    RG_LP
+        POP     DX
+        JMP     SHORT RA_FAIL_MEM
+RG_EMPTY:
+        MOV     AX,CS:[DI+2]
+        MOV     CS:[SI+2],AX
+RG_TAKE:
+        ADD     CS:[DI+2],DX
+        SUB     CS:[DI+4],DX
+        JNZ     RG_SET
+        MOV     BYTE PTR CS:[DI],0
+RG_SET:
+        MOV     CS:[SI+4],BX
+        POP     DX
+        JMP     RA_OK
 
 ; --- AH=0Bh: Move Extended Memory Block (DS:SI -> XMS_Move) ---
 ;   +0  DWORD Length (even)
@@ -830,7 +879,7 @@ XMS_ENTRY       ENDP
 LOOKUP_HANDLE   PROC    NEAR
         OR      DX,DX
         JZ      LH_ERR
-        CMP     DX,MAX_HANDLES
+        CMP     DX,CS:[NUM_HANDLES]
         JA      LH_ERR
         MOV     SI,DX
         DEC     SI
@@ -851,7 +900,7 @@ LOOKUP_HANDLE   ENDP
 FIND_UNUSED_SLOT PROC   NEAR
         PUSH    CX
         MOV     DI,OFFSET EMB_TABLE
-        MOV     CX,MAX_HANDLES
+        MOV     CX,CS:[NUM_HANDLES]
 FUS_LP:
         CMP     BYTE PTR CS:[DI],0
         JE      FUS_OK
@@ -874,7 +923,7 @@ COALESCE_EMB    PROC    NEAR
         PUSH    DI
 COAL_RESTART:
         MOV     SI,OFFSET EMB_TABLE
-        MOV     CX,MAX_HANDLES
+        MOV     CX,CS:[NUM_HANDLES]
 COAL_OUTER:
         CMP     BYTE PTR CS:[SI],2
         JNE     COAL_ONX
@@ -882,7 +931,7 @@ COAL_OUTER:
         ADD     AX,CS:[SI+4]            ; end_kb of hole SI
         MOV     DI,OFFSET EMB_TABLE
         PUSH    CX
-        MOV     CX,MAX_HANDLES
+        MOV     CX,CS:[NUM_HANDLES]
 COAL_INNER:
         CMP     DI,SI
         JE      COAL_INX
@@ -1079,15 +1128,47 @@ KW_LP:
 KBC_WAIT_IBF    ENDP
 
         EVEN
-RESIDENT_END    LABEL   BYTE
+EMB_TABLE       DB      (MAX_HANDLES * 8) DUP (0)
 
 ; ===========================================================================
 ; Discardable Initialization Section (freed on exit from DEVINIT)
 ; ===========================================================================
 OPT_NOUMB       DB      0
 
+; Switches: name, 0, the character behind the name ('=': a number follows,
+; ':': a word follows, ' ': nothing follows), routine. The routine gets the
+; number in CX and returns CF=1 if it does not accept it.
+OPTIONS         DB      'INT15',0,'='
+                DW      OFFSET OPT_INT15
+                DB      'NUMHANDLES',0,'='
+                DW      OFFSET OPT_HANDLES
+                DB      'HMAMIN',0,'='
+                DW      OFFSET OPT_HMAMIN
+                DB      'NOUMB',0,' '
+                DW      OFFSET OPT_NO_UMB
+                DB      'MACHINE',0,':'
+                DW      OFFSET OPT_IGNORE
+                DB      'A20CONTROL',0,':'
+                DW      OFFSET OPT_IGNORE
+                DB      'SHADOWRAM',0,':'
+                DW      OFFSET OPT_IGNORE
+                DB      'CPUCLOCK',0,':'
+                DW      OFFSET OPT_IGNORE
+                DB      'TESTMEM',0,':'
+                DW      OFFSET OPT_IGNORE
+                DB      'EISA',0,' '
+                DW      OFFSET OPT_IGNORE
+                DB      'VERBOSE',0,' '
+                DW      OFFSET OPT_IGNORE
+                DB      0
+
 MSG_BANNER      DB      'HIMEM: Clean-Room CK-DOS XMS Driver, Version 3.10',13,10,'$'
 MSG_INSTALLED   DB      'Extended Memory Manager installed (64K HMA available).',13,10,'$'
+MSG_HANDLES     DB      ' extended memory handles available.',13,10,'$'
+MSG_HMAMIN      DB      'Minimum HMA size set to $'
+MSG_HMAMIN2     DB      'K.',13,10,'$'
+MSG_BADPARM     DB      'WARNING: Invalid parameter ignored: $'
+MSG_CRLF        DB      13,10,'$'
 MSG_NO_EXT      DB      'HIMEM: No extended memory found; driver not installed.',13,10,'$'
 
 DEV_INIT_MAIN   PROC    FAR
@@ -1109,13 +1190,6 @@ DEV_INIT_MAIN   PROC    FAR
         MOV     AH,09h
         INT     21h
 
-        ; Parse CONFIG.SYS device line at REQ_PTR+18 for /NOUMB
-        LES     DI,CS:[REQ_PTR]
-        LDS     SI,ES:[DI+18]
-        CALL    SCAN_CMD_SWITCHES
-        PUSH    CS
-        POP     DS
-
         ; Query extended memory size (KB above 1024 KB) via INT 15h AH=88h
         CLC
         MOV     AH,88h
@@ -1133,12 +1207,15 @@ INIT_HAS_EXT:
         MOV     BYTE PTR [HMA_USED],0
         ADD     AX,1024                 ; end_kb
         MOV     [POOL_END_KB],AX
-        SUB     AX,1088                 ; EMB pool above 1088 KB
+        CALL    SCAN_CMD_SWITCHES
+        MOV     AX,[POOL_END_KB]
+        SUB     AX,[POOL_BASE_KB]       ; EMB pool
         JZ      INIT_SKIP_EMB_HOLE
         MOV     BYTE PTR [EMB_TABLE],2  ; free hole
         MOV     BYTE PTR [EMB_TABLE+1],0
-        MOV     WORD PTR [EMB_TABLE+2],1088
         MOV     WORD PTR [EMB_TABLE+4],AX
+        MOV     AX,[POOL_BASE_KB]
+        MOV     WORD PTR [EMB_TABLE+2],AX
 INIT_SKIP_EMB_HOLE:
 
         ; Discover safe Upper Memory Blocks in D000h..DFFFh unless /NOUMB
@@ -1170,7 +1247,11 @@ INIT_HOOK_VECS:
         INT     21h
 
         LES     DI,CS:[REQ_PTR]
-        MOV     WORD PTR ES:[DI+14],OFFSET RESIDENT_END
+        MOV     AX,[NUM_HANDLES]
+        MOV     CL,3
+        SHL     AX,CL
+        ADD     AX,OFFSET EMB_TABLE
+        MOV     ES:[DI+14],AX
         MOV     WORD PTR ES:[DI+16],CS
         MOV     WORD PTR ES:[DI+3],0100h
         JMP     SHORT INIT_EXIT
@@ -1199,10 +1280,19 @@ INIT_EXIT:
         RET
 DEV_INIT_MAIN   ENDP
 
+; Take the switches of the DEVICE= line of REQ_PTR; warn of the others.
 SCAN_CMD_SWITCHES PROC  NEAR
+        PUSH    DS
+        LES     DI,CS:[REQ_PTR]
+        LDS     SI,ES:[DI+18]
         ASSUME  DS:NOTHING
-        MOV     CX,128
-SCS_LP:
+        CLD
+SCS_SKIP:
+        CALL    SCS_CHAR                ; skip the driver name or a switch
+        CMP     AL,' '
+        JNE     SCS_SKIP
+SCS_BLANK:
+        DEC     SI
         LODSB
         CMP     AL,13
         JE      SCS_DONE
@@ -1210,27 +1300,181 @@ SCS_LP:
         JE      SCS_DONE
         OR      AL,AL
         JZ      SCS_DONE
+        MOV     DX,SI
+        CALL    SCS_CHAR
+        CMP     AL,' '
+        JE      SCS_BLANK
         CMP     AL,'/'
-        JNE     SCS_NX
-        ; Check /NOUMB (case-insensitive)
-        MOV     AL,DS:[SI]
-        AND     AL,0DFh
-        CMP     AL,'N'
-        JNE     SCS_NX
-        MOV     AL,DS:[SI+1]
-        AND     AL,0DFh
-        CMP     AL,'O'
-        JNE     SCS_NX
-        MOV     AL,DS:[SI+2]
-        AND     AL,0DFh
-        CMP     AL,'U'
-        JNE     SCS_NX
-        MOV     BYTE PTR CS:[OPT_NOUMB],1
-SCS_NX:
-        LOOP    SCS_LP
+        JNE     SCS_BAD
+        MOV     DI,OFFSET OPTIONS
+SCS_OPTION:
+        MOV     SI,DX
+        INC     SI
+SCS_NAME:
+        CALL    SCS_CHAR
+        CMP     AL,CS:[DI]
+        JNE     SCS_DIFFERS
+        INC     DI
+        JMP     SHORT SCS_NAME
+SCS_DIFFERS:
+        CMP     BYTE PTR CS:[DI],0
+        JE      SCS_NAME_END
+        INC     DI
+        JMP     SHORT SCS_DIFFERS
+SCS_NAME_END:
+        MOV     AH,CS:[DI+1]
+        MOV     BX,CS:[DI+2]
+        ADD     DI,4
+        CMP     AL,AH
+        JNE     SCS_NEXT
+        MOV     CX,SI
+        SUB     CX,DX
+        CMP     CX,3                    ; at least one letter
+        JAE     SCS_FOUND
+SCS_NEXT:
+        CMP     BYTE PTR CS:[DI],0
+        JNE     SCS_OPTION
+SCS_BAD:
+        PUSH    DX
+        MOV     DX,OFFSET MSG_BADPARM
+        CALL    INIT_PRINT
+        POP     SI
+SCS_BAD_LP:
+        LODSB
+        CMP     AL,' '
+        JBE     SCS_BAD_END
+        MOV     DL,AL
+        MOV     AH,02h
+        INT     21h
+        JMP     SHORT SCS_BAD_LP
+SCS_BAD_END:
+        MOV     DX,OFFSET MSG_CRLF
+        CALL    INIT_PRINT
+        JMP     SHORT SCS_BLANK
+
 SCS_DONE:
+        POP     DS
         RET
+
+SCS_FOUND:
+        CMP     AH,'='
+        JNE     SCS_SET
+        XOR     CX,CX
+        CALL    SCS_CHAR
+SCS_NUMBER:
+        SUB     AL,'0'
+        CMP     AL,9
+        JA      SCS_BAD
+        CBW
+        XCHG    AX,CX
+        PUSH    DX
+        MOV     DX,10
+        MUL     DX
+        POP     DX
+        JC      SCS_BAD
+        ADD     CX,AX
+        CALL    SCS_CHAR
+        CMP     AL,' '
+        JNE     SCS_NUMBER
+SCS_SET:
+        DEC     SI
+        PUSH    DX
+        CALL    BX
+        POP     DX
+        JC      SCS_BAD
+        JMP     SCS_SKIP
+
 SCAN_CMD_SWITCHES ENDP
+
+; Output: AL = next character of the line in upper case, ' ' for every
+; character up to it
+SCS_CHAR        PROC    NEAR
+        LODSB
+        CMP     AL,' '
+        JA      SCC_UPPER
+        MOV     AL,' '
+SCC_UPPER:
+        CMP     AL,'a'
+        JB      SCC_RET
+        CMP     AL,'z'
+        JA      SCC_RET
+        SUB     AL,'a' - 'A'
+SCC_RET:
+        RET
+SCS_CHAR        ENDP
+
+OPT_INT15       PROC    NEAR
+        CMP     CX,64                   ; the HMA is part of it
+        JB      OPT_RET
+        MOV     AX,CS:[POOL_END_KB]
+        SUB     AX,1024
+        CMP     AX,CX
+        JB      OPT_RET
+        MOV     CS:[INT15_KB],CX
+        ADD     CX,1024
+        MOV     CS:[POOL_BASE_KB],CX
+        JMP     SHORT OPT_IGNORE
+OPT_NO_UMB:
+        MOV     BYTE PTR CS:[OPT_NOUMB],1
+OPT_IGNORE:
+        CLC
+OPT_RET:
+        RET
+OPT_HANDLES:
+        CMP     CX,1
+        JB      OPT_RET
+        MOV     AX,MAX_HANDLES
+        CMP     AX,CX
+        JB      OPT_RET
+        MOV     CS:[NUM_HANDLES],CX
+        MOV     AX,CX
+        CALL    INIT_DEC
+        MOV     DX,OFFSET MSG_HANDLES
+        JMP     SHORT INIT_PRINT
+OPT_HMAMIN:
+        MOV     AX,63
+        CMP     AX,CX
+        JB      OPT_RET
+        MOV     AX,CX
+        PUSH    AX
+        MOV     CL,10
+        SHL     AX,CL
+        MOV     CS:[HMA_MIN],AX
+        MOV     DX,OFFSET MSG_HMAMIN
+        CALL    INIT_PRINT
+        POP     AX
+        CALL    INIT_DEC
+        MOV     DX,OFFSET MSG_HMAMIN2
+OPT_INT15       ENDP
+
+; Print CS:DX; returns CF=0
+INIT_PRINT      PROC    NEAR
+        PUSH    DS
+        PUSH    CS
+        POP     DS
+        MOV     AH,09h
+        INT     21h
+        POP     DS
+        CLC
+        RET
+INIT_PRINT      ENDP
+
+; Print AX in decimal
+INIT_DEC        PROC    NEAR
+        MOV     CX,10
+        XOR     DX,DX
+        DIV     CX
+        PUSH    DX
+        OR      AX,AX
+        JZ      IDC_DIGIT
+        CALL    INIT_DEC
+IDC_DIGIT:
+        POP     DX
+        ADD     DL,'0'
+        MOV     AH,02h
+        INT     21h
+        RET
+INIT_DEC        ENDP
 
 ; ---------------------------------------------------------------------------
 ; Safe Upper Memory Discovery in D000h..DFFFh (64 KB ISA UMB window):

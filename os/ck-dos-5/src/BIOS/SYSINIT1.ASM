@@ -166,6 +166,8 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	extrn	BadLoad:near
 	extrn	Error_Line:near
 	extrn	Dos_High_Flag:byte
+	extrn	Dos_620:near, NOHMA:byte
+	extrn	Loading_UMB_MCB:word, Saved_Low_Lim:word
 	extrn	Dos_Umb_Flag:byte
 	extrn	Umb_Head_Seg:word
 	extrn	Conv_End_Seg:word
@@ -302,6 +304,8 @@ FOOSTRNG		DB	"A:\",0
 COMMAND_LINE		DB	2,0,"P" ;Default Command.com Args
 			DB	29 DUP (0)
 ZERO			DB	0
+DEF_SHELL		DB	"\COMMAND.COM",0 ; tried when the one of SHELL= fails
+DEF_LINE		DB	2,"/P",CR	;  (MS-DOS 6)
 SepChr			DB	0
 LineCount		dw	0	;AN000;  Line count in config.sys
 ShowCount		db	'     ',CR,LF,'$' ;AN000;  Used to convert Linecount to ASCII.
@@ -812,6 +816,7 @@ CCC	ENDP
 ; assumption that the file being loaded is a .COM file.  It is close enough to
 ; correctness to be usable.
 
+RETRY_COM:
 	PUSH	DX			; Save pointer to name
 
 ; First, find out where the command interpreter is going to go.
@@ -884,6 +889,14 @@ OKLD:
 COMERR:
 	MOV	DX,OFFSET BADCOM	;WANT TO PRINT COMMAND ERROR
 	INVOKE	BADFIL
+	CALL	DOS_620
+	JC	STALL
+	MOV	DX,OFFSET DEF_SHELL
+	MOV	AX,OFFSET DEF_LINE
+	XCHG	AX,WORD PTR [COMEXE.EXEC0_COM_LINE]
+	CMP	AX,OFFSET DEF_LINE	; failed as well?
+	JE	STALL
+	JMP	RETRY_COM
 STALL:	JMP	STALL
 
 	PUBLIC	TEMPCDS
@@ -900,7 +913,13 @@ ASSUME	DS:SYSINITSEG
 	call	ParaRound
 	MOV	SI,[CONFBOT]
 	SUB	SI,AX
+	CMP	[Loading_UMB_MCB],0	; a driver goes to upper memory: the limit
+	JE	TEMPCDS_LOW		;  is for the memory below again after it
+	MOV	[Saved_Low_Lim],SI
+	JMP	SHORT TEMPCDS_SET
+TEMPCDS_LOW:
 	MOV	[ALLOCLIM],SI		; Can't alloc past here!
+TEMPCDS_SET:
 	MOV	WORD PTR ES:[DI.SYSI_CDS + 2],SI
 	MOV	AX,SI
 	MOV	WORD PTR ES:[DI.SYSI_CDS],0
@@ -2721,6 +2740,13 @@ Finalize_DOS_And_Arena_Top proc near
 	call	Relocate_DOS_Low
 
 FDAT_Fix_Arena:
+	cmp	[Dos_High_Flag], 0
+	je	FDAT_Arena
+	cmp	[Dos_In_HMA], 0
+	jne	FDAT_Arena
+	mov	dx, offset NOHMA
+	invoke	PRINT
+FDAT_Arena:
 	mov	dx, [MEMORY_SIZE]
 	cmp	[Conv_End_Seg], 0
 	je	FDAT_Expand_Area

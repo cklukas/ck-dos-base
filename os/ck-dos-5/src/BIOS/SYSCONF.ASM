@@ -119,6 +119,14 @@ SYSINITSEG	SEGMENT PUBLIC 'SYSTEM_INIT'
 
 ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
+; SET= (MS-DOS 6): the environment that the shell inherits.  COMMAND adds no
+; COMSPEC= to an environment that it inherits.  It is first in this segment,
+; so it begins on a paragraph boundary.
+CONFIG_ENV_SIZE equ	512
+Config_Env	db	"COMSPEC="
+Config_Env_Drv	db	"C:\COMMAND.COM"
+	db	CONFIG_ENV_SIZE - ($ - Config_Env) dup (0)
+
 	EXTRN	BADOPM:BYTE,CRLFM:BYTE,BADCOM:BYTE,BADMEM:BYTE,BADBLOCK:BYTE
 	EXTRN	BADSIZ_PRE:BYTE,BADLD_PRE:BYTE
 ;	 EXTRN	 BADSIZ_POST:BYTE,BADLD_POST:BYTE
@@ -160,6 +168,7 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	EXTRN	BADFIL:NEAR,ROUND:NEAR
 	extrn	Do_Install_Exec:NEAR		;AN018;
 	extrn	SetDevMark:NEAR 		;AN030;
+	extrn	ASKLINE:byte,COMTAB:byte,DEFAULT_DRIVE:byte
 
 ;AN016; Undo the extended attribute handling
 ;	 extrn	 Get_Ext_Attribute:near 	 ;AN009;
@@ -571,7 +580,9 @@ CPSW_Pos	label	word	;AN002;
 P_CPSW	db	0		;AN002;
 
 ;--------------------------------
-; SWITCHES=/K
+; SWITCHES=/K /W /N /F
+; Only /K has an effect.  /W is for Windows 3.0, /N and /F (MS-DOS 6.20 and
+; above) are for startup keys and a startup delay that CK-DOS does not have.
 
 Swit_Parms	label	byte	;AN019;
 	dw	Swit_Parmsx	;AN019;
@@ -590,18 +601,25 @@ Swit_K_Ctrl	label	word	;AN019;
 	dw	0		;AN019; no function
 	dw	Result_Val	;AN019; return value
 	dw	NoVal		;AN019; no value definition
-	db	1		;AN019; # of switches
+Swit_Count	db	2	;AN019; # of switches: 4 from MS-DOS 6.20 on
 Swit_K		label	byte	;AN019;
 	db	'/K',0		;AN019;
+	db	'/W',0
+	db	'/N',0
+	db	'/F',0
 ;local variables
 P_Swit_K	db     0	;AN019;
 
 	PUBLIC	Dos_High_Flag, Dos_Umb_Flag, Umb_Head_Seg, Conv_End_Seg, Xms_Entry_Ptr
 	PUBLIC	Init_XMS_Entry, Claim_XMS_UMBs, Prep_UMB_Table, Commit_UMB_Load
-	PUBLIC	Files_High, Fcbs_High, Cds_High, Stacks_High
+	PUBLIC	Files_High, Fcbs_High, Cds_High, Stacks_High, Dos_620
+	PUBLIC	Loading_UMB_MCB, Saved_Low_Lim
 ; FILESHIGH=, FCBSHIGH=, LASTDRIVEHIGH= and STACKSHIGH= (MS-DOS 7): the
 ; table goes into an upper memory block when DOS=UMB provides one that holds it.
 Line_High	db	0		; this CONFIG.SYS line is a *HIGH= form
+Line_Ask	db	0		; this CONFIG.SYS line is a COMMAND?= form
+High_Size	dw	0		; DEVICEHIGH SIZE=, in paragraphs
+High_Low	db	0		; DEVICEHIGH /L:0: conventional memory
 Files_High	db	0
 Fcbs_High	db	0
 Cds_High	db	0
@@ -628,6 +646,9 @@ DOCONF:
 	MOV	AX,(CHAR_OPER SHL 8)	;GET SWITCH CHARACTER
 	INT	21H
 	MOV	[COMMAND_LINE+1],DL	; Set in default command line
+	MOV	AL,[DEFAULT_DRIVE]
+	ADD	AL,'A'-1
+	MOV	[Config_Env_Drv],AL
 
 	MOV	DX,OFFSET CONFIG	;NOW POINTING TO FILE DESCRIPTION
 	MOV	AX,OPEN SHL 8		;OPEN FILE "CONFIG.SYS"
@@ -675,11 +696,14 @@ Badparm_p	proc	near		;AN007;
 	lds	si, Badparm_ptr 	;AN007;
 Badparm_Prt:				;AN007;print "xxxx" until CR.
 	mov	dl, byte ptr [si]	;AN007;
+	cmp	dl, LF			; (ORGANIZE may have put 0 for the CR)
+	je	Badparm_End
 	mov	ah,STD_CON_OUTPUT	;AN007;
 	int	21h			;AN007;
 	inc	si			;AN007;
 	cmp	dl, CR			;AN007;
 	jne	Badparm_Prt		;AN007;
+Badparm_End:
 	push	cs			;AN007;
 	pop	ds			;AN007;
 	mov	dx, offset CRLFM	;AN007;
@@ -795,6 +819,13 @@ CONFLP: JC	ENDCONV
 	cmp	al, LF			;AN000; LineFeed?
 	je	Blank_Line		;AN000;  then ignore this line.
 	MOV	AH,AL
+	mov	Line_Ask, 0
+	cmp	ah, '?'			; a COMMAND?= form: its command follows
+	jne	No_Ask
+	mov	Line_Ask, 1
+	call	Getchr
+	mov	ah, al
+No_Ask:
 	mov	Line_High, 0
 	cmp	ah, 'a'			; a *HIGH= form ('f', 'x', 'l', 'k') is
 	jb	Low_Form		; its low form ('F', 'X', 'L', 'K')
@@ -806,7 +837,9 @@ Low_Form:
 	CALL	GETCHR
 	jnc	TryI			;AN000;
 	cmp	Multi_Pass_ID, 2	;AN026;
-	jae	Endconv 		;AN026;Do not show Badop again for multi_pass.
+	jb	End_Badop
+	jmp	Endconf 		;AN026;Do not show Badop again for multi_pass.
+End_Badop:
 	JMP	BADOP
 
 COFF:	PUSH	CS
@@ -832,6 +865,16 @@ COFF_P:
 ;INSTALL command
 ;------------------------------------------------------------------------------
 TRYI:
+	cmp	Line_Ask, 0
+	je	Try_Pass
+	call	Dos_620 			; COMMAND?= came with MS-DOS 6
+	jnc	Try_Pass
+	cmp	Multi_Pass_Id, 1
+	jne	Ask_Coff
+	jmp	Badop
+Ask_Coff:
+	jmp	Coff
+Try_Pass:
 	cmp	Multi_Pass_Id, 0		;AN029; the initial pass for XMAEM.SYS
 	je	Multi_Try_XMAEM 		;AN029;     and BUFFERS= ... /X pre scan.
 	cmp	Multi_Pass_Id, 2		;AN026; the second pass for IFS= ?
@@ -840,6 +883,8 @@ TRYI:
 	je	Multi_Try_I			;AN026;
 	cmp	ah, 'I' 			;AN018; INSTALL= command?
 	je	Found_Install_P1
+	call	Ask_User
+	jc	Ask_Coff
 	jmp	TryB				;AN018; the first pass is for normal operation.
 Found_Install_P1:
 	or	Install_Flag, HAVE_INSTALL_CMD	;AN018; Set the flag
@@ -854,7 +899,9 @@ Multi_Try_XMAEM:				;AN029;
 Multi_Try_Dos0:
 	cmp	ah, 'O'				; DOS=HIGH|LOW[,UMB|NOUMB]?
 	jne	Multi_Try_Dev0
+	call	Ask_User
 	mov	byte ptr es:[si-1], 0FFh	; mark handled for Pass 1
+	jc	Ask_Coff
 	call	Parse_Dos_Cmd
 	jmp	Coff
 Multi_Try_Dev0:
@@ -862,11 +909,15 @@ Multi_Try_Dev0:
 	jne	Multi_Try_Buff			;AN029; no skip it.
 	call	Chk_XMAEM			;AN029; is it HIMEM.SYS or XMAEM.SYS?
 	jnz	Multi_Pass_FIlter		;AN029; no skip it.
+	call	Ask_User
 	mov	byte ptr es:[si-1], 0FFh	;AN029; mark this command as a Null command for the next pass.
+	jc	Ask_Coff
 	jmp	TryDJ				;AN029; execute this command.
 Multi_Try_Buff: 				;AN030;
 	cmp	ah, 'B' 			;AN030; Buffers= command?
 	jne	Multi_Pass_Filter		;AN030;
+	cmp	Line_Ask, 0
+	jne	Multi_Pass_Filter
 	mov	Buffer_Pre_Scan, 1		;AN030; Set Buffer_Pre_Scan
 	jmp	TryB				;AN030; TryB will set P_Buffer_Slash_X to non-zero value.
 
@@ -876,6 +927,8 @@ Multi_Try_J:					;AN026;
 Multi_Try_I:					;AN026;
 	cmp	ah, 'I' 			;AN026; INSTALL= command?
 	jne	Multi_Pass_Filter		;AN026; No. Ignore this.
+	call	Ask_User
+	jc	Multi_Pass_Coff
 	call	Do_Install_Exec 		;Install it.
 	jmp	Coff				;to handle next Install= command.
 
@@ -1331,6 +1384,10 @@ NOT_VER_PASS1:
 	JMP	TRYQ
 
 GOT_DEVHIGH:
+	call	Devhigh_Options 	; ES:SI -> file name behind SIZE=, /L: and /S
+	jnc	DEVHIGH_OK
+	jmp	Coff
+DEVHIGH_OK:
 	call	Prep_UMB_For_Device	; switches MEMHI/ALLOCLIM into UMB if one fits!
 GOTDJ:
 	MOV	BX,CS			;DEVICE= or DEVICEHIGH= command.
@@ -1413,14 +1470,7 @@ ASSUME	DS:NOTHING
 	JMP	SHORT BADLDRESET
 
 GO_AHEAD_LOAD:
-    ; Convert size in DX:AX to para in AX
-	ADD	AX,15			; Round up size for conversion to para
-	ADC	DX,0
-	MOV	CL,4
-	SHR	AX,CL
-	MOV	CL,12
-	SHL	DX,CL			; Low nibble of DX to high nibble
-	OR	AX,DX			; AX is now # of para for file
+	CALL	Bytes_To_Paras		; AX is now # of para for file
 
 	MOV	CX,ES			; CX:0 is xaddr
 	ADD	CX,AX			; New device will take up to here
@@ -1493,6 +1543,9 @@ Got_Device_Com:
 Got_Device_Com_Cont:			;AN017;
 	pop	si			;AN017;
 	pop	ds			;AN017;
+	mov	ax, cs:[ALLOCLIM]	; tell the driver where its memory ends
+	mov	word ptr cs:[BREAK_ADDR+2], ax
+	mov	word ptr cs:[BREAK_ADDR], 0
 	MOV	BX,SDEVSTRAT
 	invoke	CALLDEV 		;   CallDev (SDevStrat);
 	MOV	BX,SDEVINT
@@ -2494,8 +2547,12 @@ Try0:					;AN003;do nothing with this line.
 ;*******************************************************************************
 
 	cmp	ah, '1' 		;AN019;Switches= command entered?
-	jne	Tryz			;AN019;
+	jne	TryE			;AN019;
 
+	call	Dos_620
+	jc	Swit_Parse
+	mov	Swit_Count, 4
+Swit_Parse:
 	mov	di, offset Swit_Parms	;AN019;
 	xor	cx, cx			;AN019;
 	mov	dx, cx			;AN019;
@@ -2539,6 +2596,40 @@ $$SR107:
 	jmp	Coff			;AN019;
 
 ;------------------------------------------------------------------------------
+; SET and NUMLOCK commands (MS-DOS 6): unrecognized below version 6.20
+;------------------------------------------------------------------------------
+TryE:
+	cmp	ah, 'E'
+	jne	TryN
+	call	Dos_620
+	jc	TryZ
+	call	Set_Config_Var
+	jnc	TryE_Done
+	call	Error_Line
+TryE_Done:
+	jmp	Coff
+
+TryN:
+	cmp	ah, 'N'
+	jne	TryZ
+	call	Dos_620
+	jc	TryZ
+	push	ds
+	mov	ax, 40h
+	mov	ds, ax
+	mov	ax, es:[si]
+	cmp	ax, 4E4Fh			; 'ON'
+	jne	TryN_Off
+	or	byte ptr ds:[17h], 20h
+TryN_Off:
+	cmp	ax, 464Fh			; 'OF'
+	jne	TryN_Done			; (others are ignored)
+	and	byte ptr ds:[17h], not 20h
+TryN_Done:
+	pop	ds
+	jmp	Coff
+
+;------------------------------------------------------------------------------
 ; Bogus command
 ;------------------------------------------------------------------------------
 TRYZ:
@@ -2553,6 +2644,195 @@ TRYZ:
 ;------------------------------------------------------------------------------
 TryFF:					;AN029;Skip this command.
 	jmp	DoNothing		;AN029;
+
+; Dos_620: carry set if the DOS version is below 6.20 (VERSION=).
+Dos_620 proc	near
+	push	ax
+	push	bx
+	push	cx
+	mov	ah, 30h
+	int	21h
+	xchg	ah, al
+	cmp	ax, 0614h
+	pop	cx
+	pop	bx
+	pop	ax
+	ret
+Dos_620 endp
+
+; Ask_User: for a COMMAND?= line, shows the line and asks whether to run it.
+; In:  AH = command, ES:SI -> its first character.  Out: carry set = skip it.
+Ask_User	proc	near
+	cmp	Line_Ask, 0
+	jne	AU_Ask
+AU_Ret: ret				; (carry is clear)
+AU_Ask:
+	cmp	ah, '0' 		; REM is never asked for, nor is a line
+	je	AU_Ret			;  that was handled in an earlier pass
+	cmp	ah, 0FFh
+	je	AU_Ret
+	push	ax
+	push	bx
+	push	dx
+	push	si
+	mov	al, es:[si-1]
+	xor	bx, bx
+	mov	si, offset COMTAB
+AU_Find:
+	add	si, bx			; COMTAB: length, name, command
+	mov	bl, [si]
+	add	bx, 2
+	cmp	al, [si+bx-1]
+	jne	AU_Find
+	mov	bl, [si]
+AU_Name:
+	inc	si
+	mov	dl, [si]
+	mov	ah, STD_CON_OUTPUT
+	int	21h
+	dec	bl
+	jnz	AU_Name
+	pop	si
+	push	si
+	mov	dl, '='
+	cmp	byte ptr es:[si-1], 'E'
+	jne	AU_Line
+	mov	dl, ' ' 		; SET NAME=value
+AU_Line:
+	mov	ah, STD_CON_OUTPUT
+	int	21h
+	mov	dl, es:[si]
+	inc	si
+	or	dl, dl			; ORGANIZE ended the file name here
+	jnz	AU_Char
+	mov	dl, es:[si]
+	cmp	dl, ' '
+	jb	AU_Char
+	mov	dl, ' '
+AU_Char:
+	cmp	dl, ' '
+	jae	AU_Line
+	mov	dx, offset ASKLINE
+	invoke	PRINT
+AU_Key:
+	mov	ah, STD_CON_INPUT_NO_ECHO
+	int	21h
+	and	al, 0DFh
+	cmp	al, 'N'
+	je	AU_Echo
+	cmp	al, 'Y'
+	jne	AU_Key
+AU_Echo:
+	mov	bl, al
+	mov	dl, al
+	mov	ah, STD_CON_OUTPUT
+	int	21h
+	mov	dx, offset CRLFM
+	invoke	PRINT
+	cmp	bl, 'Y' 		; 'N' is below
+	pop	si
+	pop	dx
+	pop	bx
+	pop	ax
+	ret
+Ask_User	endp
+
+; Set_Config_Var: SET NAME=value.  An empty value removes the variable.
+; In:  ES:SI -> NAME=value,CR.  Out: carry set if there is no name or value,
+; or no room.  Destroys AX, BX, CX, DI.
+Set_Config_Var	proc	near
+	push	ds
+	push	es
+	push	si
+	push	es
+	push	cs
+	pop	es
+	pop	ds
+	assume	ds:nothing
+	mov	bx, si
+SCV_Name:				; the name in upper case
+	mov	al, [bx]
+	cmp	al, ' '
+	jb	SCV_Bad
+	cmp	al, 'a'
+	jb	SCV_Upper
+	cmp	al, 'z'
+	ja	SCV_Upper
+	sub	byte ptr [bx], 'a'-'A'
+SCV_Upper:
+	inc	bx
+	cmp	al, '='
+	jne	SCV_Name
+	sub	bx, si			; BX = length of NAME=
+	mov	di, offset Config_Env
+SCV_Next:				; look for the variable
+	cmp	byte ptr es:[di], 0
+	je	SCV_Add
+	push	si
+	push	di
+	mov	cx, bx
+	repe	cmpsb
+	pop	di
+	pop	si
+	push	di
+	mov	cx, -1
+	mov	al, 0			; (flags stay)
+	je	SCV_Remove
+	repne	scasb
+	pop	ax
+	jmp	short SCV_Next
+SCV_Remove:
+	repne	scasb
+	xchg	si, di			; ES:SI -> next variable
+	mov	cx, offset Config_Env + CONFIG_ENV_SIZE
+	sub	cx, si
+	mov	ax, di			; AX = NAME=value
+	pop	di
+	push	ds
+	push	es
+	pop	ds
+	rep	movsb
+	pop	ds
+	mov	si, ax
+	mov	di, offset Config_Env	; (the environment may end there)
+	jmp	short SCV_Next
+SCV_Add:
+	cmp	byte ptr [si+bx], ' '
+	jb	SCV_Set 		; no value: removed
+	mov	bx, di
+SCV_Copy:
+	lodsb
+	cmp	al, ' '
+	jb	SCV_Set
+	stosb
+	cmp	di, offset Config_Env + CONFIG_ENV_SIZE - 2
+	jb	SCV_Copy
+	mov	di, bx			; no room
+	xor	ax, ax
+	stosw
+SCV_Bad:
+	stc
+	jmp	short SCV_Ret
+SCV_Set:
+	xor	ax, ax
+	stosw				; ends the variable and the environment
+	mov	ah, 51h 		; it is inherited from SYSINIT's process
+	int	21h
+	mov	es, bx
+	mov	ax, offset Config_Env
+	mov	cl, 4
+	shr	ax, cl
+	mov	cx, cs
+	add	ax, cx
+	mov	es:[PDB_environ], ax
+	clc
+SCV_Ret:
+	pop	si
+	pop	es
+	pop	ds
+	assume	ds:SYSINITSEG
+	ret
+Set_Config_Var	endp
 
 GETCHR:
 	PUSH	CX
@@ -3181,6 +3461,8 @@ Prep_UMB_For_Device proc near
 	call	Claim_XMS_UMBs
 	cmp	cs:[Umb_Head_Seg], 0
 	je	PUD_Ret
+	cmp	cs:[High_Low], 0
+	jne	PUD_Ret
 	push	ax
 	push	bx
 	push	cx
@@ -3207,13 +3489,11 @@ Prep_UMB_For_Device proc near
 	int	21h
 	pop	dx
 	pop	ax
-	add	ax, 15
-	adc	dx, 0
-	mov	cl, 4
-	shr	ax, cl
-	mov	cl, 12
-	shl	dx, cl
-	or	ax, dx
+	call	Bytes_To_Paras
+	cmp	ax, cs:[High_Size]
+	jae	PUD_Size
+	mov	ax, cs:[High_Size]
+PUD_Size:
 	inc	ax			; + DEVMARK para -> needed paras in AX
 	call	Prep_UMB
 
@@ -3226,6 +3506,136 @@ PUD_Pop_Ret:
 PUD_Ret:
 	ret
 Prep_UMB_For_Device endp
+
+; Bytes_To_Paras: DX:AX bytes -> AX paragraphs, rounded up.  Destroys CL, DX.
+Bytes_To_Paras proc near
+	add	ax, 15
+	adc	dx, 0
+	mov	cl, 4
+	shr	ax, cl
+	mov	cl, 12
+	shl	dx, cl			; low nibble of DX to high nibble
+	or	ax, dx
+	ret
+Bytes_To_Paras endp
+
+; Devhigh_Options: options of DEVICEHIGH= before the file name, as ORGANIZE
+; stored them:
+;   SIZE=hexbytes		least upper memory block (MS-DOS 5)
+;   /L:region[,min][;...] /S	written by MEMMAKER (MS-DOS 6); CK-DOS picks
+;				the block itself, only region 0 counts
+; In:  ES:SI -> options.  Out: ES:SI -> file name; carry set if the line was
+; refused with a message.  Destroys AX, CX, DX, DI.
+Devhigh_Options proc near
+	mov	cs:[High_Size], 0
+	mov	cs:[High_Low], 0
+DHO_Next:
+	mov	cs:[Badparm_Seg], es
+	mov	cs:[Badparm_Off], si
+	mov	al, es:[si]
+	inc	si
+	cmp	al, ' '
+	je	DHO_Next
+	cmp	al, '/'
+	je	DHO_Switch
+	dec	si
+	cmp	word ptr es:[si], 4953h		; 'SI'
+	jne	DHO_Name
+	cmp	word ptr es:[si+2], 455Ah	; 'ZE'
+	jne	DHO_Name
+	cmp	byte ptr es:[si+4], '='
+	jne	DHO_Name
+	add	si, 5
+	xor	ax, ax
+	xor	dx, dx
+DHO_Hex:
+	mov	ch, es:[si]
+	cmp	ch, ' '
+	jbe	DHO_Size
+	inc	si
+	sub	ch, '0'
+	jb	DHO_Bad
+	cmp	ch, 9
+	jbe	DHO_Digit
+	sub	ch, 'A'-'0'
+	jb	DHO_Bad
+	cmp	ch, 5
+	ja	DHO_Bad
+	add	ch, 10
+DHO_Digit:
+	mov	cl, 4
+DHO_Shift:
+	shl	ax, 1
+	rcl	dx, 1
+	dec	cl
+	jnz	DHO_Shift
+	or	al, ch
+	cmp	dx, 0Fh 		; above 1 MB
+	ja	DHO_Bad
+	jmp	short DHO_Hex
+DHO_Size:
+	call	Bytes_To_Paras
+	mov	cs:[High_Size], ax
+	jmp	short DHO_Next
+DHO_Name:
+	clc
+	ret
+DHO_Bad:
+	call	Badparm_p
+	stc
+	ret
+
+DHO_Switch:
+	call	Dos_620
+	jnc	DHO_S
+	mov	di, si			; MS-DOS 5 takes the switch as the name
+DHO_End:
+	inc	di
+	mov	al, es:[di]
+	cmp	al, ' '
+	jb	DHO_Cut
+	call	Delim
+	jnz	DHO_End
+DHO_Cut:
+	mov	byte ptr es:[di], 0
+	invoke	BadLoad
+	stc
+	ret
+DHO_S:
+	mov	al, es:[si]
+	inc	si
+	cmp	al, 'S'
+	je	DHO_Behind
+	cmp	al, 'L'
+	jne	DHO_Bad
+	cmp	byte ptr es:[si], ':'
+	jne	DHO_Bad
+	inc	si
+	call	PVC_Number
+	or	dl, dl
+	jz	DHO_Bad
+	or	cl, cl
+	jnz	DHO_List
+	mov	cs:[High_Low], 1
+DHO_List:				; the sizes and further regions
+	mov	al, es:[si]
+	cmp	al, ','
+	je	DHO_List1
+	cmp	al, ';'
+	jne	DHO_Behind
+DHO_List1:
+	inc	si
+	call	PVC_Number
+	jmp	short DHO_List
+DHO_Behind:
+	mov	al, es:[si]
+	cmp	al, '/'
+	je	DHO_Again
+	cmp	al, ' '
+	ja	DHO_Bad
+DHO_Again:
+	jmp	DHO_Next
+Devhigh_Options endp
 
 ; Prep_UMB_Table: DL nonzero for a *HIGH= command.  The table of AX entries
 ; of CX bytes behind a BX-byte header, with its DEVMARK, is then allocated

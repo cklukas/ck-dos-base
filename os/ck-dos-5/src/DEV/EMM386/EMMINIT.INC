@@ -15,6 +15,7 @@ OPT_FRAME_SEG   DW      0               ; user-requested FRAME=xxxx (0=auto)
 OPT_FRAME_NONE  DB      0               ; 1 if FRAME=NONE or NOEMS
 OPT_HIGHSCAN    DB      0
 OPT_VERBOSE     DB      0
+OPT_BAD         DB      0               ; an unknown parameter was given
 OPT_MIN_KB      DW      256
 OPT_MAX_KB      DW      0               ; 0 = auto (half of free XMS, max 8MB)
 
@@ -49,7 +50,14 @@ MSG_ERR_XMS     DB      'EMM386: XMS driver (HIMEM.SYS) not installed.',13,10,'$
 MSG_ERR_MEM     DB      'EMM386: Insufficient extended memory available.',13,10,'$'
 MSG_ACTIVE      DB      'EMM386 installed successfully.$'
 MSG_NOFRAME     DB      ' (no page frame)$'
+MSG_BADPARM     DB      'Invalid parameter specified.',13,10,'$'
 MSG_CRLF        DB      13,10,'$'
+
+; Parameters of MS-DOS that are accepted and have no effect here (starts of
+; words, each with its length)
+IDLE_WORDS      DB      2,'A=',2,'B=',2,'D=',2,'H=',2,'L=',2,'W=',2,'ON',3,'OFF'
+                DB      4,'AUTO',4,'WIN=',4,'ROM=',4,'NOHI',4,'NOMO',4,'NOTR'
+                DB      4,'ALTB',0
 
 ; ---------------------------------------------------------------------------
 ; DEV_INIT_MAIN: Executed once when CONFIG.SYS loads DEVICE=EMM386.EXE
@@ -165,6 +173,12 @@ DI_POOL_OK:
         MOV     DX,OFFSET MSG_BANNER
         MOV     AH,09h
         INT     21h
+        CMP     BYTE PTR [OPT_BAD],0
+        JE      DI_PARMS_OK
+        MOV     DX,OFFSET MSG_BADPARM
+        MOV     AH,09h
+        INT     21h
+DI_PARMS_OK:
         MOV     DX,OFFSET MSG_ACTIVE
         MOV     AH,09h
         INT     21h
@@ -402,8 +416,50 @@ PIA_NOT_HS:
 
         ; VERBOSE / V
         CMP     AL,'V'
-        JNE     PIA_SKIP_TOK
+        JNE     PIA_NOT_V
         MOV     BYTE PTR CS:[OPT_VERBOSE],1
+        JMP     SHORT PIA_SKIP_TOK
+PIA_NOT_V:
+
+        ; Pmmmm (page frame, 16KB aligned)
+        CMP     AL,'P'
+        JNE     PIA_NOT_P
+        INC     SI
+        CALL    PARSE_HEX16
+        CMP     BYTE PTR DS:[SI],' '
+        JA      PIA_BAD
+        TEST    AX,03FFh
+        JNZ     PIA_BAD
+        CMP     AX,0C000h
+        JB      PIA_BAD
+        MOV     CS:[OPT_FRAME_SEG],AX
+        JMP     SHORT PIA_SKIP_TOK
+PIA_BAD:
+        MOV     BYTE PTR CS:[OPT_BAD],1
+        JMP     SHORT PIA_SKIP_TOK
+PIA_NOT_P:
+
+        PUSH    CS
+        POP     ES
+        MOV     DI,OFFSET IDLE_WORDS
+PIA_IDLE:
+        MOV     CL,ES:[DI]
+        XOR     CH,CH
+        JCXZ    PIA_BAD
+        INC     DI
+        PUSH    SI
+PIA_IDLE_CMP:
+        LODSB
+        CMP     AL,'a'
+        JB      PIA_IDLE_UP
+        AND     AL,0DFh
+PIA_IDLE_UP:
+        SCASB
+        LOOPE   PIA_IDLE_CMP
+        POP     SI
+        JE      PIA_SKIP_TOK
+        ADD     DI,CX
+        JMP     SHORT PIA_IDLE
 
 PIA_SKIP_TOK:
         LODSB
