@@ -654,7 +654,7 @@ DISKCOMP 6326 0016
 0020 U 0000 CR,LF,"Compare process ended",CR,LF
 0021 U 0000 CR,LF,"Compare OK",CR,LF
 0022 U 0000 CR,LF
-DISKCOPY 67b8 0019
+DISKCOPY 67b8 0020
 0002 U 0000 CR,LF
 0004 U 0000 "Do not specify filename(s)",CR,LF
 	"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V]",CR,LF
@@ -684,6 +684,7 @@ DISKCOPY 67b8 0019
 0023 U 0000 CR,LF,"TARGET diskette bad or incompatible"
 0024 U 0000 "Do not specify filename(s)",CR,LF
 	"Command Format: DISKCOPY [drive1: [drive2:]] [/1] [/V] [/M]",CR,LF
+0027 U 0000 CR,LF,"Copying %1 tracks, %2 sectors per track, %3 side(s)",CR,LF
 LABL     6cc4 0005
 0002 U 0000 "Cannot label a JOINed, SUBSTed or ASSIGNed drive",CR,LF
 0009 U 0003 CR,LF,"Delete current volume label (Y/N)? "

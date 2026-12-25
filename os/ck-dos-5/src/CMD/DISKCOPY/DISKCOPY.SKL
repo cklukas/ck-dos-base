@@ -61,6 +61,8 @@
 
 :use 26 COMMON36           ;AN001;"Volume Serial Number is %1-%2",CR,LF
 
+:def 27 CR,LF,"Copying %1 tracks, %2 sectors per track, %3 side(s)",CR,LF
+
 :end                                                                            ;AN000;
 lume Serial Number is %1-%2",CR,LF
 
