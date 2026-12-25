@@ -10,7 +10,7 @@ inc	=..\..\inc
 
 all: country.sys
 
-mkcntry.obj: mkcntry.asm mkcntry.inc
+mkcntry.obj: mkcntry.asm mkcntry.inc ctrylist.inc
 
 mkcntry.exe: mkcntry.obj
 	link mkcntry;

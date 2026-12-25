@@ -697,7 +697,9 @@ FIND_CTY:					;Search for CTY/CP combo
 		call	READ_CTLBUFF		;=FC read next buffer in
 		jc	READERROR		;=FC read error occurs
 		pop	cx			;=FC restore number of cntries
-		mov	NOFFSET,0		;=FC a new beginning
+		mov	ax,word ptr ds:[si]	; this entry starts the buffer,
+		add	ax,2			; look ahead from its end
+		mov	NOFFSET,ax
 IN_BUFF:
 
 		mov	dx,CPAGE

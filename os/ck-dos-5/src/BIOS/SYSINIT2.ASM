@@ -968,7 +968,7 @@ SetDOSCountryInfo	proc	near
 ;	AX = country id
 ;	DX = code page id. (If 0, then use ccSysCodePage as a default.)
 ;	BX = file handle
-;	This routine can handle maxium 72 COUNTRY_DATA entries.
+;	This routine can handle maximum 146 COUNTRY_DATA entries.
 ;Output: DOS_country_cdpg_info set.
 ;	 Carry set if any file read failure or wrong information in the file.
 ;	 Carry set and CX = -1 if cannot find the matching COUNTRY_id, CODEPAGE
@@ -1000,11 +1000,11 @@ SetDOSCountryInfo	proc	near
 	inc	si			;SI -> file offset
 	mov	dx, word ptr ds:[si]	;Get the INFO file offset.
 	mov	cx, word ptr ds:[si+2]
-	mov	ax, 1024		;read 1024 bytes.
+	mov	ax, 2048		;read as much as the buffer holds
 	call	ReadInControlBuffer	;Read INFO
 	jc	SetDOSData_fail
 	mov	cx, word ptr ds:[si]	;get the # of country, codepage combination entries
-	cmp	cx, 72			;cannot handle more than 72 entries.
+	cmp	cx, 146 		;cannot handle more than 146 entries.
 	ja	SetDOSData_fail
 	inc	si
 	inc	si			;SI -> entry information packet
