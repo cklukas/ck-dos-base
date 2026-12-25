@@ -22,6 +22,7 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	IFFlag:BYTE
 	EXTRN	In_Batch:byte
 	EXTRN	Nest:word
+	EXTRN	Next_Batch:word
 	EXTRN	PIPEFILES:BYTE
 	EXTRN	RETCODE:WORD
 	EXTRN	SINGLECOM:WORD
@@ -62,7 +63,9 @@ ASSUME	CS:TRANGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 Break	<GetBatByt - retrieve a byte from the batch file>
 
 ; Get one byte from the batch file and return it in AL.  End-of-file returns
-; <CR> and ends batch mode.  DS must be set to resident segment.
+; <CR> and carry set, now and at every later call: the last line still belongs
+; to the batch file, which ReadBat ends when no line is left.  Only an abort or
+; a read error ends batch mode here.  DS must be set to resident segment.
 ; AH, DX destroyed.
 
 Procedure   GETBATBYT,NEAR
@@ -71,15 +74,9 @@ ASSUME	DS:RESGROUP
 
 	SaveReg <BX,CX,DS>
 	test	byte ptr [Batch_Abort],-1
-	jnz	BatEOF
+	jnz	BatAbort
 	TEST	Batch,-1
 	JZ	BatEOF
-	PUSH	ES
-	MOV	ES,Batch
-	ASSUME	ES:NOTHING
-	ADD	WORD PTR ES:[BatSeek],1
-	ADC	WORD PTR ES:[BatSeek+2],0
-	POP	ES
 ;
 ; See if we have bytes buffered...
 ;
@@ -97,7 +94,54 @@ ASSUME	DS:RESGROUP
 	MOV	BX,BatHand
 	MOV	AH,READ
 	INT	int_command			; Get one more byte from batch file
-	jnc	bat_read_ok			;AN022; if no error - continue
+	jc	BatReadError			;AN022;
+	MOV	CX,AX
+	JCXZ	BatEOF
+	MOV	BatBufEnd,CX
+	XOR	BX,BX
+	MOV	BatBufPos,BX
+;
+; Buffered bytes!
+;
+UnBuf:
+	MOV	AL,BatBuf[BX]			; get next byte
+	CMP	AL,1AH				; ^Z for termination?  Stay at it
+	JZ	BatEOF
+	INC	BX
+	CMP	BX,BatBufEnd			; beyond end of buffer?
+	JB	SetBufPos
+	MOV	BX,-1
+
+SetBufPos:
+	MOV	BatBufPos,BX
+	MOV	DS,ResSeg
+	ASSUME	DS:ResGroup
+	MOV	DS,Batch
+	ASSUME	DS:NOTHING
+	ADD	WORD PTR DS:[BatSeek],1
+	ADC	WORD PTR DS:[BatSeek+2],0	; never carries
+	jmp	short GetByteDone
+
+BatEOF:
+	MOV	AL,0DH				; If end-of-file, then end of line
+	stc
+
+GetByteDone:
+	RestoreReg  <DS,CX,BX>
+
+	return
+
+BatAbort:
+	ASSUME	DS:ResGroup
+	mov	byte ptr [Batch_Abort],0
+	invoke	BatchOff
+	CALL	BATCLOSE
+	mov	di,offset TRANGROUP:COMBUF+2	; reset pointer to beginning of buffer
+	xor	cx,cx				; zero line length
+	jmp	BatEOF
+
+BatReadError:
+	ASSUME	DS:TranGroup
 	invoke	get_ext_error_number		;AN022; get the error
 	push	ds				;AN022; save local segment
 	mov	ds,[resseg]			;AN022; get resident segment
@@ -109,58 +153,35 @@ assume	ds:trangroup				;AN022;
 	invoke	std_eprintf			;AN022; print out the error
 	mov	byte ptr combuf+2,end_of_line_in;AN022; terminate the batch line for parsing
 	mov	byte ptr combuf+3,end_of_line_out ;AN022; terminate the batch line for output
-	jmp	bateof				;AN022; terminate the batch file
-
-bat_read_ok:					;AN022;
-	MOV	CX,AX
-	JCXZ	BATEOFDS
-	MOV	BatBufEnd,CX
-	XOR	BX,BX
-	MOV	BatBufPos,BX
-;
-; Buffered bytes!
-;
-UnBuf:
-	MOV	AL,BatBuf[BX]			; get next byte
-	INC	BX
-	CMP	BX,BatBufEnd			; beyond end of buffer?
-	JB	SetBufPos
-	MOV	BX,-1
-
-SetBufPos:
-	MOV	BatBufPos,BX
-	CMP	AL,1AH				; ^Z for termination?
-	jnz	GetByteDone
-
-BatEOFDS:
-	ASSUME	DS:TranGroup
-	MOV	DS,ResSeg
-	ASSUME	DS:ResGroup
-
-BATEOF:
-	invoke	BatchOff
-	CALL	BATCLOSE
-	MOV	AL,0DH				; If end-of-file, then end of line
-	test	byte ptr [Batch_Abort],-1
-	mov	byte ptr [Batch_Abort],0
-	jz	Cont_Get_Byt
-	mov	di,offset TRANGROUP:COMBUF+2	; reset pointer to beginning of buffer
-	xor	cx,cx				; zero line length
-	jmp	short GetByteDone
-
-Cont_Get_Byt:
-	CMP	[SINGLECOM],0FFF0H		; See if we need to set SINGLECOM
-	JNZ	GetByteDone
-	CMP	NEST,0				;G See if we have nested batch files
-	JNZ	GETBYTEDONE			;G Yes - don't exit just yet
-	MOV	[SINGLECOM],-1			; Cause termination
-
-GetByteDone:
-	RestoreReg  <DS,CX,BX>
-
-	return
+	mov	ds,[resseg]			;AN022; terminate the batch file
+	assume	ds:resgroup
+	call	BatchEnd
+	jmp	BatEOF
 
 EndProc GetBatByt
+
+;
+; End the current batch file: its caller, if any, goes on; otherwise COMMAND /C
+; is done.  DS must be set to resident segment.  AL = CR; AH, BX destroyed.
+;
+
+Procedure   BatchEnd,NEAR
+
+	ASSUME	DS:RESGROUP
+
+	invoke	BatchOff
+	CALL	BATCLOSE
+	MOV	AL,0DH
+	CMP	[SINGLECOM],0FFF0H		; See if we need to set SINGLECOM
+	JNZ	BatchEndRet
+	CMP	NEST,0				;G See if we have nested batch files
+	JNZ	BatchEndRet			;G Yes - don't exit just yet
+	MOV	[SINGLECOM],-1			; Cause termination
+
+BatchEndRet:
+	return
+
+EndProc BatchEnd
 
 	break	<$If - conditional execution>
 assume	ds:trangroup,es:trangroup
@@ -502,16 +523,11 @@ EndProc Shift
 Procedure   SkipDelim,NEAR
 
 	ASSUME	DS:ResGroup,ES:NOTHING
-	TEST	Batch,-1
-	JZ	SkipErr 			; batch file empty.  OOPS!
 	CALL	GetBatByt			; get a char
+	retc					; batch file empty.  OOPS!
 	invoke	Delim				; check for ignoreable chars
 	JZ	SkipDelim			; ignore this char.
 	clc
-	return
-
-SkipErr:
-	stc
 	return
 
 EndProc SkipDelim
@@ -600,8 +616,9 @@ NOINC:
 	CMP	AL,':'
 	JZ	CHKLABEL
 
-LABLKLP:					; Look for the label
+LABLKTST:					; Look for the label
 	CALL	GETBATBYT
+	JC	BadGoto
 	CMP	AL,0AH
 	JNZ	LABLKTST
 ;
@@ -611,13 +628,24 @@ LABLKLP:					; Look for the label
 	JC	BadGoto
 	CMP	AL,':'
 	JZ	CHKLABEL
+	JMP	LABLKTST
 
-LABLKTST:
-	TEST	[BATCH],-1
-	JNZ	LABLKLP
+;
+; No such label.  All nested batch files end, so that the echo state from
+; before the first one returns.
+;
 
 BadGoto:
-	CALL	BATCLOSE
+	CALL	BatchEnd
+	XOR	AX,AX
+	XCHG	AX,Next_Batch			; its caller
+	MOV	[BATCH],AX
+	OR	AX,AX
+	JZ	BadLabel
+	invoke	ForOff				; and the FOR it was called from
+	JMP	BadGoto
+
+BadLabel:
 	PUSH	CS
 	POP	DS
 	MOV	DX,OFFSET TRANGROUP:BADLAB_ptr
