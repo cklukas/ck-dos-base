@@ -20,7 +20,7 @@ compilers, assemblers, or Python build scripts:
   shipped as `QBASIC.EXE`, **CK Edit** shipped as `EDIT.COM`, and **CK Help**
   shipped as `HELP.COM` with 71 topics), and CLI utilities (`DOSKEY.COM`,
   `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`, `MOVE.EXE`, `DELTREE.EXE`,
-  `CHOICE.COM`, universal `/?` switches),
+  `CHOICE.COM`, `SCANDISK.EXE`, `UNDELETE.EXE`, universal `/?` switches),
   containing zero historical binary tools and zero proprietary MS-DOS 5/6/7 or
   QBasic code (`ckdos-5.00-*` release media).
 

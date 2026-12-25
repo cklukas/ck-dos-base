@@ -95,6 +95,9 @@ DOSBASE_TEST(dos5_tree_contains_zero_prebuilt_binaries) {
     DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "DOSKEY" / "DOSKEY.ASM"));
     DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "LOADFIX" / "LOADFIX.ASM"));
     DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "EXPAND" / "EXPAND.ASM"));
+    DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "DISKVOL" / "DISKVOL.C"));
+    DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "UNDELETE" / "UNDELETE.C"));
+    DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "CMD" / "SCANDISK" / "SCANDISK.C"));
     DOSBASE_TEST_EXPECT(fs::is_regular_file(dos5_src / "DEV" / "HIMEM" / "HIMEM.ASM"));
     DOSBASE_TEST_EXPECT(!fs::exists(dos5_src / "DOS" / "IFS.ASM"));
     DOSBASE_TEST_EXPECT(!fs::exists(dos5_src / "DOS" / "EXTATTR.ASM"));
@@ -256,5 +259,28 @@ DOSBASE_TEST(dos5_dosui_edit_and_help_assemble_link_and_convert) {
         in.read(hdr, 2);
         DOSBASE_TEST_EXPECT(hdr[0] == 'M' && hdr[1] == 'Z');
     }
+
+    // UNDELETE and SCANDISK compile (ckdist links them with SLIBCE.LIB), and
+    // DSHUI.ASM assembles without the shell's medium-model part.
+    for (const char* sub : {"DISKVOL", "UNDELETE", "SCANDISK"}) {
+        fs::copy(cmd_root / sub, d / sub, fs::copy_options::recursive);
+        for (const auto& e : fs::directory_iterator(cmd_root / sub)) {
+            if (e.path().extension() != ".C") continue;
+            const std::string stem = e.path().stem().string();
+            DOSBASE_TEST_EXPECT_EQ(
+                dosbase::bootstrap_test::run_tool(
+                    tool_dir, "ckcl",
+                    {"-c", "-AS", "-Os", "-Zl", "-I.",
+                     "-I" + (fs::path(DOSBASE_SOURCE_DIR) / "runtime" / "include").string(),
+                     "-Fo" + stem + ".OBJ", stem + ".C"},
+                    d / sub),
+                0);
+        }
+    }
+    fs::copy_file(cmd_root / "DOSSHELL" / "DSHUI.ASM", d / "DSHUI.ASM", fs::copy_options::overwrite_existing);
+    DOSBASE_TEST_EXPECT_EQ(
+        dosbase::bootstrap_test::run_tool(
+            tool_dir, "ckmasm", {"-Mx", "-DDSH_NO_COMPACT", "-I.", "DSHUI.ASM,DSHUI.OBJ,NUL,NUL;"}, d),
+        0);
 }
 #endif

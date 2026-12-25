@@ -20,6 +20,7 @@ int strnicmp(const char *a, const char *b, size_t n);
 int _stricmp(const char *a, const char *b);
 int _strnicmp(const char *a, const char *b, size_t n);
 char *strchr(const char *s, int c);
+char *strupr(char *s);
 char *strrchr(const char *s, int c);
 size_t strspn(const char *s, const char *accept);
 size_t strcspn(const char *s, const char *reject);

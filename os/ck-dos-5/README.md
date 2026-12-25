@@ -23,6 +23,9 @@ first-party CK-DOS 5.0 kernel enhancements and full-screen utilities.
   - `src/CMD/QBASIC/` — **CK Basic** (shipped under the compatible executable
     name `QBASIC.EXE`), an independent clean-room QBasic-compatible IDE and
     interpreter compiled with `ckcl -AM -FPa` and `MLIBCE.LIB`.
+  - `src/CMD/SCANDISK/` — `SCANDISK.EXE`, checks and repairs FAT12, FAT16 and
+    FAT32 drives, and `src/CMD/UNDELETE/` — `UNDELETE.EXE`, brings back deleted
+    files with their long names; both work on `src/CMD/DISKVOL/`.
 - **Clean-room memory, storage & LFN subsystems (Copyright (c) 2026 C. Klukas, MIT):**
   - `src/DEV/HIMEM/` & `src/DEV/EMM386/` — `HIMEM.SYS` (XMS 3.0 + HMA + UMB) and
     `EMM386.EXE` (386 V86 monitor, EMS 4.0 `RAM`/`NOEMS`, UMB, VCPI 1.0, VDS,
