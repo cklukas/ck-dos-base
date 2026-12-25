@@ -50,7 +50,7 @@ These additions of MS-DOS 6.22 do not get in the way of MS-DOS 5 habits, so CK-D
 |---|---|---|
 | `COPY`, `XCOPY` | `/Y`, `/-Y`, `COPYCMD` | as in MS-DOS 6.22 |
 | `DIR` | `/C`, `/CH`, `/O:C` (compression ratio) | accepted, no effect: there are no compressed drives |
-| `LH` | `/L:region`, `/S` | accepted, no effect: CK-DOS picks the memory block itself |
+| `LH` | `/L:region`, `/S` before the program | accepted, no effect: CK-DOS picks the memory block itself. A mistake in them is reported in the words of the chosen version |
 | `VER` | `/R` | shows the revision and whether DOS is in the HMA |
 
 ## Wildcards: `*` and `?`
@@ -75,7 +75,7 @@ With `CKLFN` loaded, `DEL`, `REN` and `COPY` act on exactly the files that `DIR`
 
 ## Not Part of CK-DOS
 
-`VERSION=6.22` changes how the existing commands behave. It does not add the programs and features that were new in MS-DOS 6: `MOVE`, `DELTREE`, `CHOICE`, `COMMAND /K`, start menus in `CONFIG.SYS`, and the tools `SCANDISK`, `DEFRAG`, `MEMMAKER` and `DBLSPACE`/`DRVSPACE`. A batch file or program that checks for version 6 and then calls one of them will not find it.
+`VERSION=6.22` changes how the existing commands behave. It does not add the programs and features that were new in MS-DOS 6: `MOVE`, `DELTREE`, `CHOICE`, `COMMAND /K`, start menus and `SET` in `CONFIG.SYS` (put `SET` into `AUTOEXEC.BAT`), and the tools `SCANDISK`, `DEFRAG`, `MEMMAKER` and `DBLSPACE`/`DRVSPACE`. A batch file or program that checks for version 6 and then calls one of them will not find it.
 
 ## Other Ways to Set a Version
 

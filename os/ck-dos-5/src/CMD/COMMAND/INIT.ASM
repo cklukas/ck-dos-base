@@ -1173,8 +1173,7 @@ envsetok:
 	IF MSVER
 	CMP	[SINGLECOM],0
 	JNZ	NOPHEAD 			; Don't print header if SINGLECOM
-	MOV	DX,HEADER_ptr			;AC000; get message number
-	call	print_message
+	call	print_header
 NOPHEAD:
 	ENDIF
 
@@ -1306,8 +1305,7 @@ NODTTM:
 	IF IBMVER
 	CMP	[SINGLECOM],0
 	JNZ	DRV0				; Don't print header if SINGLECOM
-	MOV	DX,HEADER_ptr			;AC000; get message number
-	call	print_message
+	call	print_header
 	ENDIF
 
 DRV0:						; Reset APPEND state
@@ -1404,6 +1402,32 @@ setup_seg:
 	pop	bx
 setup_end:
 	ret
+
+; Print the start message with the version DOS reports, as VER does
+print_header:
+	MOV	AH,GET_VERSION
+	INT	int_command
+	MOV	BYTE PTR [header_major],AL
+	MOV	BYTE PTR [header_minor],AH
+	MOV	[header_subst+4],CS
+	MOV	[header_subst+parm_block_size+4],CS
+	MOV	AX,HEADER_ptr
+	MOV	BX,NO_HANDLE_OUT
+	MOV	CX,2				; %1 and %2
+	MOV	SI,OFFSET RESGROUP:header_subst
+	MOV	DX,UTIL_MSG_CLASS SHL 8 + NO_CONT_FLAG
+	CALL	SYSDISPMSG
+	RET
+
+header_subst	LABEL	WORD
+		DB	parm_block_size,0
+		DW	OFFSET RESGROUP:header_major,0
+		DB	1,Unsgn_Bin_Word,1,1," "
+		DB	parm_block_size,0
+		DW	OFFSET RESGROUP:header_minor,0
+		DB	2,Unsgn_Bin_Word,2,2,"0"
+header_major	DW	0
+header_minor	DW	0
 
 print_message:
 	push	ax

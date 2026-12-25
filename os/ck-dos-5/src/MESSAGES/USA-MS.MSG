@@ -141,7 +141,7 @@ PARSE    1315 0011
 0009 U 0000 "Parameter format not correct"
 0010 U 0000 "Invalid parameter"
 0011 U 0000 "Invalid parameter combination"
-COMMAND  14c8 0103
+COMMAND  14c8 0105
 0201 U 0000 "A"
 0202 U 0000 "R"
 0203 U 0000 "I"
@@ -172,7 +172,7 @@ COMMAND  14c8 0103
 0234 U 0000 CR,LF,"Top level process aborted, cannot continue",CR,LF
 0235 U 0000 CR,LF
 0463 U 0000 "Out of environment space",CR,LF
-0464 U 0001 CR,LF,CR,LF,"CK-DOS Version 5.00",CR,LF
+0464 U 0001 CR,LF,CR,LF,"CK-DOS Version %1.%2",CR,LF
 	"(C)Copyright 2026 C. Klukas",CR,LF
 0465 U 0000 "Specified COMMAND search directory bad",CR,LF
 0466 U 0000 "Specified COMMAND search directory bad access denied",CR,LF
@@ -247,6 +247,8 @@ COMMAND  14c8 0103
 1087 U 0000 "DOS is in HMA",CR,LF
 1088 U 0000 "LoadHigh: Invalid filename",CR,LF
 1089 U 0000 "Unrecognized switch",CR,LF
+1090 U 0000 "LoadHigh: Invalid argument",CR,LF
+1091 U 0000 "A bad UMB number has been specified",CR,LF
 ATTRIB   2290 0016
 0004 U 0000 "Invalid number of parameters",CR,LF
 0005 U 0000 "Invalid path or file not found",CR,LF

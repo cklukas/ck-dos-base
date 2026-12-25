@@ -186,6 +186,16 @@ LhNam_Ptr	dw	1088				;message number
 LhSwt_Ptr	dw	1089				;message number
 		db	no_subst			;number of subst
 
+;  "LoadHigh: Invalid argument"
+;
+LhArg_Ptr	dw	1090				;message number
+		db	no_subst			;number of subst
+
+;  "A bad UMB number has been specified"
+;
+LhUmb_Ptr	dw	1091				;message number
+		db	no_subst			;number of subst
+
 ;  "Total files listed:"
 ;
 TotMes_Ptr	dw	1080				;message number

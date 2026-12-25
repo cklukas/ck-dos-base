@@ -158,6 +158,7 @@ With `CKLFN` loaded:
 - New names follow Windows 95: dots and blanks at the end are dropped (`MD notes.` makes `notes`), and `" * : < > ? |`, control characters or a name of a device (`REN A.TXT con`) are refused. A path longer than 259 characters is an error, never cut.
 - `DEL` of a long wildcard asks for each file with `/P`, showing its full long path. Without `/P` it skips read-only files and reports `Access denied` only when nothing could be deleted, as the MS-DOS 5 FCB delete does.
 - `COPY A+B dest`, `COPY`, `REN` and `MD` keep a lower-case or mixed-case 8.3 name as typed (`readme.txt` beside the alias `README.TXT`), as Windows 95 does; `REN readme.txt README.TXT` gives the upper-case name again. Without `CKLFN` names are upper-cased as in MS-DOS 5.
+- `COPY` into a folder keeps the long name of every file, also with wildcards (`COPY *.txt D:\BACKUP`). A wildcard in the destination works on the 8.3 names: `COPY *.txt *.bak` turns `My letter.txt` into `MYLETT~1.BAK`. The messages of `COPY` and its overwrite question show 8.3 names. A `COPY` that fails before it writes leaves no empty file behind.
 
 ---
 

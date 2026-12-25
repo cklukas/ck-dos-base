@@ -59,7 +59,7 @@
 
 :use 461 COMMON1		;AC000; "Incorrect DOS version"
 :def 463 "Out of environment space",CR,LF               ;AC000;
-:def 464 CR,LF,CR,LF,"CK-DOS Version 5.00",CR,LF
+:def 464 CR,LF,CR,LF,"CK-DOS Version %1.%2",CR,LF
 	 "(C)Copyright 2026 C. Klukas",CR,LF ;AC000;
 :def 465 "Specified COMMAND search directory bad",CR,LF ;AC025;
 :def 466 "Specified COMMAND search directory bad access denied",CR,LF ;AC025;
@@ -218,6 +218,8 @@
 :def 1087 "DOS is in HMA",CR,LF
 :def 1088 "LoadHigh: Invalid filename",CR,LF
 :def 1089 "Unrecognized switch",CR,LF
+:def 1090 "LoadHigh: Invalid argument",CR,LF
+:def 1091 "A bad UMB number has been specified",CR,LF
 
 :end				;AC000;
 
