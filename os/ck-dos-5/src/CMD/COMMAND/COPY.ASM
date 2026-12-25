@@ -122,6 +122,7 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	STARTEL:WORD
 	EXTRN	string_ptr_2:word
 	EXTRN	TERMREAD:BYTE
+	EXTRN	tlfn_new:BYTE
 	EXTRN	TPA:WORD
 	EXTRN	USERDIR1:BYTE
 	EXTRN	WRITTEN:WORD
@@ -152,7 +153,7 @@ ASSUME	CS:TRANGROUP,DS:TRANGROUP,ES:TRANGROUP,SS:NOTHING
 assume	ds:trangroup,es:trangroup
 
 COPY:
-	call	copy_ask_set
+	call	copy_ask_set			; and objcnt
 	call	TLFN_COPY			; CK-DOS 5: clean-room LFN COPY
 	jc	copy_legacy
 	ret
@@ -205,7 +206,6 @@ copy_legacy:
 	mov	word ptr [SDIRBUF],ax		; Init buffer
 	mov	word ptr [DIRBUF],ax		; Init buffer
 	mov	word ptr [DESTFCB],ax		; Init buffer
-	mov	objcnt,al			; Init command line object count
 	dec	ax
 	mov	DestHand,AX			; destination has never been opened
 	mov	[FRSTSRCH],al			; First search call
@@ -749,7 +749,8 @@ CLOSEDEST:
 	MOV	AL,BYTE PTR [DESTSWITCH]
 	invoke	SETASC				; Check for B or A switch on destination
 	JZ	BINCLOS
-	invoke	TRYFLUSH			; Make room for one lousy byte
+	invoke	TRYFLUSH			; The data first, as MS-DOS does: a source
+						;  that is the destination is reported here
 	jz	NOCONC
 CONCHNG:					; Concat flag changed on us
 	stc
@@ -870,8 +871,10 @@ DestDelete:
 ; /-Y (yes) in the tail at 81h says so, and is blanked out; else a switch in
 ; COPYCMD (any that is not /Y means yes); else, as in MS-DOS 6.22, it asks from
 ; DOS version 6.20 on, but not in a batch file, FOR or COMMAND /C.
+; objcnt = the switches blanked out, for COPY to count them with the others.
 ;
 copy_ask_set	proc near
+	mov	[objcnt],0
 	mov	cl,-1
 	mov	si,81H
 cas_char:
@@ -901,6 +904,7 @@ cas_y:
 	invoke	DELIM
 	jne	cas_other
 cas_yes:
+	inc	[objcnt]
 	mov	cl,ch
 	dec	di
 	mov	al,' '
@@ -974,6 +978,8 @@ copy_confirm	proc near
 	mov	dx,offset trangroup:overwr_ptr
 	jmp	COPERR
 cc_exists:
+	cmp	[tlfn_new],0
+	jne	cc_no_need
 	mov	dx,offset trangroup:DESTBUF
 	mov	ax,4300H
 	int	int_command

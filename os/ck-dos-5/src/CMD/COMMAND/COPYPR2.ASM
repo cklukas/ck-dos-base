@@ -37,6 +37,7 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	SDIRBUF:BYTE
 	EXTRN	SRCINFO:BYTE
 	EXTRN	srcxname:byte
+	EXTRN	tlfn_new:BYTE
 	EXTRN	TPA:WORD
 	EXTRN	trgxname:byte
 	EXTRN	USERDIR1:BYTE
@@ -47,6 +48,7 @@ TRANCODE	SEGMENT PUBLIC BYTE
 	EXTRN	BADPATH_ERR:NEAR	;AN022;
 	EXTRN	COPERR:NEAR		;AN052;
 	EXTRN	EXTEND_SETUP:NEAR	;AN022;
+	EXTRN	tlfn_dest:NEAR
 
 	PUBLIC	BUILDPATH
 	PUBLIC	SETSTARS
@@ -175,6 +177,8 @@ NOTFIRSTDEST:
 GOTCHRSRC:
 	mov	si,offset trangroup:DESTFCB+1	; Original dest name
 	mov	di,[DESTTAIL]			; Where to put result
+	call	BUILDNAME
+	jmp	tlfn_dest			; With CKLFN: its long name
 
 public buildname
 BUILDNAME:
@@ -441,6 +445,8 @@ SETSTARS_AX:
 
 PUBLIC CompName
 COMPNAME:
+	cmp	[tlfn_new],0			; A new file is no other
+	retnz
 
 	mov	si,offset trangroup:DESTBUF	;g do name translate of target
 	mov	di,offset trangroup:TRGXNAME	;g save for name comparison

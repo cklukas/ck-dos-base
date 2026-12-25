@@ -19,6 +19,7 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	LOSTERR_ptr:word
 	EXTRN	NOSPACE_ptr:word
 	EXTRN	OVERWR_ptr:word
+	EXTRN	Extend_buf_ptr:word
 TRANDATA ENDS
 
 TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
@@ -39,6 +40,7 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	SRCISDEV:BYTE
 	EXTRN	string_ptr_2:word	;AN000;
 	EXTRN	TERMREAD:BYTE
+	EXTRN	tlfn_arg1:BYTE
 	EXTRN	TPA:WORD
 	EXTRN	WRITTEN:WORD
 TRANSPACE	ENDS
@@ -46,6 +48,7 @@ TRANSPACE	ENDS
 TRANCODE	SEGMENT PUBLIC BYTE
 
 	EXTRN	ENDCOPY:NEAR
+	EXTRN	tlfn_dest_make:NEAR
 
 	PUBLIC	FLSHFIL
 	PUBLIC	TRYFLUSH
@@ -89,6 +92,8 @@ NO_CONCAT_ERR:					;AC000;
 	MOV	[NOWRITE],1			; Flag not writting (just seeking)
 
 PROCDEST:
+	call	tlfn_dest_make
+	jc	dest_long_error
 	MOV	AX,EXTOPEN SHL 8		;AC000; open the file
 	mov	si,offset trangroup:destbuf	;AN030; get file name
 	mov	di,-1				;AN030; indicate no parameters
@@ -110,12 +115,21 @@ DODESTOPEN:
 
 dest_error:					;AN030; error on the destination
 	invoke	set_ext_error_msg		;AN030; get extended error
+	mov	si,offset trangroup:destbuf
 
-	mov	string_ptr_2,offset trangroup:destbuf ;AN000; get address of failed string
+dest_error_name:
+	mov	string_ptr_2,si 		;AN000; get address of failed string
 	mov	Extend_buf_sub,one_subst	;AN030; put number of subst in control block
 
 COPERRJ2:					;AN030;
 	jmp	COPERR				;AN030; go issue message
+
+dest_long_error:				; AX = the error of CKLFN
+	push	ax
+	invoke	set_ext_error_msg
+	pop	Extend_buf_ptr
+	mov	si,offset trangroup:tlfn_arg1
+	jmp	dest_error_name
 
 dest_open_okay: 				;AC030
 	mov	[DESTHAND],ax			; Save handle
