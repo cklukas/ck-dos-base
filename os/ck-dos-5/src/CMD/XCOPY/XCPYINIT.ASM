@@ -85,6 +85,7 @@ DSEG	SEGMENT PARA	PUBLIC
 EXTRN	ERRORLEVEL:BYTE
 COPYCMD	DB	'COPYCMD='
 EXTRN	COPY_ASK:BYTE
+EXTRN	SHOW_PROMPTED:BYTE
 EXTRN	T_ROOT_END:WORD
 EXTRN	PSP_SEG:WORD			;PSP segment ** USE OF ES SHOULD BE EXAMINED FURTHER
 EXTRN	SAV_DEFAULT_DRV:BYTE		;1 = A, 2 = B ...
@@ -292,9 +293,6 @@ $$EN1:
 ;	    $IF     NE,AND		;AC023;NO SUBLIST REQUIRED
 	    JE $$IF7
 	    CMP     DX,MSG_INVALID_PARM ;AN004;MSG REQUIRES SUB LIST
-;	    $IF     NE,AND		;AC023;NO SUBLIST REQUIRED
-	    JE $$IF7
-	    CMP     DX,MSG_INV_NUM_PARM ;AN004;MSG REQUIRES SUB LIST
 ;	    $IF     NE			;AC023;NO SUBLIST REQUIRED
 	    JE $$IF7
 		MOV	SUBST_COUNT,NO_SUBST ;AN000;NO SUBSTITUTION TEXT
@@ -348,7 +346,6 @@ PARSE_INPUT_PARM PROC NEAR
 		CMP	AX,SYSPRM_EX_MANY ;AN000;TOO MANY OPERANDS (1) ERR?
 ;		$IF	E	    ;AN000;
 		JNE $$IF16
-		    MOV     BYTE PTR [SI],NUL ;AN024;DELIMIT BAD PARM
 		    MOV     DX,MSG_INV_NUM_PARM ;AN000;MSG NUM = 21
 ;		$ELSE		    ;AN000;
 		JMP SHORT $$EN16
@@ -394,6 +391,7 @@ $$IF14:
 	    TEST    PARM_FLAG, INIT_ERROR_FLAG ;critical syntax error?
 ;	    $IF     Z		    ;if not,
 	    JNZ $$IF30
+		CALL	CHK_VERSION
 		CALL	SET_COPY_ASK
 		CALL	CHK_SLASH_W ;with /w, show "Press any key to begin ... " msg.
 		call	save_for_display ;save source, target parm for display purposes
@@ -418,9 +416,43 @@ $$EN14:
 PARSE_INPUT_PARM ENDP
 ;
 
+;Carry set if the DOS version is below 6.20 (VERSION= in CONFIG.SYS, SETVER)
+BELOW_620 PROC NEAR
+	MOV	AH, 30h
+	INT	21h
+	XCHG	AL, AH
+	CMP	AX, 0614h
+	RET
+BELOW_620 ENDP
+
+;/E needs /S in MS-DOS 5 and implies it in 6.22, which also shows the names
+;of the files that were asked for with /P.
+CHK_VERSION PROC NEAR
+	CALL	BELOW_620
+	JB	CV_5
+	INC	SHOW_PROMPTED
+	TEST	OPTION_FLAG, SLASH_E
+	JZ	CV_RET
+	OR	OPTION_FLAG, SLASH_S
+CV_RET:
+	RET
+CV_5:
+	MOV	AL, OPTION_FLAG
+	AND	AL, SLASH_E OR SLASH_S
+	CMP	AL, SLASH_E
+	JNE	CV_RET
+	MOV	MSG_NUM, MSG_INV_SW
+	MOV	SUBST_COUNT, NO_SUBST
+	MOV	INPUT_FLAG, NO_INPUT
+	MOV	MSG_CLASS, UTILITY_MSG_CLASS
+	CALL	PRINT_STDERR
+	MOV	ERRORLEVEL, 1
+	JMP	MAIN_EXIT_A		;terminate this program
+CHK_VERSION ENDP
+
 ;Without /Y or /-Y: a switch in COPYCMD says whether to ask before a file is
 ;overwritten (/Y: no), else, as in MS-DOS 6.22, it is asked from DOS version
-;6.20 on (VERSION= in CONFIG.SYS, SETVER), but not in a batch file, FOR or
+;6.20 on, but not in a batch file, FOR or
 ;COMMAND /C.
 SET_COPY_ASK PROC NEAR
 	CMP	COPY_ASK, 0FFh
@@ -453,10 +485,7 @@ SCA_VALUE:
 	SUB	AL, 'Y'
 	JMP	SHORT SCA_SET
 SCA_VERSION:
-	MOV	AH, 30h
-	INT	21h
-	XCHG	AL, AH
-	CMP	AX, 0614h
+	CALL	BELOW_620
 	MOV	AL, 0
 	JB	SCA_SET
 	MOV	ES, PSP_SEG			;COMMAND keeps "cox" in front of BATCH,

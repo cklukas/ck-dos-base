@@ -316,6 +316,7 @@ PUBLIC	S_ARC_PATH
 ;
 PUBLIC	PSP_SEG
 PUBLIC	COPY_ASK
+PUBLIC	SHOW_PROMPTED
 PUBLIC	T_ROOT_END
 PUBLIC	SAV_DEFAULT_DRV
 PUBLIC	SAV_DEFAULT_DIR
@@ -357,6 +358,7 @@ INPUT_TIME DW	0
 PSP_SEG DW	?
 T_ROOT_END DW	?			;end of the target's starting path in T_DRV_PATH
 COPY_ASK DB	0FFh			;ask before a file is overwritten (0: no)
+SHOW_PROMPTED DB 0			;show the name of a file also after /P
 SAV_DEFAULT_DRV DB ?			;1 = A, 2 = B etc. saved default
 SAV_DEF_DIR_ROOT DB '\'
 SAV_DEFAULT_DIR DB 80 DUP (0)
@@ -2251,8 +2253,11 @@ CREATE_A_FILE PROC NEAR
 	LEA	DI, ES:DISP_S_FILE	;filename to be displayed
 	REP	MOVSB			;filename_found => disp_s_file
 	test	es:option_flag, slash_p
-;	$IF	Z
-	JNZ $$IF144
+	JZ CF_SHOW
+	CMP	ES:SHOW_PROMPTED, 0
+;	$IF	NE
+	JE $$IF144
+CF_SHOW:
 	CMP	ES:COPY_ASK, 0		;else after the question
 	JNE $$IF144
 	    CALL    SHOW_COPY_MESSAGE	;show the source path, file
