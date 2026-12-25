@@ -1,869 +1,413 @@
-/*  file compare
-
-    Fcom compares two files in either a line-by-line mode or in a strict
-    byte-by-byte mode.
-
-    The byte-by-byte mode is simple; merely read both files and print the
-    offsets where they differ and the contents.
-
-    The line compare mode attempts to isolate differences in ranges of lines.
-    Two buffers of lines are read and compared.  No hashing of lines needs
-    to be done; hashing only speedily tells you when things are different,
-    not the same.  Most files run through this are expected to be largely
-    the same.  Thus, hashing buys nothing.
-
-
-***********************************************************************
-The algorithm that immediately follows does not work.  There is an error
-somewhere in the range of lines 11 on. An alternative explanation follows.
-                                                            KGS
-************************************************************************
-
-    [0]     Fill buffers
-    [1]     If both buffers are empty then
-    [1.1]       Done
-    [2]     Adjust buffers so 1st differing lines are at top.
-    [3]     If buffers are empty then
-    [3.1]       Goto [0]
-
-    This is the difficult part.  We assume that there is a sequence of inserts,
-    deletes and replacements that will bring the buffers back into alignment.
-
-    [4]     xd = yd = FALSE
-    [5]     xc = yc = 1
-    [6]     xp = yp = 1
-    [7]     If buffer1[xc] and buffer2[yp] begin a "sync" range then
-    [7.1]       Output lines 1 through xc-1 in buffer 1
-    [7.2]       Output lines 1 through yp-1 in buffer 2
-    [7.3]       Adjust buffer 1 so line xc is at beginning
-    [7.4]       Adjust buffer 2 so line yp is at beginning
-    [7.5]       Goto [0]
-    [8]     If buffer1[xp] and buffer2[yc] begin a "sync" range then
-    [8.1]       Output lines 1 through xp-1 in buffer 1
-    [8.2]       Output lines 1 through yc-1 in buffer 2
-    [8.3]       Adjust buffer 1 so line xp is at beginning
-    [8.4]       Adjust buffer 2 so line yc is at beginning
-    [8.5]       Goto [0]
-    [9]     xp = xp + 1
-    [10]    if xp > xc then
-    [10.1]      xp = 1
-    [10.2]      xc = xc + 1
-    [10.3]      if xc > number of lines in buffer 1 then
-    [10.4]          xc = number of lines
-    [10.5]          xd = TRUE
-    [11]    if yp > yc then
-    [11.1]      yp = 1
-    [11.2]      yc = yc + 1
-    [11.3]      if yc > number of lines in buffer 2 then
-    [11.4]          yc = number of lines
-    [11.5]          yd = TRUE
-    [12]    if not xd or not yd then
-    [12.1]      goto [6]
-
-    At this point there is no possible match between the buffers.  For
-    simplicity, we punt.
-
-    [13]    Display error message.
-
-EXPLANATION 2
-
-    This is a variation of the Largest Common Subsequence problem.  A
-    detailed explanation of this can be found on p 189 of Data Structures
-    and Algorithms by Aho Hopcroft and Ulman.
-
-
-
-    FC maintains two buffers within which it tries to find the Largest Common
-    Subsequence (The largest common subsequence is simply the pattern in
-    buffer1 that yields the most matches with the pattern in buffer2, or the
-    pattern in buffer2 that yields the most matches with the pattern in buffer1)
-
-    FC makes a simplifying assumption that the contents of one buffer can be
-    converted to the contents of the other buffer by deleting the lines that are
-    different between the two buffers.
-
-    Two indices into each buffer are maintained:
-
-            xc, yc == point to the last line that has been scanned up to now
-
-            xp, yp == point to the first line that has not been exhaustively
-                      compared to lines 0 - #c in the other buffer.
-
-    FC now makes a second simplifying assumption:
-        It is unnecessary to do any calculations on lines that are equal.
-
-    Hence FC scans File1 and File two line by line until a difference is
-    encountered.
-
-
-    When a difference is encountered the two buffers are filled such that
-    the line containing the first difference heads the buffer. The following
-    exhaustive search algorithm is applied to find the first "sync" occurance.
-    (The below is simplified to use == for comparison.  In practice more than
-    one line needs to match for a "sync" to be established).
-
-
-            FOR xc,yc = 1; xc,yx <= sizeof( BUFFERS ); xc++, yc++
-
-                FOR xp,yp = 1; xp,yp <= xc,yc; xp++, yp++
-
-                    IF ( BUFFER1[xp] == BUFFER2[yc] )
-
-                        Then the range of lines BUFFER1[ 1 ... xp ] and
-                        BUFFER2[ 1 ... yc ] need to be deleted for the
-                        two files to be equal.  Therefore DISPLAY these
-                        ranges, and begin scanning both files starting at
-                        the matching lines.
-                    FI
-
-                    IF ( BUFFER1[yp] == BUFFER2[xc] )
-
-                        Then the range of lines BUFFER2[ 1 ... yp ] and
-                        BUFFER1[ 1 ... xc ] need to be deleted for the
-                        two files to be equal.  Therefore DISPLAY these
-                        ranges, and begin scanning both files starting at
-                        the matching lines.
-                    FI
-                FOREND
-            FOREND
-
-    If a match is not found within the buffers, the message "RESYNC FAILED"
-    is issued and further comparison is aborted since there is no valid way
-    to find further matching lines.
-
-
-
-
-END EXPLANATION 2
-
-
-
-
-
-    Certain flags may be set to modify the behavior of the comparison:
-
-    -a      abbreviated output.  Rather than displaying all of the modified
-            ranges, just display the beginning, ... and the ending difference
-    -b      compare the files in binary (or byte-by-byte) mode.  This mode is
-            default on .EXE, .OBJ, .LIB, .COM, .BIN, and .SYS files
-    -c      ignore case on compare (cmp = strcmpi instead of strcmp)
-    -l      compare files in line-by-line mode
-    -lb n   set the size of the internal line buffer to n lines from default
-            of 100
-    -w      ignore blank lines and white space (ignore len 0, use strcmps)
-    -t      do not untabify (use fgets instead of fgetl)
-    -n      output the line number also
-    -NNNN   set the number of lines to resynchronize to n which defaults
-            to 2.  Failure to have this value set correctly can result in
-            odd output:
-              file1:        file2:
-                    abcdefg       abcdefg
-                    aaaaaaa       aaaaaab
-                    aaaaaaa       aaaaaaa
-                    aaaaaaa       aaaaaaa
-                    abcdefg       abcdefg
-
-            with default sync of 2 yields:          with sync => 3 yields:
-
-                    *****f1                             *****f1
-                    abcdefg                             abcdefg
-                    aaaaaaa                             aaaaaaa
-                    *****f2                             aaaaaaa
-                    abcdefg                             *****f2
-                    aaaaaab                             abcdefg
-                    aaaaaaa                             aaaaaab
-                                                        aaaaaaa
-                    *****f1
-                    aaaaaaa
-                    aaaaaaa
-                    abcdefg
-                    *****f2
-                    aaaaaaa
-                    abcdefg
-
-
-
-
-
-
-WARNING:
-        This program makes use of GOTO's and hence is not as straightforward
-        as it could be!  CAVEAT PROGRAMMER.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+/* fc.c - file compare
+ *
+ *  FC compares two files, or sets of files, line by line or byte by byte.
+ *
+ *  The byte mode is simple: read both files and print the offsets where they
+ *  differ, and the contents.
+ *
+ *  The line mode keeps a buffer of lines of each file.  Equal lines at the top
+ *  of the buffers are dropped.  When a difference comes to the top, FC looks
+ *  for the nearest place where cSync lines of both buffers agree again, prints
+ *  the lines before it, drops them and goes on.  When there is no such place
+ *  in the buffers, it prints what they hold and gives up.
+ *
+ *    /A      abbreviated output: only the first and the last line of a range
+ *    /B      byte mode; the default for .EXE, .COM, .SYS, .OBJ, .LIB, .BIN
+ *    /C      ignore the case of letters
+ *    /L      line mode
+ *    /LBn    number of lines in the buffers (100)
+ *    /N      print line numbers
+ *    /T      do not expand tabs to blanks
+ *    /W      ignore blank lines; white space counts as one blank, and as
+ *            nothing at both ends of a line
+ *    /nnnn   number of lines that must agree after a difference (2)
+ *
+ *  The errorlevel is 1 for a command line error, else 0.
  */
 
+#include <ctype.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include "files.h"
 
-#include "tools.h"
-#include "fc.h"
+#define MAXLINE 128
 
-/* #define  DEBUG  FALSE */
+struct lineType {
+    int  line;				/* line number			     */
+    char text[MAXLINE];
+};
 
-extern int  fgetl(),
-            strcmp ();
+struct side {				/* one of the two files		     */
+    char *name;
+    FILE *fh;
+    struct lineType *buf;		/* lines read ahead		     */
+    int count;				/* number of lines in buf	     */
+    int line;				/* number of the last line read	     */
+} one, two;
 
-extern byte toupper ();
+int cSync = 2;				/* lines required to synchronize     */
+int cLine = 100;			/* number of lines in the buffers    */
 
-int (*funcRead) (),                     /* function to use to read lines     */
-    (*fCmp) ();                         /* function to use to compare lines  */
+char fAbbrev, fBinary, fNoCase, fLine, fNumb, fTabs, fIgnore;	/* switches  */
 
-extern byte BadSw[],
-            Bad_ver[],
-            BadOpn[],
-            LngFil[],
-            NoDif[],
-            NoMem[],
-            UseMes[],
-            ReSyncMes[];
+char *extBin[] = { ".EXE", ".OBJ", ".LIB", ".COM", ".BIN", ".SYS", NULL };
 
-int ctSync  = -1,                       /* number of lines required to sync  */
-    cLine   = -1;                       /* number of lines in internal buffs */
-
-flagType fAbbrev = FALSE,               /* abbreviated output                */
-         fBinary = FALSE,               /* binary comparison                 */
-         fLine   = FALSE,               /* line comparison                   */
-         fNumb   = FALSE,               /* display line numbers              */
-         fCase   = TRUE,                /* case is significant               */
-         fIgnore = FALSE;               /* ignore spaces and blank lines     */
-
-#ifdef  DEBUG
-
-flagType fDebug = FALSE;
-#endif
-
-struct lineType *buffer1,
-                *buffer2;
-
-byte line[MAXARG];             /* single line buffer                */
-
-byte *extBin[] = { ".EXE", ".OBJ", ".LIB",
-                            ".COM", ".BIN", ".SYS", NULL };
+char NoDif[] = "FC: no differences encountered\n";
 
 
-main (c, v)
-int c;
-byte *v[];
+/* white space that /W ignores */
+char *skip (p)
+char *p;
 {
-
-        int     i;
-        int     j;
-        int     fileargs;
-        char    *strpbrk(),
-                *slash;
-        char    n[2][80];
-        char    temp;
-
-
-
-        extern byte _osmajor, _osminor;
-        word version;                   /* _osmajor._osminor, used for        */
-                                        /* version binding checks.            */
-
-
-
-      /* Issue error message if DOS version is not within valid range. */
-        version = ((word)_osmajor << 8) + (word)_osminor;
-        if (( LOWVERSION >  version) || (version >  HIGHVERSION))
-        {
-            usage (Bad_ver, 1);
-        }
-
-        funcRead = (int (*) ())FNADDR(fgetl);
-
-        fileargs=0;
-
-        for (i=1; i < c ; i++)
-        {
-/**
- *  If argument doesn't begin with a /, parse a filename off of it
- *  then examine the argument for following switches.
- *
-**/
-                if (*v[i] != '/')
-                {
-                        slash= strpbrk( v[i],"/" );
-
-                        if ( slash )
-                        {
-                                temp = *slash;
-                                *slash='\0'  ;
-                                strcpy(n[fileargs++],v[i]);
-                                *slash =temp  ;
-                        }
-                        else
-                                strcpy(n[fileargs++],v[i]);
-                }
-
-                for ( j=0 ; j < strlen( v[i] ) ; j++)
-                {
-                        if(*(v[i]+j)=='/')
-                        {
-                                switch(toupper( *(v[i]+j+1)))
-                                {
-                                     case '?' :
-                                         printf("Compares two files or sets of files and displays the differences.\n\n");
-                                         printf("FC [/A] [/C] [/L] [/LBn] [/N] [/T] [/W] [/nnnn] file1 file2\n");
-                                         printf("FC /B file1 file2\n");
-                                         exit(0);
-                                     case 'A' :
-                                             fAbbrev = TRUE;
-                                         break;
-                                     case 'B' :
-                                             fBinary = TRUE;
-                                         break;
-                                     case 'C' :
-                                             fCase = FALSE;
-                                         break;
-#ifdef  DEBUG
-                                     case 'D' :
-                                             fDebug = TRUE;
-                                         break;
-#endif
-                                     case 'W' :
-                                             fIgnore = TRUE;
-                                         break;
-                                     case 'L' :
-                                             if (toupper(*(v[i]+j+2))=='B')
-                                             {
-                                                 cLine = ntoi ((v[i]+j+3),10);
-                                                 break;
-                                             }
-                                             else
-                                                 fLine = TRUE;
-                                         break;
-                                     case 'N' :
-                                             fNumb = TRUE;
-                                         break;
-                                     case 'T' :
-                                             funcRead =(int (*) ())FNADDR(fgets);
-                                         break;
-                                     default:
-                                             if (*strbskip((v[i]+j+1),"0123456789") == 0)
-                                             {
-                                                 ctSync = ntoi ((v[i]+j+1), 10);
-                                             }
-                                             else
-                                             {
-                                                 usage (NULL, 1);
-                                             }
-                                } /* end switch */
-                        }       /* end if */
-                }       /* end parse of argument for '/' */
-        }       /* End ARGUMENT Search */
-
-
-
-    if (fileargs != 2)
-        usage (NULL, 1);
-
-    if (ctSync != -1)
-        fLine = TRUE;
-    else
-        ctSync = 2;
-
-    if (cLine == -1)
-        cLine = 100;
-
-    if (!fBinary && !fLine)
-    {
-        extention (n[0], line);
-
-        for (i = 0; extBin[i]; i++)
-            if (!strcmpi (extBin[i], line))
-                fBinary = TRUE;
-
-        if (!fBinary)
-            fLine = TRUE;
-    }
-
-    if (fBinary && (fLine || fNumb))
-        usage (BadSw, 1);
-
-    if (fIgnore)
-    {
-        if (fCase)
-            fCmp = FNADDR(strcmps);
-        else
-            fCmp = FNADDR(strcmpis);
-    }
-    else
-    {
-        if (fCase)
-            fCmp = FNADDR(strcmp);
-        else
-            fCmp = FNADDR(strcmpi);
-    }
-
-    if (fBinary)
-        BinaryCompare (n[0], n[1]);
-    else
-        LineCompare (n[0], n[1]);
-
+    while (fIgnore && isspace (*p & 0xFF))
+	p++;
+    return p;
 }
 
-usage (p, erc)
-unsigned char *p;
-{
-    if (p)
-        printf ("fc: %s\n", p);
-    else
-        printf (UseMes);
 
-    exit (erc);
+/* next returns the character at *pp and steps over it.  For /C it is in upper
+ * case; for /W white space is one blank, or nothing at the end of the line.
+ */
+int next (pp)
+char **pp;
+{
+    char *p;
+
+    p = skip (*pp);
+    if (p != *pp) {
+	*pp = p;
+	return *p ? ' ' : 0;
+	}
+    (*pp)++;
+    return fNoCase ? toupper (*p & 0xFF) : *p;
 }
 
-BinaryCompare (f1, f2)
-unsigned char *f1, *f2;
+
+/* differ compares two lines */
+int differ (p1, p2)
+char *p1, *p2;
 {
-    register int c1, c2;
-    long pos;
-    FILE *fh1, *fh2;
-    flagType fSame;
+    int c;
 
-    fSame = TRUE;
-
-    if ((fh1 = fopen (f1, "rb")) == NULL)
-    {
-        sprintf (line, BadOpn, f1, error ());
-        usage (line, 1);
-    }
-
-    if ((fh2 = fopen (f2, "rb")) == NULL)
-    {
-        sprintf (line, BadOpn, f2, error ());
-        usage (line, 1);
-    }
-    pos = 0L;
-
-    while (TRUE)
-    {
-        if ((c1 = getc (fh1)) != EOF)
-        {
-            if ((c2 = getc (fh2)) != EOF)
-            {
-                if (c1 == c2)
-                    ;
-                else
-                {
-                    fSame = FALSE;
-                    printf ("%08lX: %02X %02X\n", pos, c1, c2);
-                }
-            }
-            else
-            {
-                sprintf (line, LngFil, f1, f2);
-                usage (line, 1);
-            }
-        }
-        else
-        {
-            if ((c2 = getc (fh2)) == EOF)
-            {
-                if (fSame)
-                    usage (NoDif, 0);
-                else
-                    exit (1);
-            }
-            else
-            {
-                sprintf (line, LngFil, f2, f1);
-                usage (line, 1);
-            }
-        }
-        pos++;
-    }
+    p1 = skip (p1);
+    p2 = skip (p2);
+    do
+	if ((c = next (&p1)) != next (&p2))
+	    return TRUE;
+    while (c);
+    return FALSE;
 }
 
-/* compare a range of lines */
-flagType compare (l1, s1, l2, s2, ct)
-int l1, l2, ct;
-register int s1, s2;
+
+/* getline reads a line without its CR and LF; returns FALSE at the end */
+int getline (buf, fh)
+char *buf;
+FILE *fh;
 {
+    register int c;
+    register char *p;
 
-#ifdef  DEBUG
-    if (fDebug)
-        printf ("compare (%d, %d, %d, %d, %d)\n", l1, s1, l2, s2, ct);
-#endif
-
-    if (ct == 0 || s1+ct > l1 || s2+ct > l2)
-        return FALSE;
-
-    while (ct--)
-    {
-
-#ifdef  DEBUG
-        if (fDebug)
-            printf ("'%s' == '%s'? ", buffer1[s1].text, buffer2[s2].text);
-#endif
-
-        if ((*fCmp)(buffer1[s1++].text, buffer2[s2++].text))
-        {
-
-#ifdef  DEBUG
-            if (fDebug)
-                printf ("No\n");
-#endif
-            return FALSE;
-        }
-    }
-
-#ifdef  DEBUG
-    if (fDebug)
-        printf ("Yes\n");
-#endif
-
+    p = buf;
+    while (p < buf + MAXLINE - 1 && (c = getc (fh)) != '\n') {
+	if (c == EOF) {
+	    if (p == buf)
+		return FALSE;
+	    break;
+	    }
+	if (c == '\t' && !fTabs)
+	    do
+		*p++ = ' ';
+	    while ((p - buf) % 8 && p < buf + MAXLINE - 1);
+	else if (c != '\r')
+	    *p++ = c;
+	}
+    *p = 0;
     return TRUE;
 }
 
-LineCompare (f1, f2)
-unsigned char *f1, *f2;
+
+/* fill reads lines until the buffer is full or the file ends */
+fill (s)
+struct side *s;
 {
-    FILE *fh1, *fh2;
-    int l1, l2, i, xp, yp, xc, yc;
-    flagType xd, yd, fSame;
-    int line1, line2;
+    struct lineType *p;
+
+    while (s->count < cLine && getline ((p = s->buf + s->count)->text, s->fh)) {
+	p->line = ++s->line;
+	if (!fIgnore || *skip (p->text))
+	    s->count++;
+	}
+}
+
+
+/* drop removes n lines from the top of the buffer */
+drop (s, n)
+struct side *s;
+int n;
+{
+    s->count -= n;
+    memmove (s->buf, s->buf + n, s->count * sizeof (struct lineType));
+}
+
+
+pline (p)
+struct lineType *p;
+{
+    if (fNumb)
+	printf ("%5d:  ", p->line);
+    printf ("%s\n", p->text);
+}
+
+
+/* dump prints the first n lines of a file's buffer */
+dump (s, n)
+struct side *s;
+int n;
+{
+    int i;
+
+    printf ("***** %s\n", s->name);
+    for (i = 0; i < n; i++)
+	if (!fAbbrev || n <= 3 || i == 0 || i == n - 1)
+	    pline (s->buf + i);
+	else if (i == 1)
+	    printf ("...\n");
+}
+
+
+/* report prints a difference: the first n1 and n2 lines */
+report (n1, n2)
+int n1, n2;
+{
+    dump (&one, n1);
+    dump (&two, n2);
+    printf ("*****\n\n");
+}
+
+
+/* insync tests if the files agree from line i1 and line i2 on */
+int insync (i1, i2)
+int i1, i2;
+{
+    int ct;
+
+    ct = min (cSync, min (one.count - i1, two.count - i2));
+    if (ct <= 0)
+	return FALSE;
+    while (ct--)
+	if (differ (one.buf[i1++].text, two.buf[i2++].text))
+	    return FALSE;
+    return TRUE;
+}
+
+
+/* resync finds the end of a difference, prints and drops it */
+int resync ()
+{
+    int lo, hi, end1, end2;
+
+    /* try the lines with the smallest distance from the top first */
+    for (hi = 1; hi < one.count || hi < two.count; hi++)
+	for (lo = 1; lo <= hi; lo++) {
+	    if (insync (end1 = hi, end2 = lo) ||
+		insync (end1 = lo, end2 = hi)) {
+		report (end1 + 1, end2 + 1);
+		drop (&one, end1);
+		drop (&two, end2);
+		return TRUE;
+		}
+	    }
+    return FALSE;
+}
+
+
+LineCompare ()
+{
+    int i, most, fSame;
+
+    if (!one.buf) {
+	i = cLine * sizeof (struct lineType);
+	if (cLine > 0xFFF0 / sizeof (struct lineType) ||
+	    (one.buf = (struct lineType *) malloc (i)) == NULL ||
+	    (two.buf = (struct lineType *) malloc (i)) == NULL) {
+	    printf ("FC: out of memory\n");
+	    return;
+	    }
+	}
+    one.count = one.line = two.count = two.line = 0;
+
+    for (fSame = TRUE; ; fSame = FALSE) {
+	/* drop equal lines, but keep one of them above a difference */
+	do {
+	    fill (&one);
+	    fill (&two);
+	    most = min (one.count, two.count);
+	    for (i = 0; i < most && !differ (one.buf[i].text, two.buf[i].text); i++)
+		;
+	    if (i && i < most)
+		i--;
+	    drop (&one, i);
+	    drop (&two, i);
+	    fill (&one);
+	    fill (&two);
+	} while (i && i == most);
+	if (!one.count && !two.count)
+	    break;
+	if (!resync ()) {
+	    if (one.count >= cLine || two.count >= cLine)
+		printf ("Resync failed.  Files are too different\n");
+	    report (one.count, two.count);
+	    return;
+	    }
+	}
+    if (fSame)
+	printf (NoDif);
+}
+
+
+BinaryCompare ()
+{
+    register int c1, c2;
+    long pos;
+    int fSame;
 
     fSame = TRUE;
+    for (pos = 0; ; pos++) {
+	c1 = getc (one.fh);
+	c2 = getc (two.fh);
+	if (c1 == EOF || c2 == EOF)
+	    break;
+	if (c1 != c2) {
+	    fSame = FALSE;
+	    printf ("%08lX: %02X %02X\n", pos, c1, c2);
+	    }
+	}
+    if (c1 != c2)
+	printf ("FC: %s longer than %s\n", c2 == EOF ? one.name : two.name,
+		c2 == EOF ? two.name : one.name);
+    else if (fSame)
+	printf (NoDif);
+}
 
-    if ((fh1 = fopen (f1, "rb")) == NULL)
-    {
-        sprintf (line, BadOpn, f1, error ());
-        usage (line, 1);
-    }
 
-    if ((fh2 = fopen (f2, "rb")) == NULL)
-    {
-        sprintf (line, BadOpn, f2, error ());
-        usage (line, 1);
-    }
+/* binary tests if a file is compared in byte mode by its extension */
+int binary (name)
+char *name;
+{
+    char **ext;
 
-    if ((buffer1 = (struct lineType *)malloc (cLine * (sizeof *buffer1))) == NULL ||
-        (buffer2 = (struct lineType *)malloc (cLine * (sizeof *buffer1))) == NULL)
-        usage (NoMem);
+    if ((name = strchr (base_name (name), '.')) != NULL)
+	for (ext = extBin; *ext; ext++)
+	    if (!strcmp (*ext, name))
+		return TRUE;
+    return FALSE;
+}
 
-    l1 = l2 = 0;
-    line1 = line2 = 0;
-l0:
 
-#ifdef  DEBUG
-    if (fDebug)
-        printf ("At scan beginning\n");
-#endif
+int openfile (s)
+struct side *s;
+{
+    if ((s->fh = fopen (s->name, "rb")) != NULL)
+	return TRUE;
+    printf ("FC: cannot open %s - %s\n", s->name, errno == EACCES ?
+	    "Permission denied" : "No such file or directory");
+    return FALSE;
+}
 
-    l1 += xfill (buffer1+l1, fh1, cLine-l1, &line1);
-    l2 += xfill (buffer2+l2, fh2, cLine-l2, &line2);
 
-    if (l1 == 0 && l2 == 0)
-    {
-        if (fSame)
-            usage (NoDif, 0);
-        return;
-    }
-    xc = min (l1, l2);
-
-    for (i=0; i < xc; i++)
-    {
-        if (!compare (l1, i, l2, i, 1))
-            break;
-    }
-
-    if (i != xc)
-        i = max (i-1, 0);
-
-    l1 = adjust (buffer1, l1, i);
-    l2 = adjust (buffer2, l2, i);
-
-  /* KLUDGE ALERT!! GOTO USED */
-    if (l1 == 0 && l2 == 0)
-        goto l0;
-
-    l1 += xfill (buffer1+l1, fh1, cLine-l1, &line1);
-    l2 += xfill (buffer2+l2, fh2, cLine-l2, &line2);
-
-#ifdef  DEBUG
-    if (fDebug)
-        printf ("buffers are adjusted, %d, %d remain\n", l1, l2);
-#endif
-
-    xd = yd = FALSE;
-    xc = yc = 1;
-    xp = yp = 1;
-
-l6:
-
-#ifdef  DEBUG
-    if (fDebug)
-        printf ("Trying resync %d,%d  %d,%d\n", xc, xp, yc, yp);
-#endif
-
-    i = min (l1-xc,l2-yp);
-    i = min (i, ctSync);
-
-    if (compare (l1, xc, l2, yp, i))
-    {
-        fSame = FALSE;
-        printf ("***** %s\n", f1);
-        dump (buffer1, 0, xc);
-        printf ("***** %s\n", f2);
-        dump (buffer2, 0, yp);
-        printf ("*****\n\n");
-
-        l1 = adjust (buffer1, l1, xc);
-        l2 = adjust (buffer2, l2, yp);
-
-      /* KLUDGE ALERT!! GOTO USED */
-        goto l0;
-    }
-    i = min (l1-xp, l2-yc);
-    i = min (i, ctSync);
-
-    if (compare (l1, xp, l2, yc, i))
-    {
-        fSame = FALSE;
-        printf ("***** %s\n", f1);
-        dump (buffer1, 0, xp);
-        printf ("***** %s\n", f2);
-        dump (buffer2, 0, yc);
-        printf ("*****\n\n");
-
-        l1 = adjust (buffer1, l1, xp);
-        l2 = adjust (buffer2, l2, yc);
-
-      /* KLUDGE ALERT!! GOTO USED */
-        goto l0;
-    }
-
-    if (++xp > xc)
-    {
-        xp = 1;
-        if (++xc >= l1)
-        {
-            xc = l1;
-            xd = TRUE;
-        }
-    }
-
-    if (++yp > yc)
-    {
-        yp = 1;
-        if (++yc >= l2)
-        {
-            yc = l1;
-            yd = TRUE;
-        }
-    }
-
-    if (!xd || !yd)
-        goto l6;
-    fSame = FALSE;
-
-    if (l1 >= cLine || l2 >= cLine)
-        printf ("%s", ReSyncMes);
-
-    printf ("***** %s\n", f1);
-    dump (buffer1, 0, l1-1);
-    printf ("***** %s\n", f2);
-    dump (buffer2, 0, l2-1);
-    printf ("*****\n\n");
+fail (msg)
+char *msg;
+{
+    printf ("FC: %s\n", msg);
     exit (1);
 }
 
 
-
-/* return number of lines read in */
-xfill (pl, fh, ct, plnum)
-struct lineType *pl;
-FILE *fh;
-int ct;
-int *plnum;
+main (c, v)
+int c;
+char **v;
 {
-    int i;
+    static char n[2][MAXLINE], name2[MAXLINE + 13];
+    struct find_t f;
+    int files;
+    char *p;
 
-#ifdef  DEBUG
-    if (fDebug)
-        printf ("xfill (%04x, %04x)\n", pl, fh);
-#endif
-
-    i = 0;
-    while (ct-- && (*funcRead) (pl->text, MAXARG, fh) != NULL)
-    {
-        if (funcRead == (int (*) ())FNADDR(fgets))
-            pl->text[strlen(pl->text)-1] = 0;
-        if (fIgnore && !strcmps (pl->text, ""))
-            pl->text[0] = 0;
-        if (strlen (pl->text) != 0 || !fIgnore)
-        {
-            pl->line = ++*plnum;
-            pl++;
-            i++;
-        }
-    }
-
-#ifdef  DEBUG
-    if (fDebug)
-        printf ("xfill returns %d\n", i);
-#endif
-
-    return i;
-}
-
-
-/* adjust returns number of lines in buffer */
-adjust (pl, ml, lt)
-struct lineType *pl;
-int ml;
-int lt;
-{
-
-#ifdef  DEBUG
-    if (fDebug)
-        printf ("adjust (%04x, %d, %d) = ", pl, ml, lt);
-    if (fDebug)
-        printf ("%d\n", ml-lt);
-#endif
-
-    if (ml <= lt)
-        return 0;
-
-#ifdef  DEBUG
-    if (fDebug)
-        printf ("move (%04x, %04x, %04x)\n", &pl[lt], &pl[0], sizeof (*pl)*(ml-lt));
-#endif
-
-    Move ((unsigned char far *)&pl[lt], (char far *)&pl[0], sizeof (*pl)*(ml-lt));
-    return ml-lt;
-}
-
-
-/* dump
- *      dump outputs a range of lines.
- *
- *  INPUTS
- *          pl      pointer to current lineType structure
- *          start   starting line number
- *          end     ending line number
- *
- *  CALLS
- *          pline, printf
- *
- */
-dump (pl, start, end)
-struct lineType *pl;
-int start, end;
-{
-    if (fAbbrev && end-start > 2)
-    {
-        pline (pl+start);
-        printf ("...\n");
-        pline (pl+end);
-    }
-    else
-        while (start <= end)
-            pline (pl+start++);
-}
-
-
-
-
-/* PrintLINE
- *      pline prints a single line of output.  If the /n flag
- *  has been specified, the line number of the printed text is added.
- *
- *  Inputs
- *          pl      pointer to current lineType structure
- *          fNumb   TRUE if /n specified
- *
- */
-pline (pl)
-struct lineType *pl;
-{
-    if (fNumb)
-        printf ("%5d:  ", pl->line);
-
-    printf ("%s\n", pl->text);
-}
-
-/*
- *        strcmpi will compare two string lexically and return one of
- *  the following:
- *    - 0    if the strings are equal
- *    - 1    if first > the second
- *    - (-1) if first < the second
- *
- *	This was written to replace the run time library version of
- *  strcmpi which does not correctly compare the european character set.
- *  This version relies on a version of toupper which uses IToupper.
- */
-
-int strcmpi(str1, str2)
-unsigned char *str1, *str2;
-{
-   unsigned char c1, c2;
-
-   while ((c1 = toupper(*str1++)) == (c2 = toupper(*str2++))) {
-      if (c1 == '\0')
-         return(0);
-   }
-
-   if (c1 > c2)
-      return(1);
-   else
-      return(-1);
-}
-
-
-/* compare two strings, ignoring white space, case is significant, return
- * 0 if identical, <>0 otherwise
- */
-strcmps (p1, p2)
-unsigned char *p1, *p2;
-{
-    while (TRUE) {
-	while (ISSPACE(*p1))
-	    p1++;
-	while (ISSPACE(*p2))
-	    p2++;
-	if (*p1 == *p2)
-	    if (*p1++ == 0)
-		return 0;
-	    else
-		p2++;
-	else
-	    return *p1-*p2;
+    files = 0;
+    while ((p = next_arg (&v, 0)) != NULL) {
+	strupr (p);
+	if (*p != '/') {
+	    if (files == 2)
+		fail ("Too many filenames\n");
+	    strcpy (n[files++], p);
+	    continue;
+	    }
+	switch (*++p) {
+	    case '?':
+		printf ("Compares two files or sets of files and displays the differences.\n\n");
+		printf ("FC [/A] [/C] [/L] [/LBn] [/N] [/T] [/W] [/nnnn] file1 file2\n");
+		printf ("FC /B file1 file2\n");
+		exit (0);
+	    case 'A':
+		fAbbrev = TRUE;
+		break;
+	    case 'B':
+		fBinary = TRUE;
+		break;
+	    case 'C':
+		fNoCase = TRUE;
+		break;
+	    case 'L':
+		if (p[1] != 'B')
+		    fLine = TRUE;
+		else if (isdigit (p[2]))
+		    cLine = atoi (p + 2);
+		break;
+	    case 'N':
+		fNumb = TRUE;
+		break;
+	    case 'T':
+		fTabs = TRUE;
+		break;
+	    case 'W':
+		fIgnore = TRUE;
+	    case 0:
+		break;
+	    default:
+		if (digits (p)) {
+		    cSync = atoi (p);
+		    fLine = TRUE;
+		    }
+		else
+		    printf ("FC: Invalid switch\n\n");
+	    }
 	}
-}
+    if (files < 2)
+	fail ("Insufficient number of filespecs");
+    if (fBinary && (fLine || fNumb))
+	fail ("Incompatible switches");
 
-
-/* compare two strings, ignoring white space, case is not significant, return
- * 0 if identical, <>0 otherwise
- */
-int strcmpis (p1, p2)
-unsigned char *p1, *p2;
-{
-    while (TRUE) {
-	while (ISSPACE(*p1))
-	    p1++;
-	while (ISSPACE(*p2))
-	    p2++;
-	if (toupper (*p1) == toupper (*p2))
-	    if (*p1++ == 0)
-		return 0;
-	    else
-		p2++;
-	else
-	    return *p1-*p2;
+    if (_dos_findfirst (n[0], 0, &f)) {
+	printf ("File(s) not found : %s\n", n[0]);
+	exit (0);
 	}
+    one.name = n[0];
+    two.name = name2;
+    do {
+	strcpy (base_name (n[0]), f.name);
+	match_name (name2, n[1], f.name);
+	printf ("Comparing files %s and %s\n", one.name, two.name);
+	if (openfile (&one)) {
+	    if (openfile (&two)) {
+		if (fBinary || !fLine && binary (n[0]))
+		    BinaryCompare ();
+		else
+		    LineCompare ();
+		fclose (two.fh);
+		}
+	    fclose (one.fh);
+	    }
+	printf ("\n");
+    } while (!_dos_findnext (&f));
+    return 0;
 }
