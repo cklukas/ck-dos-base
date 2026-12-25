@@ -178,6 +178,7 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	doshma_ptr
 	PUBLIC	lhbat_ptr
 	PUBLIC	lhnam_ptr
+	PUBLIC	lhswt_ptr
 	PUBLIC	dirtim_hr_min		;AN000;
 	PUBLIC	dirtim_sec_hn		;AN000;
 	PUBLIC	dmes_ptr		;AN000;
@@ -223,6 +224,7 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	PARSE_MRDIR		;AN000;
 	PUBLIC	PARSE_RENAME		;AN000;
 	PUBLIC	PARSE_TIME		;AN000;
+	PUBLIC	PARSE_VER
 	PUBLIC	PARSE_VOL		;AN000;
 	PUBLIC	PATH_TEXT
 	PUBLIC	pausemes_ptr		;AN000;
@@ -591,6 +593,25 @@ DRIVE_CONTROL1	LABEL	BYTE			;AN000;
 		DW	TRANGROUP:NO_VALUES	;AN000;
 		DB	0			;AN000;  no keywords
 
+
+;
+; PARSE BLOCK FOR VER: only the optional switch /R
+;
+
+PARSE_VER	DW	TRANGROUP:VER_PARMS
+		DB	0			;  no extra delimiter
+
+VER_PARMS	DB	0,0			;  no positional parms
+		DB	1			;  1 switch
+		DW	TRANGROUP:SLASH_R_SWITCH
+		DB	0			;  no keywords
+
+SLASH_R_SWITCH	DW	0			;  no match flags
+		DW	2			;  capitalize - char table
+		DW	TRANGROUP:PARSE1_OUTPUT ;  result buffer
+		DW	TRANGROUP:NO_VALUES
+		DB	1			;  1 keyword
+		DB	"/R",0
 
 ;
 ; PARSE BLOCK FOR MKDIR, RMDIR, TYPE

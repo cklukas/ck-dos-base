@@ -150,6 +150,8 @@ REALCD:
 	invoke	get_ext_error_number		;AN022; get the extended error
 	cmp	ax,error_path_not_found 	;AN022; see if path not found
 	jz	BadChDir			;AN022; yes - issue old message
+	cmp	ax,error_access_denied		; a file or a device?
+	jz	BadChDir
 	call	Set_Ext_Error_Subst		;AN022;
 	jmp	short  chdirerr 		;AN022;
 

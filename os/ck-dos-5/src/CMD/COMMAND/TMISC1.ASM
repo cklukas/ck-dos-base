@@ -138,6 +138,11 @@ SWCOUNT EQU	5				; Length of switch_list
 
 DRVBAD:
 	MOV	DX,OFFSET TRANGROUP:BADDRV_ptr
+	call	lh_off
+	je	drvbad_err
+	INVOKE	std_eprintf
+	jmp	lh_notfound
+drvbad_err:
 	JMP	CERROR
 
 externalj:
@@ -376,6 +381,7 @@ BADCOM:
 	MOV	DX,OFFSET TRANGROUP:BADNAM_ptr
 	call	lh_off
 	je	CERROR
+lh_notfound:
 	mov	ax,error_file_not_found
 	jmp	extend_setup
 
