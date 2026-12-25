@@ -15,12 +15,13 @@
 ; Only what has no 8.3 alias yet goes through the 71xxh calls directly: MD of
 ; a long name, REN of one name (to the new name as typed), COPY to a new long
 ; name and redirection to one (created empty first, then filled as in MS-DOS
-; 5), DEL of a long wildcard, and DIR, which lists through 714Eh/714Fh with each entry's long
-; name.  As in Windows 95, a new name keeps its case: one that is an 8.3 name
-; but holds a lower-case letter (MD notes, REN A.TXT ReadMe.txt, COPY X
-; readme.txt) is created with that long name beside its upper-case 8.3 alias,
-; and REN readme.txt README.TXT drops the long name again.  Without the LFN
-; API, DOS upper-cases it as MS-DOS 5 does.
+; 5), DEL of a long wildcard, and DIR, which lists through 714Eh/714Fh with
+; each entry's long name (AH=4Eh/4Fh without the API).  As in Windows 95, a
+; new name keeps its case: one that is an 8.3 name but holds a lower-case
+; letter (MD notes, REN A.TXT ReadMe.txt, COPY X readme.txt) is created with
+; that long name beside its upper-case 8.3 alias, and REN readme.txt
+; README.TXT drops the long name again.  Without the LFN API, DOS upper-cases
+; it as MS-DOS 5 does.
 
         TITLE   TLFN - Clean-room COMMAND.COM LFN handlers
         NAME    TLFN
@@ -115,6 +116,7 @@ TRANCODE        SEGMENT PUBLIC BYTE
         EXTRN   dir_wide_end:near
         EXTRN   extend_setup:near
         EXTRN   find_name_in_environment:near
+        EXTRN   get_ext_error_number:near
         EXTRN   print_char:near
         EXTRN   restudir:near
         EXTRN   savudir:near
@@ -417,10 +419,7 @@ tlfn_short      proc    near
         dec     si
         mov     byte ptr [si], '\'
         mov     di, offset TRANGROUP:tlfn_arg2
-        mov     cx, -1
-        xor     al, al
-        repne   scasb
-        dec     di
+        call    tlfn_end_di
 tsh_plain:
         call    tlfn_strcpy
         pop     ax
@@ -752,6 +751,8 @@ TLFN_REN        proc    near
         call    tlfn_next_token
         jc      tren_legacy
         mov     si, offset TRANGROUP:tlfn_arg1
+        call    tlfn_name_lfn
+        jc      tren_ret
         call    tlfn_has_wild
         je      tren_legacy
         mov     si, offset TRANGROUP:tlfn_arg2
@@ -793,6 +794,8 @@ TLFN_MD         proc    near
         jc      tmd_ret
         mov     [parse_last], si
         mov     si, offset TRANGROUP:tlfn_arg1
+        call    tlfn_name_lfn
+        jc      tmd_ret
         call    tlfn_needs_case
         jnc     tmd_legacy
         cmp     byte ptr [si], '/'
@@ -957,6 +960,13 @@ tcp_new:
         int     21h
         jmp     short tcp_create
 tcp_device:
+        mov     di, dx
+        call    tlfn_end_di
+        dec     di
+        cmp     byte ptr [di], ':'      ; CON: is CON
+        jne     tcp_dev_name
+        mov     byte ptr [di], 0
+tcp_dev_name:
         mov     ah, 60h                 ; "C:/CON" for a device
         mov     si, dx
         mov     di, offset TRANGROUP:tlfn_tmp
@@ -1011,6 +1021,7 @@ tlfn_quotes     proc    near
         mov     ax, [si]
         cmp     di, bx
         je      tqu_drive
+        mov     byte ptr es:[di], 0     ; no ':' of an earlier name
         mov     ax, es:[bx]
 tqu_drive:
         call    tlfn_chars_lfn
@@ -1333,8 +1344,11 @@ tdir_prefix:
         mov     si, offset TRANGROUP:tlfn_arg1
         call    tlfn_basename_ptr
         pop     ax
+        cmp     ax, 3
+        ja      tdir_error
         cmp     byte ptr [si], 0
         je      tdir_nodir              ; "NOSUCH\"
+tdir_error:
         jmp     tlfn_ext_err
 tdir_nodir:
         mov     dx, offset TRANGROUP:badcd_ptr
@@ -1404,16 +1418,20 @@ ten_plain:
         mov     dl, ds:[5Ch]
         call    savudir
         pop     dx
-        jc      ten_ret
+        jc      ten_error
         mov     ah, 3Bh
         int     21h
-        jc      ten_ret
+        jc      ten_error
         call    setrest1
         mov     dl, ds:[5Ch]
         mov     di, offset TRANGROUP:tlfn_walk
         call    savudir1
         call    restudir
         clc
+        ret
+ten_error:
+        call    get_ext_error_number
+        stc
         ret
 tdir_enter      endp
 
@@ -1590,7 +1608,7 @@ tsc_value:
         ret
 tdir_switch     endp
 
-; List tlfn_path, then with /S each directory below it, those of a directory
+; List tlfn_walk, then with /S each directory below it, those of a directory
 ; in the order of their 8.3 names
 tdir_tree       proc    near
         mov     [tlfn_depth], 0
@@ -1680,7 +1698,7 @@ tt_ret:
         ret
 tdir_tree       endp
 
-; The entries of tlfn_path that match tlfn_pat; with /S, a directory without
+; The entries of tlfn_walk that match tlfn_pat; with /S, a directory without
 ; any is left out
 tdir_list       proc    near
         xor     ax, ax

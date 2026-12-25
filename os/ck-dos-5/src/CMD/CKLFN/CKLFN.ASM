@@ -1182,6 +1182,9 @@ sfn11_to_dot    proc    near
         push    di
         rep     movsb
         pop     bx
+        cmp     byte ptr [bx], 05h      ; stands for 0E5h, a free entry's mark
+        jne     s11_tr1
+        mov     byte ptr [bx], 0E5h
 s11_tr1:
         cmp     di, bx
         je      s11_ext
@@ -1633,6 +1636,10 @@ build_sfn_cand  endp
 
 ; Check if 11-byte FCB name in sfn_work already exists in dir DX:AX -> CF=1 exists
 sfn_exists_in_dir proc  near
+        cmp     byte ptr [sfn_work], 0E5h
+        jne     seid_name
+        mov     byte ptr [sfn_work], 05h ; as in a directory entry
+seid_name:
         push    ax
         push    dx
         call    dir_init
@@ -1663,7 +1670,7 @@ sfn_exists_in_dir endp
 ; the path resolved: it is empty or longer than 255 characters, holds a
 ; character no long name has, or a '\' follows it.  Preserves SI.
 ;------------------------------------------------------------------------------
-bad_lfn_chars   db      '"*/:<>?|'
+bad_lfn_chars   db      '"*:<>?|'
 BAD_LFN_CNT     equ     $ - bad_lfn_chars
 
 check_new_name  proc    near
@@ -1698,7 +1705,8 @@ check_new_name  endp
 
 ;------------------------------------------------------------------------------
 ; generate_unique_sfn: Given LFN at SI and parent dir DX:AX on g_drv, generates
-; non-colliding 11-byte FCB name in sfn_work and sets gen_need_lfn.
+; non-colliding 11-byte FCB name in sfn_work, the same as "NAME.EXT" in
+; sfn_dot_buf, and sets gen_need_lfn.
 ; CF=1: AX = DOS error
 ;------------------------------------------------------------------------------
 generate_unique_sfn proc near
@@ -1747,16 +1755,16 @@ gus_bad:
         stc
         ret
 gus_ok:
+        mov     si, offset sfn_work
+        mov     di, offset sfn_dot_buf
+        call    sfn11_to_dot
         clc
         ret
 generate_unique_sfn endp
 
-; The new 8.3 name sfn_work -> sfn_dot_buf.  ZF=1 if it is a device's (NUL,
-; CON): AH=60h then gives "X:/NUL".  X is the drive of path_sfn.
+; ZF=1 if the new 8.3 name sfn_dot_buf is a device's (NUL, CON): AH=60h then
+; gives "X:/NUL".  X is the drive of path_sfn.
 sfn_is_device   proc    near
-        mov     si, offset sfn_work
-        mov     di, offset sfn_dot_buf
-        call    sfn11_to_dot
         mov     ax, word ptr [path_sfn]
         mov     [sfn_drive], ax
         mov     byte ptr [phys_path + 2], 0
@@ -2027,6 +2035,11 @@ rlp_last_comp:
         mov     dx, [res_par_hi]
         call    find_comp_in_dir
         jc      rlp_last_missing
+        cmp     byte ptr [res_slash], 0
+        je      rlp_last_found
+        test    byte ptr [res_ent_copy + 11], 10h
+        jz      rlp_bad_path_j          ; "FILE\"
+rlp_last_found:
         mov     byte ptr [res_found], 1
         ; Save LFN slot locations for target
         call    save_res_lfn_locs
@@ -3033,9 +3046,6 @@ f7139_not_exist:
 
 f7139_sfn_ok:
         ; Append sfn_dot_buf to path_sfn and call old_int21 AH=39h to create dir + . / ..
-        mov     si, offset sfn_work
-        mov     di, offset sfn_dot_buf
-        call    sfn11_to_dot
         call    append_path_sfn
 
         mov     ah, 39h
