@@ -42,6 +42,9 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	BadNam_Ptr:word 	;AC000;
 	EXTRN	LhNam_Ptr:WORD
 	EXTRN	LhSwt_Ptr:WORD
+	EXTRN	LhArg_Ptr:WORD
+	EXTRN	LhUmb_Ptr:WORD
+	EXTRN	PARSE_MRDIR:BYTE
 	EXTRN	extend_setup:NEAR
 TRANDATA	ENDS
 
@@ -59,7 +62,6 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	INTERNATVARS:BYTE
 	EXTRN	PARM1:BYTE
 	EXTRN	PARM2:BYTE
-	EXTRN	parse_last:WORD
 	EXTRN	RE_INSTR:BYTE
 	EXTRN	RESSEG:WORD
 	EXTRN	SPECDRV:BYTE
@@ -577,56 +579,26 @@ $LOADHIGH:
 	PUSH	CS
 	POP	ES
 	ASSUME	DS:TRANGROUP,ES:TRANGROUP
-	MOV	SI,81h
-LH_NEXT:
-	MOV	[parse_last],SI
-LH_SKIP_LEAD:
-	MOV	AL,[SI]
-	CMP	AL,' '
-	JE	LH_ADV1
-	CMP	AL,9
-	JE	LH_ADV1
-	CMP	AL,'='
-	JE	LH_ADV1
-	CMP	AL,'/'
-	JNE	LH_GOT_CMD
-	; Skip optional /L, /L:... or /S switch before program name
-	MOV	DX,[SI+1]			; the switch and what follows it
-	AND	DL,NOT 20h
-LH_SKIP_SW:
-	INC	SI
-	CMP	BYTE PTR [SI],' '		; or a tab or the CR
-	JA	LH_SKIP_SW
-	CMP	DL,'S'
-	JE	LH_SW_END
-	CMP	DL,'L'
-	JNE	LH_BAD_SW
-	CMP	DH,':'
-	JE	LH_NEXT
-LH_SW_END:
-	CMP	DH,' '
-	JBE	LH_NEXT
-LH_BAD_SW:
 	CALL	dos_version
 	CMP	AX,6*256+20
-	MOV	DX,OFFSET TRANGROUP:LHSWT_ptr
-	JAE	LH_ERROR
-	CMP	BYTE PTR [SI],0Dh
-	JE	LH_SW_MSG
-	INC	SI				; shown with the blank after it
-LH_SW_MSG:
-	MOV	AX,BadSwt_ptr
-	JMP	SHORT LH_PARSE_ERROR
-LH_ADV1:
-	INC	SI
-	JMP	SHORT LH_SKIP_LEAD
-
-LH_GOT_CMD:
-	CMP	BYTE PTR [SI],0Dh
-	JNE	LH_COPY_CMD
-	MOV	AX,LessArgs_ptr
-LH_PARSE_ERROR:
-	invoke	setup_parse_error_msg
+	SBB	DI,DI				; -1: MS-DOS 5
+	CALL	lh_options
+	JNC	LH_GOT_CMD
+	OR	DI,DI
+	JZ	LH_ERROR
+	MOV	DX,81h				; MS-DOS 5 reports the first
+LH_GOT_CMD:					;  parameter through the parser
+	OR	DI,DI
+	JZ	LH_COPY_CMD
+	PUSH	SI
+	MOV	SI,DX
+	XOR	CX,CX
+	XOR	DX,DX
+	MOV	DI,OFFSET TRANGROUP:PARSE_MRDIR
+	invoke	parse_with_msg
+	POP	SI
+	OR	AX,AX
+	JZ	LH_COPY_CMD
 LH_ERROR:
 	JMP	CERROR
 
@@ -652,6 +624,108 @@ LH_CP_DONE:
 	POP	DS
 	ASSUME	DS:TRANGROUP
 	JMP	NOPIPEPROC			; Pipes and redirection are done
+
+;
+; Skip /L:region[,size][;region[,size]...] and /S before the program of
+; LOADHIGH.  DI = -1: as MS-DOS 5, a '=' is not skipped.
+; CF=0: SI -> the program, DX -> the blanks before it
+; CF=1: DX = the message of MS-DOS 6.22
+;
+lh_options	PROC	NEAR
+	XOR	BX,BX				; the regions named so far
+	MOV	SI,81h
+lho_next:
+	MOV	DX,SI
+lho_blank:
+	LODSB
+	CMP	AL,' '
+	JE	lho_blank
+	CMP	AL,9
+	JE	lho_blank
+	CMP	AL,'/'
+	JE	lho_switch
+	CMP	AL,0Dh
+	JE	lho_none
+	CMP	AL,'='
+	JNE	lho_program
+	OR	DI,DI
+	JZ	lho_blank
+lho_program:
+	DEC	SI
+	CLC
+	RET
+lho_none:
+	DEC	SI
+	MOV	AX,LessArgs_ptr
+	invoke	setup_parse_error_msg
+	STC
+	RET
+
+lho_switch:
+	LODSB
+	AND	AL,NOT 20h
+	CMP	AL,'S'
+	JE	lho_next
+	MOV	DX,OFFSET TRANGROUP:LhSwt_ptr
+	CMP	AL,'L'
+	JNE	lho_bad
+	LODSB
+	CMP	AL,':'
+	JNE	lho_invalid
+lho_region:
+	CALL	lh_number
+	MOV	DX,OFFSET TRANGROUP:LhUmb_ptr
+	JCXZ	lho_bad
+	CMP	AL,15
+	JA	lho_bad
+	MOV	CL,AL
+	MOV	AX,1
+	SHL	AX,CL
+	TEST	BX,AX
+	JNZ	lho_bad 			; named twice
+	OR	BX,AX
+	AND	BL,NOT 1			; Region 0, low memory, may be
+	LODSB
+	CMP	AL,','
+	JNE	lho_region_end
+	CALL	lh_number
+	JCXZ	lho_invalid
+	LODSB
+lho_region_end:
+	CMP	AL,';'
+	JE	lho_region
+	DEC	SI
+	CMP	AL,' '
+	JBE	lho_next
+	CMP	AL,'='
+	JE	lho_next
+	CMP	AL,'/'
+	JE	lho_next
+lho_invalid:
+	MOV	DX,OFFSET TRANGROUP:LhArg_ptr
+lho_bad:
+	STC
+	RET
+lh_options	ENDP
+
+; AL = the number at SI, modulo 256 as in MS-DOS 6.22; CX = its digits
+lh_number	PROC	NEAR
+	XOR	AX,AX
+	XOR	CX,CX
+lhn_digit:
+	MOV	DL,[SI]
+	SUB	DL,'0'
+	CMP	DL,9
+	JA	lhn_end
+	MOV	AH,10
+	MUL	AH
+	ADD	AL,DL
+	INC	SI
+	INC	CX
+	JMP	lhn_digit
+lhn_end:
+	RET
+lh_number	ENDP
 
 IF IBM
 	include mshalo.asm

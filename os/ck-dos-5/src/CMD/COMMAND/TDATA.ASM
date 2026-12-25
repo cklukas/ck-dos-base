@@ -179,6 +179,8 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	lhbat_ptr
 	PUBLIC	lhnam_ptr
 	PUBLIC	lhswt_ptr
+	PUBLIC	lharg_ptr
+	PUBLIC	lhumb_ptr
 	PUBLIC	dirtim_hr_min		;AN000;
 	PUBLIC	dirtim_sec_hn		;AN000;
 	PUBLIC	dmes_ptr		;AN000;
