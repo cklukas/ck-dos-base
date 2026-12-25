@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 71 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`476b6e6658b4`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`be4e87c1afaa`, 71 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 Every CK-DOS 5.0 internal command and external utility supports `COMMAND /?` for concise inline usage and `HELP [topic]` for the full-screen **CK Help** (`HELP.COM`) hyperlinked browser.
 
@@ -242,12 +242,12 @@ CLS clears the current text console using its configured blank cell and returns 
 
 ```text
 COMMAND [drive:][path] [/P] [/F] [/D] [/E:nnnnn]
-        [/MSG] [/C string]
+        [/MSG] [/Y] [/C string | /K string]
 ```
 
-Starts another copy of COMMAND.COM. /P makes it permanent (EXIT will not close it). /C runs one command and exits (must come last; cancels /P). /E sets environment size (160-32768).
+Starts another copy of COMMAND.COM. /P makes it permanent (EXIT will not close it). /C runs one command and exits; /K runs it and stays (either must come last and cancels /P). /E sets environment size (160-32768).
 
-/D skips the date and time prompt, /F fails critical errors automatically, and /MSG keeps extended messages resident (requires /P).
+/D skips the date and time prompt, /F fails critical errors automatically, and /MSG keeps extended messages resident (requires /P). /Y with /C or /K asks before each line of a batch file.
 
 **See also:** [`EXIT`](#exit) · [`PATH`](#path) · [`SET`](#set)
 
@@ -281,6 +281,10 @@ LASTDRIVEHIGH=E  STACKSHIGH=9,128  VERSION=7.10
 C:\CONFIG.SYS runs first at boot. Put HIMEM.SYS first with DOS=HIGH,UMB to load DOS into HMA (~620-623 KB free). Add EMM386.EXE RAM on 386+ for EMS/VCPI, or NOEMS for max UMBs.
 
 FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM and work with Windows 3.1. For Win 3.1 keep FILES= and VERSION=5.00 (EMM386.EXE optional); use VERSION=7.10 for DOS 7 tools.
+
+SET NAME=value sets a variable; NUMLOCK=ON|OFF. A ? before the = (DEVICE?=) asks at each start. F8 at the start asks for every line, F5 skips CONFIG.SYS and AUTOEXEC.BAT.
+
+Start menu: [MENU] with MENUITEM=block,text (or SUBMENU=), MENUDEFAULT=block,seconds and MENUCOLOR=text,background. Then a [block] of lines for each choice, [COMMON] for all, INCLUDE=block. GOTO %CONFIG% in AUTOEXEC.BAT follows the choice.
 
 **See also:** [`AUTOEXEC`](#autoexec) · [`EMM386`](#emm386) · [`HIMEM`](#himem) · [`MEM`](#mem) · [`VERSION`](#version)
 

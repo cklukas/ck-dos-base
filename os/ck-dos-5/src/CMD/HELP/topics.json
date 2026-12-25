@@ -227,11 +227,11 @@
       "summary": "Starts a secondary DOS command processor.",
       "syntax": [
         "COMMAND [drive:][path] [/P] [/F] [/D] [/E:nnnnn]",
-        "        [/MSG] [/C string]"
+        "        [/MSG] [/Y] [/C string | /K string]"
       ],
       "details": [
-        "Starts another copy of COMMAND.COM. /P makes it permanent (EXIT will not close it). /C runs one command and exits (must come last; cancels /P). /E sets environment size (160-32768).",
-        "/D skips the date and time prompt, /F fails critical errors automatically, and /MSG keeps extended messages resident (requires /P)."
+        "Starts another copy of COMMAND.COM. /P makes it permanent (EXIT will not close it). /C runs one command and exits; /K runs it and stays (either must come last and cancels /P). /E sets environment size (160-32768).",
+        "/D skips the date and time prompt, /F fails critical errors automatically, and /MSG keeps extended messages resident (requires /P). /Y with /C or /K asks before each line of a batch file."
       ],
       "see_also": [
         "EXIT",
@@ -274,7 +274,9 @@
       ],
       "details": [
         "C:\\CONFIG.SYS runs first at boot. Put HIMEM.SYS first with DOS=HIGH,UMB to load DOS into HMA (~620-623 KB free). Add EMM386.EXE RAM on 386+ for EMS/VCPI, or NOEMS for max UMBs.",
-        "FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM and work with Windows 3.1. For Win 3.1 keep FILES= and VERSION=5.00 (EMM386.EXE optional); use VERSION=7.10 for DOS 7 tools."
+        "FCBSHIGH=, LASTDRIVEHIGH=, STACKSHIGH= save low RAM and work with Windows 3.1. For Win 3.1 keep FILES= and VERSION=5.00 (EMM386.EXE optional); use VERSION=7.10 for DOS 7 tools.",
+        "SET NAME=value sets a variable; NUMLOCK=ON|OFF. A ? before the = (DEVICE?=) asks at each start. F8 at the start asks for every line, F5 skips CONFIG.SYS and AUTOEXEC.BAT.",
+        "Start menu: [MENU] with MENUITEM=block,text (or SUBMENU=), MENUDEFAULT=block,seconds and MENUCOLOR=text,background. Then a [block] of lines for each choice, [COMMON] for all, INCLUDE=block. GOTO %CONFIG% in AUTOEXEC.BAT follows the choice."
       ],
       "see_also": [
         "AUTOEXEC",
