@@ -26,6 +26,7 @@
         include FOREQU.INC
         include FORMACRO.INC
         include IOCTL.INC
+        include FORSWTCH.INC
 .list
 
 ; Buffers in fatSpace, which has room for FAT12_SECTORS sectors at least
@@ -65,6 +66,7 @@ walker          ends
 FAT16_CLUSTER   equ     4086            ; the last one of a 16 bit FAT is not below
 
 data    segment public para 'DATA'
+        extrn   SwitchMap:word
         extrn   drive:byte, driveLetter:byte, ExitStatus:byte, fFat32:byte
         extrn   deviceParameters:byte, fatSpace:dword
         extrn   f32_data:word, f32_clusters:word, f32_boot:byte
@@ -94,6 +96,9 @@ sv_copy         walker  <>              ; and the next saved sector
 sv_window       dw      0, 0            ; the FAT sector at SV_FAT
 sv_sum          dw      0, 0
 sv_sp           dw      0
+
+        public  System_Start
+System_Start    dw      0, 0            ; where /S puts the system, 0 = first cluster
 
 sv_packet       dw      0, 0, 0, 0, 0   ; of INT 21h AX=7305h
 
@@ -168,6 +173,7 @@ sv_save         proc    near
         call    sv_write_image
         call    sv_write_header
         call    sv_write_trailer
+        call    sv_find_room
 ssv_done:
         clc
         ret
@@ -426,6 +432,55 @@ sfs_none:
         mov     ax, offset msgNoRoomForImage
         jmp     ssv_fail
 sv_find_start   endp
+
+;------------------------------------------------------------------------------
+; sv_find_room: System_Start, the longest run of free clusters below the image:
+; the system files of /S are not to overwrite what UNFORMAT brings back
+;------------------------------------------------------------------------------
+sv_find_room    proc    near
+        test    SwitchMap, SWITCH_S
+        jz      sfr_ret
+        xor     bx, bx                  ; BX:CX = the longest so far,
+        xor     cx, cx                  ; SI:DI = the one at hand
+        mov     ax, 1
+        xor     dx, dx
+sfr_run:
+        xor     di, di
+        xor     si, si
+sfr_next:
+        add     ax, 1
+        adc     dx, 0
+        cmp     dx, sv_start+2
+        jne     sfr_look
+        cmp     ax, sv_start
+        je      sfr_ret
+sfr_look:
+        call    sv_state
+        jne     sfr_run
+        add     di, 1
+        adc     si, 0
+        cmp     si, bx
+        jb      sfr_next
+        ja      sfr_longest
+        cmp     di, cx
+        jbe     sfr_next
+sfr_longest:
+        mov     cx, di
+        mov     bx, si
+        push    ax
+        push    dx
+        sub     ax, di
+        sbb     dx, si
+        add     ax, 1
+        adc     dx, 0
+        mov     System_Start, ax
+        mov     System_Start+2, dx
+        pop     dx
+        pop     ax
+        jmp     short sfr_next
+sfr_ret:
+        ret
+sv_find_room    endp
 
 ;------------------------------------------------------------------------------
 ; sv_write_image: copy the sectors to the image, after room for the header

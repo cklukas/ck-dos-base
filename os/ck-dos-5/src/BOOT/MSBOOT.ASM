@@ -104,7 +104,7 @@ else
 endif
 	  DB	  "5.0"                 ;AN005;
 ByteSec   DW	  cbSec 		; SIZE OF A PHYSICAL SECTOR
-	  DB	  8			; SECTORS PER ALLOCATION UNIT
+cSecClus  DB	  8			; SECTORS PER ALLOCATION UNIT
 cSecRes   DW	  1			; NUMBER OF RESERVED SECTORS
 cFat	  DB	  2			; NUMBER OF FATS
 DirNum	  DW	  512			; NUMBER OF DIREC ENTRIES
@@ -141,8 +141,6 @@ BIOS$_L   EQU	WORD PTR UDATA+11
 BIOS$_H   equ	word ptr UDATA+13	;AN000;
 CURTRK	  EQU	WORD PTR UDATA+15
 CURSEC	  EQU	BYTE PTR UDATA+17
-DIR$_L	  EQU	WORD PTR UDATA+18
-Dir$_H	  equ	word ptr UDATA+20	;AN000;
 START:
 
 ;
@@ -230,22 +228,8 @@ Dir_Cont:				;AN000;
 	adc	DX,cSecHid_H		;AN000;
 	ADD	AX,cSecRes
 	ADC	DX,0
-	MOV	[DIR$_L],AX		; DX;AX = cFat*cSecFat + cSecRes + cSecHid
-	mov	[DIR$_H],DX		;AN000;
-	MOV	[BIOS$_L],AX
+	MOV	[BIOS$_L],AX		; DX;AX = cFat*cSecFat + cSecRes + cSecHid
 	mov	[BIOS$_H],DX		;AN000;
-;
-; Take into account size of directory (only know number of directory entries)
-;
-	MOV	AX,cbDirEnt		; bytes per directory entry
-	MUL	DirNum			; convert to bytes in directory
-	MOV	BX,ByteSec		; add in sector size
-	ADD	AX,BX
-	DEC	AX			; decrement so that we round up
-	DIV	BX			; convert to sector number
-	ADD	[BIOS$_L],AX		; Start sector # of Data area
-	adc	[BIOS$_H],0		;AN000;
-
 ;
 ; We load in the first directory sector and examine it to make sure the the
 ; BIOS and DOS are the first two directory entries.  If they are not found,
@@ -253,8 +237,6 @@ Dir_Cont:				;AN000;
 ; into 00500h
 ;
 	MOV	BX,DirOff		; sector to go in at 00500h
-	mov	dx,[DIR$_H]		;AN000;
-	MOV	AX,[DIR$_L]		; logical sector of directory
 	CALL	READSEC 		; read 1 sector (LBA or CHS)
 	JB	CKERR			; if errors try to recover
 ;
@@ -295,11 +277,30 @@ ErrOut: CALL	WRITE			; and write on the screen
 ; J.K. times.  We here assume that IBMLOAD module is contiguous.  Currently
 ; J.K. we estimate that IBMLOAD module will not be more than 3 sectors.
 
+; CK-DOS 5: they start at the first cluster of the file, wherever it is.
+;
+; Take into account size of directory (only know number of directory entries)
+
 DoLoad:
+	MOV	AX,cbDirEnt		; bytes per directory entry
+	MUL	DirNum			; convert to bytes in directory
+	MOV	BX,ByteSec		; add in sector size
+	ADD	AX,BX
+	DEC	AX			; decrement so that we round up
+	DIV	BX			; convert to sector number
+	ADD	[BIOS$_L],AX		; Start sector # of Data area
+	adc	[BIOS$_H],0		;AN000;
+
+	mov	AX, ds:[DirOff+1Ah]	;first cluster of ibmbio
+	dec	AX
+	dec	AX
+	mov	CL, cSecClus
+	mov	CH, 0
+	mul	CX
+	add	AX, [BIOS$_L]		;Sector number to read.
+	adc	DX, [BIOS$_H]		;AN000;
 	mov	BX,BioOff		;offset of ibmbio(IBMLOAD) to be loaded.
 	mov	CX,IBMLOADSIZE		;# of sectors to read.
-	mov	AX, [BIOS$_L]		;Sector number to read.
-	mov	DX, [BIOS$_H]		;AN000;
 Do_While:				;AN000;
 	call	READSEC 		;Read 1 sector, DX:AX = the next
 	jc	CkErr			;AN000; Read error?

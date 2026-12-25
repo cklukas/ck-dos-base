@@ -260,6 +260,7 @@ data	segment public	para	'DATA'
 	extrn	msgCheckingFormat:byte,msgFormatDiffers:byte,msgInvalidFormat:byte
 	extrn	msgNoRoomForSystem:byte
 	extrn	fFat32:byte			; FMTFAT32.ASM
+	extrn	System_Start:word		; FORSAVE.ASM
 	extrn	msgParametersNotSupportedByDrive:byte
 	extrn	msgFormatting:byte,msgVerifying:byte,msgQuickFormatting:byte
 	extrn	msgParametersNotSupported:byte
@@ -843,13 +844,14 @@ Tell_Complete:
 	jne	Transfer_System 		;DOS knows its free clusters
 NextFree:
 	PUSH	DS
+	MOV	CX,System_Start
 	MOV	DL,DRIVE
 	INC	DL
 	MOV	AH,GET_DPB
 	INT	21H
 	CMP	AL,-1
 	JZ	LOUSEP				;Something BAD has happened
-	MOV	[BX.dpb_next_free],0		; Reset allocation to start of disk
+	MOV	[BX.dpb_next_free],CX		; Reset allocation to start of disk
 	MOV	[BX.dpb_free_cnt],-1		; Force free space to be computed
 	POP	DS
 Transfer_System:
@@ -2071,6 +2073,8 @@ Prepare_Disk proc near
 	rep	movsb
 	mov	Old_Dir, FALSE
 	mov	Keep_Bad_Marks, NO
+	mov	System_Start, 0
+	mov	System_Start+2, 0
 	call	Set_BPB_Info
 	call	Prompt_User_For_Disk
 	call	CheckSwitches

@@ -31,7 +31,7 @@ data    segment public para 'DATA'
         extrn   drive:byte, switchmap:word
         extrn   deviceParameters:byte, mediaParameters:byte
         extrn   fatSpace:dword, startSector:dword, sectorsInRootDirectory:word
-        extrn   Keep_Bad_Marks:byte
+        extrn   Keep_Bad_Marks:byte, System_Start:word
         extrn   syssiz:dword
         extrn   Serial_Num_Low:word, Serial_Num_High:word
         extrn   msgSerialNumber:byte
@@ -396,9 +396,15 @@ fwr_tell:
         mov     ax, f32_free+2
         mov     f32_set_1+2, ax
         mov     ax, f32_root
+        mov     dx, f32_root+2
+        mov     bx, System_Start
+        or      bx, System_Start+2
+        jz      fwr_next
+        mov     ax, System_Start
+        mov     dx, System_Start+2
+fwr_next:
         mov     f32_set_2, ax
-        mov     ax, f32_root+2
-        mov     f32_set_2+2, ax
+        mov     f32_set_2+2, dx
         call    f32_set_dpb
         mov     f32_set_fn, 2           ; and the medium is new
         call    f32_set_dpb
