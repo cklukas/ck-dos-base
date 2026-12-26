@@ -1069,7 +1069,7 @@
         "Without parameters KEYB shows the layout and the code page. Ctrl+Alt+F1 switches to the U.S. layout, Ctrl+Alt+F2 back."
       ],
       "details": [
-        "GR is Germany, SP Spain, SV Sweden, SU Finland, SF and SG French and German Switzerland, CF Canada, LA Latin America, PO Portugal, YU former Yugoslavia, SL Slovakia. Example: LH KEYB GR,,C:\\DOS\\KEYBOARD.SYS"
+        "GR is Germany, SP Spain, SV Sweden, SU Finland, SF and SG French and German Switzerland, CF Canada, LA Latin America, PO Portugal, YU former Yugoslavia, SL Slovakia. Name the directory that holds KEYBOARD.SYS, as in LH KEYB GR,,C:\\DEV\\KEYBOARD.SYS"
       ],
       "errorlevel": ["1"],
       "see_also": ["CHCP", "MODE", "NLSFUNC"]
