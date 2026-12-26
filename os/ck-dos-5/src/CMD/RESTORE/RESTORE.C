@@ -176,6 +176,8 @@ void main(argc,argv)  /* wrw! */
     }								      /*;AN000;6*/
 
 
+   parse_help();	/* "/?" anywhere: show the help and end */
+
 /*********************************************/
 /* Parse the drive and file name entered     */
 /*********************************************/

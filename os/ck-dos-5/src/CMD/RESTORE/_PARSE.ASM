@@ -109,6 +109,11 @@ _parse	proc	near
 
 _parse	endp
 
+; void parse_help(void): show the help and end if /? is on the command line,
+; before the C code counts the arguments
+	public	_parse_help
+_parse_help equ $P_Check_Help_Switch
+
 _TEXT	ends				; end code segment
 	end
 
