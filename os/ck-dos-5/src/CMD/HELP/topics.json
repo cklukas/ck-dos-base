@@ -305,7 +305,7 @@
       ],
       "details": [
         "Programs start COMMAND.COM to let you type commands; EXIT takes you back. The line SHELL=C:\\COMMAND.COM C:\\ /E:512 /P in CONFIG.SYS gives the first one a larger environment.",
-        "/K and /Y work with every VERSION=. COMMAND /Y /C TEST.BAT goes through a batch file line by line: answer Y or N, Esc runs the rest."
+        "/K and /Y work with every VERSION=. COMMAND /Y /C TEST.BAT goes through a batch file line by line: answer Y or N, Esc runs the rest, F5 skips it."
       ],
       "see_also": ["CTTY", "EXIT", "PATH", "SET"]
     },

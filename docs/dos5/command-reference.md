@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 86 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`021043bd6a07`, 86 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`47be34fab5ff`, 86 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 The summary, the syntax, the parameters and the remarks below them are what the command prints with `/?`. `HELP [topic]` shows the whole topic in the full-screen **CK Help** (`HELP.COM`). Lines marked with a version are shown only when `VERSION=` selects one, see [DOS Versions](dos-versions.md).
 
@@ -379,7 +379,7 @@ COMMAND [[drive:]path] [device] [/E:nnnnn] [/P]
 
 Programs start COMMAND.COM to let you type commands; EXIT takes you back. The line SHELL=C:\COMMAND.COM C:\ /E:512 /P in CONFIG.SYS gives the first one a larger environment.
 
-/K and /Y work with every VERSION=. COMMAND /Y /C TEST.BAT goes through a batch file line by line: answer Y or N, Esc runs the rest.
+/K and /Y work with every VERSION=. COMMAND /Y /C TEST.BAT goes through a batch file line by line: answer Y or N, Esc runs the rest, F5 skips it.
 
 **See also:** [`CTTY`](#ctty) · [`EXIT`](#exit) · [`PATH`](#path) · [`SET`](#set)
 

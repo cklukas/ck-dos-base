@@ -15,6 +15,7 @@ Title	COMMAND Language midifiable Code Transient
 
 
 DATARES 	SEGMENT PUBLIC BYTE	;AC000;
+	EXTRN	BATCH:WORD
 	EXTRN	CMDFLAGS:BYTE
 	EXTRN	ECHOFLAG:BYTE
 DATARES ENDS
@@ -265,22 +266,28 @@ del_ask endp
 
 ;
 ; COMMAND /Y: ask "<command> [Y/N]?".  ZF=1: run the command of COMBUF.
-; Esc runs it and ends the questions.  The question goes to standard error, as
-; the output of the command may be redirected.
+; Esc runs it and ends the questions.  F5 runs neither it nor what follows: each
+; batch file in progress ends at its next command.  The question goes to standard
+; error, as the output of the command may be redirected.
 ;
+F5_SCAN equ	3Fh
+
 step_ask proc near
 	push	ds
 	mov	ds,[RESSEG]
 ASSUME	DS:RESGROUP
-	test	[CMDFLAGS],CMD_STEP
+	mov	ah,[CMDFLAGS]
 	pop	ds
 ASSUME	DS:TRANGROUP
+	test	ah,CMD_STEP
 	jz	sa_ret
 	mov	dx,offset trangroup:COMBUF+2
 	mov	di,dx
 	mov	al,0dh
 	cmp	[di],al 			; an empty line
 	je	sa_ret
+	test	ah,CMD_SKIP
+	jnz	sa_skip
 	mov	cx,-1
 	repne	scasb
 	mov	cx,di
@@ -294,6 +301,8 @@ ASSUME	DS:TRANGROUP
 sa_key:
 	mov	ah,std_con_input_no_echo
 	int	int_command
+	or	al,al
+	jz	sa_extended
 	cmp	al,1bh
 	je	sa_all
 	call	char_in_xlat
@@ -321,6 +330,27 @@ ASSUME	DS:RESGROUP
 	pop	ds
 ASSUME	DS:TRANGROUP
 	cmp	al,al
+	ret
+sa_extended:
+	mov	ah,std_con_input_no_echo
+	int	int_command
+	cmp	al,F5_SCAN
+	jne	sa_key
+sa_skip:
+	push	ds
+	mov	ds,[RESSEG]
+ASSUME	DS:RESGROUP
+	or	[CMDFLAGS],CMD_SKIP
+	mov	ax,[BATCH]
+	or	ax,ax
+	jz	sa_no_batch
+	mov	ds,ax
+ASSUME	DS:NOTHING
+	mov	word ptr ds:[BatSeek+2],-1	; as behind a last line without a CR
+sa_no_batch:
+	pop	ds
+ASSUME	DS:TRANGROUP
+	or	al,1				; ZF=0
 	ret
 step_ask endp
 
