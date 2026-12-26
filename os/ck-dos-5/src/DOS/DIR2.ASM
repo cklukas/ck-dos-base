@@ -35,6 +35,7 @@ CODE	SEGMENT BYTE PUBLIC  'CODE'
 include dossym.inc
 include devsym.inc
 include fastopen.inc		       ;DOS 3.3
+include fastxxxx.inc
 .cref
 .list
 
@@ -1284,7 +1285,8 @@ parfnd:
 NOTFOUND:
 	CMP	AX,-1				    ; not in memory ?
 	JNZ	Partial_Success 		    ; yes, in memory
-	MOV	[FastOpenFlg],0 		    ; no more fastopen
+	AND	[FastOpenFlg],Fast_yes		    ; none for this path; FASTOPEN
+						    ; stays installed (Fastxxx_Purge)
 Partial_Success:
 	AND	[FastOpenFlg],Special_Fill_Reset
 NOLOOKUP:
