@@ -41,17 +41,6 @@ static int find_switch(const char *arg)
     return found;
 }
 
-/* INT 21h AX=4408h: the medium stays in the drive. */
-static int is_fixed(u16 drive)
-{
-    union REGS r;
-
-    r.x.ax = 0x4408U;
-    r.x.bx = drive;
-    intdos(&r, &r);
-    return r.x.cflag == 0 && r.x.ax == 1;
-}
-
 static int report(const char *format, const char *what, int level)
 {
     sprintf(line, format, what);
@@ -226,7 +215,7 @@ int main(void)
         return report("%s", "ScanDisk cannot repair drives while Windows is running; use /CHECKONLY.\n", EL_USAGE);
     if (given[SW_ALL]) {
         for (d = 3; d <= 26; ++d)
-            if (dv_is_local(d) && is_fixed(d)) add_drive(d);
+            if (dv_is_local(d) && dv_is_fixed(d) == 1) add_drive(d);
     } else if (drives[0] == 0) {
         union REGS r;
         r.h.ah = 0x19;

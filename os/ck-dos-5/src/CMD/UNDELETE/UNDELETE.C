@@ -8,7 +8,6 @@
  */
 #include "../DISKVOL/DISKVOL.H"
 
-#include <conio.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -243,20 +242,12 @@ static int undelete(const struct found *f, char first)
     return dv_error == 0;
 }
 
-static char key(void)
-{
-    int c = getch();
-
-    if (c == 0 && getch() == 0) return 27;      /* NUL is the input: no answer will come */
-    return (char)toupper(c);
-}
-
 static char ask(const char *question)
 {
     char c, echo[2];
 
     dv_print(question);
-    c = key();
+    c = dv_key();
     echo[0] = c >= ' ' ? c : ' ';
     echo[1] = '\0';
     dv_print(echo);
@@ -298,7 +289,7 @@ static char first_char(const struct found *f, int all)
         if (!name_exists(name)) return name[0] == 5 ? (char)DV_DELETED : name[0];
         dv_print("\nA filename with that first character already exists.\n"
                  "Press any key and then re-type the first character.");
-        key();
+        dv_key();
     }
 }
 
@@ -307,14 +298,6 @@ enum { SW_LIST, SW_ALL, SW_DOS, SW_DT, SW_DS, SW_LOAD, SW_UNLOAD, SW_STATUS, SW_
 static const char *const switches[SW_COUNT] = {
     "/LIST", "/ALL", "/DOS", "/DT", "/DS", "/LOAD", "/UNLOAD", "/STATUS"
 };
-
-/* As in MS-DOS 6.22 the errorlevel is 0 even then. */
-static int fail(const char *text)
-{
-    dv_print(text);
-    dv_print("\n");
-    return 0;
-}
 
 /* /S, /T and /PURGE take a drive and /T a number of entries as well. */
 static int is_resident(const char *arg)
@@ -341,39 +324,39 @@ int main(void)
     memset(given, 0, sizeof given);
     while (dv_next_arg(arg)) {
         if (arg[0] != '/') {
-            if (spec[0] != '\0') return fail("Invalid parameter specifications.");
+            if (spec[0] != '\0') return dv_fail("Invalid parameter specifications.");
             strcpy(spec, arg);
             continue;
         }
         for (i = 0; i < SW_COUNT && strcmp(arg, switches[i]) != 0; ++i) {}
         if (i < SW_COUNT) given[i] = 1;
         else if (is_resident(arg)) given[SW_LOAD] = 1;
-        else return fail("Invalid parameter specifications.");
+        else return dv_fail("Invalid parameter specifications.");
     }
     if (given[SW_STATUS]) {
         dv_print("UNDELETE not loaded.\n");
         return 0;
     }
-    if (given[SW_UNLOAD]) return fail("Cannot unload. UNDELETE\nnot already resident.");
+    if (given[SW_UNLOAD]) return dv_fail("Cannot unload. UNDELETE\nnot already resident.");
     if (given[SW_LOAD]) {
         dv_print("This UNDELETE has no resident part: Delete Sentry and deletion-tracking\n"
                  "are not available. Deleted files are found through the MS-DOS directory.\n");
         return 1;
     }
     if ((given[SW_DT] || given[SW_DS]) && given[SW_DOS])
-        return fail(given[SW_DT] ? "Cannot specify both /DT and /DOS."
+        return dv_fail(given[SW_DT] ? "Cannot specify both /DT and /DOS."
                                  : "Cannot specify both /DS and /DOS.");
     if (given[SW_DT] || given[SW_DS]) {
         sprintf(line, "/D%c was specified. This UNDELETE has no %s;\nuse /DOS.",
                 given[SW_DT] ? 'T' : 'S', given[SW_DT] ? "deletion-tracking" : "Delete Sentry");
-        return fail(line);
+        return dv_fail(line);
     }
 
     /* A directory means all its files, a name without a dot any extension. */
     if (spec[0] == '\0' || (spec[1] == ':' && spec[2] == '\0')) strcat(spec, ".");
     name = strcpy(arg, "*.*");
-    if (!dv_canonical(spec, path)) return fail("Invalid parameter specifications.");
-    if (dv_open(path[0] - 'A' + 1) != 0) return fail("Invalid drive and/or path.");
+    if (!dv_canonical(spec, path)) return dv_fail("Invalid parameter specifications.");
+    if (dv_open(path[0] - 'A' + 1) != 0) return dv_fail("Invalid drive and/or path.");
     if (!dv_find_dir(path, &directory)) {
         strcpy(arg, spec);
         for (i = (u16)strlen(spec); i != 0 && strchr("\\:/", spec[i - 1]) == 0; --i) {}
@@ -381,7 +364,7 @@ int main(void)
         if (strchr(name, '.') == 0) strcat(name, ".*");
         strcpy(spec + i, ".");
         if (!dv_canonical(spec, path) || !dv_find_dir(path, &directory))
-            return fail("Invalid drive and/or path.");
+            return dv_fail("Invalid drive and/or path.");
     }
     dv_pattern(name, pattern);
     pattern[0] = '?';                   /* the letter that is gone */
@@ -397,9 +380,9 @@ int main(void)
                   "    Of those, %4u files may be recovered.\n\n"
                   "Using the MS-DOS directory method.\n\n", count, good);
     dv_print(line);
-    if (count == 0) return fail("No entries found.\n");
+    if (count == 0) return dv_fail("No entries found.\n");
     if (!given[SW_LIST] && dv_windows())
-        return fail("UNDELETE cannot recover files while Windows is running.");
+        return dv_fail("UNDELETE cannot recover files while Windows is running.");
 
     for (more = next_deleted(&f, pattern, 1); more; more = next_deleted(&f, pattern, 0)) {
         show(&f);
@@ -413,7 +396,7 @@ int main(void)
                        "with the UNDELETE command.");
             if (!given[SW_ALL]) {
                 dv_print("  Press any key to continue.");
-                if (key() == 27) break;
+                if (dv_key() == 27) break;
             }
             dv_print("\n\n");
             continue;

@@ -5,6 +5,7 @@
  */
 #include "DISKVOL.H"
 
+#include <conio.h>
 #include <ctype.h>
 #include <dos.h>
 #include <io.h>
@@ -57,13 +58,27 @@ int dv_read(u32 sec, u16 count, void __far *buf)
     return disk_io(0, sec, count, buf);
 }
 
+static void set_vector(u8 number, const u8 *handler)
+{
+    union REGS r;
+
+    r.h.ah = 0x25;
+    r.h.al = number;
+    r.x.dx = (u16)handler;
+    intdos(&r, &r);
+}
+
+/* Ctrl-C ends the program up to its first write; what is begun is completed. */
 int dv_write(u32 sec, u16 count, const void __far *buf)
 {
+    static const u8 ignore_int23[] = { 0xCF };          /* IRET */
+
+    set_vector(0x23, ignore_int23);
     return disk_io(1, sec, count, (void __far *)buf);
 }
 
 /* A critical error ends the call with an error code, without a question. */
-static u8 fail_int24[] = { 0xB0, 0x03, 0xCF };  /* MOV AL,3 / IRET */
+static const u8 fail_int24[] = { 0xB0, 0x03, 0xCF };  /* MOV AL,3 / IRET */
 
 /* A drive with a FAT of its own: no network, no SUBST (INT 21h AX=4409h). */
 int dv_is_local(u16 drive)
@@ -77,6 +92,18 @@ int dv_is_local(u16 drive)
     return r.x.cflag == 0 && (r.x.dx & 0x9000U) == 0;
 }
 
+/* INT 21h AX=4408h: 1 if the medium stays in the drive, 0 if it can be changed,
+ * -1 if the driver does not tell. */
+int dv_is_fixed(u16 drive)
+{
+    union REGS r;
+
+    r.x.ax = 0x4408U;
+    r.x.bx = drive;
+    intdos(&r, &r);
+    return r.x.cflag != 0 ? -1 : r.x.ax;
+}
+
 /* The drive's parameters as DOS has them (INT 21h AX=7302h). */
 int dv_open(u16 drive)
 {
@@ -86,9 +113,7 @@ int dv_open(u16 drive)
 
     memset(&dv, 0, sizeof dv);
     if (!dv_is_local(drive)) return 15;
-    r.x.ax = 0x2524U;
-    r.x.dx = (u16)fail_int24;
-    intdos(&r, &r);
+    set_vector(0x24, fail_int24);
     segread(&s);
     s.es = s.ds;
     r.x.ax = 0x7302U;
@@ -134,11 +159,16 @@ int dv_open(u16 drive)
     return 0;
 }
 
-/* DOS writes what it holds and forgets it (INT 21h AH=0Dh). */
+/* DOS writes what it holds, with the directory entries of open files (INT 21h
+ * AX=5D01h), and forgets it (AH=0Dh). */
 static void dos_flush(void)
 {
+    static u16 params[11];              /* of this machine and process */
     union REGS r;
 
+    r.x.ax = 0x5D01U;
+    r.x.dx = (u16)params;
+    intdos(&r, &r);
     r.h.ah = 0x0D;
     intdos(&r, &r);
 }
@@ -226,9 +256,13 @@ u32 dv_sector(u32 clus)
     return dv.data_start + (clus - 2) * dv.cluster_secs;
 }
 
+/* An entry never refers to clusters that the FAT on the disk has as free. */
 static void dir_flush(void)
 {
-    if (dir_dirty && dir_sec != 0) dv_write(dir_sec, 1, (void __far *)dir_buf);
+    if (dir_dirty && dir_sec != 0) {
+        fat_flush();
+        dv_write(dir_sec, 1, (void __far *)dir_buf);
+    }
     dir_dirty = 0;
 }
 
@@ -531,6 +565,16 @@ int dv_next_arg(char *arg)
     return n != 0;
 }
 
+/* A key in capitals; Esc for Ctrl-C and when NUL is the input, where no answer
+ * will come. */
+char dv_key(void)
+{
+    int c = getch();
+
+    if (c == 3 || (c == 0 && getch() == 0)) return 27;
+    return (char)toupper(c);
+}
+
 /* Text for standard output, each \n as a new line. */
 void dv_print(const char *text)
 {
@@ -542,4 +586,12 @@ void dv_print(const char *text)
         if (*end == '\0') return;
         write(1, "\r\n", 2);
     }
+}
+
+/* TEXT ends a program whose errorlevel is always 0, as in MS-DOS 6.22. */
+int dv_fail(const char *text)
+{
+    dv_print(text);
+    dv_print("\n");
+    return 0;
 }

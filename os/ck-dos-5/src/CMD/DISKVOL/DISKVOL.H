@@ -76,6 +76,7 @@ extern u16 dv_error;                    /* sectors that could not be read or wri
 extern u32 dv_error_sec;
 
 int dv_is_local(u16 drive);
+int dv_is_fixed(u16 drive);
 int dv_open(u16 drive);                 /* 0, or a DOS error */
 void dv_reload(void);                   /* DOS may have written: read everything again */
 void dv_flush(void);
@@ -111,6 +112,8 @@ void dv_pattern(const char *spec, char *pattern);
 int dv_canonical(const char *arg, char *out);
 void help_switch(void);                 /* INC/HELPSW.ASM */
 int dv_next_arg(char *arg);
+char dv_key(void);
 void dv_print(const char *text);
+int dv_fail(const char *text);           /* 0 */
 
 #endif
