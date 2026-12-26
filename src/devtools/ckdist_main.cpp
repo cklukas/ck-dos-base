@@ -890,7 +890,7 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
         throw std::runtime_error("[CK-DOS 5.0] EXPAND.EXE missing after cklink");
     }
 
-    // UNDELETE.EXE and SCANDISK.EXE: small model, both on CMD/DISKVOL
+    // UNDELETE.EXE, UNFORMAT.EXE and SCANDISK.EXE: small model, all on CMD/DISKVOL
     const fs::path slibce_lib = find_ci(compile_clean_room_runtime(repo_root, tool_dir, scratch_root), "SLIBCE.LIB");
     auto compile_small = [&](const fs::path& d, const std::string& stem) {
         if (run_process({ckcl.string(), "-c", "-AS", "-Os", "-Zl", "-I.", "-I" + (repo_root / "runtime" / "include").string(),
@@ -932,6 +932,7 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
     }
     const fs::path helpsw_obj = find_ci(out_stage / "INC", "HELPSW.OBJ");
     const fs::path undelete_exe = build_disk_tool("UNDELETE", {"UNDELETE"}, {helpsw_obj});
+    const fs::path unformat_exe = build_disk_tool("UNFORMAT", {"UNFORMAT"}, {helpsw_obj});
     // The shell's screen module without its medium-model part
     if (run_process({ckmasm.string(), "-Mx", "-DDSH_NO_COMPACT", "-I.", "-I" + dosui_dir.string(),
                      "DSHUI.ASM,DSHUI.OBJ,NUL,NUL;"}, dosshell_dir) != 0) {
@@ -1045,7 +1046,8 @@ void build_dos5_dosui_tools(const fs::path& repo_root,
               << fs::file_size(doskey_com) << " bytes), LOADFIX.COM ("
               << fs::file_size(loadfix_com) << " bytes), EXPAND.EXE ("
               << fs::file_size(expand_exe) << " bytes), UNDELETE.EXE ("
-              << fs::file_size(undelete_exe) << " bytes), SCANDISK.EXE ("
+              << fs::file_size(undelete_exe) << " bytes), UNFORMAT.EXE ("
+              << fs::file_size(unformat_exe) << " bytes), SCANDISK.EXE ("
               << fs::file_size(scandisk_exe) << " bytes)\n";
 }
 
@@ -1679,7 +1681,7 @@ OsMediaSpec make_dos5_media_spec(const std::string& version) {
         "BIOS LBA (>8.4GB), native pure-8086 FAT32, VERSION=x.yy, CKLFN.COM\r\n"
         "(VFAT Long Filenames), CK Edit (EDIT.COM), CK Help (HELP.COM),\r\n"
         "CK Basic (QBASIC.EXE), DOSSHELL, DOSKEY, SETVER, LOADFIX, EXPAND,\r\n"
-        "MOVE, DELTREE, CHOICE, SCANDISK, UNDELETE.\r\n"
+        "MOVE, DELTREE, CHOICE, SCANDISK, UNDELETE, UNFORMAT.\r\n"
         "Run HELP CONFIG, HELP EMM386, or HELP CKLFN for quick setup guides.\r\n\r\n"
         "Included Release Media:\r\n"
         "  - ckdos-5.00-floppy-1440k.img : 3.5\" 1.44M Boot + Install Floppy (CKDOS500)\r\n"

@@ -409,7 +409,7 @@ FAT32_Active:
 	adc	cs:Hidden_Sectors_H, ax
 	loop	FAT32_Active
 FAT32_Set:
-	jmp	Read_First_FAT32
+	jmp	short Read_First_Clusters
 Det_FAT12_16:
 	mov	cs:FAT_Size,FAT12_bit		;AN000;Assume 12 bit fat
 	mov	dx, cs:Drive_Lim_H		;AN000;
@@ -437,7 +437,7 @@ Det_FAT12_16:
 	div	cx				;AN000;
 	cmp	ax, 4096-10			;AN000;
 ;	 jb	 Determine_First_Cluster	 ;AN000;
-	jb	Read_In_FirstClusters
+	jb	Read_First_Clusters
 	mov	cs:FAT_Size, FAT16_Bit		;AN000;16 bit fat
 
 ;	 cmp	 cs:Media_Byte,0F8h		 ;Is it floppy
@@ -465,180 +465,52 @@ Det_FAT12_16:
 ;FAT_Size_Found:
 
 
-subttl Read_In_FirstClusters
-page
 ;***********************************************************************
-;  Read_In_FirstClusters
+;  Read_First_Clusters
 ;***********************************************************************
 ;
-; Notes: Read the start of the clusters that covers at least IBMLOADSIZE
-;	 fully.  For example, if sector/cluster = 2, and IBMLOADSIZE=3
-;	 then we are going to re-read the second cluster to fully cover
-;	 MSLOAD program in the cluster boundary.
-;
-; Input:
-;   IBMLOADSIZE - Make sure this value is the same as the one in
-;		  MSBOOT program when you build the new version!!!!!
-;
-;   Sectors_Per_Cluster
-;   Size_Cluster
-;   First_Sector_L
-;   First_Sector_H
-;
-; Output: MSLOAD program is fully covered in a cluster boundary.
-;	  AX = # of clusters we read in so far.
-;
-; Calls:     Disk_Read
-; Logic:
-;	AX; DX = IBMLOADSIZE / # of sector in a cluster.
-;	if DX = 0 then Ok. (MSLOAD is in a cluster boundary.)
-;      else		   (Has to read (AX+1)th cluster to cover MSLOAD)
-;	read (AX+1)th cluster into the address after the clusters we
-;	read in so far.
-;-----------------------------------------------------------------------
-
-Read_In_FirstClusters:
-	mov	ax, IBMLOADSIZE 			;AN000;
-	div	cs:Sectors_Per_Cluster			;AN000;
-	cmp	ah, 0					;AN000;
-	je	Set_Next_Cluster_Number 		;AN000;
-	xor	ah, ah					;AN000;
-	push	ax					;AN000;
-	mov	cx, cs:First_Sector_L			;AN000;
-	mov	cs:Start_Sector_L, cx			;AN000;
-	mov	cx, cs:First_Sector_H			;AN000;
-	mov	cs:Start_Sector_H, cx			;AN000;
-	mul	cs:Sectors_Per_Cluster			;AN000; Now, AX=# of sectors
-	add	cs:Start_Sector_L, ax			;AN000;
-	adc	cs:Start_Sector_H, 0			;AN000;
-	pop	ax					;AN000;
-	push	ax					;AN000;
-	mov	di, BIOOFF				;AN000;
-	mul	cs:Size_Cluster 			;AN000;AX = # of bytes read in before this cluster
-	add	di, ax					;AN000;
-	xor	ax, ax					;AN000;
-	mov	es, ax					;AN000;
-	mov	al, cs:Sectors_Per_Cluster		;AN000;
-	mov	cs:Sector_Count, ax			;AN000;
-	call	Disk_Read				;AN000;
-	pop	ax					;AN000;
-	inc	ax					;AN000;# of clusters read in so far.
-
-subttl Set_Next_Cluster_Number
-page
-;***********************************************************************
-;  Set_Next_Cluster_Number
-;***********************************************************************
-;
-; Notes: Set LAST_Found_Cluster for the next use.
-;	 Last_Found_Cluster is the cluster number we are in now.
-;	 Since cluster number is 0 based and there are 2 clusters int
-;	 the beginning of FAT table used by the system, we just add
-;	 1 to set Last_Found_Cluster.
-;
-; Input:
-;   AX = # of clusters read in so far.
+; Notes: CK-DOS 5: the boot sector has read IBMLOADSIZE sectors from the
+;	 start of IO.SYS, and its directory entry is at 0000:0500h.  Read the
+;	 clusters which that covers again, for whatever they have beyond it,
+;	 and move the part of IBMBIO in them down to 70:0.
 ;
 ; Output:
-;
-;   cs:Last_Found_Cluster
-;
-; Calls:     none
-;------------------------------------------------------------------
-Set_Next_Cluster_Number:
-	inc	ax			      ;AN000; For Last_Found_Cluster
-	mov	cs:Last_Found_Cluster,ax      ;2 is the first data cluster number(0 based)
-
-subttl	Read In FAT
-page
-;***********************************************************************
-;  Read_In_FAT
-;***********************************************************************
-;
-; Notes:
-;
-;   Reads in the entire FAT at 800:0. This gives the relocated portion
-;   of this loader a maximum size of 768 bytes (8000 - 7D00).
-;   With 64 KB memory system, this can support maximum size of FAT to
-;   be 32 KB.  We assumes that the system memory size be 128 KB, if
-;   the system has a big media with the total fat size bigger than
-;   32 KB.
-;
-; Input:     none
-;
-; Output:
-;
-;   ES = 0
-;   All sectors destroyed
-;
-; Calls:  READ DISK
+;	cs:Next_BIO_Location = where to load next
+;	cs:Last_Found_Cluster = last cluster loaded
 ;-----------------------------------------------------------------------
-; Get number of sectors in FAT
-;
-; Set ES:DI to 800:0
-;
-; Read in the sectors
-;
-;----------------------------------------------------------------------
-;Read_In_FAT:
-;	 mov	 ax,cs:Number_Of_FAT_Sectors   ;Get sectors/FAT
-;	 mov	 cs:Sector_Count,ax	       ;Number of sectors to read
-;	 mov	 ax,cs:Hidden_Sectors_L        ;Hidden+Reserved = start of FAT sector
-;	 mov	 dx,cs:Hidden_Sectors_H        ;AN000;
-;	 add	 ax,cs:Reserved_Sectors
-;	 adc	 dx, 0
-;	 mov	 cs:Start_Sector_L,ax	     ;AC000;Save it, setup for disk read
-;	 mov	 cs:Start_Sector_H,dx	     ;AN000;
-;	 mov	 di, 800h			 ;AC000;
-;	 mov	 es, di 			 ;AC000;
-;	 xor	 di, di 			 ;AC000;
-;	 assume  es:nothing
-;	 call	 Disk_Read
-;
-subttl	Keep Loaded BIO
-page
-;***********************************************************************
-;  KEEP LOADED BIO
-;***********************************************************************
-;
-; Notes:
-;
-;   Determine how much of IBMBIO was loaded in when the loader was loaded
-;   by the boot record (only the portion that is guaranteed to be contiguous)
-;
-; Input:
-;
-;   cs:Last_Found_Cluster = number of clusters used for loader+2
-;
-; Output:
-;	ES=70h
-;	DI = Next offset to load IBMBIO code
-;	AX,BX,CX,DX,SI destroyed
-;
-;	cs:Next_BIO_Location = DI on output
-;	cs:Last_Cluster = last cluster loaded
-;
-; Calls:     none
-;-----------------------------------------------------------------------
-;Number of clusters loaded+2 is in cs:Last_Found_Cluster
-;
-;Multiply cluster * cluster size in bytes to get total loaded for MSLOAD
-;
-;Subtract TOTAL_LOADED - LOADBIO_SIZE to get loaded IBMBIO in last cluster
-;
-;Relocate this piece of IBMBIO down to 70:0
-;
-;----------------------------------------------------------------------
-Keep_Loaded_BIO:
+Read_First_Clusters:
+	mov	si, 0514h
+	mov	ax, ds:[si+6]			; 0000:051Ah = IO.SYS dir_first
+	mov	cs:Last_Found_Cluster, ax
+	cmp	cs:FAT_Size, FAT32_Bit
+	jne	RFC_Start
+	mov	ax, ds:[si]			; 0000:0514h = IO.SYS dir_first_hi
+	and	ah, 0Fh
+	mov	cs:Last_Found_Cluster_H, ax
+RFC_Start:
+	xor	bp, bp				; BP = bytes loaded at 70:0 so far
+RFC_Loop:
+	call	Cluster_To_StartSec
+	xor	ah, ah
+	mov	al, cs:Sectors_Per_Cluster
+	mov	cs:Sector_Count, ax
+	mov	ax, dosloadseg
+	mov	es, ax
+	mov	di, bp
+	call	Disk_Read
+	add	bp, cs:Size_Cluster
+	jz	RFC_Done			; a cluster of 64K: both are 0
+	cmp	bp, offset Total_Length
+	jae	RFC_Done
+	call	Get_Next_Fat_Entry
+	mov	cs:Last_Found_Cluster, ax
+	cmp	cs:EOF, END_OF_FILE
+	jne	RFC_Loop
+	jmp	ErrorOut
+RFC_Done:
 	push	ds
-	mov	ax,cs:Last_Found_Cluster	;Point to last cluster loaded
-	sub	ax,1				;Get number of clusters loaded
-	mul	cs:Size_Cluster 		;Get total bytes loaded by
-						;This is always < 64k, so
-						;lower 16 bits ok
-Keep_Loaded_Common:
-	sub	ax,LoadBio_Size 		;Get portion of IBMBIO loaded
-	mov	cx,ax				;Save length to move
+	mov	cx, bp				; total bytes loaded >= Total_Length
+	sub	cx, LoadBio_Size		;Get portion of IBMBIO loaded
 	mov	ax,70h				;Segment at 70h
 	mov	ds,ax
 	mov	es,ax
@@ -649,38 +521,7 @@ Keep_Loaded_Common:
 	pop	ds
 	jmp	Get_Contiguous_Cluster
 
-; CK-DOS 5: FAT32 initial cluster loader (IO.SYS starts at arbitrary 28-bit cluster in 0000:0514h/051Ah)
-Read_First_FAT32:
-	mov	si, 0514h
-	mov	ax, ds:[si+6]			; 0000:051Ah = IO.SYS dir_first
-	mov	cs:Last_Found_Cluster, ax
-	mov	ax, ds:[si]			; 0000:0514h = IO.SYS dir_first_hi
-	and	ah, 0Fh
-	mov	cs:Last_Found_Cluster_H, ax
-	xor	bp, bp				; BP = bytes loaded at 70:0 so far
-RF32_Loop:
-	call	Clus32_To_StartSec
-	xor	ah, ah
-	mov	al, cs:Sectors_Per_Cluster
-	mov	cs:Sector_Count, ax
-	mov	ax, dosloadseg
-	mov	es, ax
-	mov	di, bp
-	call	Disk_Read
-	add	bp, cs:Size_Cluster
-	cmp	bp, offset Total_Length
-	jae	RF32_Done
-	call	Get_Next_Fat_Entry
-	mov	cs:Last_Found_Cluster, ax
-	cmp	cs:EOF, END_OF_FILE
-	jne	RF32_Loop
-	jmp	ErrorOut
-RF32_Done:
-	push	ds
-	mov	ax, bp				; total bytes loaded >= Total_Length
-	jmp	short Keep_Loaded_Common
-
-Clus32_To_StartSec:
+Cluster_To_StartSec:
 	mov	ax, cs:Last_Found_Cluster
 	mov	dx, cs:Last_Found_Cluster_H
 	sub	ax, 2
@@ -750,21 +591,7 @@ Get_Contiguous_Cluster:
 	cmp	cs:EOF,END_OF_FILE
 	je	GO_IBMBIO
 
-	cmp	cs:Fat_Size, FAT32_Bit
-	jne	GCC_Not32
-	call	Clus32_To_StartSec
-	jmp	short GCC_DoRead
-GCC_Not32:
-	xor	dx,dx			;AN000;
-	sub	ax,2			;Zero base the cluster
-	xor	ch,ch
-	mov	cl,cs:Sectors_Per_Cluster ;Get sectors per cluster
-	mul	cx			;Get how many
-	add	ax,cs:First_Sector_L	;AC000;See where the data sector starts
-	adc	dx,cs:First_Sector_H	;AN000;
-	mov	cs:Start_Sector_L,ax	;AC000;Save it
-	mov	cs:Start_Sector_H,dx	;AN000;
-GCC_DoRead:
+	call	Cluster_To_StartSec
 	mov	di,cs:Next_Bio_Location ;Get where to put code
 	push	cs:Sector_Count 	;Save how many sectors
 	mov	ax,dosloadseg		;Get area to load code

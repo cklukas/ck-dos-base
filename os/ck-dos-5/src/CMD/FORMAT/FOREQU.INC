@@ -112,6 +112,7 @@ Single_9_Media equ 0FCh                         ; Single sided 9 sectored
 Dual_15_Media equ 0F9h                          ; Dual sided 15 sectored
 Fixed_Disk equ  0F8h                            ; Fixed Disk
 Invalid_Drive   equ     000Fh                   ; Extended error 15
+FORMAT_DIFFERS  equ     0FFFFh                  ; no error: a FAT volume, but not like the new one
 Max_Format_Size equ     0FFFFh                  ; Max bytes to Format           ;an015; dms;
 Multi_Track_Format      equ     02h             ; Multi-track format            ;an015; dms;
 Single_Track_Format     equ     00h             ; Single track format           ;an015; dms;

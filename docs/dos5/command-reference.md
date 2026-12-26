@@ -1,11 +1,11 @@
 ---
 title: Command Reference
-description: Auto-generated encyclopedia of all 86 CK-DOS 5.0 commands, full-screen DOSUI applications, and memory utilities.
+description: Auto-generated encyclopedia of all 87 CK-DOS 5.0 commands, full-screen DOSUI applications, and memory utilities.
 ---
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`9f0f3d1bb468`, 86 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`9a2f5d7a7968`, 87 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 The summary, the syntax, the parameters and the remarks below them are what the command prints with `/?`. `HELP [topic]` shows the whole topic in the full-screen **CK Help** (`HELP.COM`). Lines marked with a version are shown only when `VERSION=` selects one, see [DOS Versions](dos-versions.md).
 
@@ -94,6 +94,7 @@ The summary, the syntax, the parameters and the remarks below them are what the 
 | [`TRUENAME`](#truename) | Shows the full real name of a file or directory. |
 | [`TYPE`](#type) | Shows the contents of a text file. |
 | [`UNDELETE`](#undelete) | Brings back files that DEL has deleted. |
+| [`UNFORMAT`](#unformat) | Restores a disk that was formatted by mistake. |
 | [`VER`](#ver) | Shows the DOS version. |
 | [`VERIFY`](#verify) | Shows or sets whether DOS checks what it writes to disks. |
 | [`VERSION`](#version) | Selects the DOS version that CK-DOS behaves like. |
@@ -894,7 +895,7 @@ FORMAT drive: /8 [/1] [/4] [/Q] [/U] [/B|/S]
 
 - `/V[:label]`: The volume label. Without /V FORMAT asks for it.
 - `/Q`: Quick: clears a formatted disk without checking it.
-- `/U`: Checks the disk again and, on diskettes, overwrites all data.
+- `/U`: Checks the disk again and, on diskettes, overwrites all data. Nothing is saved for UNFORMAT.
 - `/F:size`: Diskette size in KB: 160, 180, 320, 360, 720, 1200 or 1440.
 - `/T:tracks`: Tracks per side.
 - `/N:sectors`: Sectors per track.
@@ -906,7 +907,7 @@ FORMAT drive: /8 [/1] [/4] [/Q] [/U] [/B|/S]
 - `/C` (from version 6.20 on): Tries bad clusters again. Goes with every form.
 - `/FS:FAT32`: Makes the hard disk drive FAT32.
 
-FORMAT erases the disk. Switches of different forms cannot be combined.
+FORMAT erases the disk. Without /U it first saves what UNFORMAT needs to bring the files back. Switches of different forms cannot be combined.
 
 FAT32 is possible from 33 MB on; drives over 2 GB are always FAT32.
 
@@ -914,7 +915,7 @@ FAT32 is possible from 33 MB on; drives over 2 GB are always FAT32.
 
 Errorlevel: 0 done, 3 ended with Ctrl+C, 4 error, 5 the question was answered with N.
 
-**See also:** [`CHKDSK`](#chkdsk) · [`DISKCOPY`](#diskcopy) · [`FDISK`](#fdisk) · [`LABEL`](#label) · [`SYS`](#sys)
+**See also:** [`CHKDSK`](#chkdsk) · [`DISKCOPY`](#diskcopy) · [`FDISK`](#fdisk) · [`LABEL`](#label) · [`SYS`](#sys) · [`UNFORMAT`](#unformat)
 
 ### GOTO
 
@@ -1715,7 +1716,32 @@ The resident ways of MS-DOS 6 (/DT, /DS, /LOAD, /UNLOAD, /S, /T, /PURGE) are not
 
 UNDELETE does not work while Windows runs.
 
-**See also:** [`DEL`](#del) · [`CHKDSK`](#chkdsk)
+**See also:** [`CHKDSK`](#chkdsk) · [`DEL`](#del) · [`UNFORMAT`](#unformat)
+
+### UNFORMAT
+
+**Bring back a formatted disk** — Restores a disk that was formatted by mistake.
+
+```text
+UNFORMAT drive: [/J]
+UNFORMAT drive: [/U] [/L] [/TEST] [/P]
+```
+
+- `/J`: Compares what FORMAT saved with the disk and writes nothing.
+- `/U`: Rebuilds the disk without what FORMAT saved.
+- `/L`: As /U, and lists all files found.
+- `/TEST`: As /U, but only shows the result and writes nothing.
+- `/P`: As /U, and sends the list to the printer on LPT1.
+
+Use it before anything else is written to the disk.
+
+FORMAT without /U saves the boot sector, the FAT and the root directory at the end of the disk. UNFORMAT puts them back, and the files are where they were. It also understands what FORMAT and MIRROR of MS-DOS 5 and 6 save.
+
+Without that data, or with /U, UNFORMAT searches the disk for directories. Those of the root come back as SUBDIR.1, SUBDIR.2 and so on. Files of the root are not found, and a file that was not in one piece can be cut off or deleted: UNFORMAT asks first. What the root directory holds now stays.
+
+/PARTN of MS-DOS is not part of CK-DOS. UNFORMAT writes nothing while Windows runs. The errorlevel is always 0.
+
+**See also:** [`FORMAT`](#format) · [`SCANDISK`](#scandisk) · [`UNDELETE`](#undelete)
 
 ### VER
 

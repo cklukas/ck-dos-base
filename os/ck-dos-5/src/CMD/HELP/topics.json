@@ -876,7 +876,7 @@
       "parameters": [
         ["/V[:label]", "The volume label. Without /V FORMAT asks for it."],
         ["/Q", "Quick: clears a formatted disk without checking it."],
-        ["/U", "Checks the disk again and, on diskettes, overwrites all data."],
+        ["/U", "Checks the disk again and, on diskettes, overwrites all data. Nothing is saved for UNFORMAT."],
         ["/F:size", "Diskette size in KB: 160, 180, 320, 360, 720, 1200 or 1440."],
         ["/T:tracks", "Tracks per side."],
         ["/N:sectors", "Sectors per track."],
@@ -889,14 +889,14 @@
         ["/FS:FAT32", "Makes the hard disk drive FAT32."]
       ],
       "notes": [
-        "FORMAT erases the disk. Switches of different forms cannot be combined."
+        "FORMAT erases the disk. Without /U it first saves what UNFORMAT needs to bring the files back. Switches of different forms cannot be combined."
       ],
       "details": [
         "FAT32 is possible from 33 MB on; drives over 2 GB are always FAT32.",
         "/SELECT, /BACKUP and /AUTOTEST are for other programs: they format without some or all of the questions.",
         "Errorlevel: 0 done, 3 ended with Ctrl+C, 4 error, 5 the question was answered with N."
       ],
-      "see_also": ["CHKDSK", "DISKCOPY", "FDISK", "LABEL", "SYS"]
+      "see_also": ["CHKDSK", "DISKCOPY", "FDISK", "LABEL", "SYS", "UNFORMAT"]
     },
     {
       "topic_id": "GOTO",
@@ -1796,7 +1796,33 @@
         "The resident ways of MS-DOS 6 (/DT, /DS, /LOAD, /UNLOAD, /S, /T, /PURGE) are not part of CK-DOS and are refused. /STATUS says so.",
         "UNDELETE does not work while Windows runs."
       ],
-      "see_also": ["DEL", "CHKDSK"]
+      "see_also": ["CHKDSK", "DEL", "UNFORMAT"]
+    },
+    {
+      "topic_id": "UNFORMAT",
+      "aliases": ["UNFORMAT"],
+      "title": "Bring back a formatted disk",
+      "summary": "Restores a disk that was formatted by mistake.",
+      "syntax": [
+        "UNFORMAT drive: [/J]",
+        "UNFORMAT drive: [/U] [/L] [/TEST] [/P]"
+      ],
+      "parameters": [
+        ["/J", "Compares what FORMAT saved with the disk and writes nothing."],
+        ["/U", "Rebuilds the disk without what FORMAT saved."],
+        ["/L", "As /U, and lists all files found."],
+        ["/TEST", "As /U, but only shows the result and writes nothing."],
+        ["/P", "As /U, and sends the list to the printer on LPT1."]
+      ],
+      "notes": [
+        "Use it before anything else is written to the disk."
+      ],
+      "details": [
+        "FORMAT without /U saves the boot sector, the FAT and the root directory at the end of the disk. UNFORMAT puts them back, and the files are where they were. It also understands what FORMAT and MIRROR of MS-DOS 5 and 6 save.",
+        "Without that data, or with /U, UNFORMAT searches the disk for directories. Those of the root come back as SUBDIR.1, SUBDIR.2 and so on. Files of the root are not found, and a file that was not in one piece can be cut off or deleted: UNFORMAT asks first. What the root directory holds now stays.",
+        "/PARTN of MS-DOS is not part of CK-DOS. UNFORMAT writes nothing while Windows runs. The errorlevel is always 0."
+      ],
+      "see_also": ["FORMAT", "SCANDISK", "UNDELETE"]
     },
     {
       "topic_id": "VER",
