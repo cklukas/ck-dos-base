@@ -7,6 +7,7 @@
 #include "dosbase/devtools/core/diskimg_core.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -16,7 +17,6 @@
 
 #ifndef _WIN32
 #include <sys/stat.h>
-#include <unistd.h>
 #endif
 
 namespace {
@@ -276,7 +276,8 @@ DOSBASE_TEST(diskimg_hdd_fat32_refuses_small_disks) {
 DOSBASE_TEST(ckmkimg_hdd_size_limit_label_and_sparse_output) {
     namespace fs = std::filesystem;
     const fs::path tool_dir(DOSBASE_TOOL_DIR);
-    const fs::path dir = fs::temp_directory_path() / ("ckmkimg-test-" + std::to_string(::getpid()));
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path dir = fs::temp_directory_path() / ("ckmkimg-test-" + std::to_string(stamp));
     fs::create_directories(dir);
     const fs::path big = dir / "BIG.IMG";
     DOSBASE_TEST_EXPECT(dosbase::bootstrap_test::run_tool(
@@ -292,6 +293,7 @@ DOSBASE_TEST(ckmkimg_hdd_size_limit_label_and_sparse_output) {
     std::vector<char> vbr(512);
     in.seekg(63 * 512);
     in.read(vbr.data(), 512);
+    in.close();  // Windows does not remove an open file
     DOSBASE_TEST_EXPECT(std::memcmp(vbr.data() + 0x47, "CKDOS 5.00 ", 11) == 0);
 #ifndef _WIN32
     struct stat st {};
