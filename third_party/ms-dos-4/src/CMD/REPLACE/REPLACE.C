@@ -268,7 +268,7 @@ unsigned segment ;
 unsigned update     = FALSE ;                                                  /* ;AN000;U /U switch */
 unsigned wait       = FALSE ;                                                  /* /W switch */
 unsigned x_status   = 0 ;                                                      /* ;AN000;A Original append/x state */
-unsigned _psp ;
+extern unsigned _psp ;
 
 long oldint24 ;                                                                /* ;AN000; Rcv cntrl from, then ret to */
 
@@ -932,16 +932,16 @@ unsigned date ;
   strcpy(target,tdir) ;
   strcat(target,file->name) ;
 
-  status = strcmp(source,target) ;
-  if (status == NOERROR)
+  if (strcmp(source,target) == 0)
   {
     display_msg(MSG_WARNSAME,source) ;                                         /* ;AC000; File cannot be copied... */
-    return(status) ;
+    return(NOERROR) ;
   }
 
   /* We can replace!  if prompting, check to see */
   /* if this file is to be replaced or not       */
 
+  status = NOERROR ;
   while ( (prompt) && (not_valid_input) )                                      /* ;AN000;M Flag set in dcompare */
   {
     if (add)

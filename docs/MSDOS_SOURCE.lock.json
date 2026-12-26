@@ -19,6 +19,48 @@
       "snapshot_sha256": "c66d21d85117893f73d46ac485cab87b936d74beb458d0b9294a09113a15d98b",
       "sha256": "5a0070740b52a6995f7e1f261ffd285fe41772071ad478ef762a656050c409d5",
       "reason": "Regular_attrib() declares char string[17] instead of string[16]: it stores the NUL at string[16]. In MS C 5.1's frame that byte lands on the local status, which is 0 there anyway; in ckcl's it lands on the saved BP and ATTRIB faulted after listing a file."
+    },
+    {
+      "path": "src/MAPPER/SETINT24.ASM",
+      "snapshot_sha256": "5aa25f5831a7d31b2d2b031a254c806e92aadb3a4a4985bdca41d7adf2cc94a5",
+      "sha256": "d4e91841747ae9686a13c897ed26e1f62687b95f0eb6cf0b98c63e176c79ac3d",
+      "reason": "Set_int24_vector returns with a plain RET. It takes no arguments but returned with RET 2, so its caller returned through a shifted stack, and BACKUP ended without a word before it read its command line."
+    },
+    {
+      "path": "src/MAPPER/QFILEINF.ASM",
+      "snapshot_sha256": "6624f7191f436c9f9c876caf31a14d2a6db81dd252c6ff20865450f263cf68f3",
+      "sha256": "275c2d835eb59a5bc5f0cb7aeea9ecc7f00d0a687a6cb7eef1b5fa47aabe0069",
+      "reason": "DosQFileInfo stores the attributes through BufferPtr. It stored them in the caller's stack at the buffer structure's offset and cut the name that RESTORE used next."
+    },
+    {
+      "path": "src/CMD/REPLACE/REPLACE.C",
+      "snapshot_sha256": "340ac6659c37aa40bb14ec846fae679273480aec483de556c4d07915653ef8d3",
+      "sha256": "fe3fde3fd3d23780d475ef0d75911aaa15e2a14955041f65e24967e8e3acf963",
+      "reason": "_psp is extern; the paths are compared without keeping the result in status, which starts as NOERROR. REPLACE defined the runtime's _psp a second time. With cklink it kept its own, which is 0, and found no files. The runtime's strcmp returns the difference, and 2 was taken for the answer No."
+    },
+    {
+      "path": "src/CMD/RESTORE/RESTORE.C",
+      "snapshot_sha256": "24365787c87fa3625bf95963305caa98b2791f9768f8512c1fa22da2800bb097",
+      "sha256": "ef5fa523f31df14442da48619e1ab0710383ad565e7508790280c0a821dbebbf",
+      "reason": "The unused near pointer buf_pointer is gone. It overlapped the far pointer of the same name, so files of more than about 1000 bytes came out empty and RESTORE hung."
+    },
+    {
+      "path": "src/CMD/RESTORE/RTDO.C",
+      "snapshot_sha256": "6d97ce6e138e2545bfcefbd8896ae51f5b8c8eb0a024d6ebd6fa4eba809e85a8",
+      "sha256": "7dd312d40c781c6ba2276ca0cd54202c9e21a1937a6bc662ef5feee15dca41af",
+      "reason": "As in RESTORE.C; (attributes & SUBDIR) == SUBDIR has parentheses. The same overlap; the test for a directory compared before it masked."
+    },
+    {
+      "path": "src/CMD/RESTORE/RESTPARS.C",
+      "snapshot_sha256": "cc486a36b23d79fa961fe20049bb21053eaf6743571cb46cff976250c2e950ef",
+      "sha256": "6599016cc9b4be447de1ec2a8478b0a8d5bb8dacaab347a62678aa276acd4740",
+      "reason": "Argv2_has_switch and backdir start as FALSE. Two flags of the path check were used without a value."
+    },
+    {
+      "path": "src/CMD/RESTORE/RTFILE1.C",
+      "snapshot_sha256": "b0ec442e50f8fe072be67182fec07a6929af7fe97b88338b45e792e82e546357",
+      "sha256": "3752a051fe877b6f58298d20e1bb67ba36d9c1e51d3607e2ad0a9ea9bb9e05b1",
+      "reason": "Fsinfo_buf is a structure, not a pointer without a value. With a full target disk DosQFSInfo wrote through whatever the stack held."
     }
   ]
 }

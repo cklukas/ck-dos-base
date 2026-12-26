@@ -95,7 +95,8 @@ PUBLIC	 VECTOR_Delete										  ;AN000;
 
 ; Following data variables are accessed by all other segments
 call_cnt	       DW    0									;AN000;
-Purge_Flag	       DW    0		   ; =1 if last call is PURGE function
+Purged_Drive	       DB    0		   ; number (A: = 1) of the drive that the last
+					   ; call has purged, or 0
 Prev_drv_id	       DB    -1 	   ; previous request drive id
 Main_name_cache_seg    DW    Cseg_Init	   ; default to Init1 seg				;AN000;
 Main_Num_Of_drives     DW    0		   ; number of drives					;AN000;
@@ -348,7 +349,7 @@ Fsk_Cont:
 	cmp	al,FONC_Purge		   ; PURGE call ??					       ;AN000;
 	je	chk_05			   ; yes - continue						;AN000;
 
-	mov	cs:Purge_Flag, 0	   ; reset purge flag
+	mov	cs:Purged_Drive,0
 	cmp	al,FSK_Open		   ; OPEN call							;AN000;
 	jne	chk_12			   ; jump if not						;AN000;
 	CALL	FSEEK_OPEN										;AN000;
@@ -384,13 +385,15 @@ Chk_16:
 	jmp	short exit										      ;AN000;
 
 Chk_05:
-	cmp	cs:Purge_Flag, 1	   ; previous call is purge ??				    ;AN000;
+	mov	ah,dl
+	inc	ah
+	cmp	cs:Purged_Drive,ah	   ; has the last call purged this drive ?
 	jne	Purge_buffs		   ; no - purge the buffers
 	clc				   ; yes - exit
 	jmp	short exit										      ;AN000;
 
 Purge_Buffs:
-	mov	cs:Purge_Flag,1 	   ; set purge flag
+	mov	cs:Purged_Drive,ah
 	cmp	CS:Main_Total_Ext_Count,0	    ; reset fseek buffs??
 	je	reset_fopen		   ; no - reset fopen
 	CALL	FSEEK_PURGE		   ; reset extent cache 			    ;AN000;
@@ -414,7 +417,7 @@ Reset_Exit:
 ;-----------------------------------------------------------------------------
 DISPATCH_FOPEN: 		      ; dispatch FOPEN functions
 	cld											   ;AN000;
-	mov	cs:Purge_Flag, 0      ; reset purge flag
+	mov	cs:Purged_Drive,0
 	cmp	al, FONC_update 								   ;AN000;
 	jne	Chk_02										   ;AN000;
 	CALL	CS:Fopen_Update       ; UPDATE							   ;AN000;
@@ -1180,6 +1183,8 @@ Purge_Drv_Loop:
 
 Purge_Drive_Cache:			       ; SI-->drive header
 	mov	bx,es:[si].DCH_Name_Buff       ; BX-->Name cache buffer
+	mov	es:[si].DCH_LRU_ROOT,bx        ; an empty tree and the chain in the
+	mov	es:[si].DCH_Child_ptr,-1       ; order of the records, as INIT_TREE
 	mov	cx,es:[si].DCH_num_entries     ; get number of name records
 	mov	ax,bx			       ; save last name record address
 	mov	es:[bx].nMRU_ptr, -1	       ; make first MRU -1
@@ -1217,6 +1222,8 @@ Set_Start:
 	jmp	set_up_names			;set next name record
 
 Purge_exit:
+	mov	es:[bx].nLRU_ptr,-1		; BX-->last name record
+	mov	es:[si].DCH_MRU_ROOT,bx
 	clc
 	ret
 

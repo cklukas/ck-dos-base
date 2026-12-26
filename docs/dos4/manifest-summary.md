@@ -5,7 +5,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 # CK-DOS 4.0 Reproducible Build Manifest
 
 > [!IMPORTANT]
-> Auto-generated deterministically by `ckdist gen-docs` from `docs/build-manifest.json` (`559d1b47638b`). Every CI run rebuilds all 60 MS-DOS 4.00 directories from source with the clean-room native toolchain and verifies all **654** object, library, driver, kernel, and utility outputs byte-for-byte.
+> Auto-generated deterministically by `ckdist gen-docs` from `docs/build-manifest.json` (`7625b37a91cc`). Every CI run rebuilds all 60 MS-DOS 4.00 directories from source with the clean-room native toolchain and verifies all **654** object, library, driver, kernel, and utility outputs byte-for-byte.
 
 ## Subsystem Breakdown
 
@@ -13,16 +13,16 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 |---|---:|---:|
 | `BIOS/` | 17 | 93844 |
 | `BOOT/` | 3 | 65961 |
-| `CMD/` | 295 | 1620259 |
+| `CMD/` | 295 | 1627752 |
 | `DEV/` | 79 | 470950 |
 | `DOS/` | 51 | 124735 |
 | `INC/` | 13 | 24702 |
-| `LIB/` | 2 | 56870 |
-| `MAPPER/` | 54 | 33199 |
+| `LIB/` | 2 | 57896 |
+| `MAPPER/` | 54 | 33200 |
 | `MEMM/` | 47 | 200549 |
-| `SELECT/` | 48 | 518573 |
-| `TOOLS/` | 45 | 1990660 |
-| **Total (`third_party/ms-dos-4/src`)** | **654** | **5200302** |
+| `SELECT/` | 48 | 519009 |
+| `TOOLS/` | 45 | 1995790 |
+| **Total (`third_party/ms-dos-4/src`)** | **654** | **5214388** |
 
 ## Shipped Executables, Kernel & Device Drivers (67 Binaries)
 
@@ -35,8 +35,8 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `BOOT/MSBOOT.EXE` | 32768 | `d70132f3846fed39d954d3c36ee629c0cd8874c2a3d4493f2faf255bb6a51697` |
 | `CMD/APPEND/APPEND.EXE` | 11154 | `2b166b708e0d1b50719ac50ce32bc0e7d04ce76e6c28850d8d0ce2bd5502578b` |
 | `CMD/ASSIGN/ASSIGN.COM` | 5753 | `edf9bb8136b4a89d06f801a1e620b7107842e06fbca1c83643ca256f74437bd2` |
-| `CMD/ATTRIB/ATTRIB.EXE` | 20353 | `b66f6d89d2d8752b9d57203e7dcb6550f5acbe46a942f662cea3c951bde3a710` |
-| `CMD/BACKUP/BACKUP.COM` | 32651 | `144d211d0555e4a08eb0f5c9d22ecc3b28e85854141d40dcaf29a5cf1ef1daa6` |
+| `CMD/ATTRIB/ATTRIB.EXE` | 19592 | `4274ecd6604f3c33f67500c600a4a7aa349f980896389104ebee41428ee28bfb` |
+| `CMD/BACKUP/BACKUP.COM` | 33206 | `26a7fca1033693643baa8a9095901f8a0fcfbd4acddca492f6594fedcd1078fd` |
 | `CMD/CHKDSK/CHKDSK.COM` | 17787 | `02a683582160a16638098d9055b14d0d3e66d4ccea27a82435bebbac7f733ad3` |
 | `CMD/CHKDSK/CHKDSK.EXE` | 17648 | `292eedff34b1cd41b1a1f9d1ee2134932d6c15271bc116fad15d28c4ea38b188` |
 | `CMD/COMMAND/COMMAND.COM` | 37556 | `19ebe2e5a8e18ca5d447a3d1fc42c42e4942ff5f3ef50e39ab01374bb01d8ea9` |
@@ -47,30 +47,30 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `CMD/EDLIN/EDLIN.COM` | 14069 | `cd22745bd242ac3229f28301a5ce1d19c0e7b8faf3ba66d4391e3d489e277902` |
 | `CMD/EXE2BIN/EXE2BIN.EXE` | 7963 | `4b3d197ddbfb2f98250553bcce677358ea925a1feb2850addf5c8ac288a8088c` |
 | `CMD/FASTOPEN/FASTOPEN.EXE` | 16702 | `14d619e40476e18b5c9429cfd159646797e8233d1fb150961b5243403e9160b8` |
-| `CMD/FC/FC.EXE` | 13302 | `d9d280b32996641ea35f39d2733b8deeaeca8922359c6284d339ead63261dd8e` |
+| `CMD/FC/FC.EXE` | 13857 | `0a3ba32486a88ddceee0afa09f28dbbd6da8ff6ff6dc5ff6808501f72845f584` |
 | `CMD/FDISK/FDBOOT.BIN` | 2048 | `e0131f9e49bbf5678c79a19970124838343b4e81fceb909f0584c0fcf81dfa82` |
-| `CMD/FDISK/FDISK.EXE` | 61105 | `b296e47051c096ab109249cf9942b4d0412c06fa95dabaeda478ff5b10bbeb69` |
-| `CMD/FILESYS/FILESYS.EXE` | 11686 | `f30e98c1f9956a617282d7fa361e34a1c599455b498559dae8164fa3c506973d` |
+| `CMD/FDISK/FDISK.EXE` | 61745 | `defe2ccc90e1e2121c8e7f4e8b373f66d61b0a3f57be56a1312e36204275c2ec` |
+| `CMD/FILESYS/FILESYS.EXE` | 11716 | `32a02cb4f561786e8cbb61bd334b7b82a6943274edeaa76365c57d59e4c7bf8c` |
 | `CMD/FIND/FIND.EXE` | 5941 | `2d6c67ab0d1a15beaa18590b9ca6d4c618ff2f6af625f7bc8e2ac6a2155731e6` |
 | `CMD/FORMAT/FORMAT.COM` | 22859 | `f44685e84b092a17603704ed5023aaff360bba414843076306fd7693d477696c` |
 | `CMD/GRAFTABL/GRAFTABL.COM` | 10239 | `2e65cc87908390e8e476bf577de705948f532c1e3d5b94aeeb00048f044b32e3` |
 | `CMD/GRAPHICS/GRAPHICS.COM` | 16693 | `b7abce9f4119662fc2546b00c62230ab300ff2512f4000ad3e4c81142a01e2c7` |
 | `CMD/IFSFUNC/IFSFUNC.EXE` | 21739 | `160240d352febaa9c42d45435678e07032f1988fe6487fcdad1aab7641223937` |
-| `CMD/JOIN/JOIN.EXE` | 16474 | `81a3f9b983ebc28b76fd40aa14eb3dbc7c5d77a423235bac9e0543f801befedd` |
+| `CMD/JOIN/JOIN.EXE` | 18441 | `25b1a5da4e05a9dc899a84353009ecea351dde26df949d5c7f619aa7c7709196` |
 | `CMD/KEYB/KEYB.COM` | 14727 | `6a66e27fe7865243bb631fe247701a93956caa641af4926811280ebd7a2d061c` |
 | `CMD/LABEL/LABEL.COM` | 4458 | `a8fce248d06392d9e0adc7ed557aa63cffdade89878825c689b2b84e8ccf8d44` |
-| `CMD/MEM/MEM.EXE` | 18990 | `383cd0e4e967b90da8052ca6bf2bc743c339a49ae8480d800e67779db1c75bfa` |
+| `CMD/MEM/MEM.EXE` | 20957 | `243eadbdf3bc4859c57ab41e652af3eec363b0e7025ddb1b57bd19abed2a2cdc` |
 | `CMD/MODE/MODE.COM` | 22960 | `50fe27e2f2f437b7ce268d89ad4c763c8048669fa38aab17dd584f198f7c46f8` |
 | `CMD/MORE/MORE.COM` | 2134 | `d36f092cb61d8ef2e25b66b6dfea70c08290ec958d325b8ec798b62a2ef14864` |
 | `CMD/NLSFUNC/NLSFUNC.EXE` | 6879 | `336ccc5865ea16b4432bbf49b9a7c38dcabcea73a4419767bc04f26fb34a2592` |
 | `CMD/PRINT/PRINT.COM` | 14131 | `7236ffee35ebe46ae1e7895245c83bea4fbd71b684220d5f71ec1140a529a0c8` |
 | `CMD/RECOVER/RECOVER.COM` | 10588 | `46bb0d3e730a7302247dbf6b1a418ec4d371d0a947ce6bbe7a7153cd4f6f7dca` |
 | `CMD/RECOVER/RECOVER.EXE` | 10449 | `05cc781a03ce1cd7db91ef1c931603defd1eb16b94b54f06477220133def0daa` |
-| `CMD/REPLACE/REPLACE.EXE` | 19690 | `558d55ffc646aa3c0a2157aff029d747828c6144e415975a3856e9d9a6f4b060` |
-| `CMD/RESTORE/RESTORE.COM` | 36321 | `57a9b69e800ce83780a880c6d4c91f817d55af2b1034a2743c6f4001135d3f24` |
+| `CMD/REPLACE/REPLACE.EXE` | 19722 | `ac204deb0b97d2d1c7e08776be1453422e827b52ac853f730115d272acc92f07` |
+| `CMD/RESTORE/RESTORE.COM` | 38304 | `c5018f3d54a46a0d052edccb092ec780fd126248b29ff8b331035a197655f944` |
 | `CMD/SHARE/SHARE.EXE` | 13424 | `e30e3f392da0be3f64feda5f678b69e4043a58bf4defb723d6807f38eceaec81` |
 | `CMD/SORT/SORT.EXE` | 5882 | `2f593869674cdecabdee4f64508de9d1187b5b850231ebee53a239506d963e66` |
-| `CMD/SUBST/SUBST.EXE` | 18104 | `0f5451682519d542b2796312e953b758adf1c0e90c04fc2ad802195dd9cdec7f` |
+| `CMD/SUBST/SUBST.EXE` | 18659 | `713f5f457c04d9f3cfff0ed4b3d63ea859e2371c901cf93baf6772d05bf4c7e4` |
 | `CMD/SYS/SYS.COM` | 11456 | `1083138f28a35a16985f8d6c3b8afb276649d3bdb35a4444cccb22a1f7149e4c` |
 | `CMD/TREE/TREE.COM` | 6302 | `a830b50b7304bebda3d82e98e13f758b1ede9a90bcb6917ea8f62aab6b01a0d5` |
 | `CMD/XCOPY/XCOPY.EXE` | 17055 | `7f1b05b60767d9ec9bbd8730bcb91491e970687d351268e607917e91dbc145ea` |
@@ -93,5 +93,5 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `MEMM/MEMM/emm386.sys` | 88816 | `1ef413638f41180c612ab2e43a31510067b61eb450e65ee19b06b59402f0608b` |
 | `SELECT/SEL-PAN.EXE` | 58607 | `8691fc481cac5ada72995766cbecc7b88697235c1223e1cf6e3fad7c7c161339` |
 | `SELECT/SELECT.COM` | 3642 | `bdbf51f86a171f633020fe74d007a28020c189e9cd9c52fb12e2a54f0cbddae0` |
-| `SELECT/SELECT.EXE` | 72589 | `ffc583f782c7419faa340030019253ef51414d88106787a18165baa28ba002c9` |
+| `SELECT/SELECT.EXE` | 73025 | `2dd4f2d36dc42a07d502c0a5936701334431c741d5904f2516401fce2a70904f` |
 | `SELECT/SSTUB.EXE` | 4410 | `794be938a51328cb861ce30714b36c834486abb53e8b51ca82d17741e1fbde31` |

@@ -204,7 +204,7 @@ data    ends
 
 code    segment public para 'CODE'
 
-        extrn   PROMPTYN:near, PRINTF_CRLF:near, DOCRLF:near, CHECKNOFMES:near, ERRORFOUND:near
+        extrn   Commit_Files:near, PROMPTYN:near, PRINTF_CRLF:near, DOCRLF:near, CHECKNOFMES:near, ERRORFOUND:near
         public  CHKF32_TRY
         public  CHKF32_IS_FAT32
 
@@ -355,10 +355,6 @@ cf32_is_fat32:
         mov     chk_root_lo, ax
         mov     chk_root_hi, dx
 
-        ; Flush DOS buffers so direct 7305h reads see latest data
-        mov     ah, 0Dh
-        int     21h
-
         call    chk_alloc_map
         jnc     cf32_have_map
         mov     dx, offset no_mem_arg   ; as the FAT16 CHKDSK
@@ -399,6 +395,28 @@ cf32_vbr_ok:
         mov     cx, 11
         rep     movsb
         mov     byte ptr [chk_vol_label + 11], 0
+
+        ; Volume label as the FAT16 CHKDSK finds it (extended FCB search),
+        ; then the header
+        mov     dx, offset chk_sec_buf
+        mov     ah, 1Ah
+        int     21h
+        mov     al, chk_drv_num
+        mov     byte ptr [chk_volfcb + 7], al
+        mov     dx, offset chk_volfcb
+        mov     ah, 11h
+        int     21h
+        or      al, al
+        jnz     cf32_no_label
+        mov     si, offset chk_sec_buf + 8
+        mov     di, offset chk_vol_label
+        mov     cx, 11
+        rep     movsb
+cf32_no_label:
+        call    chk_print_header
+
+        ; The direct reads from here on see what DOS has written
+        call    Commit_Files
 
         ; 2. Read and validate FSInfo sector (if present)
         mov     ax, chk_fsinfo_sec
@@ -441,24 +459,6 @@ cf32_no_fsi:
         jmp     cf32_io_fatal
 cf32_fat_ok:
 
-        ; Volume label as the FAT16 CHKDSK finds it (extended FCB search),
-        ; then the header, ahead of the cross-links the walk reports
-        mov     dx, offset chk_sec_buf
-        mov     ah, 1Ah
-        int     21h
-        mov     al, chk_drv_num
-        mov     byte ptr [chk_volfcb + 7], al
-        mov     dx, offset chk_volfcb
-        mov     ah, 11h
-        int     21h
-        or      al, al
-        jnz     cf32_no_label
-        mov     si, offset chk_sec_buf + 8
-        mov     di, offset chk_vol_label
-        mov     cx, 11
-        rep     movsb
-cf32_no_label:
-        call    chk_print_header
         mov     al, chk_drv_num
         add     al, 'A' - 1
         mov     chk_path, al
@@ -490,6 +490,10 @@ cf32_lost_ok:
         je      cf32_chk_fix
         cmp     byte ptr [chk_fsi_valid], 0
         je      cf32_mark_fsi_err
+        mov     ax, chk_fsi_free_lo
+        and     ax, chk_fsi_free_hi
+        inc     ax
+        jz      cf32_chk_fix            ; FFFFFFFFh: the count is not known
         mov     ax, chk_fsi_free_lo
         cmp     ax, chk_free_lo
         jne     cf32_mark_fsi_err

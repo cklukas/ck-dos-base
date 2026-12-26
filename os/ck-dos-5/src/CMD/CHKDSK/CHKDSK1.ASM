@@ -14,7 +14,7 @@ page	,132					;
 
 CODE	SEGMENT PUBLIC PARA 'CODE'
 ASSUME	CS:DG,DS:NOTHING,ES:DG,SS:dg
- EXTRN	INT_23:NEAR,   readft:near	    ;an005;bgb
+ EXTRN	INT_23:NEAR,   readft:near, Commit_Files:near
  EXTRN	FATAL:NEAR, PROMPTYN:NEAR, GET_CURRDIR:NEAR
  extrn	calc_fatmap_seg:near, FINDCHAIN:NEAR, CHECKERR:NEAR, DIRPROC:NEAR
  extrn	CHKMAP:NEAR, Main_Init:Near, CHKF32_TRY:NEAR			     ;an049;bgb
@@ -261,6 +261,7 @@ $$IF13:
     xor     bx,bx								;an005;bgb
     MOV     AL,[ALLDRV]     ;set up al with drive letter for read-disk
     DEC     AL		    ;zero based
+    call    Commit_Files
 ;;;;MOV     AH,1
 RDLOOP:
 ;;;;XCHG    CX,DI			    ;DI has # of Fats

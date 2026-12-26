@@ -573,12 +573,12 @@ char	*argv[];						      /*;AN000;4*/
 	BYTE  tdestddir[MAXPATH+3];
 	BYTE  ttdestddir[MAXPATH+3];
 	BYTE  srcf[MAXPATHF];
-	BYTE  argv2_has_switch;
+	BYTE  argv2_has_switch = FALSE;
 	BYTE  search_string[MAXPATHF+2];
 	BYTE  tempp[MAXPATH];
 	WORD  j,k,z;
 	BYTE *c;
-	BYTE  backdir;
+	BYTE  backdir = FALSE;
 	WORD  dnumwant = 1;
 	union REGS qregs;					      /*;AN000;8*/
 

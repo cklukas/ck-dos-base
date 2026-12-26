@@ -875,7 +875,9 @@ f7305_cds_ok:
         POP     SI                      ; SI = flags
         TEST    SI,1                    ; write?
         JZ      f7305_do_rw
-        ; Flush buffers and invalidate cached free count on direct sector write
+        ; Flush buffers and invalidate cached free count on direct sector write;
+        ; FASTOPEN forgets the drive, as in ABSDWRT
+        invoke  Fastxxx_Purge
         MOV     AL,ES:[BP.dpb_drive]
         PUSH    SI
         invoke  FLUSHBUF

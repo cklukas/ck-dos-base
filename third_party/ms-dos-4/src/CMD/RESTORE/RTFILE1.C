@@ -394,7 +394,7 @@ BYTE destd;
 {
    DWORD free_space;
    WORD drive_num;
-   struct fsinfo *fsinfo_buf;
+   struct fsinfo fsinfo_buf;
 
    WORD retcode;
 
@@ -405,14 +405,14 @@ BYTE destd;
    retcode = DOSQFSINFO
       ((unsigned)drive_num,	      /* Drive number - 0=default, 1=A, etc */
        (unsigned)1,		      /* File system info required */
-       (char far *)fsinfo_buf,	      /* File system info buffer */
+       (char far *)&fsinfo_buf,	      /* File system info buffer */
        (unsigned)FSINFO_BYTES	      /* File system info buffer size */
       );
 
 
-   free_space = fsinfo_buf->sectors_per_alloc_unit *
-		fsinfo_buf->available_alloc_unit *
-		fsinfo_buf->bytes_per_sector;
+   free_space = fsinfo_buf.sectors_per_alloc_unit *
+		fsinfo_buf.available_alloc_unit *
+		fsinfo_buf.bytes_per_sector;
 
 
    /******************************************************************/

@@ -42,8 +42,6 @@ static void delete_all(char *name, int ask_first)
     char *end;
     int error, length;
 
-    if (name[0] != '\0' && name[1] == ':')
-        name[0] |= 0x20;
     end = base_name(name);
     if (is_dots(end)) {
         strcat(name, "\\");

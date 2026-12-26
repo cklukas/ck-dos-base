@@ -299,9 +299,7 @@ EXTRN	FOPEN_Insert:dword									   ;AN000;
 EXTRN	FOPEN_Update:dword									   ;AN000;
 EXTRN	FOPEN_Delete:dword									   ;AN000;
 EXTRN	FOPEN_Lookup:dword									   ;AN000;
-IF	BUFFERFLAG
 EXTRN	FOPEN_Purge:dword
-ENDIF
 
 EXTRN	FSEEK_Open:dword
 EXTRN	FSEEK_Close:dword
@@ -1704,9 +1702,7 @@ Adjust_Vectors:
 	mov	word ptr es:FOPEN_Update + word, ax						   ;AN000;
 	mov	word ptr es:FOPEN_Delete + word, ax						   ;AN000;
 	mov	word ptr es:FOPEN_Lookup + word, ax						   ;AN000;
-IF	BUFFERFLAG
 	mov	word ptr es:FOPEN_Purge + word, ax						   ;TEL 9/29
-ENDIF
 
 
 	mov	ax, Seek_SegID									   ;AN000;

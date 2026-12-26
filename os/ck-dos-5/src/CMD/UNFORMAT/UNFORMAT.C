@@ -8,7 +8,6 @@
  */
 #include "../DISKVOL/DISKVOL.H"
 
-#include <conio.h>
 #include <ctype.h>
 #include <dos.h>
 #include <fcntl.h>
@@ -95,14 +94,6 @@ static u16 root_entries;                /* how many entries that takes, */
 static u16 last_number;                 /* and the highest of its SUBDIR.n */
 static char line[200];
 
-static char key(void)
-{
-    int c = getch();
-
-    if (c == 0 && getch() == 0) return 27;      /* NUL is the input: no answer will come */
-    return (char)toupper(c);
-}
-
 /* A key out of KEYS, of which the last one means that there is no input. */
 static char choose(const char *question, const char *keys)
 {
@@ -110,7 +101,7 @@ static char choose(const char *question, const char *keys)
 
     for (;;) {
         dv_print(question);
-        c = key();
+        c = dv_key();
         if (c == 27) c = keys[strlen(keys) - 1];
         echo[0] = c >= ' ' ? c : ' ';
         echo[1] = '\0';
@@ -131,7 +122,7 @@ static char ask_line(const char *question, char preset)
     text[1] = '\b';
     text[2] = '\0';
     dv_print(text);
-    while ((c = key()) != '\r') {
+    while ((c = dv_key()) != '\r') {
         if (c == 27) {
             answer = 'N';
             break;
@@ -1016,27 +1007,9 @@ static void directory_mode(void)
     dv_print(line);
 }
 
-static int is_removable(u16 drive)
-{
-    union REGS r;
-
-    r.x.ax = 0x4408U;
-    r.x.bx = drive;
-    intdos(&r, &r);
-    return r.x.cflag == 0 && r.x.ax == 0;
-}
-
 enum { SW_J, SW_U, SW_L, SW_TEST, SW_P, SW_PARTN, SW_COUNT };
 
 static const char *const switches[SW_COUNT] = { "/J", "/U", "/L", "/TEST", "/P", "/PARTN" };
-
-/* As in MS-DOS the errorlevel is always 0. */
-static int fail(const char *text)
-{
-    dv_print(text);
-    dv_print("\n");
-    return 0;
-}
 
 int main(void)
 {
@@ -1049,33 +1022,33 @@ int main(void)
     while (dv_next_arg(arg)) {
         if (arg[0] != '/') {
             if (path[0] != '\0' || !isalpha(arg[0]) || arg[1] != ':' || arg[2] != '\0')
-                return fail("Invalid or unspecified drive.");
+                return dv_fail("Invalid or unspecified drive.");
             path[0] = (char)toupper(arg[0]);
             continue;
         }
         for (i = 0; i < SW_COUNT && strcmp(arg, switches[i]) != 0; ++i) {}
-        if (i == SW_COUNT) return fail("Invalid option(s).");
+        if (i == SW_COUNT) return dv_fail("Invalid option(s).");
         given[i] = 1;
     }
-    if (given[SW_PARTN]) return fail("This UNFORMAT does not restore partition tables.");
+    if (given[SW_PARTN]) return dv_fail("This UNFORMAT does not restore partition tables.");
     opt_list = given[SW_L];
     opt_test = given[SW_TEST];
     i = given[SW_U] | opt_list | opt_test | given[SW_P];
-    if (given[SW_J] && i) return fail("Invalid option(s).");
+    if (given[SW_J] && i) return dv_fail("Invalid option(s).");
     drive = path[0] - 'A' + 1;
-    if (path[0] == '\0' || !dv_is_local(drive)) return fail("Invalid or unspecified drive.");
+    if (path[0] == '\0' || !dv_is_local(drive)) return dv_fail("Invalid or unspecified drive.");
     if (!given[SW_J] && !opt_test && dv_windows())
-        return fail("UNFORMAT cannot restore a disk while Windows is running.");
+        return dv_fail("UNFORMAT cannot restore a disk while Windows is running.");
     strcpy(path + 1, ":\\");
-    if (is_removable(drive)) {
+    if (dv_is_fixed(drive) == 0) {
         sprintf(line, "\nInsert disk to rebuild in drive %c:\nand press ENTER when ready.", path[0]);
         dv_print(line);
-        while ((c = key()) != '\r' && c != 27) {}
+        while ((c = dv_key()) != '\r' && c != 27) {}
         dv_print("\n");
     }
     if (dv_open(drive) != 0 || dv.sector_size != SECTOR || !load(0, disk_buf)) {
         sprintf(line, "\nThe disk in drive %c cannot be read, or has no format.", path[0]);
-        return fail(line);
+        return dv_fail(line);
     }
     if (given[SW_P]) printer = (u16)open("LPT1", O_WRONLY | O_BINARY);
     if (printer == 0xFFFFU) printer = 0;
