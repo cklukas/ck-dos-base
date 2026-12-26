@@ -306,12 +306,12 @@ C:\WINDOWS\WIN
 ```
 
 - `MENUITEM=block,text` adds a choice, nine at most. `SUBMENU=block,text` opens another menu; `Backspace` returns to the first one.
-- `MENUDEFAULT=block,seconds` starts that block when nobody presses a key (up to 90 seconds). `MENUCOLOR=text,background` takes color numbers from 0 to 15.
+- `MENUDEFAULT=block,seconds` starts that block when nobody presses a key (up to 90 seconds). Lines such as `DEVICE?=` then run without their question, so an unattended PC starts. `MENUCOLOR=text,background` takes color numbers from 0 to 15.
 - Lines above the first block and in `[COMMON]` run for every choice. `INCLUDE=block` inserts the lines of another block.
 - The variable `CONFIG` holds the name of the chosen block, so `GOTO %CONFIG%` works in `AUTOEXEC.BAT`.
 - `VERSION=` above the first block or in `[COMMON]` counts from the start and stays in force after `F5`. Inside another block it counts only when you choose that block.
 
-**When a setup does not start:** press `F5` to skip `CONFIG.SYS` and `AUTOEXEC.BAT`, or `F8` to confirm each line with `Y` or `N` (`Esc` accepts the rest). Both also work in the menu. With `VERSION=6.20` or higher you have two seconds after `Starting CK-DOS...`; otherwise press the key before that point, while the PC still tests its memory. `SWITCHES=/N` turns the keys off, `SWITCHES=/F` removes the two seconds.
+**When a setup does not start:** press `F5` to skip `CONFIG.SYS` and `AUTOEXEC.BAT`, or `F8` to confirm each line with `Y` or `N` (`Esc` accepts the rest, `F5` skips it). Both also work in the menu. With `VERSION=6.20` or higher you have two seconds after `Starting CK-DOS...`; otherwise press the key before that point, while the PC still tests its memory. `SWITCHES=/N` turns the keys off, `SWITCHES=/F` removes the two seconds.
 
 ---
 

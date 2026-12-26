@@ -64,7 +64,7 @@ Menu_Default	dw	?			; MENUDEFAULT= parameters, or 0
 Menu_Count	db	?
 Menu_Items	dw	MAX_ITEMS dup (?)	; parameters of the items
 Menu_Pick	db	?
-Menu_Seconds	db	?			; to go, or NO_SECONDS
+Menu_Seconds	db	?			; to go, 0: they ran out, or NO_SECONDS
 NO_SECONDS	equ	0FFh
 Menu_Tick	dw	?
 Menu_Attr	db	07h
@@ -565,9 +565,9 @@ CM_Other:
 	jbe	CM_Seconds
 CM_Max: mov	cl, MAX_SECONDS
 CM_Seconds:
-	mov	[Menu_Seconds], cl
 	or	cl, cl
 	jz	CM_Choose
+	mov	[Menu_Seconds], cl
 CM_Show:
 	mov	ax, 0600h			; clear the screen
 	xor	cx, cx
@@ -603,6 +603,9 @@ CM_Choose:
 	cmp	byte ptr es:[si-1], 'H'
 	je	CM_Submenu
 	mov	[Chosen], si
+	cmp	[Menu_Seconds], 0
+	jne	CM_Set
+	mov	[Step_Mode], STEP_YES		; no key came: nobody would answer
 CM_Set:
 	call	Leave_Menu
 	jmp	Set_Config
@@ -619,6 +622,9 @@ CM_Back:					; to the first menu
 CM_Key:
 	call	Get_Key
 	mov	[Menu_Seconds], NO_SECONDS
+	push	ax
+	call	Show_Seconds
+	pop	ax
 	cmp	al, CR
 	je	CM_Choose
 	cmp	al, BS
