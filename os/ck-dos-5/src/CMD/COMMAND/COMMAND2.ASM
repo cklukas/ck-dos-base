@@ -557,6 +557,7 @@ ENDINIT:				; INIT jumps here through ENDINIT_VEC
 	mov	cx,usedenv		;g get number of bytes to move
 	mov	dl,resetenv		;eg Do we need to setblock to env end?
 	mov	bx,envsiz		;eg get size of environment in paragraphs
+	mov	bp,comspec_len		; the move may overwrite INIT with all these
 	mov	es,envirseg		;g get target environment segment
 
 	ASSUME	ES:NOTHING
@@ -570,7 +571,7 @@ ENDINIT:				; INIT jumps here through ENDINIT_VEC
 	rep	movsb			;g move it				   ;AM067;
 	mov	ds,ax			; KEEP_ENV left COMSPEC= empty: fill it
 	ASSUME	DS:RESGROUP
-	mov	cx,comspec_len
+	mov	cx,bp
 	jcxz	envmoved
 	dec	di
 	dec	di

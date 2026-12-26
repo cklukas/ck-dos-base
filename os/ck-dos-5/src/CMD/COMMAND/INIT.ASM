@@ -80,6 +80,7 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	resmsgend:word		;AN000;
 	EXTRN	RSWITCHAR:BYTE
 	EXTRN	SINGLECOM:WORD
+	EXTRN	CMDFLAGS:BYTE
 	EXTRN	SUM:WORD
 	EXTRN	TRNSEG:WORD
 	EXTRN	TrnMvFlg:BYTE
@@ -152,6 +153,8 @@ INIT	SEGMENT PUBLIC PARA
 	EXTRN	command_e_syn:byte	;AN000;
 	EXTRN	command_f_syn:byte	;AN000;
 	EXTRN	command_m_syn:byte	;AN000;
+	EXTRN	command_k_syn:byte
+	EXTRN	command_y_syn:byte
 	EXTRN	command_p_syn:byte	;AN000;
 	EXTRN	comnd1_syn:word 	;AN000;
 	EXTRN	comnd1_addr:dword	;AN000;
@@ -181,7 +184,6 @@ INIT	SEGMENT PUBLIC PARA
 	EXTRN	pars_msg_seg:word	;AN060;
 	EXTRN	PRDATTM:byte
 	EXTRN	resetenv:word		;AC000;
-	EXTRN	scswitch:byte
 	EXTRN	space:byte
 	EXTRN	triage_add:dword	;AC000;
 	EXTRN	trnsize:word
@@ -239,12 +241,13 @@ cmd_qm_lp:
 	cmp	cx, 2
 	jb	cmd_no_qmark
 	mov	al, ds:[si+1]
-	cmp	al, 'C'
-	je	cmd_no_qmark		; stop before /C <command-line>!
-	cmp	al, 'c'
-	je	cmd_no_qmark
 	cmp	al, '?'
 	je	cmd_do_qmark
+	and	al, not 20h
+	cmp	al, 'C'
+	je	cmd_no_qmark		; stop before the command of /C and /K
+	cmp	al, 'K'
+	je	cmd_no_qmark
 cmd_qm_nx:
 	inc	si
 	dec	cx
@@ -503,7 +506,7 @@ init_parse_more:
 	jz	parse_cont			;AN000; no - continue
 
 ;
-; Before issuing error message - make sure switch is not /C
+; Before issuing error message - make sure switch is not /C or /K
 ;
 
 parse_line_error:
@@ -529,11 +532,16 @@ init_chk_delim:
 	invoke	itestkanj			;AN057; Is it DBCS?
 	jnz	parse_line_error_disp		;AN057; Yes - can't be /C
 	invoke	iupconv 			;AN057; upper case it
-	cmp	al,scswitch			;AN057; it is /C?
-	jnz	parse_line_error_disp		;AN057;
+	mov	bx,offset resgroup:SetSSwitch
+	cmp	al,'C'				; is it /C or /K?
+	jz	init_command
+	mov	bx,offset resgroup:SetKSwitch
+	cmp	al,'K'
+	jnz	parse_line_error_disp
+init_command:
 	pop	dx				;AN057; even up stack
 	pop	dx				;AN057; even up stack
-	jmp	setSSwitch			;AN057; Yes - go set COMMAND /C
+	jmp	bx
 
 parse_line_error_disp:
 	pop	ax				;AN057; restore error number
@@ -548,33 +556,39 @@ parse_cont:
 ; See if a switch was entered
 ;
 
-	cmp	comnd1_syn,offset resgroup:command_f_syn ;AC000; was /F entered?
-	jz	SetFSwitch				 ;AC000; yes go set fail switch
-	cmp	comnd1_syn,offset resgroup:command_p_syn ;AC000; was /P entered?
-	Jz	SetPSwitch				 ;AC000; yes go set up PERMCOM
-	cmp	comnd1_syn,offset resgroup:command_d_syn ;AC000; was /D entered?
-	jz	SetDSwitch				 ;AC000; yes go set date switch
-	cmp	comnd1_syn,offset resgroup:command_c_syn ;AC000; was /C entered?
-	jz	SetSSwitch				 ;AC000; yes go set up SINGLECOM
-	cmp	comnd1_syn,offset resgroup:command_e_syn ;AC000; was /E entered?
-	jz	SetESwitch				 ;AC000; yes go set up environment
-	cmp	comnd1_syn,offset resgroup:command_m_syn ;AN000; was /MSG entered?
-	jz	SetMSwitchjmp				 ;AN000; yes go set up message flag
+	mov	ax,comnd1_syn
+	mov	bx,offset resgroup:switch_table
+find_switch:
+	cmp	ax,[bx]
+	jz	switch_found
+	add	bx,4
+	cmp	bx,offset resgroup:switch_table_end
+	jb	find_switch
 	jmp	chkotherargs				 ;AC000; Must be something else
+switch_found:
+	jmp	word ptr [bx+2]
 
-SetMSwitchjmp:					;AN018; long jump needed
-	jmp	SetMswitch			;AN018;
+switch_table	label	word
+	dw	resgroup:command_f_syn,resgroup:SetFSwitch
+	dw	resgroup:command_p_syn,resgroup:SetPSwitch
+	dw	resgroup:command_d_syn,resgroup:SetDSwitch
+	dw	resgroup:command_c_syn,resgroup:SetSSwitch
+	dw	resgroup:command_k_syn,resgroup:SetKSwitch
+	dw	resgroup:command_y_syn,resgroup:SetYSwitch
+	dw	resgroup:command_e_syn,resgroup:SetESwitch
+	dw	resgroup:command_m_syn,resgroup:SetMSwitch
+switch_table_end label	word
+
+SetYSwitch:
+	or	[CMDFLAGS],CMD_STEP		; ask before each command
+	jmp	parse_command_line
 
 ArgsdoneJ3:					;AN018; long jump needed
 	jmp	ArgsDone			;AN018;
 
 SetFSwitch:
 	cmp	fFail,-1			;AN018; has fail switch been set?
-	jnz	failok				;AN018; no - set it
-	mov	ax,moreargs_ptr 		;AN018; set up too many arguments
-	jmp	parse_line_error		;AN018; go issue error message
-
-failok:
+	jz	TooManyArgs			; its second time
 	MOV	fFail,-1			;AC000; fail all INT 24s.
 	JMP	parse_command_line		;AC000;
 
@@ -584,11 +598,7 @@ SetPSwitch:
 ; termination address.
 ;
 	cmp	[permcom],0			;AN018; has /p switch been set?
-	jz	permcomok			;AN018; no - set it
-	mov	ax,moreargs_ptr 		;AN018; set up too many arguments
-	jmp	parse_line_error		;AN018; go issue error message
-
-permcomok:
+	jnz	TooManyArgs			; its second time
 	INC	[PERMCOM]
 	MOV	WORD PTR [oldTerm],OFFSET RESGROUP:LODCOM_STUB
 	MOV	WORD PTR [oldTerm+2],DS
@@ -603,31 +613,20 @@ permcomok:
 Parse_command_line_jmp: 			;AN018;
 	JMP	parse_command_line		;AC000; keep parsing
 
-ArgsDoneJump:
-	JMP	ArgsDone
+TooManyArgs:
+	mov	ax,moreargs_ptr 		; too many parameters
+	jmp	parse_line_error
 
 SetDSwitch:
 ;
 ; Flag no date/time prompting.
 ;
 	cmp	dswitch,0			;AN018; has /D switch been set?
-	jz	setdateok			;AN018; no - set it
-	mov	ax,moreargs_ptr 		;AN018; set up too many arguments
-	jmp	parse_line_error		;AN018; go issue error message
-
-setdateok:
+	jnz	TooManyArgs			; its second time
 	inc	dswitch 			;AN018; indicate /D entered
 	MOV	BYTE PTR [PRDATTM],1		; User explicitly says no date time
 	JMP	parse_command_line		;AC000; continue parsing
 
-SetSSwitch:
-;
-; Set up pointer to command line, flag no date/time and turn off singlecom.
-;
-	MOV	[SINGLECOM],SI			; Point to the rest of the command line
-	MOV	[PERMCOM],0			; A SINGLECOM must not be a PERMCOM
-	MOV	BYTE PTR [PRDATTM],1		; No date or time either, explicit
-	JMP	ArgsDone
 ;
 ; Look for environment-size setting switch
 ;
@@ -637,11 +636,7 @@ SetSSwitch:
 
 SetESwitch:
 	cmp	eswitch,0			;AN018; has fail switch been set?
-	jz	eswitchok			;AN018; no - set it
-	mov	ax,moreargs_ptr 		;AN018; set up too many arguments
-	jmp	parse_line_error		;AN018; go issue error message
-
-eswitchok:
+	jnz	TooManyArgs			; its second time
 	inc	eswitch 			;AN018; indicate /E entered
 	mov	di,offset resgroup:comnd1_addr	;AN000; get number returned
 	mov	bx,word ptr [di]		;AN000;     into bx
@@ -653,17 +648,27 @@ eswitchok:
 	MOV	EnvSiz,BX			; EnvSiz is in paragraphs
 	JMP	parse_command_line		;AC000; continue parsing command line
 
+SetSSwitch:
+;
+; /C: set up pointer to command line, flag no date/time and turn off permcom.
+;
+	MOV	[PERMCOM],0			; A SINGLECOM must not be a PERMCOM
+	JMP	SHORT SetCommand
+;
+; /K: the same, but only the first command comes from there.
+;
+SetKSwitch:
+	OR	[CMDFLAGS],CMD_KEEP
+SetCommand:
+	MOV	[SINGLECOM],SI			; Point to the rest of the command line
+	MOV	BYTE PTR [PRDATTM],1		; No date or time either, explicit
+	JMP	ArgsDone
+
 SetMSwitch:
 	cmp	ext_msg,set_extended_msg	;AN018; has /MSG switch been set?
-	jnz	setMswitchok			;AN018; no - set it
-	mov	ax,moreargs_ptr 		;AN018; set up too many arguments
-	jmp	parse_line_error		;AN018; go issue error message
-setMswitchok:
+	jz	TooManyArgs			; its second time
 	MOV	Ext_msg,set_extended_msg	;AN000; set /MSG switch
 	JMP	parse_command_line		;AN000; keep parsing
-
-ARGSDONEJ:
-	JMP  ARGSDONE
 
 ;
 ; We have a non-switch character here.
@@ -731,8 +736,7 @@ SECONDDEVICE:
 SECONDARG:					; One device and one directory at most
 	pop	si
 	pop	ds
-	mov	ax,moreargs_ptr
-	jmp	parse_line_error
+	jmp	TooManyArgs
 
 CHKSRCHSPEC:					; Not a device, so must be directory spec
 	TEST	CS:[args_seen],2		; The second one?

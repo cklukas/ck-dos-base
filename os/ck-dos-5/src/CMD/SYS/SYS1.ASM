@@ -295,7 +295,8 @@ CODE			SEGMENT PARA PUBLIC
 ;
 ;	SYS is linked with the CODE segment followed by the DATA segment. The
 ;	last symbol in DATA is BUF. It marks the end end of data and the
-;	start of the BUFfer.  The BUFfer extends from here to SP.  The first
+;	start of the BUFfer, so SYS.LNK names SYS2 behind the other objects
+;	with DATA.  The BUFfer extends from here to SP.  The first
 ;	6.5Kb (13 sectors) in BUFfer are used for up to 12 sectors of the FAT
 ;	or the directory. In Main, the remaining space is set
 ;	as follows:

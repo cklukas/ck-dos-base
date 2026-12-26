@@ -29,6 +29,8 @@ If only the overwrite question matters to you, keep the default version and put 
 | Numbers in `DIR` | `12345` | `12,345` | `12,345` |
 | `/?` and `HELP` | without the switches of 6.x | with them | with them |
 | Last lines of `DIR` | files and folders counted together | files and folders counted together | `file(s)` and `dir(s)` counted apart |
+| Start | no message, no waiting; `F5` and `F8` count if you press them before CK-DOS starts | `Starting CK-DOS...` and two seconds for `F5` or `F8` | as `6.20` |
+| `PATH` and `PROMPT` if neither file sets them | empty, `C>` | `C:\DOS` (if it exists), `$P$G` | as `6.20` |
 | Version that programs see (`INT 21h AH=30h`) | as set | as set | as set |
 
 The separator in the numbers is the one of your country: with `COUNTRY=049,,C:\DOS\COUNTRY.SYS` it is `12.345`.
@@ -50,6 +52,10 @@ These additions of MS-DOS 6.22 do not get in the way of MS-DOS 5 habits, so CK-D
 | Command | Addition | Effect in CK-DOS |
 |---|---|---|
 | `COPY`, `XCOPY` | `/Y`, `/-Y`, `COPYCMD` | as in MS-DOS 6.22 |
+| `COMMAND` | `/K command`; `/Y` with `/C` or `/K` | runs the command and stays; asks before each line of a batch file |
+| `CONFIG.SYS` | `[MENU]`, `[COMMON]` and other blocks, `MENUITEM=`, `SUBMENU=`, `MENUDEFAULT=`, `MENUCOLOR=`, `INCLUDE=` | start menus, see [Start Menu](configuration-recipes.md#8-start-menu-one-pc-several-setups) |
+| `CONFIG.SYS` | `SET`, `NUMLOCK=`, `SWITCHES=/N` and `/F`, a question for one line as in `DEVICE?=` | as in MS-DOS 6.22 |
+| Start of the PC | `F5`, `F8`, Shift | skip both startup files, or confirm each line |
 | `DIR` | `/C`, `/CH`, `/O:C` (compression ratio) | accepted, no effect: there are no compressed drives |
 | `LH` | `/L:region`, `/S` before the program | accepted, no effect: CK-DOS picks the memory block itself. A mistake in them is reported in the words of the chosen version |
 | `VER` | `/R` | shows the revision and whether DOS is in the HMA |
@@ -77,7 +83,7 @@ With `CKLFN` loaded, `DEL`, `REN` and `COPY` act on exactly the files that `DIR`
 
 ## Not Part of CK-DOS
 
-`VERSION=6.22` changes how the existing commands behave. It does not add the programs and features that were new in MS-DOS 6: `COMMAND /K`, start menus and `SET` in `CONFIG.SYS` (put `SET` into `AUTOEXEC.BAT`), and the tools `DEFRAG`, `MEMMAKER` and `DBLSPACE`/`DRVSPACE`. A batch file or program that checks for version 6 and then calls one of them will not find it.
+`VERSION=6.22` changes how the existing commands behave; it does not add programs. Of those that were new in MS-DOS 6, CK-DOS has `MOVE`, `DELTREE`, `CHOICE`, `UNDELETE` and `SCANDISK`, in every version. It does not have `DEFRAG`, `MEMMAKER`, `DBLSPACE`/`DRVSPACE`, `MSBACKUP`, `MSAV`, `INTERLNK`, `POWER` and `MSD`. A batch file or program that checks for version 6 and then calls one of them will not find it.
 
 ## Other Ways to Set a Version
 
