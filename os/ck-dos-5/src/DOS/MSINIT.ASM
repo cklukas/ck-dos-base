@@ -41,6 +41,7 @@ include fastopen.inc
 	I_need	CONV_END_ARENA,WORD
 	I_need	DOS_TEMP_SIZE_BYTES,WORD
 	I_need	LOW_STUB_SEG,WORD
+	I_need	INDOS,BYTE
 	I_need	THISDPB,DWORD
 	I_need	THISSFT,DWORD
 	I_need	CURBUF,DWORD
@@ -66,6 +67,7 @@ CODE		SEGMENT BYTE PUBLIC 'CODE'
 	Extrn	IRETT:NEAR,INT2F:NEAR,CALL_ENTRY:NEAR,QUIT:NEAR
 	Extrn	COMMAND:NEAR,ABSDRD:NEAR,ABSDWRT:NEAR
 	Extrn	DIVOV:NEAR,Stay_resident:NEAR
+	Extrn	CtrlCBack:NEAR,Int24Back:NEAR
 	PUBLIC	DOS_RELOC_ENTRY
 
 ;
@@ -82,12 +84,16 @@ CODE		SEGMENT BYTE PUBLIC 'CODE'
 ;
 BIOS_HMA_GAP	EQU	0B00h		; CK-DOS 5: room for LBA+FAT32 Bios_Code in HMA
 	PUBLIC	DosDataEnd, DosCodeStart, DosDSeg, LowExecGo, LowA20Iret
+	PUBLIC	LowInt23, LowInt24, LowInt28
 DosDataEnd	LABEL	BYTE
 	DB	BIOS_HMA_GAP DUP (0)
 DosCodeStart	LABEL	BYTE
 DosDSeg 	DW	0
-LowExecGo	DW	LS_OFF_EXEC_REL,0	; the ways out with A20 off; DOSINIT
-LowA20Iret	DW	LS_OFF_A20IRET_REL,0	; sets the segments
+LowExecGo	DW	LS_OFF_EXEC_REL,0	; the ways out with A20 off
+LowA20Iret	DW	LS_OFF_A20IRET_REL,0
+LowInt23	DW	LS_OFF_INT23_REL,0	; the interrupts a program answers;
+LowInt24	DW	LS_OFF_INT24_REL,0	; DOSINIT sets all the segments
+LowInt28	DW	LS_OFF_INT28_REL,0
 
 ; ---------------------------------------------------------------------------
 ; Permanent Low-Memory Interrupt & HMA Entry Stub (copied to 028Ch:0)
@@ -95,13 +101,41 @@ LowA20Iret	DW	LS_OFF_A20IRET_REL,0	; sets the segments
 LOW_STUB_TEMPLATE LABEL BYTE
 	DB	0			; +00h LS_A20_ACTIVE (1 when DOS in HMA)
 	DB	0			; +01h pad
-	DW	0			; +02h LS_DOS_SEG
+	DW	0			; +02h segment of the DOS data
 	DD	0			; +04h LS_XMS_ENTRY
-	DW	0FFFFh			; +08h LS_HMA_NEXT
+	DW	0FFFFh,0FFFFh		; +08h LS_HMA_NEXT, FFFFh: a pointer
 
+; A program or a TSR answers INT 23h, 24h and 28h, and may have turned A20
+; off when it returns: the kernel has them issued here, in low memory.
+; INT 23h and 24h come and go by a jump, for the stack below the interrupt
+; belongs to their interface.
+LS_INT28:				; +0Ch, called
+	INT	28h
+	CALL	LS_ENSURE_A20		; +0Eh, called by EnsureA20 of IO.SYS
+	RETF
+
+LS_INT23:
+	INT	23h
+	CALL	LS_ENSURE_A20
+	DB	0EAh
+	DW	OFFSET DOSGROUP:CtrlCBack
+LS_SEG_INT23 LABEL BYTE
+	DW	0
+
+LS_INT24:
+	INT	24h
+	CALL	LS_ENSURE_A20
+	DB	0EAh
+	DW	OFFSET DOSGROUP:Int24Back
+LS_SEG_INT24 LABEL BYTE
+	DW	0
+
+; Turns A20 on.  Preserves all registers and flags.
 LS_ENSURE_A20:
-	CMP	BYTE PTR CS:[0000h],0
-	JE	LS_A20_RET
+	PUSHF
+	CLI				; an interrupt that uses DOS between the
+	CMP	BYTE PTR CS:[0000h],0	; test and the enable would enable twice
+	JE	LS_A20_POPF
 ;
 ; A20 state by wrap test, as MS-DOS 5 does: with A20 off FFFF:0090 is
 ; 0000:0080.  A port 92h read is no evidence here: Windows 386 enhanced
@@ -131,6 +165,8 @@ LS_A20_POP:
 	POP	DS
 	POP	SI
 	POP	AX
+LS_A20_POPF:
+	POPF
 LS_A20_RET:
 	RET
 
@@ -144,9 +180,19 @@ LS_A20_OFF:
 	POP	AX
 	RET
 
+; The driver may enable interrupts, and this can be the DOS stack: while it
+; switches, DOS is in use.  Returns with interrupts off.
 LS_XMS:
 	PUSH	BX
+	PUSH	DS
+	MOV	DS,CS:[0002h]
+	ASSUME	DS:DOSGROUP
+	INC	[INDOS]
 	CALL	DWORD PTR CS:[0004h]
+	CLI
+	DEC	[INDOS]
+	POP	DS
+	ASSUME	DS:NOTHING
 	POP	BX
 	RET
 
@@ -237,7 +283,7 @@ LS_SEG_INT2F LABEL BYTE
 ; none); 4A02h rounds BX up to a paragraph, allocates that much and returns
 ; the block in ES:DI, or FFFFh:FFFFh with BX unchanged if it does not fit.
 LS_HMA_QUERY:
-	CALL	LS_HMA_FREE
+	LES	DI,DWORD PTR CS:[0008h]
 	MOV	BX,DI
 	INC	BX
 	JZ	LS_HMA_RET		; none: BX = 0
@@ -247,7 +293,7 @@ LS_HMA_RET:
 	IRET
 
 LS_HMA_ALLOC:
-	CALL	LS_HMA_FREE
+	LES	DI,DWORD PTR CS:[0008h]
 	CMP	DI,0FFFFh
 	JE	LS_HMA_RET
 	PUSH	AX
@@ -266,18 +312,14 @@ LS_HMA_FULL:
 	MOV	DI,0FFFFh
 	IRET
 
-LS_HMA_FREE:
-	PUSH	AX
-	MOV	AX,0FFFFh
-	MOV	ES,AX
-	MOV	DI,CS:[0008h]
-	POP	AX
-	RET
 LOW_STUB_END LABEL BYTE
 
 LS_OFF_IRET_REL    EQU (LS_IRET - LOW_STUB_TEMPLATE)
 LS_OFF_EXEC_REL    EQU (LS_EXEC_GO - LOW_STUB_TEMPLATE)
 LS_OFF_A20IRET_REL EQU (LS_A20IRET - LOW_STUB_TEMPLATE)
+LS_OFF_INT23_REL   EQU (LS_INT23 - LOW_STUB_TEMPLATE)
+LS_OFF_INT24_REL   EQU (LS_INT24 - LOW_STUB_TEMPLATE)
+LS_OFF_INT28_REL   EQU (LS_INT28 - LOW_STUB_TEMPLATE)
 LS_OFF_DIVOV_REL   EQU (LS_DIVOV - LOW_STUB_TEMPLATE)
 LS_OFF_QUIT_REL    EQU (LS_QUIT - LOW_STUB_TEMPLATE)
 LS_OFF_CMD_REL     EQU (LS_COMMAND - LOW_STUB_TEMPLATE)
@@ -287,6 +329,8 @@ LS_OFF_STAY_REL    EQU (LS_STAY - LOW_STUB_TEMPLATE)
 LS_OFF_CALL5_REL   EQU (LS_CALL5 - LOW_STUB_TEMPLATE)
 LS_OFF_INT2F_REL   EQU (LS_INT2F - LOW_STUB_TEMPLATE)
 
+LS_SEG_INT23_REL   EQU (LS_SEG_INT23 - LOW_STUB_TEMPLATE)
+LS_SEG_INT24_REL   EQU (LS_SEG_INT24 - LOW_STUB_TEMPLATE)
 LS_SEG_DIVOV_REL   EQU (LS_SEG_DIVOV - LOW_STUB_TEMPLATE)
 LS_SEG_QUIT_REL    EQU (LS_SEG_QUIT - LOW_STUB_TEMPLATE)
 LS_SEG_CMD_REL     EQU (LS_SEG_COMMAND - LOW_STUB_TEMPLATE)
@@ -296,7 +340,8 @@ LS_SEG_STAY_REL    EQU (LS_SEG_STAY - LOW_STUB_TEMPLATE)
 LS_SEG_CALL5_REL   EQU (LS_SEG_CALL5 - LOW_STUB_TEMPLATE)
 LS_SEG_INT2F_REL   EQU (LS_SEG_INT2F - LOW_STUB_TEMPLATE)
 LOW_STUB_LEN       EQU (LOW_STUB_END - LOW_STUB_TEMPLATE)
-	IF	LOW_STUB_LEN GT 100h	; DOSINIT reserves 10h paragraphs for it
+LOW_STUB_PARAS     EQU 12h		; DOSINIT reserves them
+	IF	LOW_STUB_LEN GT LOW_STUB_PARAS*16
 	DW	LOW_STUB_TOO_LONG	; (undefined: stops the build)
 	ENDIF
 
@@ -501,11 +546,13 @@ DRE_PATCH_STUB:
 	MOV	DI,CX				; for the HMA mark
 	MOV	ES,ES:[LOW_STUB_SEG]
 	ASSUME	ES:NOTHING
-	MOV	ES:[0002h],AX
+	MOV	ES:[0002h],BX
 	MOV	SI,[BP+4]
 	MOV	ES:[0004h],SI
 	MOV	SI,[BP+6]
 	MOV	ES:[0006h],SI
+	MOV	WORD PTR ES:[LS_SEG_INT23_REL],AX
+	MOV	WORD PTR ES:[LS_SEG_INT24_REL],AX
 	MOV	WORD PTR ES:[LS_SEG_DIVOV_REL],AX
 	MOV	WORD PTR ES:[LS_SEG_QUIT_REL],AX
 	MOV	WORD PTR ES:[LS_SEG_CMD_REL],AX
@@ -672,6 +719,8 @@ ASSUME	DS:NOTHING,ES:NOTHING
 	CLD
 	REP	MOVSB
 	MOV	ES:[0002h],AX
+	MOV	WORD PTR ES:[LS_SEG_INT23_REL],AX
+	MOV	WORD PTR ES:[LS_SEG_INT24_REL],AX
 	MOV	WORD PTR ES:[LS_SEG_DIVOV_REL],AX
 	MOV	WORD PTR ES:[LS_SEG_QUIT_REL],AX
 	MOV	WORD PTR ES:[LS_SEG_CMD_REL],AX
@@ -890,7 +939,7 @@ TRUEDPBAD:
 	SUB	CX,BP
 	MOV	BP,CX		; Segment of DOS (temporary top of low RAM)
 	MOV	DX,CS
-	ADD	DX,10h		; Reserve 10h paras (256 bytes) at CS:0 for low HMA/DOS stub!
+	ADD	DX,LOW_STUB_PARAS	; the low stub at CS:0
 	ENDIF
 
 	IF	NOT HIGHMEM
@@ -921,6 +970,9 @@ NOTODD:
 	MOV	WORD PTR ES:[LOW_STUB_SEG],AX
 	MOV	ES:[LowExecGo+2],AX
 	MOV	ES:[LowA20Iret+2],AX
+	MOV	ES:[LowInt23+2],AX
+	MOV	ES:[LowInt24+2],AX
+	MOV	ES:[LowInt28+2],AX
 	MOV	BYTE PTR ES:[CALL5_HMA_JMP],0EAh
 	MOV	WORD PTR ES:[CALL5_HMA_JMP+1],LS_OFF_CALL5_REL
 	MOV	WORD PTR ES:[CALL5_HMA_JMP+3],AX

@@ -138,7 +138,7 @@ MULTRK_OFF2	EQU	00000001B	;User specified Multitrack=off.
 Bios_Data segment public 'code'
 	EXTRN	MulTrk_flag:word	;AN002;
 	EXTRN	BCODE_PTRS:dword,BCODE_PTRS_END:byte
-	EXTRN	BXmsEntry:dword,BDosDataSeg:word,BCodeHigh:byte
+	EXTRN	BDosA20:dword,BDosDataSeg:word,BCodeHigh:byte
 Bios_Data ends
 Bios_Code segment para public 'CODE'
 	EXTRN	BiosDataSeg:word	; the first word of the resident BIOS code
@@ -2439,10 +2439,9 @@ PBH_HMA:
 	mov	es, ax
 	assume	es:Bios_Data
 	pop	es:[BDosDataSeg]	; requests in the DOS data come with A20 on
-	mov	ax, word ptr [Xms_Entry_Ptr]
-	mov	word ptr es:[BXmsEntry], ax
-	mov	ax, word ptr [Xms_Entry_Ptr+2]
-	mov	word ptr es:[BXmsEntry+2], ax
+	mov	word ptr es:[BDosA20], 000Eh	; LS_ENSURE_A20 in the low stub
+	mov	ax, [Low_Stub_Seg_Save]
+	mov	word ptr es:[BDosA20+2], ax
 	mov	es:[BCodeHigh], 1
 	pop	es
 	assume	es:nothing
