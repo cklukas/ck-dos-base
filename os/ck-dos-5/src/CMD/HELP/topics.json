@@ -220,7 +220,7 @@
       "details": [
         "Without /F CHKDSK changes nothing. With /F it asks whether lost clusters become files, named FILE0000.CHK and so on, or free space.",
         "Do not repair a disk while Windows runs. SCANDISK can do more, and shows what it does.",
-        "Errorlevel: 0; with VERSION=6.20 or higher 255 when errors were found and are not repaired."
+        "Errorlevel: 0; with VERSION=6.20 or higher 255 if errors were found, also if /F repaired them, but 0 if /F only freed lost clusters."
       ],
       "see_also": ["FDISK", "FORMAT", "MEM", "RECOVER", "SCANDISK"]
     },

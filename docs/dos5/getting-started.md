@@ -35,6 +35,8 @@ Every `ckdist release` build emits five ready-to-use `CK-DOS 5.0` media formats:
 
 ### Where the Files Are After the Installation
 
+This is the state after all disks of the set are copied, see [section 4](#4-installing-onto-a-blank-hard-disk-fat16-or-fat32). `INSTALL` copies only the disk it is on.
+
 | Directory | Contents |
 |---|---|
 | `C:\` | `IO.SYS`, `MSDOS.SYS` (both hidden), `COMMAND.COM`, `CONFIG.SYS`, `AUTOEXEC.BAT` |
@@ -77,7 +79,7 @@ If a new `CONFIG.SYS` or `AUTOEXEC.BAT` does not work, restart and press `F5` to
 
 ## 4. Installing onto a Blank Hard Disk (FAT16 or FAT32)
 
-1. Boot `ckdos-5.00-floppy-1440k.img` in drive `A:` alongside a target hard disk (including >8.4 GB BIOS LBA disks).
+1. Boot `ckdos-5.00-floppy-1440k.img` (or `ckdos-5.00-floppy-720k-disk1.img`) in drive `A:` alongside a target hard disk (including >8.4 GB BIOS LBA disks).
 2. If the hard disk has no active partition yet, run `FDISK`, create a Primary DOS Partition, mark it Active, and reboot onto `A:`.
    - Use `FDISK /STATUS` anytime for a non-interactive partition overview, or `FDISK /MBR` to write clean LBA+CHS MBR boot code.
 3. Run `INSTALL` at the `A:\>` prompt (for a standard FAT16/auto install), **or** format manually as bootable native FAT32:
@@ -85,8 +87,17 @@ If a new `CONFIG.SYS` or `AUTOEXEC.BAT` does not work, restart and press `F5` to
    FORMAT C: /S /FS:FAT32 /V:CKDOS500
    ```
    Then copy `A:\DOS\*.*` and `A:\DEV\*.*` to `C:\DOS\` and `C:\DEV\`.
-   For CK Basic and the CK-DOS Shell, insert `ckdos-5.00-floppy-1440k-disk2.img` and run `XCOPY A:\DOS\*.* C:\DOS\`.
 4. Eject floppy `A:` and boot directly from `C:`.
+5. Copy the other disks of the set. Insert each one in `A:` and type:
+   - 1.44 MB disk 2 or 720 KB disk 3 (CK Basic and the CK-DOS Shell):
+     ```dos
+     C:\DOS\XCOPY A:\DOS\*.* C:\DOS\
+     ```
+   - 720 KB disk 2 (`HELP`, `EMM386.EXE`, `CKLFN.COM`, `SCANDISK`, `COUNTRY.SYS`, `SMARTDRV.SYS` and more):
+     ```dos
+     C:\DOS\XCOPY A:\DOS\*.* C:\DOS\
+     C:\DOS\XCOPY A:\DEV\*.* C:\DEV\
+     ```
 
 See **[Disks, FAT32 & Long Filenames](storage-and-lfn.md)** for checking disks and bringing back deleted files, and for details on >2 GB FAT32 volumes, `ckmkimg --fs fat32` host image creation, and `CKLFN.COM`.
 

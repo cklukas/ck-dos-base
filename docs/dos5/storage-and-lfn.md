@@ -188,7 +188,8 @@ DEL "Final Configuration Document.txt"
 
 ```dos
 CD \
-MOVE C:\CONFIG.SYS "My Project Notes\Old Configuration.txt"
+COPY C:\CONFIG.SYS "Old Configuration.txt"
+MOVE "Old Configuration.txt" "My Project Notes"
 MOVE "My Project Notes" "Finished Project"
 DELTREE "Finished Project"
 ```

@@ -36,7 +36,7 @@ From `6.20` on these commands also work differently. In this table `7.10` is the
 
 | Command | `VERSION=5.00` | `VERSION=6.22` |
 |---|---|---|
-| `CHKDSK` | errorlevel `0`, also if there are errors | errorlevel `255` if errors were found and not repaired |
+| `CHKDSK` | errorlevel `0`, also if there are errors | errorlevel `255` if errors were found, also if `/F` repaired them; `0` if `/F` only freed lost clusters |
 | `DISKCOPY /M` | not known | accepted |
 | `DOSKEY`, `SHARE` | say that they are installed | say nothing when they load |
 | `FIND` | errorlevel `0`, also if nothing was found or a file is missing | `0` found, `1` not found, `2` a file could not be read |
@@ -108,9 +108,9 @@ Here MS-DOS 5 and 6.22 agree with each other, and Windows 95 differs. In CK-DOS 
 | `DIR *1.TXT` | lists every `.TXT` file | lists `A1.TXT`, not `A2.TXT` |
 | `DEL *1.TXT` | **deletes every `.TXT` file** | see below |
 
-With `CKLFN` loaded, `DEL`, `REN` and `COPY` act on exactly the files that `DIR` lists for the same pattern, whether it matches their short or their long name. To see what `DEL` will delete, type `DIR` with the same pattern first. A pattern without an extension is the exception: as in MS-DOS, `DIR A*` means `A*.*`, while `DEL A*` only takes files without an extension.
+With `CKLFN` loaded, `DEL`, `REN`, `COPY`, `MOVE`, `DELTREE` and `ATTRIB` act on exactly the files that `DIR` lists for the same pattern, whether it matches their short or their long name. To see what `DEL` will delete, type `DIR` with the same pattern first. A pattern without an extension is the exception: as in MS-DOS, `DIR A*` means `A*.*`, while `DEL A*` only takes files without an extension.
 
-`FOR`, `IF EXIST`, `ATTRIB`, `XCOPY` and `REPLACE` follow the MS-DOS rule in every case, as they do in Windows 95.
+`FOR`, `IF EXIST`, `XCOPY` and `REPLACE` follow the MS-DOS rule in every case, as they do in Windows 95.
 
 ## What CK-DOS Does Differently on Purpose
 
@@ -165,6 +165,7 @@ CK-DOS follows MS-DOS closely, but not where MS-DOS loses data or where its answ
 | Part | MS-DOS | CK-DOS |
 |---|---|---|
 | `EMM386 OFF` | works if nothing uses its memory | always refused |
+| `EMM386.EXE` switches `A=`, `B=`, `D=`, `H=`, `L=`, `WIN=`, `ROM=` and others | reserve or limit memory | accepted without effect. To leave more extended memory free, give the size of the expanded memory, as in `EMM386.EXE 1024 RAM` |
 | `HIMEM.SYS` switches such as `/MACHINE:` and `/TESTMEM:` | adapt it to the PC | accepted without effect |
 | Disk cache | 6.22: `SMARTDRV.EXE` | `SMARTDRV.SYS`, as in MS-DOS 5. It writes to the disk at once and does not cache partitions that need LBA |
 | `COUNTRY=` formats | 5.00 and 6.22 differ for some countries | those of 6.22 in every version, for example `12/26/26` for `001` and `26/12/26` for `033` |

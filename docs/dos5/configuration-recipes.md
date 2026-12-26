@@ -1,6 +1,6 @@
 ---
 title: Configuration Recipes (CONFIG.SYS & AUTOEXEC.BAT)
-description: Ready-to-copy CONFIG.SYS and AUTOEXEC.BAT templates for everyday work, FAT32 & Long Filenames, classic DOS gaming (EMS/VCPI), Windows 3.1, vintage 8086 PCs and start menus, with a table of all CONFIG.SYS commands.
+description: Ready-to-copy CONFIG.SYS and AUTOEXEC.BAT templates for everyday work, FAT32 & Long Filenames, classic DOS gaming (EMS/VCPI), Windows 3.1, vintage 8086 PCs and start menus, with a table of the CONFIG.SYS commands.
 ---
 # Configuration Recipes (`CONFIG.SYS` & `AUTOEXEC.BAT`)
 
