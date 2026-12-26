@@ -1043,8 +1043,9 @@ int main(void)
     if (dv_is_fixed(drive) == 0) {
         sprintf(line, "\nInsert disk to rebuild in drive %c:\nand press ENTER when ready.", path[0]);
         dv_print(line);
-        while ((c = dv_key()) != '\r' && c != 27) {}
+        do c = dv_key(); while (c != '\r' && c != 27);
         dv_print("\n");
+        if (c == 27) return 0;
     }
     if (dv_open(drive) != 0 || dv.sector_size != SECTOR || !load(0, disk_buf)) {
         sprintf(line, "\nThe disk in drive %c cannot be read, or has no format.", path[0]);
