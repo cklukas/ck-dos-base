@@ -6,8 +6,8 @@ description: Full-screen mouse- and keyboard-driven text editor (EDIT.COM) and h
 
 Alongside [CK Basic](ck-basic.md), `CK-DOS 5.0` ships two compact, fast `.COM` full-screen utilities built in pure 8086 assembly atop the shared **`DOSUI`** text interface library (`os/ck-dos-5/src/CMD/DOSUI/`):
 
-- **CK Edit** (`os/ck-dos-5/src/CMD/EDIT/` → **`EDIT.COM`**, ~41 KB)
-- **CK Help** (`os/ck-dos-5/src/CMD/HELP/` → **`HELP.COM`**, ~35 KB)
+- **CK Edit** (`os/ck-dos-5/src/CMD/EDIT/` → **`EDIT.COM`**, ~40 KB)
+- **CK Help** (`os/ck-dos-5/src/CMD/HELP/` → **`HELP.COM`**, ~39 KB)
 
 Both are `Copyright (c) 2026 C. Klukas`, independently engineered clean-room under the MIT License without any Microsoft MS-DOS 5.0 source code or `DOSHELP.HLP` text, and assemble directly with `ckmasm` + `cklink` + `ckexe2bin`.
 

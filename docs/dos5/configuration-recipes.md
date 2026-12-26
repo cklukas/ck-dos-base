@@ -1,6 +1,6 @@
 ---
 title: Configuration Recipes (CONFIG.SYS & AUTOEXEC.BAT)
-description: Ready-to-copy CONFIG.SYS and AUTOEXEC.BAT templates for everyday work, FAT32 & Long Filenames, classic DOS gaming (EMS/VCPI), Windows 3.1, and vintage 8086 PCs — explained in plain English.
+description: Ready-to-copy CONFIG.SYS and AUTOEXEC.BAT templates for everyday work, FAT32 & Long Filenames, classic DOS gaming (EMS/VCPI), Windows 3.1, vintage 8086 PCs and start menus, with a table of all CONFIG.SYS commands.
 ---
 # Configuration Recipes (`CONFIG.SYS` & `AUTOEXEC.BAT`)
 
@@ -31,27 +31,27 @@ Classic PC hardware divides RAM into five regions. Knowing these five names make
 
 ## Which Recipe Should I Copy?
 
-Free conventional RAM is the largest executable program `MEM /C` reports (1 KB = 1,024 bytes), measured in `CK-DOS/VM` with 4 MB of extended memory.
+Free conventional RAM is the largest executable program `MEM /C` reports (1 KB = 1,024 bytes), measured on a PC with 640 KB and 4 MB of extended memory.
 
 | What You Want to Do | Best Recipe | Free Conventional RAM |
 |---|---|---|
-| General DOS work, CK Basic, CK Edit, programming | **[#1 Everyday Workstation](#1-everyday-workstation-recommended-default)** | **623.4 KB** (`638,384 B`) |
-| Long filenames (`My Document.txt`) & >2 GB FAT32 tools | **[#2 Modern FAT32 and Long Filenames](#2-modern-fat32-and-long-filenames)** | **622.8 KB** (`637,792 B`; 0 B used by `CKLFN`) |
-| Classic DOS games needing EMS 4.0 or VCPI 1.0 | **[#3 DOS Gaming with EMS and VCPI (`EMM386 RAM`)](#3-dos-gaming-with-ems-and-vcpi-emm386exe-ram)** | **610.2 KB** (`624,848 B`) + the default EMS pool |
-| Many drivers (CD-ROM, mouse, network, LFN) without EMS | **[#4 Maximum Upper Memory (`EMM386 NOEMS`)](#4-maximum-upper-memory-emm386exe-noems)** | **610.2 KB** (`624,848 B`) + extra 64 KB UMBs |
-| Running Windows 3.1 or Windows for Workgroups 3.11 | **[#5 Windows 3.1 and WfW 3.11 Safe Setup](#5-windows-31-and-wfw-311-safe-setup)** | **622.8 KB** (`637,792 B`) |
-| Squeezing out the last 1.5 KB for pure DOS only | **[#6 Pure-DOS Maximum RAM (`FILESHIGH=`)](#6-pure-dos-maximum-conventional-ram-fileshigh)** | **624.9 KB** (`639,888 B`) |
-| Original 8086 / 8088 / PC-XT (no RAM above 640 KB) | **[#7 Vintage 8086, 8088, and PC-XT](#7-vintage-8086-8088-and-pc-xt)** | **570.2 KB** (`583,856 B`; FAT32 & LBA still work!) |
+| General DOS work, CK Basic, CK Edit, programming | **[#1 Everyday Workstation](#1-everyday-workstation-recommended-default)** | **623.4 KB** (`638,352 B`) |
+| Long filenames (`My Document.txt`) & >2 GB FAT32 tools | **[#2 Modern FAT32 and Long Filenames](#2-modern-fat32-and-long-filenames)** | **622.7 KB** (`637,680 B`; 0 B used by `CKLFN`) |
+| Classic DOS games needing EMS 4.0 or VCPI 1.0 | **[#3 DOS Gaming with EMS and VCPI (`EMM386 RAM`)](#3-dos-gaming-with-ems-and-vcpi-emm386exe-ram)** | **610.3 KB** (`624,992 B`) + the default EMS pool |
+| Many drivers (CD-ROM, mouse, network, LFN) without EMS | **[#4 Maximum Upper Memory (`EMM386 NOEMS`)](#4-maximum-upper-memory-emm386exe-noems)** | **610.3 KB** (`624,992 B`) + extra 64 KB UMBs |
+| Running Windows 3.1 or Windows for Workgroups 3.11 | **[#5 Windows 3.1 and WfW 3.11 Safe Setup](#5-windows-31-and-wfw-311-safe-setup)** | **622.8 KB** (`637,744 B`) |
+| Squeezing out the last 1.5 KB for pure DOS only | **[#6 Pure-DOS Maximum RAM (`FILESHIGH=`)](#6-pure-dos-maximum-conventional-ram-fileshigh)** | **624.9 KB** (`639,856 B`) |
+| Several setups on one PC, chosen at the start | **[#8 Start Menu](#8-start-menu-one-pc-several-setups)** | as the recipe you put into it |
+| Original 8086 / 8088 / PC-XT (no RAM above 640 KB) | **[#7 Vintage 8086, 8088, and PC-XT](#7-vintage-8086-8088-and-pc-xt)** | **570.0 KB** (`583,648 B`; FAT32 & LBA still work!) |
 
 > [!TIP]
-> **Why does QEMU show ~1,024 bytes less free RAM than CK-DOS/VM?**
-> QEMU's SeaBIOS reserves 1 KB at the top of conventional memory (`9FC0:0`, `654,336` bytes total) for its Extended BIOS Data Area (EBDA), while CK-DOS/VM provides the full `655,360` bytes (`640.0 KB`). Expect each figure above to be about 1 KB lower there.
+> Some PCs and emulators, QEMU among them, keep 1 KB at the top of conventional memory for the BIOS. Expect about 1 KB less than in this table.
 
 ---
 
 ## 1. Everyday Workstation (Recommended Default)
 
-Best all-around configuration for 286, 386, 486, and Pentium machines (and emulators). Leaves **638,384 bytes** free in `CK-DOS/VM` while keeping `ANSI.SYS` and `DOSKEY` in Upper Memory, and Windows 3.1 runs with it in 386 Enhanced mode.
+Best all-around configuration for 286, 386, 486, and Pentium machines (and emulators). Leaves **638,352 bytes** free while keeping `ANSI.SYS` and `DOSKEY` in Upper Memory, and Windows 3.1 runs with it in 386 Enhanced mode.
 
 ```ini
 ; C:\CONFIG.SYS — Everyday Workstation
@@ -118,7 +118,7 @@ VER
 
 ## 3. DOS Gaming with EMS and VCPI (`EMM386.EXE RAM`)
 
-Use this on 386+ machines when running classic games or applications that require **Expanded Memory (EMS 4.0)**, **VCPI 1.0**, or **VDS** (such as Wing Commander, Ultima, Lotus 1-2-3, or Paradox). It leaves **624,848 bytes** of conventional RAM and the default EMS pool (1,888 KB with 4 MB of extended memory, 8 MB with 16 MB or more); `CKLFN` and FAT32 work with it too. DOS/4GW games such as DOOM run with it (VCPI), and so does Windows 3.1 in 386 Enhanced and Standard mode.
+Use this on 386+ machines when running classic games or applications that require **Expanded Memory (EMS 4.0)**, **VCPI 1.0**, or **VDS** (such as Wing Commander, Ultima, Lotus 1-2-3, or Paradox). It leaves **624,992 bytes** of conventional RAM and the default EMS pool (1,888 KB with 4 MB of extended memory, 8 MB with 16 MB or more); `CKLFN` and FAT32 work with it too. DOS/4GW games such as DOOM run with it (VCPI), and so does Windows 3.1 in 386 Enhanced and Standard mode.
 
 ```ini
 ; C:\CONFIG.SYS — Classic DOS Gaming (EMS 4.0 + UMB + VCPI 1.0)
@@ -315,18 +315,73 @@ C:\WINDOWS\WIN
 
 ---
 
+## CONFIG.SYS Commands
+
+Each line of `CONFIG.SYS` is one command. These are the ones you may need; all of them work with every `VERSION=`.
+
+| Command | What it does |
+|---|---|
+| `DEVICE=file`, `DEVICEHIGH=file` | loads a driver, `DEVICEHIGH=` into upper memory if it fits there |
+| `INSTALL=program` | starts a program that stays in memory, such as `SHARE.EXE`, before `COMMAND.COM` |
+| `DOS=HIGH,UMB` | moves DOS into the HMA and lets `DEVICEHIGH=` and `LH` use upper memory |
+| `FILES=`, `FCBS=`, `LASTDRIVE=`, `STACKS=` | size of the tables of DOS; with `HIGH` behind the name (`FILESHIGH=30`) the table goes into upper memory |
+| `BUFFERS=n` | number of disk sectors that DOS keeps in memory |
+| `COUNTRY=049,850,C:\DEV\COUNTRY.SYS` | date, time, numbers and sorting of a country, and the code page |
+| `SHELL=C:\COMMAND.COM C:\ /E:1024 /P` | the command processor; `/E:` sets the room for variables |
+| `SET NAME=value` | sets a variable, as at the prompt. Programs started with `INSTALL=` see it too |
+| `NUMLOCK=ON` or `OFF` | sets Num Lock |
+| `BREAK=ON` | looks for Ctrl+C more often |
+| `SWITCHES=/K`, `/N`, `/F` | `/K` treats an enhanced keyboard as an old one, `/N` turns `F5` and `F8` off, `/F` removes the two seconds at the start |
+| `DRIVPARM=` | describes a diskette drive that the BIOS does not know |
+| `VERSION=6.22` | chooses the DOS version, see [DOS Versions Compared](dos-versions.md) |
+| `REM text` or `; text` | a remark |
+
+A `?` before the `=` asks at each start whether the line counts, as in `DEVICE?=C:\DEV\ANSI.SYS`. The question is `[Y,N]?`.
+
+A line that DOS does not understand is reported with its number: `Error in CONFIG.SYS line 5`.
+
+### Disk Cache and RAM Disk
+
+```ini
+; C:\CONFIG.SYS: disk cache of 1 MB, RAM disk of 1 MB, German formats
+FILES=30
+LASTDRIVE=Z
+DEVICE=C:\DOS\HIMEM.SYS
+DOS=HIGH,UMB
+DEVICE=C:\DEV\SMARTDRV.SYS 1024 256
+DEVICEHIGH=C:\DEV\RAMDRIVE.SYS 1024 /E
+COUNTRY=049,437,C:\DEV\COUNTRY.SYS
+SET TEMP=D:\
+INSTALL=C:\DOS\SHARE.EXE
+```
+
+```bat
+@ECHO OFF
+REM C:\AUTOEXEC.BAT: with a German keyboard
+PATH C:\DOS;C:\DEVTOOLS
+PROMPT $P$G
+LH C:\DOS\DOSKEY >NUL
+LH KEYB GR,,C:\DEV\KEYBOARD.SYS
+```
+
+- `SMARTDRV.SYS size least` keeps what was read from the hard disk in extended memory. `size` is 128 to 8192 KB (256 without it); `least` is what remains when a program such as Windows asks for memory. `/A` uses expanded memory of `EMM386.EXE` instead. It takes about 36 KB of conventional memory. What programs write goes to the disk at once, so you can turn the PC off as usual.
+- `RAMDRIVE.SYS size sector entries` makes a drive in memory. `size` is in KB, `sector` 128, 256 or 512 bytes, `entries` the number of files in its root directory. `/E` uses extended memory, `/A` expanded memory; without them it takes conventional memory. The drive gets the next free letter, `D:` on a PC with one hard disk drive. **Its files are gone when the PC is turned off.**
+- `KEYB` needs the full name of `KEYBOARD.SYS`, which is in `C:\DEV`.
+
+---
+
 ## Quick Verification & Troubleshooting
 
 After editing `CONFIG.SYS` or `AUTOEXEC.BAT` and rebooting, run these built-in commands to verify everything landed where you expected:
 
 | Command | What to Look For |
 |---|---|
-| `MEM /C` | Shows every driver and TSR separated cleanly into **Conventional Memory** vs. **Upper Memory**, plus **Largest executable program size** and `CK-DOS is resident in the High Memory Area.` |
-| `MEM /D` | Detailed low-level address map of every device driver, MCB arena, `FILES=`, `FCBS=`, `LASTDRIVE=`, and `STACKS=`. |
+| `MEM /C` | Shows every driver and TSR separated cleanly into **Conventional Memory** vs. **Upper Memory**, plus **Largest executable program size** and whether CK-DOS is in the high memory area. |
+| `MEM /D` | The address of every program and driver, and of the tables of `FILES=`, `FCBS=`, `LASTDRIVE=` and `STACKS=`. |
 | `EMM386` | Prints `Status: Active (V86 Mode)`, EMS pool size, page frame (`D000h` or `NONE`), UMB status, and VCPI 1.0 status. |
 | `VER` | Confirms `CK-DOS Version 5.00` (default) or `CK-DOS Version 7.10` (with `VERSION=7.10`). |
 | `FDISK /STATUS` | Lists all disks, drive letters, sizes, and `FAT16` / `FAT32` partition types without entering menus. |
-| `CHKDSK C:` | Checks disk integrity (FAT12/FAT16/FAT32 + VFAT LFNs); add `/F` to repair errors. |
+| `CHKDSK C:` | Checks disk integrity (FAT12/FAT16/FAT32 + VFAT LFNs); add `/F` to repair errors. `SCANDISK C:` can do more, see [Checking and Repairing](storage-and-lfn.md#check-and-repair-scandisk-and-chkdsk). |
 | `HELP CONFIG` | Opens the built-in full-screen `CONFIG.SYS` reference right inside DOS! |
 
 ### Common Beginner Questions

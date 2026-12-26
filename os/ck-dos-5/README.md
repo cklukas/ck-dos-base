@@ -23,11 +23,14 @@ first-party CK-DOS 5.0 kernel enhancements and full-screen utilities.
   - `src/CMD/QBASIC/` — **CK Basic** (shipped under the compatible executable
     name `QBASIC.EXE`), an independent clean-room QBasic-compatible IDE and
     interpreter compiled with `ckcl -AM -FPa` and `MLIBCE.LIB`.
+- **First-party disk and file commands (Copyright (c) 2026 C. Klukas, MIT):**
   - `src/CMD/SCANDISK/` — `SCANDISK.EXE`, checks and repairs FAT12, FAT16 and
     FAT32 drives, `src/CMD/UNDELETE/` — `UNDELETE.EXE`, brings back deleted
     files with their long names, and `src/CMD/UNFORMAT/` — `UNFORMAT.EXE`,
     brings back a formatted disk from what `FORMAT` saved on it, or from its
     directories; all work on `src/CMD/DISKVOL/`.
+  - `src/CMD/MOVE/` — `MOVE.EXE`, `src/CMD/DELTREE/` — `DELTREE.EXE` and
+    `src/CMD/CHOICE/` — `CHOICE.COM`, the file and batch commands of MS-DOS 6.22.
 - **Clean-room memory, storage & LFN subsystems (Copyright (c) 2026 C. Klukas, MIT):**
   - `src/DEV/HIMEM/` & `src/DEV/EMM386/` — `HIMEM.SYS` (XMS 3.0 + HMA + UMB) and
     `EMM386.EXE` (386 V86 monitor, EMS 4.0 `RAM`/`NOEMS`, UMB, VCPI 1.0, VDS,
@@ -39,7 +42,10 @@ first-party CK-DOS 5.0 kernel enhancements and full-screen utilities.
     Filename driver (`CKLFN.COM`, 0 B low RAM) and LFN-aware `COMMAND.COM`.
 - **Zero proprietary MS-DOS 5/6/7 or third-party DOS code:** All extensions and
   utilities in `os/ck-dos-5` are original clean-room implementations authored
-  from public specifications, built atop the MIT MS-DOS 4.00 open-source base.
+  from public specifications and from what the real systems do when they run,
+  built atop the MIT MS-DOS 4.00 open-source base.
+- **Behaviour:** as MS-DOS 5.00, or as MS-DOS 6.22 with `VERSION=6.22` in
+  `CONFIG.SYS`; `docs/dos5/dos-versions.md` lists the differences.
 - **Frozen MS-DOS 4.00 reference preserved separately:** The 654-hash-verified
   MS-DOS 4.00 source tree in `third_party/ms-dos-4` carries only the fixes
   listed under `local_changes` in `docs/MSDOS_SOURCE.lock.json`.

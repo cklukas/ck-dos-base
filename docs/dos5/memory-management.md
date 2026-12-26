@@ -1,13 +1,13 @@
 ---
 title: Memory Management, HMA, UMBs & EMM386.EXE
-description: Plain-English and technical guide to CK-DOS 5.0's memory architecture — about 621–623 KB (635,792–638,384 bytes) of free conventional RAM via HIMEM.SYS, DOS=HIGH,UMB, IO.SYS/COMMAND.COM HMA relocation, *HIGH= tables, and clean-room EMM386.EXE (EMS 4.0, UMB, VCPI 1.0, VDS).
+description: Plain-English and technical guide to CK-DOS 5.0's memory architecture — about 621–623 KB (635,760–638,352 bytes) of free conventional RAM via HIMEM.SYS, DOS=HIGH,UMB, IO.SYS/COMMAND.COM HMA relocation, *HIGH= tables, and clean-room EMM386.EXE (EMS 4.0, UMB, VCPI 1.0, VDS).
 ---
 # Memory Management, HMA, UMBs & `EMM386.EXE`
 
-The hallmark of `CK-DOS 5.0` is **maximum conventional RAM without compromising compatibility**. With `HIMEM.SYS` and `DOS=HIGH,UMB`, `CK-DOS 5.0` leaves **`635,792` bytes (`620.9 KB`)** for the largest executable program. Measured on a fresh 32 MB disk with an `i386dx` CPU, 4 MB of extended memory and this `CONFIG.SYS`: `FILES=30`, `BUFFERS=20`, `DEVICE=HIMEM.SYS`, `DOS=HIGH,UMB` (`DEVICEHIGH=ANSI.SYS` and `LH DOSKEY` take nothing low, so the figure is the same with them). Adding `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` gives `638,384` bytes (`623.4 KB`); with `DOS` low (`FILES=30 BUFFERS=20` alone, no `HIMEM.SYS`) it is `578,752` bytes (`565.2 KB`).
+The hallmark of `CK-DOS 5.0` is **maximum conventional RAM without compromising compatibility**. With `HIMEM.SYS` and `DOS=HIGH,UMB`, `CK-DOS 5.0` leaves **`635,760` bytes (`620.9 KB`)** for the largest executable program. Measured on a fresh 32 MB disk with an `i386dx` CPU, 4 MB of extended memory and this `CONFIG.SYS`: `FILES=30`, `BUFFERS=20`, `DEVICE=HIMEM.SYS`, `DOS=HIGH,UMB` (`DEVICEHIGH=ANSI.SYS` and `LH DOSKEY` take nothing low, so the figure is the same with them). Adding `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` gives `638,352` bytes (`623.4 KB`); with `DOS` low (`FILES=30 BUFFERS=20` alone, no `HIMEM.SYS`) it is `578,544` bytes (`565.0 KB`).
 
 > [!TIP]
-> **Looking for copy-and-paste `CONFIG.SYS` / `AUTOEXEC.BAT` examples?** Jump straight to **[Configuration Recipes](configuration-recipes.md)** for 7 measured, plain-English setups (everyday work, gaming, Windows 3.1, FAT32+LFN, and 8086/XT).
+> **Looking for copy-and-paste `CONFIG.SYS` / `AUTOEXEC.BAT` examples?** Jump straight to **[Configuration Recipes](configuration-recipes.md)** for measured, plain-English setups (everyday work, gaming, Windows 3.1, FAT32+LFN, 8086/XT, and a start menu for several of them).
 
 ---
 
@@ -35,14 +35,14 @@ flowchart TB
 
 Largest executable program, as `MEM /C` reports it (1 KB = 1,024 bytes):
 
-| Configuration | `CK-DOS/VM` (640 KB) | `QEMU` (639 KB, 1 KB EBDA; older build) |
-|---|---:|---:|
-| `DOS` low (no `HIMEM.SYS`) | `578,752` B (`565.2 KB`) | `578,352` B |
-| `HIMEM.SYS` + `DOS=HIGH,UMB` | **`635,792` B** (`620.9 KB`) | `634,848` B (`620.0 KB`) |
-| + `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` | **`638,384` B** (`623.4 KB`) | `637,440` B (`622.5 KB`) |
-| Full stack: FAT32 + `VERSION=7.10` + `EMM386.EXE RAM` + `*HIGH=` + `DEVICEHIGH=ANSI.SYS` + `LH DOSKEY` + `LH CKLFN` (older build) | `625,760` B (`611.1 KB`) | `624,768` B |
+| Configuration | Free |
+|---|---:|
+| `DOS` low (no `HIMEM.SYS`) | `578,544` B (`565.0 KB`) |
+| `HIMEM.SYS` + `DOS=HIGH,UMB` | **`635,760` B** (`620.9 KB`) |
+| + `FCBSHIGH=4,0 LASTDRIVEHIGH=E STACKSHIGH=9,128` | **`638,352` B** (`623.4 KB`) |
+| Full stack: `VERSION=7.10` + `EMM386.EXE RAM` + `*HIGH=` + `DEVICEHIGH=ANSI.SYS` + `LH DOSKEY` + `LH CKLFN` | `625,504` B (`610.8 KB`) |
 
-The full-stack EMS pool is `EMM386.EXE`'s default: 1,888 KB with 4 MB of extended memory, 8 MB once there are 16 MB or more.
+A PC whose BIOS keeps 1 KB at the top of conventional memory, such as QEMU, has about 1 KB less. The full-stack EMS pool is `EMM386.EXE`'s default: 1,888 KB with 4 MB of extended memory, 8 MB once there are 16 MB or more.
 
 ---
 
@@ -70,7 +70,7 @@ Before relocating a single byte to high memory, `os/ck-dos-5/` removes major con
 
 ## 4. Clean-Room `EMM386.EXE` (`os/ck-dos-5/src/DEV/EMM386/`)
 
-`EMM386.EXE` (`18,416` bytes) is a clean-room 80386 protected-mode / Virtual-8086 (V86) memory manager loaded right after `HIMEM.SYS` in `CONFIG.SYS`:
+`EMM386.EXE` (`19,671` bytes) is a clean-room 80386 protected-mode / Virtual-8086 (V86) memory manager loaded right after `HIMEM.SYS` in `CONFIG.SYS`:
 
 ```ini
 DEVICE=C:\DOS\HIMEM.SYS
@@ -81,7 +81,7 @@ DOS=HIGH,UMB
 **Windows 3.1 and DOS/4GW:** Windows 3.1 starts over `EMM386.EXE` in 386 Enhanced mode, with its DOS boxes, and in Standard mode (`WIN /S`); DOS returns to the prompt after Windows exits. DOS/4GW programs such as DOOM run under `EMM386.EXE RAM` and `NOEMS` through VCPI. `EMM386.EXE` is CK-DOS 5's only expanded memory manager; the MS-DOS 4 `EMM386.SYS` is no longer on the CK-DOS 5 disk (it stays part of CK-DOS 4).
 
 ### Supported Standards & Features
-- **LIM EMS 4.0 (`INT 67h AH=40h–5Dh`):** Full expanded memory manager with up to 64 handles and 32 MB EMS backed by a locked XMS EMB (its conventional-RAM resident part is 12,928 bytes, `12.6 KB`).
+- **LIM EMS 4.0 (`INT 67h AH=40h–5Dh`):** Full expanded memory manager with up to 64 handles and 32 MB EMS backed by a locked XMS EMB (its conventional-RAM resident part is 12,752 bytes, `12.5 KB`).
 - **Upper Memory Blocks (`RAM` and `NOEMS` modes):** Maps real physical RAM into unused adapter ROM regions (`C800h–EFFFh`) and hooks the XMS `10h`/`11h` UMB calls so `DOS=UMB`, `DEVICEHIGH=`, `LH`, and `*HIGH=` automatically claim all EMM386 UMBs. Use **`NOEMS`** to skip the 64 KB EMS page frame and gain an extra 64 KB of UMB space.
 - **VCPI 1.0 (`INT 67h AX=DE00h–DE0Ch`):** The interface 386 DOS extenders use to run beside a V86 memory manager; DOS/4GW programs such as DOOM run through it.
 - **Virtual DMA Services (`INT 4Bh AX=8102h–810Ch`):** Translates V86 addresses for bus-mastering SCSI/disk DMA controllers, including a 16 KB contiguous DMA bounce buffer.
@@ -113,7 +113,20 @@ When `CONFIG.SYS` loads `HIMEM.SYS` and specifies `DOS=HIGH`:
 - **`DEVICEHIGH=` and `LH`:** Load character/block drivers (`ANSI.SYS`) and TSRs (`DOSKEY.COM`, `CKLFN.COM`) directly into Upper Memory Blocks, falling back cleanly to conventional memory if no UMB fits.
 - **MS-DOS 7 `*HIGH=` Table Directives:** `FILESHIGH=`, `FCBSHIGH=`, `LASTDRIVEHIGH=`, and `STACKSHIGH=` move DOS's system tables into UMBs (saving up to 4,096 bytes of conventional RAM).
   - **Windows 3.1 Note:** Windows 3.1 runs in 386 Enhanced mode and in Standard mode (`WIN /S`) with `HIMEM.SYS`, `DOS=HIGH,UMB`, `FCBSHIGH=`, `LASTDRIVEHIGH=`, `STACKSHIGH=` and `DEVICEHIGH=ANSI.SYS`, with or without `EMM386.EXE RAM`. `FILESHIGH=` has not been tested with Windows 3.1; use `FILES=` there.
-- **`MEM` Switches:** Run `MEM /C` (`/CLASSIFY`) for a clear Conventional vs. Upper Memory table, `MEM /P` (`/PROGRAM`) for loaded program addresses, or `MEM /D` (`/DEBUG`) for the complete MCB, driver, and system-table dump.
+- **`MEM`** shows how the memory is used. Its report and its switches follow `VERSION=`:
+
+| You want to see | `VERSION=5.00` | `VERSION=6.22` |
+|---|---|---|
+| what each program uses, in conventional and upper memory | `MEM /C` | `MEM /C` |
+| the addresses of the loaded programs | `MEM /P` | `MEM /D` |
+| programs, drivers and tables of DOS | `MEM /D` | `MEM /D` |
+| the free blocks | `MEM /C`, lines `FREE` | `MEM /F` |
+| one program | | `MEM /M DOSKEY` |
+| a long report page by page | `MEM /C \| MORE` | `MEM /C /P` |
+
+### Disk Cache and RAM Disk
+
+`SMARTDRV.SYS` and `RAMDRIVE.SYS` in `C:\DEV` use extended memory, or expanded memory with `/A`. `SMARTDRV.SYS` itself takes about 36 KB of conventional memory; `RAMDRIVE.SYS` fits into upper memory with `DEVICEHIGH=`. See [Disk Cache and RAM Disk](configuration-recipes.md#disk-cache-and-ram-disk).
 
 ---
 
@@ -121,7 +134,7 @@ When `CONFIG.SYS` loads `HIMEM.SYS` and specifies `DOS=HIGH`:
 
 | Interface | Behavior |
 |---|---|
-| `CONFIG.SYS VERSION=x.yy` | Sets the DOS version `INT 21h AH=30h` reports (default `5.00`; e.g., `VERSION=7.10` for FAT32/LFN-aware DOS 7 tools); `x` is 1–99, `yy` up to two digits. Native CK-DOS 5 utilities accept `5.00–7.10`. |
+| `CONFIG.SYS VERSION=x.yy` | Sets the DOS version `INT 21h AH=30h` reports (default `5.00`; e.g., `VERSION=7.10` for FAT32/LFN-aware DOS 7 tools). `5.00` to `7.10` are accepted; the number also chooses how the commands behave, see [DOS Versions Compared](dos-versions.md). |
 | `INT 21h AH=30h` | Returns active DOS version (`5.00` or `VERSION=x.yy`), or the per-executable override configured in `SETVER.EXE`. |
 | `INT 21h AX=3306h` | *Get True DOS Version*: always `BL=5, BH=0` (as in MS-DOS 5, `VERSION=` and `SETVER` do not change it), `DL=0`, and `DH=10h` when DOS is resident in HMA. |
 | `INT 21h AH=52h` (`SysVars`) | List of Lists aligned to exact DOS 5.0 offsets (`+34h..+43h`: `SETVER`, A20 fix, HMA buffers, boot drive, 386 flag, extended memory KB). |
