@@ -267,6 +267,54 @@ VER
 
 ---
 
+## 8. Start Menu: One PC, Several Setups
+
+With a menu in `CONFIG.SYS` you choose a setup each time the PC starts. This works with every `VERSION=`.
+
+```ini
+; C:\CONFIG.SYS
+[MENU]
+MENUITEM=GAMES,Games with EMS memory
+MENUITEM=WIN31,Windows 3.1
+MENUDEFAULT=GAMES,10
+MENUCOLOR=15,1
+
+[COMMON]
+DEVICE=C:\DOS\HIMEM.SYS
+DOS=HIGH,UMB
+FILES=30
+
+[GAMES]
+DEVICE=C:\DOS\EMM386.EXE RAM
+
+[WIN31]
+STACKS=9,256
+```
+
+```bat
+@ECHO OFF
+REM C:\AUTOEXEC.BAT
+PATH C:\DOS
+PROMPT $P$G
+GOTO %CONFIG%
+:GAMES
+LH C:\DOS\DOSKEY
+GOTO END
+:WIN31
+C:\WINDOWS\WIN
+:END
+```
+
+- `MENUITEM=block,text` adds a choice, nine at most. `SUBMENU=block,text` opens another menu; `Backspace` returns to the first one.
+- `MENUDEFAULT=block,seconds` starts that block when nobody presses a key (up to 90 seconds). `MENUCOLOR=text,background` takes color numbers from 0 to 15.
+- Lines above the first block and in `[COMMON]` run for every choice. `INCLUDE=block` inserts the lines of another block.
+- The variable `CONFIG` holds the name of the chosen block, so `GOTO %CONFIG%` works in `AUTOEXEC.BAT`.
+- `VERSION=` above the first block or in `[COMMON]` counts from the start and stays in force after `F5`. Inside another block it counts only when you choose that block.
+
+**When a setup does not start:** press `F5` to skip `CONFIG.SYS` and `AUTOEXEC.BAT`, or `F8` to confirm each line with `Y` or `N` (`Esc` accepts the rest). Both also work in the menu. With `VERSION=6.20` or higher you have two seconds after `Starting CK-DOS...`; otherwise press the key before that point, while the PC still tests its memory. `SWITCHES=/N` turns the keys off, `SWITCHES=/F` removes the two seconds.
+
+---
+
 ## Quick Verification & Troubleshooting
 
 After editing `CONFIG.SYS` or `AUTOEXEC.BAT` and rebooting, run these built-in commands to verify everything landed where you expected:

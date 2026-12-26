@@ -97,9 +97,10 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
 	EXTRN  Stall:near
 	EXTRN  Error_Line:near
+	EXTRN  Name_Char:near
 
 	PUBLIC Int24,Open_Dev,Organize,Mem_Err,Newline,CallDev,Badload
-	PUBLIC PrnDev,AuxDev,Config,Commnd,Condev,GetNum,BadFil,PrnErr
+	PUBLIC PrnDev,AuxDev,Config,Commnd,COMMND_END,Condev,GetNum,BadFil,PrnErr
 	PUBLIC Round,Delim,Print,Set_Break
 	PUBLIC SetParms, ParseLine, DiddleBack
 	PUBLIC Skip_delim,SetDOSCountryInfo,Set_Country_Path,Move_Asciiz
@@ -419,11 +420,37 @@ Org1:
 	je	End_Commd_Line		;AN000; starts with a blank line.
 	cmp	al, ' '                 ;AN000;
 	jbe	Org1			;AN000; skip leading control characters
-	jmp	Findit			;AN000;
+	cmp	al, '['
+	je	Org_Block
+	cmp	al, ';' 		; a comment (MS-DOS 6)
+	jne	Findit
+	jmp	Skip_Line
 End_Commd_Line: 			;AN000;
 	stosb				;AN000; store line feed char in buffer for the LineCount.
 	mov	COM_Level, 0		;AN000; reset the command level.
 	jmp	Org1			;AN000;
+
+Org_Block:				; '[' and the name of a block
+	stosb
+Org_Block_Lead:
+	call	Get2
+	cmp	al, ' '
+	je	Org_Block_Lead
+	cmp	al, TAB
+	je	Org_Block_Lead
+Org_Block_Name:
+	push	ax
+	call	Name_Char
+	pop	ax
+	jz	Org_Block_End
+	stosb
+	call	Get2
+	jmp	Org_Block_Name
+Org_Block_End:
+	cmp	al, LF
+	je	End_Commd_Line
+	jmp	Skip_Line
+
 Findit: 				;AN000;
 	PUSH	CX
 	PUSH	SI
@@ -479,6 +506,11 @@ GOTCOM: cmp	ah, '?'
 	inc	di
 Org_Cmd:
 	STOSB				;SAVE INDICATOR CHAR IN BUFFER
+	cmp	al, 'J'
+	jne	Org_Save_Cmd
+	mov	byte ptr es:[di], '0'	; INCLUDE=: room for a mark (SYSMENU)
+	inc	di
+Org_Save_Cmd:
 	mov	Cmd_Indicator, al	;AN000; save it for the future use.
 
 ORG2:	CALL	GET2			;SKIP the commad name UNTIL DELIMITER
@@ -845,11 +877,17 @@ NOCONV:
 	CMP	BX,1
 	JE	CONVLINE		; a blank before the command
 CONVSET:
-	CMP	BX,4			; SET NAME=value keeps the case of the
-	JNE	CONVNEXT		;  value
-	CMP	WORD PTR [DI],4553h	; 'SE'
-	JNE	CONVNEXT
-	CMP	WORD PTR [DI+1],5445h	; 'ET'
+	CALL	Org_Delim		; the case stays behind SET NAME= and
+	JNZ	CONVNEXT		;  the names SUBMENU and MENUITEM; no
+	MOV	BX,[DI+1]		;  other has the same 2nd and 3rd letter
+	CMP	BX,5445h		; 'ET'
+	JNE	CONVMENU
+	CMP	AL,'='
+	JE	CONVSKIP
+CONVMENU:
+	CMP	BX,4255h		; 'UB'
+	JE	CONVSKIP
+	CMP	BX,4E45h		; 'EN'
 	JNE	CONVNEXT
 CONVSKIP:
 	DEC	CX
@@ -1593,7 +1631,8 @@ COUNTRY_FILE_SIGNATURE db 0FFh,'COUNTRY'
 CntryCodePage_Id DW ?
 
 COMMND	DB	"\COMMAND.COM",0
-	DB	51 dup (0)
+	DB	50 dup (0)
+COMMND_END DB	0
 
 PathString db	64 dup (0)		;AN014;
 LShare	db	"SHARE.EXE",0,"/NC",0Dh,0Ah ;AN014;AN015;To be used by Load/exec.
@@ -1627,6 +1666,11 @@ COMTAB	LABEL	BYTE
 	db	3,"REM",      '0'       ;AN004;
 	db	8,"SWITCHES", '1'       ;AN013;
 	db	7,"VERSION",  'V'       ;CK-DOS 5 (Variant 2C): VERSION=x.yy
+	db	7,"INCLUDE",  'J'       ; MS-DOS 6
+	db	8,"MENUITEM", 'G'       ; MS-DOS 6: the lines of [MENU]
+	db	7,"SUBMENU",  'H'
+	db     11,"MENUDEFAULT",'R'
+	db	9,"MENUCOLOR",'T'
 	db	3,"SET",      'E'       ; MS-DOS 6
 	db	7,"NUMLOCK",  'N'       ; MS-DOS 6
 	DB	0

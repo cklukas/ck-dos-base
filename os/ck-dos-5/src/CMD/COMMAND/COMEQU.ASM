@@ -21,6 +21,8 @@ fail_allowed	EQU    00001000b	; critical error
 retry_allowed	EQU    00010000b	; critical error
 Ignore_allowed	EQU    00100000b	; critical error
 nullcommand	EQU    1		; no command on command line
+CMD_KEEP	EQU    1		; COMMAND /K: goes on after the command
+CMD_STEP	EQU    2		; COMMAND /Y: asks before each command
 end_of_line	EQU    -1		;AN000; end of line return from parser
 end_of_line_out EQU	0		;AN000; end of line for output
 end_of_line_in	EQU	0dh		;AN000; end of line for input

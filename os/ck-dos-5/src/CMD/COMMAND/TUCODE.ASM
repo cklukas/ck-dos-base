@@ -15,6 +15,7 @@ Title	COMMAND Language midifiable Code Transient
 
 
 DATARES 	SEGMENT PUBLIC BYTE	;AC000;
+	EXTRN	CMDFLAGS:BYTE
 	EXTRN	ECHOFLAG:BYTE
 DATARES ENDS
 
@@ -30,6 +31,7 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	promptdat_moday:word	;AC000;
 	EXTRN	promptdat_ptr:word	;AC000;
 	EXTRN	promptdat_yr:word	;AC000;
+	EXTRN	step_ptr:word
 	EXTRN	string_buf_ptr:word
 	EXTRN	SUREMES_ptr:word
 	EXTRN	VERIMES_ptr:BYTE
@@ -39,6 +41,7 @@ TRANDATA	ENDS
 TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	arg_buf:byte
 	EXTRN	BWDBUF:BYTE
+	EXTRN	COMBUF:BYTE
 	EXTRN	DEST:BYTE
 	EXTRN	destdir:byte
 	EXTRN	dirchar:byte
@@ -65,6 +68,7 @@ TRANCODE	SEGMENT PUBLIC BYTE
 	PUBLIC	PRINT_DATE
 	PUBLIC	SLASHP_ERASE		;AN000;
 	PUBLIC	del_ask
+	PUBLIC	step_ask
 	PUBLIC	VERIFY
 
 ASSUME	CS:TRANGROUP,DS:TRANGROUP,ES:TRANGROUP,SS:NOTHING
@@ -258,6 +262,67 @@ da_ret:
 	pop	bx
 	ret
 del_ask endp
+
+;
+; COMMAND /Y: ask "<command> [Y/N]?".  ZF=1: run the command of COMBUF.
+; Esc runs it and ends the questions.  The question goes to standard error, as
+; the output of the command may be redirected.
+;
+step_ask proc near
+	push	ds
+	mov	ds,[RESSEG]
+ASSUME	DS:RESGROUP
+	test	[CMDFLAGS],CMD_STEP
+	pop	ds
+ASSUME	DS:TRANGROUP
+	jz	sa_ret
+	mov	dx,offset trangroup:COMBUF+2
+	mov	di,dx
+	mov	al,0dh
+	cmp	[di],al 			; an empty line
+	je	sa_ret
+	mov	cx,-1
+	repne	scasb
+	mov	cx,di
+	sub	cx,dx
+	dec	cx				; without the CR
+	mov	bx,2
+	mov	ah,write
+	int	int_command
+	mov	dx,offset trangroup:step_ptr	; " [Y/N]?"
+	invoke	std_eprintf
+sa_key:
+	mov	ah,std_con_input_no_echo
+	int	int_command
+	cmp	al,1bh
+	je	sa_all
+	call	char_in_xlat
+	mov	dl,'N'
+	cmp	al,capital_n
+	je	sa_echo
+	mov	dl,'Y'
+	cmp	al,capital_y
+	jne	sa_key
+sa_echo:
+	push	ax
+	mov	ah,std_con_output
+	int	int_command
+	call	crlf2
+	pop	ax
+	cmp	al,capital_y
+sa_ret:
+	ret
+sa_all:
+	call	crlf2
+	push	ds
+	mov	ds,[RESSEG]
+ASSUME	DS:RESGROUP
+	and	[CMDFLAGS],not CMD_STEP
+	pop	ds
+ASSUME	DS:TRANGROUP
+	cmp	al,al
+	ret
+step_ask endp
 
 ;************************************************
 ; ECHO, BREAK, and VERIFY commands. Check for "ON" and "OFF"

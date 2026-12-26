@@ -9,6 +9,7 @@ mshard+
 msinit+
 sysinit1+
 sysconf+
+sysmenu+
 sysinit2+
 sysimes,msbio,msBIO/M;
 

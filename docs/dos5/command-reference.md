@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 86 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`9f0f3d1bb468`, 86 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`021043bd6a07`, 86 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 The summary, the syntax, the parameters and the remarks below them are what the command prints with `/?`. `HELP [topic]` shows the whole topic in the full-screen **CK Help** (`HELP.COM`). Lines marked with a version are shown only when `VERSION=` selects one, see [DOS Versions](dos-versions.md).
 
@@ -362,7 +362,8 @@ With ANSI.SYS loaded the colours that are set stay.
 
 ```text
 COMMAND [[drive:]path] [device] [/E:nnnnn] [/P]
-        [/MSG] [/F] [/D] [/C command]
+        [/MSG] [/F] [/D] [/C command]    (before version 6.20)
+        [/MSG] [/F] [/D] [/Y] [/C command | /K command]    (from version 6.20 on)
 ```
 
 - `[drive:]path`: The directory of COMMAND.COM. It sets COMSPEC.
@@ -372,9 +373,13 @@ COMMAND [[drive:]path] [device] [/E:nnnnn] [/P]
 - `/MSG`: Keeps the error messages in memory. Goes with /P.
 - `/F`: Answers disk errors with Fail instead of asking.
 - `/D`: With /P, does not run AUTOEXEC.BAT and does not ask for date and time.
+- `/Y` (from version 6.20 on): With /C or /K, asks before each command, also in a batch file.
 - `/C command`: Runs the command and ends. Must be the last parameter.
+- `/K command` (from version 6.20 on): Runs the command and stays. Must be the last parameter.
 
 Programs start COMMAND.COM to let you type commands; EXIT takes you back. The line SHELL=C:\COMMAND.COM C:\ /E:512 /P in CONFIG.SYS gives the first one a larger environment.
+
+/K and /Y work with every VERSION=. COMMAND /Y /C TEST.BAT goes through a batch file line by line: answer Y or N, Esc runs the rest.
 
 **See also:** [`CTTY`](#ctty) · [`EXIT`](#exit) · [`PATH`](#path) · [`SET`](#set)
 
@@ -417,6 +422,12 @@ FILES=30
 CONFIG.SYS in the root directory runs first at boot. Put HIMEM.SYS first; DOS=HIGH,UMB then moves DOS out of conventional memory. EMM386.EXE RAM adds expanded memory, NOEMS gives more upper memory instead.
 
 DEVICEHIGH= loads a driver into upper memory, INSTALL= a program. FILESHIGH=, FCBSHIGH=, LASTDRIVEHIGH= and STACKSHIGH= put the tables of DOS there.
+
+SET NAME=value sets a variable. NUMLOCK=OFF turns Num Lock off. A ? before the = asks at each start, as in DEVICE?=.
+
+F5 at the start skips CONFIG.SYS and AUTOEXEC.BAT, F8 asks before each of their lines. Before VERSION=6.20 there is no time to wait for them: press the key before CK-DOS starts.
+
+Start menu: the block [MENU] has a line MENUITEM=block,text for each choice, and may have SUBMENU=block,text, MENUDEFAULT=block,seconds and MENUCOLOR=text,background. A line [block] begins the lines of a choice, [COMMON] those of all; INCLUDE=block adds another block. GOTO %CONFIG% in AUTOEXEC.BAT follows the choice.
 
 For Windows 3.1 keep the default version. VERSION=6.22 selects the behaviour of MS-DOS 6.22, 7.10 is for programs that ask for DOS 7.
 

@@ -93,6 +93,7 @@ DOSSIZE EQU	0C000H		; CK-DOS 5: as in SYSINIT1, which moves the DOS
 	include smifssym.inc	;AN000; Reduced version of IFSSYM.INC.
 	include DEVMARK.inc	;AN004;
 	include version.inc
+	include sysmenu.inc
 .list
 
 	IF	NOT IBMJAPVER
@@ -119,16 +120,17 @@ SYSINITSEG	SEGMENT PUBLIC 'SYSTEM_INIT'
 
 ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 
-; SET= (MS-DOS 6): the environment that INSTALL= programs and the shell inherit.
-; It lies behind the copy of CONFIG.SYS, which it cannot outgrow.
+; SET= and the menu (MS-DOS 6): the environment that INSTALL= programs and the
+; shell inherit.  It lies behind the copy of CONFIG.SYS: no variable is longer
+; than the line that sets it.  Config_Room adds what no line sets.
+	PUBLIC	Config_Env_Seg, Config_Env_End, Set_Env, Set_Config_Var
 Config_Env_Seg	dw	0
 Config_Env_End	dw	0		; where the next variable goes
-	PUBLIC	Set_Env_Defaults
 ; What SYSINIT of MS-DOS 6.22 or its COMMAND adds behind these variables.
 Env_Path	db	"PATH=C:\DOS",0
 Env_Prompt	db	"PROMPT=$P$G",0
 Env_Comspec	db	"COMSPEC=C:\COMMAND.COM",0
-ENV_DEFAULTS_SIZE equ	$ - Env_Path + 2
+ENV_ROOM	equ	$ - Env_Path + 14 + 2	; and CONFIG=COMMON, and the end
 
 	EXTRN	BADOPM:BYTE,CRLFM:BYTE,BADCOM:BYTE,BADMEM:BYTE,BADBLOCK:BYTE
 	EXTRN	BADSIZ_PRE:BYTE,BADLD_PRE:BYTE
@@ -136,6 +138,7 @@ ENV_DEFAULTS_SIZE equ	$ - Env_Path + 2
 	EXTRN	BADSTACK:BYTE,BADCOUNTRYCOM:BYTE
 	EXTRN	SYSSIZE:BYTE,BADCOUNTRY:BYTE,INSUFMEMORY:BYTE
 	EXTRN	CONDEV:BYTE,AUXDEV:BYTE,PRNDEV:BYTE,COMMND:BYTE,CONFIG:BYTE
+	EXTRN	COMMND_END:BYTE,COMMAND_END:BYTE
 	EXTRN	Cntry_Drv:BYTE,Cntry_Root:BYTE,Cntry_Path:BYTE
 	EXTRN	DeviceParameters:byte
 	EXTRN	MEMORY_SIZE:word
@@ -155,11 +158,9 @@ ENV_DEFAULTS_SIZE equ	$ - Env_Path + 2
 	extrn	Errorcmd:byte			;AN000;
 	extrn	LineCount:word			;AN000;
 	extrn	ShowCount:byte			;AN000;
-	extrn	Buffer_LineNum:word		;AN000;
 	extrn	IFS_Flag:word			;AN000;
 	extrn	IFS_RH:byte			;AN000;
 	extrn	H_Buffers:word			;AN000;
-	extrn	Buffer_Slash_X:byte		;AN000;AN025;
 	extrn	Badparm:byte			;AN007;
 	extrn	ConfigMsgFlag:Word		;AN015;
 	extrn	Org_Count:Word			;AN018;
@@ -171,7 +172,9 @@ ENV_DEFAULTS_SIZE equ	$ - Env_Path + 2
 	EXTRN	BADFIL:NEAR,ROUND:NEAR
 	extrn	Do_Install_Exec:NEAR		;AN018;
 	extrn	SetDevMark:NEAR 		;AN030;
-	extrn	ASKLINE:byte,COMTAB:byte,DEFAULT_DRIVE:byte
+	extrn	COMTAB:byte,DEFAULT_DRIVE:byte,Step_Mode:byte
+	extrn	Start_Config:near,First_Line:near,Conf_Line:near,Ask_Key:near
+	extrn	Pass_Line:near
 
 ;AN016; Undo the extended attribute handling
 ;	 extrn	 Get_Ext_Attribute:near 	 ;AN009;
@@ -205,8 +208,6 @@ MultDeviceFlag	db	0		;AN001;
 DevMark_Addr	dw	?		;AN004;Segment address for DEVMARK.
 	public	SetDevMarkFlag
 SetDevMarkFlag	    db	    0		;AN004;Flag used for DEVMARK
-
-EMS_Stub_Installed  db	    0		;AN030;
 
 Badparm_Ptr	label	dword
 Badparm_Off	dw	0		;AN007;
@@ -255,7 +256,7 @@ Buf_Range_1	label	byte	;AN000; value definition
 	db	1		;AN000; range definition
 	db	1		;AN000; 1 definition of range
 	db	1		;AN000; item tag for this range
-	dd	1,10000 	;AN000; from 1 to 10000
+	dd	1,99		;AN000; from 1 to 99
 
 Buf_Pos2	label	word	;AN000;
 	dw	8001h		;AN000; Numeric value, Optional
@@ -281,8 +282,6 @@ Switch_X	label	byte	;AN000;AN025;
 ;local variables
 P_Buffers	dw     0	;AN000;
 P_H_Buffers	dw     0	;AN000;
-P_Buffer_Slash_X db    0	;AN000;AN025;
-Buffer_Pre_Scan  db    0	;AN030;
 
 ;Common definitions -------------
 NoVal	db	0		;AN000;
@@ -470,7 +469,7 @@ FCBS_Parms	label	byte	;AN000;
 	db	SEMICOLON	;AN000;
 
 FCBS_Parmsx	label	byte	;AN000;
-	db	1,2		; Min 1, Max 2 positional
+	db	1,2		; the 2nd is obsolete (MS-DOS 5)
 	dw	FCBS_Pos_1	;AN000;
 	dw	FCBS_Pos_2	;AN000;
 	db	0		;AN000; no switches
@@ -649,11 +648,11 @@ Swit_K_Ctrl	label	word	;AN019;
 	dw	0		;AN019; no function
 	dw	Result_Val	;AN019; return value
 	dw	NoVal		;AN019; no value definition
-Swit_Count	db	2	;AN019; # of switches: 4 from MS-DOS 6.20 on
+	db	4		; # of switches
 Swit_K		label	byte	;AN019;
 	db	'/K',0		;AN019;
 	db	'/W',0
-	db	'/N',0
+	db	'/N',0			; /N and /F: see Start_Config
 	db	'/F',0
 ;local variables
 P_Swit_K	db     0	;AN019;
@@ -699,13 +698,31 @@ DOCONF:
 	MOV	AX,OPEN SHL 8		;OPEN FILE "CONFIG.SYS"
 	STC				;IN CASE OF INT 24
 	INT	21H			;FUNCTION REQUEST
-;	 JC	 ENDCONF		 ;Wasn't there, or couldn't open (sickness)
-	jc	No_Config_sys		;AN028;
-	JMP	NOPROB			;PROBLEM WITH OPEN
-No_Config_sys:				;AN028;
-	mov	Multi_Pass_Id, 11	;AN028; set it to unreasonable number
+	jnc	NOPROB
+	xor	ax, ax			; no lines, but the startup keys
+	call	Config_Room
+	call	Start_Config
 ENDCONF:
 	return
+
+; Config_Room: makes room below CONFBOT for a CONFIG.SYS of AX bytes, and for the
+; environment behind it.  DS = SYSINITSEG.  Destroys all but BX, DS.
+Config_Room	proc	near
+	push	ds
+	call	ParaRound
+	mov	dx, [CONFBOT]
+	sub	dx, ax
+	sub	dx, (ENV_ROOM + 15) / 16
+	mov	[Config_Env_Seg], dx
+	mov	es, dx
+	mov	word ptr es:[0], 0
+	sub	dx, ax
+	sub	dx, 11h 		; ROOM FOR HEADER
+	mov	[CONFBOT], dx		; Config starts here. New CONBOT value.
+	call	TEMPCDS 		; Finally get CDS to "safe" location
+	pop	ds
+	ret
+Config_Room	endp
 
 
 BADOP:	MOV	DX,OFFSET BADOPM	;WANT TO PRINT COMMAND ERROR "Unrecognized command..."
@@ -728,8 +745,6 @@ Badparm_p	proc	near		;AN007;
 ;Show "Bad command or parameters - xxxxxx"
 ;In Badparm_seg, Badparm_off -> xxxxx
 ;
-	cmp	cs:Buffer_Pre_Scan, 1	;AN030; Pre scanning Buffers ... /X?
-	je	BadParmp_Ret		;AN030;  then do not show any message.
 	push	ds			;AN007;
 	push	dx			;AN007;
 	push	si			;AN007;
@@ -757,7 +772,6 @@ Badparm_End:
 	pop	si			;AN007;
 	pop	dx			;AN007;
 	pop	ds			;AN007;
-BadParmp_Ret:				;AN030;
 	ret				;AN007;
 Badparm_p	endp
 
@@ -772,17 +786,9 @@ NOPROB: 				;GET FILE SIZE (NOTE < 64K!!)
 	MOV	AX,LSEEK SHL 8		;Reset pointer to beginning of file
 	INT	21H
 ;	 MOV	 DX,CS
-	mov	dx, [ConfBot]		;AN022;Use current CONFBOT value
 	MOV	AX,[COUNT]
 	mov	[config_size], ax	;save the size of config.sys file.
-	call	ParaRound
-	SUB	DX,AX
-	sub	dx, (ENV_DEFAULTS_SIZE + 15) / 16
-	mov	[Config_Env_Seg], dx	; as large as the file and the defaults
-	SUB	DX,AX
-	SUB	DX,11H			;ROOM FOR HEADER
-	MOV	[CONFBOT],DX		; Config starts here. New CONBOT value.
-	CALL	TEMPCDS 		; Finally get CDS to "safe" location
+	call	Config_Room
 ASSUME	DS:NOTHING,ES:NOTHING
 
 	MOV	DX,[CONFBOT]
@@ -841,27 +847,21 @@ ENDCONV:JMP	ENDCONF
 Multi_Pass:				;AN018;AN026; called to execute IFS=,  INSTALL= commands
 	push	cs			;AN018;
 	pop	ds			;AN018;
-	cmp	Multi_Pass_id, 10	;J.K.
-	jae	Endconv 		;J.K. Do nothing. Just return.
 	push	Confbot 		;AN018;
 	pop	es			;AN018; ES -> Confbot
-	mov	si, Org_Count		;AN018;
-	mov	Count, si		;AN018; set Count
-	xor	si,si			;AN018;
-	mov	Chrptr, si		;AN018; reset Chrptr, LineCount
-	mov	LineCount, si		;AN018;
-	call	GetChr			;AN018;
-	jmp	Conflp			;AN018;
+	call	First_Line
+	jmp	short Conf_Command
 GETCOM:
 	invoke	ORGANIZE		;ORGANIZE THE FILE
-	CALL	GETCHR
+	call	Start_Config
+	jmp	Multi_Pass
 
-CONFLP: JC	ENDCONV
+CONFLP: call	Conf_Line		; the next line that runs
+Conf_Command:
+	JC	ENDCONV
 	call	Reset_DOS_Version	;AN024;AN026; Still need to reset version even IBMDOS handles this through
 					; function 4Bh call, since IBMDOS does not know when Load/Overlay call finishes.
 
-	inc	LineCount		;AN000; Increase LineCount.
-	mov	Buffer_Pre_Scan, 0	;AN030; Reset Buffer_Pre_Scan.
 	mov	MultDeviceFlag,0	;AN001; Reset MultDeviceFlag.
 	mov	SetDevMarkFlag,0	;AN004; Reset SetDevMarkFlag.
 	cmp	al, LF			;AN000; LineFeed?
@@ -913,18 +913,8 @@ COFF_P:
 ;INSTALL command
 ;------------------------------------------------------------------------------
 TRYI:
-	cmp	Line_Ask, 0
-	je	Try_Pass
-	call	Dos_620 			; COMMAND?= came with MS-DOS 6
-	jnc	Try_Pass
-	cmp	Multi_Pass_Id, 1
-	jne	Ask_Coff
-	jmp	Badop
-Ask_Coff:
-	jmp	Coff
-Try_Pass:
 	cmp	Multi_Pass_Id, 0		;AN029; the initial pass for XMAEM.SYS
-	je	Multi_Try_XMAEM 		;AN029;     and BUFFERS= ... /X pre scan.
+	je	Multi_Try_XMAEM 		;AN029;
 	cmp	Multi_Pass_Id, 2		;AN026; the second pass for IFS= ?
 	je	Multi_Try_J			;AN026;
 	cmp	Multi_Pass_Id, 3		;AN026; the third pass for INSTALL= ?
@@ -934,6 +924,8 @@ Try_Pass:
 	call	Ask_User
 	jc	Ask_Coff
 	jmp	TryB				;AN018; the first pass is for normal operation.
+Ask_Coff:
+	jmp	Coff
 Found_Install_P1:
 	or	Install_Flag, HAVE_INSTALL_CMD	;AN018; Set the flag
 	jmp	coff				;AN018; and handles the next command
@@ -954,20 +946,13 @@ Multi_Try_Dos0:
 	jmp	Coff
 Multi_Try_Dev0:
 	cmp	ah, 'D' 			;AN029; device= command?
-	jne	Multi_Try_Buff			;AN029; no skip it.
+	jne	Multi_Pass_Filter		;AN029; no skip it.
 	call	Chk_XMAEM			;AN029; is it HIMEM.SYS or XMAEM.SYS?
 	jnz	Multi_Pass_FIlter		;AN029; no skip it.
 	call	Ask_User
 	mov	byte ptr es:[si-1], 0FFh	;AN029; mark this command as a Null command for the next pass.
 	jc	Ask_Coff
 	jmp	TryDJ				;AN029; execute this command.
-Multi_Try_Buff: 				;AN030;
-	cmp	ah, 'B' 			;AN030; Buffers= command?
-	jne	Multi_Pass_Filter		;AN030;
-	cmp	Line_Ask, 0
-	jne	Multi_Pass_Filter
-	mov	Buffer_Pre_Scan, 1		;AN030; Set Buffer_Pre_Scan
-	jmp	TryB				;AN030; TryB will set P_Buffer_Slash_X to non-zero value.
 
 Multi_Try_J:					;AN026;
 	jmp	Multi_Pass_Filter		; IFS= removed in CK-DOS 5.0
@@ -1057,7 +1042,6 @@ Sysinit_Parse	endp
 ;	ES:SI -> parameters in command line.				       *
 ; Output:								       *
 ;	Buffers set							       *
-;	Buffer_Slash_X	flag set if /X option chosen.			       *
 ;	H_Buffers set if secondary buffer cache specified.		       *
 ;									       *
 ; Subroutines to be called:						       *
@@ -1066,18 +1050,16 @@ Sysinit_Parse	endp
 ; {									       *
 ;	Set DI points to Buf_Parms;  /*Parse control definition*/	       *
 ;	Set DX,CX to 0; 						       *
-;	Reset Buffer_Slash_X;						       *
 ;	While (End of command line)					       *
 ;	{ Sysinit_parse;						       *
 ;	  if (no error) then						       *
-;	       if (Result_Val.$P_SYNONYM_ptr == Slash_E) then /*Not a switch   *
-;		    Buffer_Slash_X = 1					       *
+;	       if (Result_Val.$P_SYNONYM_ptr == Switch_X) then		       *
+;		    ;	/* accepted, without effect */			       *
 ;	       else if	 (CX == 1) then 	    /* first positional */     *
 ;			  Buffers = Result_Val.$P_Picked_Val;		       *
 ;		    else  H_Buffers = Result_Val.$P_Picked_Val; 	       *
 ;	  else	{Show Error message;Error Exit} 			       *
 ;	};								       *
-;	If (Buffer_Slash_X is off & Buffers > 99) then Show_Error;	       *
 ; };									       *
 ;									       *
 ;*******************************************************************************
@@ -1095,7 +1077,6 @@ Sysinit_Parse	endp
 TryB:
 	CMP	AH,'B'
 	JNZ	TryC
-	mov	P_Buffer_Slash_X, 0	;AN000;AN025;
 	mov	di, offset Buf_Parms	;AN000;
 	xor	cx, cx			;AN000;
 	mov	dx, cx			;AN000;
@@ -1113,12 +1094,8 @@ $$IF4:
 ;	$LEAVE	   E			;AN000;  then jmp to $Endloop for semantic check.
 	JE $$EN4
 		 cmp	Result_Val.$P_SYNONYM_PTR, offset Switch_X ;AN000;AN025;
-;	    $IF    E					      ;AN000;
-	    JNE $$IF8
-		mov	P_Buffer_Slash_X, 0		      ; /X EMS buffers disabled in CK-DOS 5.0
-;	    $ELSE					      ;AN000;
-	    JMP SHORT $$EN8
-$$IF8:
+;	    $IF    NE					      ;AN000; (/X, EMS buffers, has no effect)
+	    JE $$EN8
 		mov	ax, word ptr Result_Val.$P_PICKED_VAL ;AN000;
 		cmp	cx, 1				      ;AN000;
 ;		$IF	E				      ;AN000;
@@ -1135,27 +1112,10 @@ $$EN8:
 ;	$ENDLOOP			;AN000;
 	JMP SHORT $$DO4
 $$EN4:
-	    cmp     P_Buffers, 99	;AN000;
-;	    $IF     A,AND		;AN000;
-	    JNA $$IF15
-	    cmp     P_Buffer_Slash_X, 0 ;AN000;AN025;
-;	    $IF     E			;AN000;
-	    JNE $$IF15
-		 call	Badparm_p	;AN000;
-		 mov	P_H_Buffers, 0	;AN000;
-;	    $ELSE			;AN000;
-	    JMP SHORT $$EN15
-$$IF15:
 		 mov	ax, P_Buffers	;AN000; We don't have any problem.
 		 mov	Buffers, ax	;AN000; Now, let's set it really.
 		 mov	ax, P_H_Buffers ;AN000;
 		 mov	H_Buffers, ax	;AN000;
-		 mov	al, P_Buffer_Slash_X  ;AN000;AN025;
-		 mov	Buffer_Slash_X, al    ;AN000;AN025;
-		 mov	ax, LineCount	      ;AN000;
-		 mov	Buffer_LineNum, ax    ;AN000; Save the line number for the future use.
-;	    $ENDIF			;AN000;
-$$EN15:
 ;	$ENDSRCH			;AN000;
 $$SR4:
 	jmp	Coff
@@ -2395,39 +2355,37 @@ $$SR76:
 ; shell command
 ;------------------------------------------------------------------------------
 TRYS:
-	CMP	AH,'S'
-	JNZ	TRYX
-	MOV	[COMMAND_LINE+1],0
-	MOV	DI,OFFSET COMMND + 1
-	MOV	[DI-1],AL
-STORESHELL:
-	CALL	GETCHR
-	OR	AL,AL
-	JZ	GETSHPARMS
-	CMP	AL," "
-	JB	ENDSH
-	MOV	[DI],AL
-	INC	DI
-	JMP	STORESHELL
+	cmp	ah, 'S'
+	jne	TRYX
+	mov	[COMMAND_LINE+1], 0
+	mov	di, offset COMMND
+	mov	bx, offset COMMND_END
+	call	Store_Shell
+	or	al, al
+	jnz	TRYS_Done			; no arguments
+	call	GETCHR
+	mov	di, offset COMMAND_LINE+1
+	mov	bx, offset COMMAND_END
+	call	Store_Shell
+TRYS_Done:
+	call	Pass_Line
+	jmp	CONFLP
 
-ENDSH:
-	MOV	BYTE PTR [DI],0
-	CALL	GETCHR
-	CMP	AL,LF
-	JNZ	CONV
-	CALL	GETCHR
-CONV:	JMP	CONFLP
-
-GETSHPARMS:
-	MOV	BYTE PTR [DI],0
-	MOV	DI,OFFSET COMMAND_LINE+1
-PARMLOOP:
-	CALL	GETCHR
-	CMP	AL," "
-	JB	ENDSH
-	MOV	[DI],AL
-	INC	DI
-	JMP	PARMLOOP
+; Store_Shell: copies the text from AL on to DI, as far as there is room below
+; BX, and ends it with 0.  Out: AL = the control character behind the text.
+Store_Shell	proc	near
+	cmp	al, ' '
+	jb	SS_End
+	cmp	di, bx
+	je	SS_Next
+	mov	[di], al
+	inc	di
+SS_Next:
+	call	GETCHR
+	jmp	Store_Shell
+SS_End: mov	byte ptr [di], 0
+	ret
+Store_Shell	endp
 
 ;------------------------------------------------------------------------------
 ; FCBS Command
@@ -2586,10 +2544,6 @@ Try0:					;AN003;do nothing with this line.
 	cmp	ah, '1' 		;AN019;Switches= command entered?
 	jne	TryE			;AN019;
 
-	call	Dos_620
-	jc	Swit_Parse
-	mov	Swit_Count, 4
-Swit_Parse:
 	mov	di, offset Swit_Parms	;AN019;
 	xor	cx, cx			;AN019;
 	mov	dx, cx			;AN019;
@@ -2633,13 +2587,11 @@ $$SR107:
 	jmp	Coff			;AN019;
 
 ;------------------------------------------------------------------------------
-; SET and NUMLOCK commands (MS-DOS 6): unrecognized below version 6.20
+; SET and NUMLOCK commands (MS-DOS 6)
 ;------------------------------------------------------------------------------
 TryE:
 	cmp	ah, 'E'
 	jne	TryN
-	call	Dos_620
-	jc	TryZ
 	call	Set_Config_Var
 	jnc	TryE_Done
 	call	Error_Line
@@ -2649,8 +2601,12 @@ TryE_Done:
 TryN:
 	cmp	ah, 'N'
 	jne	TryZ
-	call	Dos_620
-	jc	TryZ
+	call	Set_NumLock
+	jmp	Coff
+
+; Set_NumLock: ES:SI -> ON or OFF.  Destroys AX.
+	PUBLIC	Set_NumLock
+Set_NumLock	proc	near
 	push	ds
 	mov	ax, 40h
 	mov	ds, ax
@@ -2664,7 +2620,8 @@ TryN_Off:
 	and	byte ptr ds:[17h], not 20h
 TryN_Done:
 	pop	ds
-	jmp	Coff
+	ret
+Set_NumLock	endp
 
 ;------------------------------------------------------------------------------
 ; Bogus command
@@ -2697,17 +2654,42 @@ Dos_620 proc	near
 	ret
 Dos_620 endp
 
-; Ask_User: for a COMMAND?= line, shows the line and asks whether to run it.
+; Lines that always run: REM, COMMENT=, NUMLOCK=, bad commands with those of
+; the menu, and what an earlier pass handled.  NUMLOCK?= does ask.
+Not_Asked	db	'0YZGHRT', 0FFh, 'N'
+
+; Ask_User: for a COMMAND?= line, or each one after F8, shows the line and asks
+; whether to run it.  An earlier F5 or Esc has answered already.
 ; In:  AH = command, ES:SI -> its first character.  Out: carry set = skip it.
 Ask_User	proc	near
+	push	ax
+	push	cx
+	push	di
+	push	es
+	push	cs
+	pop	es
+	mov	al, ah
+	mov	di, offset Not_Asked
+	mov	cx, Ask_User - Not_Asked
+	sub	cl, Line_Ask			; without the last one
+	repne	scasb
+	pop	es
+	pop	di
+	pop	cx
+	pop	ax
+	je	AU_Run
+	cmp	Step_Mode, STEP_ASK
+	je	AU_Ask
+	cmp	Step_Mode, STEP_NO
+	stc
+	je	AU_Ret
+	cmp	Step_Mode, STEP_YES
+	je	AU_Run
 	cmp	Line_Ask, 0
 	jne	AU_Ask
-AU_Ret: ret				; (carry is clear)
+AU_Run: clc
+AU_Ret: ret
 AU_Ask:
-	cmp	ah, '0' 		; REM is never asked for, nor is a line
-	je	AU_Ret			;  that was handled in an earlier pass
-	cmp	ah, 0FFh
-	je	AU_Ret
 	push	ax
 	push	bx
 	push	dx
@@ -2749,24 +2731,7 @@ AU_Line:
 AU_Char:
 	cmp	dl, ' '
 	jae	AU_Line
-	mov	dx, offset ASKLINE
-	invoke	PRINT
-AU_Key:
-	mov	ah, STD_CON_INPUT_NO_ECHO
-	int	21h
-	and	al, 0DFh
-	cmp	al, 'N'
-	je	AU_Echo
-	cmp	al, 'Y'
-	jne	AU_Key
-AU_Echo:
-	mov	bl, al
-	mov	dl, al
-	mov	ah, STD_CON_OUTPUT
-	int	21h
-	mov	dx, offset CRLFM
-	invoke	PRINT
-	cmp	bl, 'Y' 		; 'N' is below
+	call	Ask_Key
 	pop	si
 	pop	dx
 	pop	bx
@@ -2786,16 +2751,10 @@ Set_Config_Var	proc	near
 	assume	ds:nothing
 	mov	es, cs:[Config_Env_Seg]
 	mov	bx, si
-SCV_Name:				; the name in upper case
+SCV_Name:
 	mov	al, [bx]
 	call	End_Of_Line
 	je	SCV_Bad
-	cmp	al, 'a'
-	jb	SCV_Upper
-	cmp	al, 'z'
-	ja	SCV_Upper
-	sub	byte ptr [bx], 'a'-'A'
-SCV_Upper:
 	inc	bx
 	cmp	al, '='
 	jne	SCV_Name
@@ -2887,67 +2846,58 @@ ACV_End:
 	ret
 Add_Config_Var endp
 
-; Set_Env_Defaults: from version 6.20 on, add what SET= did not set of PATH,
-; PROMPT and COMSPEC, and give the environment to SYSINIT's process, from
-; which the programs inherit it.  Out: AX = its segment.
-Set_Env_Defaults proc near
-	push	bx
-	push	cx
-	push	dx
-	push	si
-	push	di
-	push	ds
-	push	es
+; Set_Env: adds what SET= did not set: PATH and PROMPT from version 6.20 on, or
+; when AUTOEXEC.BAT does not run; COMSPEC to any environment.  It becomes the
+; one of SYSINIT's process, from which the programs inherit it; an empty one
+; does not, and COMMAND.COM makes its own.  Out: DS = SYSINITSEG, AX = segment.
+; Destroys all but BP.
+Set_Env proc near
 	push	cs
 	pop	ds
 	assume	ds:SYSINITSEG
-	mov	word ptr ds:[0], 0	; a null environment, over the JMP at the
-	mov	ax, cs			;  start of this segment
-	call	Dos_620
-	jc	SED_Ret
-
+	mov	es, [Config_Env_Seg]
 	mov	al, [DEFAULT_DRIVE]
 	add	al, 'A'-1
 	mov	[Env_Path+5], al
 	mov	[Env_Comspec+8], al
+	call	Dos_620
+	jnc	SE_Defaults
+	cmp	[Step_Mode], STEP_NO
+	je	SE_Defaults
+	cmp	[Config_Env_End], 0
+	jne	SE_Comspec
+	jmp	short SE_Ret
+SE_Defaults:
 	mov	dx, offset Env_Path+5
 	mov	ax, CHMOD shl 8 	; is there such a directory?
 	int	21h
-	jc	SED_No_Path
+	jc	SE_No_Path
 	test	cl, 10h
-	jnz	SED_Path
-SED_No_Path:
+	jnz	SE_Path
+SE_No_Path:
 	mov	[Env_Path+5], 0
-SED_Path:
-	mov	es, [Config_Env_Seg]
+SE_Path:
 	mov	si, offset Env_Path
 	mov	bx, 5
 	call	Add_Env_Default
 	mov	si, offset Env_Prompt
 	mov	bx, 7
 	call	Add_Env_Default
+SE_Comspec:
 	mov	si, offset Env_Comspec
 	mov	bx, 8
 	call	Add_Env_Default
 	mov	byte ptr es:[di], 0
-
-	push	es
 	mov	ah, 51h
 	int	21h
+	push	es
 	mov	es, bx
-	pop	ax
-	mov	es:[PDB_environ], ax
-SED_Ret:
-	pop	es
-	pop	ds
+	pop	es:[PDB_environ]
+SE_Ret:
+	mov	ax, [Config_Env_Seg]
 	assume	ds:nothing
-	pop	di
-	pop	si
-	pop	dx
-	pop	cx
-	pop	bx
 	ret
-Set_Env_Defaults endp
+Set_Env endp
 
 Add_Env_Default proc near
 	call	Find_Config_Var
@@ -3237,6 +3187,7 @@ Parse_Dos_Cmd	endp
 ; to 7.10 with a minor of at most two digits; anything else is reported as an
 ; unrecognized command.
 ; ---------------------------------------------------------------------------
+	PUBLIC	Parse_Version_Cmd, PVC_Number
 Parse_Version_Cmd proc near
 	push	ax
 	push	bx
@@ -3649,22 +3600,6 @@ DHO_Bad:
 	ret
 
 DHO_Switch:
-	call	Dos_620
-	jnc	DHO_S
-	mov	di, si			; MS-DOS 5 takes the switch as the name
-DHO_End:
-	inc	di
-	mov	al, es:[di]
-	cmp	al, ' '
-	jb	DHO_Cut
-	call	Delim
-	jnz	DHO_End
-DHO_Cut:
-	mov	byte ptr es:[di], 0
-	invoke	BadLoad
-	stc
-	ret
-DHO_S:
 	mov	al, es:[si]
 	inc	si
 	cmp	al, 'S'
@@ -3910,545 +3845,6 @@ Reset_DOS_Version	proc	near	;AN024;
 	pop	ax			;AN024;
 	ret				;AN024;
 Reset_DOS_Version	endp
-
-
-;Int 2F EMS handler + Int 67h handler for EMS
-;=========================================================================
-; Int_2F_EMS		- This routine provides support for VDISK,
-;			  FASTOPEN, and BUFFERS to determine the physical
-;			  EMS pages available for their usage.
-;
-;	Inputs	: AH - Function code (18h) to return available phys. page
-;		  DI - FEh (Signals to return useable page for VDISK & FASTOPEN)
-;		       FFh (Signals to return useable page for BUFFERS)
-;
-;		  AL = 0 is for installation check. - J.K.
-;
-;	Outputs : ES - Segment value for physical page
-;		  DI - Physical Page number
-;		  AH - Non-zero (physical page not available)
-;		       Zero (valid physical page data returned)
-;
-;		  For installation check, AL = 0FFh for being present. - J.K.
-;		  For the other functions, AX = 0 for successful op.
-;					   AX = -1 for an error.
-;
-;	Date	: 5/5/88
-;	Release : DOS 4.0
-;=========================================================================
-
-;Int_2F_Handler  proc			 ;traps Int_2f and checks for EMS	 ;an000; dms;
-
-EMS_STUB_START label byte		;AN030;J.K.
-;Dummy DEVICE HEADER for other dummy	;AN031; Symphony assumes int 67h handler seg as a device driver!
-	DD	-1			;AN031;becomes pointer to next device header
-	DW	0C040H			;AN031;attribute (character device)
-	DW	0000			;AN031;pointer to harzard area. System will hang.
-	DW	0000			;AN031;pointer to harzard area. System will hang.
-	DB	'EMMXXXX0'		;AN031;device name
-
-INTV2F	equ $-EMS_STUB_START		;AN030;J.K.pointer to old 2Fh handler		  ;an000; dms;
-IntV2FO DW	?			;AN030;;offset				       ;an000; dms;
-IntV2FS DW	?			;AN030;;segment 			       ;an000; dms;
-
-OLDINT67_VECTOR equ $-EMS_STUB_START	;AN030;J.K.
-OldInt67	dd	?		;AN030;; save pointer to old INT 67 handler here
-
-IF	BUFFERFLAG
-
-LOCKFLAG	equ $-EMS_STUB_START
-LOCK_FLAG	db  ?
-
-ELSE
-
-EMSPAGE_CNT	equ	$-EMS_STUB_START ;AN030;J.K.
-EMSPageCount	dw	?		;AN030;; save count of EMS mappable pages here
-
-EMSReservedArray_X label word		;AN030;;J.K. For initialization routine
-EMSRESERVEDARRAY equ $-EMS_STUB_START	;AN030;;J.K.
-		 dw	0ffffh,0ffffh	;AN030;; array of reserved pages
-		 dw	0ffffh,0ffffh	;AN030;; phys_page_segment, phys_page_number * 2 entries
-MappableArray_X label  word		;AN030;;J.K. for initialization routine
-MAPPABLEARRAY	equ  $-EMS_STUB_START	;AN030;;J.K.
-		dw	64 dup (0,0)	;AN030;; table to get addresses from old INT 67 handler
-
-ENDIF
-					; 64 entries * 2 words
-NEWEMS2F_OFF	equ	$-EMS_STUB_START;AN030;
-Int_2F_EMS:				;AN030;;J.K. Name changed.
-	cmp	ah,1Bh			;AN030;;AN032;2Fh trap for Mappable Phys. Add. Array ;an000; dms;
-	je	Int_2F_EMS_MINE 	;AN030;;This one we want		       ;an000; dms;
-
-	jmp	dword ptr cs:IntV2F	;AN030;;go to old interrupt handler	       ;an000; dms;
-
-Int_2F_EMS_MINE:			;AN030;
-	or	al, al			;AN030;;J.K. Installation check?
-	jnz	Int_2F_5800_Func	;AN030;;J.K.
-	mov	al, 0FFh		;AN030;;J.K. Yes, I am here!
-	iret				;AN030;;J.K.
-
-Int_2F_5800_Func:			;AN030;
-
-IF	BUFFERFLAG
-;	int	3
-	cmp	di, 80h
-	jne	st_flag
-	mov	byte ptr cs:LOCKFLAG, 0
-	jmp	Int_2f_5800_Good_Exit
-st_flag:
-	cmp	di, 81h
-	jne	Int_2f_5800_Err_Exit
-	mov	byte ptr cs:LOCKFLAG, 1
-	jmp	Int_2f_5800_Good_Exit
-ELSE
-
-	push	si			;AN030;;				       ;an000; dms;
-
-;	 mov	 si,offset EMSReservedArray ;point to array containing pages	 ;an000; dms;
-	mov	si, EMSRESERVEDARRAY	;AN030;;J.K.
-
-	cmp	di,0feh 		;AN030;;VDISK or FASTOPEN request?	       ;an000; dms;
-	jne	Int_2F_5800_Buff_Ck	;AN030;;no - check for buffers		       ;an000; dms;
-
-	cmp	word ptr cs:[si],0ffffh  ;AN030;;valid entry?				;an000; dms;
-	je	Int_2F_5800_Err_Exit	;AN030;;no - exit			       ;an000; dms;
-
-	mov	es,word ptr cs:[si]	;AN030;;get segment value		       ;an000; dms;
-	mov	di,word ptr cs:[si+2]	;AN030;;get physical page value 	       ;an000; dms;
-	jmp	Int_2F_5800_Good_Exit	;AN030;;exit routine			       ;an000; dms;
-
-Int_2F_5800_Buff_Ck:			;AN030;
-
-	cmp	di,0ffh 		;AN030;;BUFFERS request?		       ;an000; dms;
-	jne	Int_2F_5800_Err_Exit	;AN030;;no - exit with error		       ;an000; dms;
-
-	add	si,4			;AN030;;point to second element in array       ;an000; dms;
-
-	cmp	word ptr cs:[si],0ffffh  ;AN034;;valid entry?				;an000; dms;
-	je	Int_2F_5800_Err_Exit	;AN034;;no - exit			       ;an000; dms;
-
-	mov	es,word ptr cs:[si]	;AN030;;get segment value		       ;an000; dms;
-	mov	di,word ptr cs:[si+2]	;AN030;;get physical page value 	       ;an000; dms;
-
-ENDIF
-
-Int_2F_5800_Good_Exit:			;AN030;
-
-	xor	ax,ax			;AN030;;signal good return		       ;an000; dms;
-	jmp	Int_2F_Exit		;AN030;;exit routine			       ;an000; dms;
-
-Int_2F_5800_Err_Exit:			;AN030;
-
-	mov	ax,0ffffh		 ;AN030;;signal error				;an000; dms;
-
-Int_2F_Exit:				;AN030;
-
-
-IF	NOT BUFFERFLAG
-	pop	si			;AN030;;restore regs			       ;an000; dms;
-ENDIF
-	iret				;AN030;;return to caller		       ;an000; dms;
-
-
-
-;-------------------------------------------------------------------
-;
-;	INT 67h Filter
-;
-;	This routine filters INT 67's looking for AH=58h.  When initialized,
-;	the original INT 67 handler is called and the mappable address array
-;	is changed to "reserve" two pages for DOS use.	This new array is
-;	then returned to the calling program when INT 67 AH=58h is found.
-;
-;	Information about the two pages "reserved" for DOS is returned
-;	via an unpublished INT 2Fh interface.
-;
-;	5/10/88 for DOS 4.0.
-;-------------------------------------------------------------------
-
-IF	NOT BUFFERFLAG
-
-GetMappableArray equ	58h		; INT 67 function code for Get Mappable Array
-GetPageFrame	equ	41h		; function code for getting the page frame address
-null		equ	0		; zero value
-I67Error8F	equ	8fh		;AN031;; invalid sub-function error
-
-ENDIF
-
-;-------------------------------------------------------------------
-NEW67_OFFSET	equ	$-EMS_STUB_START	;J.K.
-Int67Filter:				;AN030;
-
-IF	BUFFERFLAG
-;	int	3
-	cmp	byte ptr cs:LOCKFLAG, 1
-	jne	PassThru
-	mov	ah, 80h
-	stc
-	iret
-ELSE
-	cmp	ah,GETMAPPABLEARRAY	;AN030;; is this the INT 67 call we are interested in?
-	jne	PassThru		;AN030;; no, pass it to old INT 67 handler
-					;AN030;; yes ...
-	cmp	al,0			;AN031;; AL=0 return count and table
-	je	I67Fcn0
-
-	cmp	al,1			;AN031;; AL=1 return count only
-	jne	I67Error		;AN031;; otherwise, error
-
-
-;	return count of mappable pages
-
-	sti				;AN031;; turn interrupts on
-
-	mov	cx,word ptr cs:EMSPAGE_CNT    ;AN031;J.K. get number of mappable pages in fake table
-	xor	ah,ah			;AN031;; good return code
-	iret
-
-;	return invalid sub-function code
-
-I67Error:
-	sti				;AN031;; turn interrupts on
-	mov	ah,I67Error8F		;AN031;; invalid sub-function error
-	iret
-
-
-I67Fcn0:				;AN031
-
-;	copy the fake table to user's buffer
-
-	sti				;AN030;; turn interrupts on
-
-	push	ds			;AN030; save some regs
-	push	di			;AN030;
-	push	si			;AN030;
-
-	mov	cx,word ptr cs:EMSPAGE_CNT    ;AN030;J.K. get number of mappable pages in fake table
-	shl	cx,1			;AN030;; count * 2 = number of words to copy
-
-	push	cs			;AN030;; point DS:SI to fake table
-	pop	ds			;AN030;
-;	 lea	 si,MappableArray
-	mov	si, MAPPABLEARRAY	;AN030;;J.K.
-
-	rep	movsw			;AN030;; copy CX words from DS:SI to ES:DI
-
-	xor	ah,ah			;AN030;; good return code
-	mov	cx,word ptr cs:EMSPAGE_CNT ;AN030;; page count returned to user in CX
-
-
-	pop	si			;AN030;; restore some regs
-	pop	di			;AN030;
-	pop	ds			;AN030;
-
-	iret				;AN030;; end of INT 67 filter routine
-
-ENDIF
-
-;-------------------------------------------------------------------
-;
-;	PassThru - send request to old INT 67 handler
-;
-;-------------------------------------------------------------------
-
-PassThru:
-	jmp	dword ptr cs:OldINT67_VECTOR ;AN030;;J.K. jump to old INT 67 handler
-					; (IRET will return to calling program)
-
-
-EMS_STUB_END	label	byte		;AN030;
-;-------------------------------------------------------------------
-
-IF	NOT BUFFERFLAG
-;-------------------------------------------------------------------
-;
-;	Int67FilterInit - This routine is called to initialize the INT 67
-;	filter. It should be called as soon as possible after installation.
-;
-;-------------------------------------------------------------------
-
-Int67FilterInit:			;AN030;
-	push	es			;AN030;; save caller's ES:DI
-	push	di			;AN030;
-
-	push	cs			;AN030;; make ES:DI point to our array
-	pop	es			;AN030;
-	mov	di,offset MappableArray_X   ;AN030;
-
-;	 call	 dword ptr cs:OldInt67	    ; get mappable array from EMS DD
-
-	mov	ah, GetMappableArray	;AN030;
-	xor	al,al			;AN030;
-	int 67h 			;AN030;;J.K.
-
-
-;------------------------
-; scan table looking for highest phys_page_number
-
-	xor	ax,ax			;AN030;;
-
-	cmp	cx,0			;AN033;; are the any pages left?
-	je	NoMoreEMSPages		;AN033;; no, don't bother looking any more
-
-	call	GetHighestPage		;AN030;; get highest entry from table
-
-	mov	EMSReservedArray_X+4,bx   ;AN030;; phys_page_segment
-	mov	EMSReservedArray_X+6,ax   ;AN030;; phys_page_number
-
-	cmp	cx,0			;AN033;; are the any pages left?
-	je	NoMoreEMSPages		;AN033;; no, don't bother looking any more
-
-	call	GetHighestPage		;AN030;; get next highest entry from table
-
-	mov	EMSReservedArray_X+0,bx   ;AN030;; phys_page_segment
-	mov	EMSReservedArray_X+2,ax   ;AN030;; phys_page_number
-
-NoMoreEMSPages: 			;AN033;;
-	mov	EMSPageCount,cx 	;AN030;; save new page count for INT 67 filter
-
-	pop	di
-	pop	es
-	ret				;AN030;; return to calling program
-
-
-	page
-;-------------------------------------------------------------------
-;
-;	GetHighestPage - returns highest physical page number in AX
-;	and segment for it in BX.  A -1 means no valid page found.
-;
-;-------------------------------------------------------------------
-GetHighestPage:
-
-	xor	ax,ax			;AN030;; zero candidate register
-	mov	bx,ax			;AN030;; zero pointer to candidate page
-
-	push	cx			;AN030;; save count
-	push	dx			;AN030;
-	push	di			;AN030;; save pointer
-
-PageScanLoop:				;AN030;
-	cmp	ax,ES:[di+2]		;AN030;; get phys_page_number
-	ja	LookAtNextPage		;AN030;; this one is lower than the one we are holding
-
-	cmp	es:[di], 0a000h 	; Only reserve pages in memory above 640K..
-	jb	LookAtNextPage		; fix for ps2emm and m20emm with motherboard
-					; disabled. 7/25/88. HKN.
-
-	mov	ax,ES:[di+2]		;AN030;; this one is higher, make it new candidate
-	mov	bx,di			;AN030;; pointer to new candidate page, used to zero
-					; it later so we don't get the same one again
-	mov	dx,cx			;AN030;; save count where we found candidate
-
-LookAtNextPage: 			;AN030;
-	add	di,4			;AN030;; point to next entry in mappable table
-
-	loop	PageScanLoop		;AN030;; look at next entry
-
-	cmp	bx,null 		;AN030;; did we find any pages?
-	jne	FoundOne		;AN030;; yes, exit
-
-	jmp	ReturnError		;AN030;
-
-;------------------------
-FoundOne:				;AN030;
-	cmp	ax,3			;AN030;; could the one we found be part of a page frame
-	ja	NotFrame		;AN030;; no, carry on
-
-;	yes, find out if it is part of frame
-
-	push	ax			;AN030;; save physical page number
-	push	bx			;an030;; dms; bx destroyed by call
-	mov	ah,GetPageFrame 	;AN030;; function code to get page frame ...
-;	 call	 dword ptr cs:OldInt67	    ; ... from the EMS DD
-	int	67h			;AN030;;J.K.
-	or	ah,ah			;an030;;dms; error?
-	pop	bx			;an030;;dms; restore bx
-	pop	ax			;AN030;; restore phys page number
-	jnz	NotFrame		;AN030;; no frame available, carry on
-
-;	there is a frame, this page is part of frame, so return -1's
-
-ReturnError:				;AN030;
-	mov	ax,0ffffh		;AN030;; indicate failure
-	mov	bx,ax			;AN030;; ax and bx = -1
-
-	pop	di			;AN030;; restore pointer
-	pop	dx
-	pop	cx			;AN030;; restore count
-
-	jmp	GHPExit 		;AN030;
-
-
-
-
-;------------------------
-;	Found a page, and it is not part of a page frame, so re-pack table
-;	and return info.  The entry we "reserve" for DOS must be removed
-;	from the table and the other entries moved up to repack the table.
-;	The count must be reduced by 1 to reflect this change.
-
-Notframe:				;AN030;
-
-	mov	di,bx			;AN030;; make ES:DI point to highest page table entry
-
-	mov	bx,ES:[di]		;AN030;; get segment address of page
-
-	mov	cx,dx			;AN030;; get count from candidate page
-
-	push ax 			;AN030;
-PackLoop:				;AN030;
-	mov	ax, es:[di+4]		;AN030;
-	mov	es:[di+0], ax		;AN030;
-	mov	ax, es:[di+6]		;AN030;
-	mov	es:[di+2], ax		;AN030;
-	add	di, 4			;AN030;
-	loop	PackLoop		;AN030;; do it until done
-	pop  ax 			;AN030;
-
-	pop	di			;AN030;; restore pointer
-	pop	dx			;AN030;
-	pop	cx			;AN030;; restore count
-
-	sub	cx,1			;AN030;; reduce count by one, one less page in table now
-
-GHPExit:				;AN030;
-
-	ret				;AN030;; return to caller
-
-ENDIF
-
-;=========================================================================
-; EMS_Install_Check	: THIS MODULE DETERMINES WHETHER OR NOT EMS IS
-;			  INSTALLED FOR THIS SESSION.
-;
-;	INPUTS		: NONE
-;
-;	OUTPUTS 	: ES:BX - FRAME ARRAY
-;			  CY	- EMS NOT AVAILABLE
-;			  NC	- EMS AVAILABLE
-;
-;	Date	: 5/6/88
-;=========================================================================
-
-EMS_Install_Check	proc	near	;AN030;; check if EMS is installed	       ;an000; dms;
-
-	push	ax			;AN030;; save regs			       ;an000; dms;
-
-	push	ds			;AN030;; save ds			       ;an000; dms;
-	xor	ax,ax			;AN030;; set ax to 0			       ;an000; dms;
-	mov	ds,ax			;AN030;; set ds to 0			       ;an000; dms;
-	cmp	ds:word ptr[067h*4+0],0 ;AN030;; see if int 67h is there	       ;an000; dms;
-	pop	ds			;AN030;; restore ds			       ;an000; dms;
-	je	EMS_Install_Ck_Err_Exit ;AN030;; exit routine - EMS not loaded	       ;an000; dms;
-
-	mov	ah,40h			;AN030;; Get Status function		       ;an000; dms;
-	xor	al,al			;AN030;; clear al			       ;an000; dms;
-	int	67h			;AN030;;				       ;an000; dms;
-	or	ah,ah			;AN030;; EMS installed? 		       ;an000; dms;
-	jnz	EMS_Install_Ck_Err_Exit ;AN030;; exit routine - EMS not loaded	       ;an000; dms;
-
-	mov	ah,46h			;AN030;; Get Version number		       ;an000; dms;
-	xor	al,al			;AN030;; clear al			       ;an000; dms;
-	int	67h			;AN030;;				       ;an000; dms;
-	cmp	al,40h			;AN030;; Version 4.0?			       ;an000; dms;
-	jb	EMS_Install_Ck_Err_Exit ;AN030;; exit routine - wrong EMS loaded       ;an000; dms;
-
-	clc				;AN030;; signal EMS loaded		       ;an000; dms;
-	jmp	EMS_Install_Ck_Exit	;AN030;; exit routine			       ;an000; dms;
-
-EMS_Install_Ck_Err_Exit:		;AN030;
-
-	stc				;AN030;; signal EMS not loaded		       ;an000; dms;
-
-EMS_Install_Ck_Exit:			;AN030;
-
-	pop	ax			;AN030;; restore regs			       ;an000; dms;
-
-	ret				;AN030;; return to caller		       ;an000; dms;
-
-EMS_Install_Check	endp		;					;an000; dms;
-
-EMS_Stub_Handler	proc	near	;AN030;
-;At the request of Architecture Group, this logic is implemented.
-;Function: If (Buffer_Slash_X <> 0 and EMS_Stub_Installed == 0),
-;	    then { call Chk_EMS;
-;		   if EMS is there, then install EMS_Stub dynamically
-;		    and initialize it.}
-;      Note: EMS_Stub consists of INT 2fh EMS handler and INT 67h handler.
-;	   When EMS_Stub is installed, EMS_Stub_Installed will be set to 1.
-
-	push	es			;AN030;
-	push	si			;AN030;
-	push	ds			;AN030;
-	push	di			;AN030;
-	push	ax			;AN030;
-	push	cx			;AN030;
-	cmp	EMS_Stub_Installed, 0	;AN030;
-	je	EMS_Stub_X		;AN030;
-	jmp	EMS_SH_Ret		;AN030;
-EMS_Stub_X:				;AN030;
-	cmp	Buffer_Slash_X, 0	;AN030;
-	je     EMS_SH_Ret		;AN030;
-	call	EMS_Install_Check	;AN030;
-	jc	EMS_SH_Ret		;AN030;
-;Install EMS_Stub.			;AN030;
-EMS_Stub_Do:
-	push	es			;AN030;
-	xor	ax,ax			;AN030;save current Int 2fh, 67h vectors.
-	mov	es, ax			;AN030;
-	mov	ax, word ptr es:[2fh*4] ;AN030;
-	mov	IntV2FO, ax		;AN030;
-	mov	ax, word ptr es:[2fh*4+2]	;AN030;
-	mov	IntV2FS, ax			;AN030;
-	mov	ax, word ptr es:[67h*4] 	;AN030;
-	mov	word ptr cs:[OldInt67], ax	;AN030;
-	mov	ax, word ptr es:[67h*4+2]	;AN030;
-	mov	word ptr cs:[OldInt67+2], ax	;AN030;
-	pop	es				;AN030;
-
-IF	NOT BUFFERFLAG
-;initalize tables in INT 67h handler
-	call	Int67FilterInit 		;AN030;
-	cmp	ax, 0ffffh			; if the page found was part of a lim 4.0 page frame
-	je	EMS_SH_ret			;	do not install stub.  7/24/88. HKN
-ENDIF
-	call	Round				;AN030;
-	mov	ax, DEVMARK_EMS_STUB		;AN030;
-	call	SetDevMark			;AN030;
-	mov	ax, [memhi]			;AN030;
-	mov	es, ax				;AN030;
-	assume	es:nothing			;AN030;
-	xor	di, di				;AN030;
-	push	cs				;AN030;
-	pop	ds				;AN030;
-	mov	cx, offset EMS_STUB_END 	;AN030;
-	mov	si, offset EMS_STUB_START	;AN030;
-	sub	cx, si				;AN030;cx = size in byte
-	mov	[memlo], cx			;AN030;
-	rep	movsb				;AN030;
-	or	[SetDevMarkFlag], FOR_DEVMARK	;AN030;set the devmark_size for MEM command.
-	call	Round				;AN030;and get the next [memhi] avaiable.
-	mov	EMS_Stub_Installed, 1		;AN030;
-
-	xor	ax, ax				;AN030;
-	mov	ds, ax				;AN030;
-	cli					;AN030;
-	mov	word ptr ds:[2Fh*4],NEWEMS2F_OFF;AN030;set the new int 2fh, 67h vectors.
-	mov	word ptr ds:[2Fh*4+2], es	;AN030;
-	mov	word ptr ds:[67h*4],NEW67_OFFSET;AN030;
-	mov	word ptr ds:[67h*4+2], es	;AN030;
-	sti					;AN030;
-EMS_SH_Ret:					;AN030;
-	pop	cx				;AN030;
-	pop	ax				;AN030;
-	pop	di				;AN030;
-	pop	ds				;AN030;
-	pop	si				;AN030;
-	pop	es				;AN030;
-	ret					;AN030;
-
-EMS_Stub_Handler	endp			;AN030;
 
 
 SYSINITSEG	ENDS

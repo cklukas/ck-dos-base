@@ -222,6 +222,7 @@
 :def 1091 "A bad UMB number has been specified",CR,LF
 :def 1092 "Cannot open specified country information file",CR,LF
 :def 1093 "Invalid COMMAND.COM",CR,LF
+:def 1094 " [Y/N]?"
 
 :end				;AC000;
 

@@ -104,7 +104,7 @@ sysinit1.obj: sysinit1.asm \
 	$(inc)\syscall.inc
 
 
-sysconf.obj: sysconf.asm \
+sysconf.obj: sysconf.asm sysmenu.inc \
 	makefile \
 	psoption.inc \
 	devmark.inc \
@@ -119,6 +119,8 @@ sysconf.obj: sysconf.asm \
 	$(inc)\pdb.inc $(inc)\exe.inc $(inc)\sf.inc $(inc)\arena.inc \
 	$(inc)\intnat.inc $(inc)\mi.inc \
 	$(inc)\syscall.inc
+
+sysmenu.obj: sysmenu.asm sysmenu.inc makefile
 
 sysinit2.obj: sysinit2.asm \
 	makefile \
@@ -156,7 +158,7 @@ mshard.obj:  mshard.asm $(inc)\postequ.inc $(inc)\dseg.inc
 $(dest).sys: msbio.cl1 msbio1.obj mscon.obj  msaux.obj \
 	mslpt.obj msclock.obj msdisk.obj msbio2.obj \
 	msinit.obj mshard.obj sysinit1.obj sysconf.obj \
-	sysinit2.obj sysimes.obj \
+	sysmenu.obj sysinit2.obj sysimes.obj \
 	msload.com \
 	makefile
 	link @msbio.lnk

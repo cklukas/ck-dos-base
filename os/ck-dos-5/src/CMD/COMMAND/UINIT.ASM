@@ -47,7 +47,6 @@ INIT		SEGMENT PUBLIC PARA		;AC000;
 	public	INITADD
 	public	print_add
 	public	CHUCKENV
-	public	scswitch
 	public	ucasea
 	public	ECOMLOC
 	public	equalsign
@@ -107,7 +106,6 @@ lcasez		db	"z"
 fslash		db	"/"
 bslash		db	"\"
 space		db	" "
-scswitch	db	"C"                             ; Single command
 ucasea		db	"A"
 
 EnvSiz		DW	0				; size user wants to allocate
@@ -150,13 +148,15 @@ PUBLIC	COMMAND_C_SYN				;AN000;
 PUBLIC	COMMAND_D_SYN				;AN000;
 PUBLIC	COMMAND_E_SYN				;AN000;
 PUBLIC	COMMAND_M_SYN				;AN000;
+PUBLIC	COMMAND_K_SYN
+PUBLIC	COMMAND_Y_SYN
 
 ;
 ;  The following parse control block is used for COMMAND.  This block is
 ;  used for parsing during initialization.  The sytax for COMMAND is:
-;  COMMAND [d:][path] [device][/P][/F][/D][/E:xxxxx][/MSG][/C executable]
-;  Anything on the command line after the /C switch will be passed to the
-;  executable command, so if /C is used, it must be specified last. The
+;  COMMAND [d:][path] [device][/P][/F][/D][/E:xxxxx][/MSG][/Y][/C or /K command]
+;  Anything on the command line after the /C or /K switch will be passed to
+;  the command, so if one is used, it must be specified last. The
 ;  /MSG switch can only be specified if the /P switch is specified.
 ;
 
@@ -172,13 +172,15 @@ COMMAND_PARMS	LABEL	BYTE			;AN000;
 		DB	0,2			;AN000; 2 positional parms
 		DW	RESGROUP:COMMAND_FILE	;AN000;
 		DW	RESGROUP:COMMAND_FILE
-		DB	6			;AN000; 6 switches
+		DB	8			; 8 switches
 		DW	RESGROUP:COMMAND_SWITCH1 ;AN000;
 		DW	RESGROUP:COMMAND_SWITCH2 ;AN000;
 		DW	RESGROUP:COMMAND_SWITCH3 ;AN000;
 		DW	RESGROUP:COMMAND_SWITCH4 ;AN000;
 		DW	RESGROUP:COMMAND_SWITCH5 ;AN000;
 		DW	RESGROUP:COMMAND_SWITCH6 ;AN000;
+		DW	RESGROUP:COMMAND_SWITCH7
+		DW	RESGROUP:COMMAND_SWITCH8
 		DB	0			;AN000; no keywords
 
 COMMAND_FILE	LABEL	BYTE			;AN000;
@@ -243,6 +245,22 @@ COMMAND_SWITCH6 LABEL	BYTE			;AN000;
 		DW	RESGROUP:NO_VAL 	;AN000;
 		DB	1			;AN000; 1 keyword
 COMMAND_M_SYN	DB	"/MSG",0                ;AN000; /MSG switch
+
+COMMAND_SWITCH7 LABEL	BYTE
+		DW	0			; no match flags
+		DW	2			; capitalize by char table
+		DW	RESGROUP:COMND1_OUTPUT	; result buffer
+		DW	RESGROUP:NO_VAL
+		DB	1			; 1 keyword
+COMMAND_K_SYN	DB	"/K",0
+
+COMMAND_SWITCH8 LABEL	BYTE
+		DW	0			; no match flags
+		DW	2			; capitalize by char table
+		DW	RESGROUP:COMND1_OUTPUT	; result buffer
+		DW	RESGROUP:NO_VAL
+		DB	1			; 1 keyword
+COMMAND_Y_SYN	DB	"/Y",0
 
 COMND1_OUTPUT	LABEL	BYTE			;AN000;
 COMND1_TYPE	DB	0			;AN000; type

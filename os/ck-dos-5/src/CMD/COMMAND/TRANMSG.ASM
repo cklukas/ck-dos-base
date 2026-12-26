@@ -196,6 +196,11 @@ LhArg_Ptr	dw	1090				;message number
 LhUmb_Ptr	dw	1091				;message number
 		db	no_subst			;number of subst
 
+;  " [Y/N]?"
+;
+Step_Ptr	dw	1094				;message number
+		db	no_subst			;number of subst
+
 ;  "Total files listed:"
 ;
 TotMes_Ptr	dw	1080				;message number
