@@ -2370,9 +2370,8 @@ Try_Relocate_DOS_To_HMA proc near
 TRH_No_HMA:
 	jmp	TRH_Done
 TRH_Have_HMA:
-	; Enable A20 globally (AH=03h) and locally (AH=05h)
-	mov	ah, 03h
-	call	dword ptr [Xms_Entry_Ptr]
+	; Enable A20 locally (AH=05h): the kernel holds this one enable and
+	; gives it up when it starts a program (LS_EXEC_GO, DOS/MSINIT.ASM)
 	mov	ah, 05h
 	call	dword ptr [Xms_Entry_Ptr]
 

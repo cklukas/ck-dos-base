@@ -81,11 +81,13 @@ CODE		SEGMENT BYTE PUBLIC 'CODE'
 ; DosCodeStart; in conventional memory the gap is left out.
 ;
 BIOS_HMA_GAP	EQU	0B00h		; CK-DOS 5: room for LBA+FAT32 Bios_Code in HMA
-	PUBLIC	DosDataEnd, DosCodeStart, DosDSeg
+	PUBLIC	DosDataEnd, DosCodeStart, DosDSeg, LowExecGo, LowA20Iret
 DosDataEnd	LABEL	BYTE
 	DB	BIOS_HMA_GAP DUP (0)
 DosCodeStart	LABEL	BYTE
 DosDSeg 	DW	0
+LowExecGo	DW	LS_OFF_EXEC_REL,0	; the ways out with A20 off; DOSINIT
+LowA20Iret	DW	LS_OFF_A20IRET_REL,0	; sets the segments
 
 ; ---------------------------------------------------------------------------
 ; Permanent Low-Memory Interrupt & HMA Entry Stub (copied to 028Ch:0)
@@ -107,37 +109,65 @@ LS_ENSURE_A20:
 ; the XMS driver (which Windows hooks) for a local enable.
 ;
 	PUSH	AX
+	PUSH	SI
 	PUSH	DS
 	PUSH	ES
-	XOR	AX,AX
-	MOV	DS,AX
-	DEC	AX
-	MOV	ES,AX
-	MOV	AX,DS:[0080h]
-	CMP	AX,ES:[0090h]
+	XOR	SI,SI
+	MOV	DS,SI
+	DEC	SI
+	MOV	ES,SI
+	MOV	SI,6			; four words
+LS_A20_CMP:
+	MOV	AX,DS:[SI+0080h]
+	CMP	AX,ES:[SI+0090h]
 	JNE	LS_A20_POP
-	MOV	AX,DS:[0082h]
-	CMP	AX,ES:[0092h]
-	JNE	LS_A20_POP
-	MOV	AX,DS:[0084h]
-	CMP	AX,ES:[0094h]
-	JNE	LS_A20_POP
-	MOV	AX,DS:[0086h]
-	CMP	AX,ES:[0096h]
-	JNE	LS_A20_POP
-	CMP	WORD PTR CS:[0006h],0
-	JE	LS_A20_POP
-	PUSH	BX
+	DEC	SI
+	DEC	SI
+	JNS	LS_A20_CMP
 	MOV	AH,05h			; XMS local enable A20
-	CALL	DWORD PTR CS:[0004h]
-	POP	BX
+	CALL	LS_XMS
 LS_A20_POP:
 	POP	ES
 	POP	DS
+	POP	SI
 	POP	AX
 LS_A20_RET:
 	RET
 
+; Takes the kernel's local enable of A20 back.
+LS_A20_OFF:
+	CMP	BYTE PTR CS:[0000h],0
+	JE	LS_A20_RET
+	PUSH	AX
+	MOV	AH,06h			; XMS local disable A20
+	CALL	LS_XMS
+	POP	AX
+	RET
+
+LS_XMS:
+	PUSH	BX
+	CALL	DWORD PTR CS:[0004h]
+	POP	BX
+	RET
+
+; The start of a program, from exec_go with its registers, on the DOS stack,
+; interrupts off.
+; MS-DOS 5 starts every program with A20 off: the unpacker that EXEPACK and
+; others put in front of a program counts on addresses that wrap at 1 MB.
+LS_EXEC_GO:
+	CALL	LS_A20_OFF
+	MOV	SS,AX			; set up user's stack
+	MOV	SP,DI			; and SP
+	STI
+	PUSH	DS			; fake long call to entry
+	PUSH	SI
+	MOV	ES,DX			; set up proper seg registers
+	MOV	DS,DX
+	MOV	AX,BX			; set up proper AX
+	RETF
+
+LS_A20IRET:
+	CALL	LS_A20_OFF
 LS_IRET:
 	IRET
 
@@ -191,11 +221,11 @@ LS_SEG_CALL5 LABEL BYTE
 	DW	0
 
 LS_INT2F:
+	CALL	LS_ENSURE_A20
 	CMP	AX,4A01h
 	JE	LS_HMA_QUERY
 	CMP	AX,4A02h
 	JE	LS_HMA_ALLOC
-	CALL	LS_ENSURE_A20
 	DB	0EAh
 	DW	OFFSET DOSGROUP:INT2F
 LS_SEG_INT2F LABEL BYTE
@@ -240,16 +270,14 @@ LS_HMA_FREE:
 	PUSH	AX
 	MOV	AX,0FFFFh
 	MOV	ES,AX
-	MOV	DI,AX
-	CMP	BYTE PTR CS:[0000h],0
-	JE	LS_HMA_POP
 	MOV	DI,CS:[0008h]
-LS_HMA_POP:
 	POP	AX
 	RET
 LOW_STUB_END LABEL BYTE
 
 LS_OFF_IRET_REL    EQU (LS_IRET - LOW_STUB_TEMPLATE)
+LS_OFF_EXEC_REL    EQU (LS_EXEC_GO - LOW_STUB_TEMPLATE)
+LS_OFF_A20IRET_REL EQU (LS_A20IRET - LOW_STUB_TEMPLATE)
 LS_OFF_DIVOV_REL   EQU (LS_DIVOV - LOW_STUB_TEMPLATE)
 LS_OFF_QUIT_REL    EQU (LS_QUIT - LOW_STUB_TEMPLATE)
 LS_OFF_CMD_REL     EQU (LS_COMMAND - LOW_STUB_TEMPLATE)
@@ -891,6 +919,8 @@ NOTODD:
 	MOV	WORD PTR ES:[DSKCHRET+3],ES
 	MOV	AX,CS
 	MOV	WORD PTR ES:[LOW_STUB_SEG],AX
+	MOV	ES:[LowExecGo+2],AX
+	MOV	ES:[LowA20Iret+2],AX
 	MOV	BYTE PTR ES:[CALL5_HMA_JMP],0EAh
 	MOV	WORD PTR ES:[CALL5_HMA_JMP+1],LS_OFF_CALL5_REL
 	MOV	WORD PTR ES:[CALL5_HMA_JMP+3],AX

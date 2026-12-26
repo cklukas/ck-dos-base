@@ -89,6 +89,8 @@ include version.inc
 	I_Need	   UMB_LINK_STATE,BYTE
 	I_Need	   Special_Version,WORD      ;AN007;special version number
 	I_Need	   Fake_Count,BYTE	     ;AN008;fake version count
+	I_Need	   A20OFF_COUNT,BYTE	     ;A20 behind the start of a program
+	I_Need	   A20OFF_PSP,WORD
 	I_Need	   CK_CONFIG_OPEN,BYTE	     ;INT 2Fh CE10h/CE11h still allowed
 
 IF	BUFFERFLAG
@@ -132,6 +134,8 @@ TABLE	ENDS
 
 .sall
 
+	EXTRN	LowExecGo:DWORD
+
 procedure   $Exec,NEAR
 	ASSUME	DS:NOTHING, ES:NOTHING
 PUBLIC EXEC001S,EXEC001E
@@ -154,8 +158,24 @@ EXEC001E:
 ; validate function
 ;
 
-	CMP	AL,5			; DOS 5.0 AX=4B05h Set Execution State
+;
+; AX=4B05h Set Execution State, for a program that starts another one itself:
+; DS:DX points to the PSP (+8) and the name (+4) of that one.  It gets its
+; version of the SETVER table and, on the return from this call, A20 off, as
+; from AL = 0.
+;
+	CMP	AL,5
 	JNE	exec_chk_std
+	MOV	SI,DX
+	LES	DI,[SI+4]
+	MOV	execNameL,DI
+	MOV	execNameH,ES
+	MOV	ES,[SI+8]
+	MOV	A20OFF_PSP,ES
+	MOV	WORD PTR A20OFF_COUNT,101h	; A20OFF_FIRST = 1
+	CALL	Reset_Version
+	CALL	Scan_Execname		; DS:SI -> basename, CX = len + 1
+	CALL	Scan_Setver_Entries
 	XOR	AX,AX
 	Leave
 	transfer    SYS_RET_OK
@@ -843,26 +863,18 @@ exec_go:
 ; AX:DI points to initial stack
 ; DX has PDB pointer
 ; BX has initial AX value
+; LS_EXEC_GO (MSINIT.ASM) loads them in low memory, with A20 off.
 ;
-	CLI
-	MOV	BYTE PTR INDOS,0
-	ASSUME	SS:NOTHING
-	MOV	SS,AX			; set up user's stack
-	MOV	SP,DI			; and SP
-	STI
-	PUSH	DS			; fake long call to entry
-	PUSH	SI
-	MOV	ES,DX			; set up proper seg registers
-	MOV	DS,DX
-	MOV	AX,BX			; set up proper AX
-procedure   exec_long_ret,FAR
+	MOV	A20OFF_PSP,DX
+	MOV	WORD PTR A20OFF_COUNT,100h	; A20OFF_FIRST = 1
 
 IF	BUFFERFLAG
 	invoke	restore_user_map
 ENDIF
 
-	RET
-EndProc exec_long_ret
+	CLI
+	MOV	BYTE PTR INDOS,0
+	JMP	DWORD PTR CS:[LowExecGo]
 
 EndProc $Exec
 

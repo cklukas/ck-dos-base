@@ -99,7 +99,5 @@ DMABUF_SIZE     EQU     EMB_OVERHEAD_KB * 1024 - EMB_OFF_DMABUF
 ; ---------------------------------------------------------------------------
 ; Private Ring-0 Hypercall Codes (via trapped magic CALL/UD2 from CODE seg)
 ; ---------------------------------------------------------------------------
-HC_SET_A20      EQU     01h             ; BL = 0 disable, 1 enable
-HC_GET_A20      EQU     02h             ; returns AL = A20 state
 HC_EXIT_REAL    EQU     03h             ; exit V86 mode cleanly back to real mode
 HC_INT67_CHAIN  EQU     04h             ; enter PM_INT67_DISPATCH from V86 stub

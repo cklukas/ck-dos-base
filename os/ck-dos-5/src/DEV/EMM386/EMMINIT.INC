@@ -133,7 +133,6 @@ DI_XMS_OK:
         CALL    DWORD PTR [XMS_ORIG_ENTRY]
         AND     AL,1
         MOV     [VIRT_A20],AL
-        MOV     [A20_GLOB_FLAG],AL
 
         ; 4. Initialize UMA_MAP defaults and parse CONFIG.SYS command line
         CALL    INIT_UMA_DEFAULTS
