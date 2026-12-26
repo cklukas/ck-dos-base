@@ -16,7 +16,6 @@
 #include "doscalls.h"
 #include "error.h"
 
-BYTE		   *buf_pointer;
 unsigned	   control_file_pointer;
 unsigned	   src_file_handle;
 struct FileFindBuf filefindbuf;
@@ -258,7 +257,7 @@ struct timedate *dt;
 		  }						      /*;AN000;p????*/
 
 	       } /* end while */				      /*;AN000;p????*/
-	       while(filefindbuf.attributes & SUBDIR == SUBDIR);
+	       while((filefindbuf.attributes & SUBDIR) == SUBDIR);
 
 	  } /* end DO loop */					      /*;AN000;p????*/
 	  while (!done);					    /*;AN000;p????*/

@@ -5,7 +5,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 # CK-DOS 4.0 Reproducible Build Manifest
 
 > [!IMPORTANT]
-> Auto-generated deterministically by `ckdist gen-docs` from `docs/build-manifest.json` (`da3bb1f46073`). Every CI run rebuilds all 60 MS-DOS 4.00 directories from source with the clean-room native toolchain and verifies all **654** object, library, driver, kernel, and utility outputs byte-for-byte.
+> Auto-generated deterministically by `ckdist gen-docs` from `docs/build-manifest.json` (`7625b37a91cc`). Every CI run rebuilds all 60 MS-DOS 4.00 directories from source with the clean-room native toolchain and verifies all **654** object, library, driver, kernel, and utility outputs byte-for-byte.
 
 ## Subsystem Breakdown
 
@@ -13,16 +13,16 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 |---|---:|---:|
 | `BIOS/` | 17 | 93844 |
 | `BOOT/` | 3 | 65961 |
-| `CMD/` | 295 | 1627762 |
+| `CMD/` | 295 | 1627752 |
 | `DEV/` | 79 | 470950 |
 | `DOS/` | 51 | 124735 |
 | `INC/` | 13 | 24702 |
 | `LIB/` | 2 | 57896 |
-| `MAPPER/` | 54 | 33199 |
+| `MAPPER/` | 54 | 33200 |
 | `MEMM/` | 47 | 200549 |
 | `SELECT/` | 48 | 519009 |
 | `TOOLS/` | 45 | 1995790 |
-| **Total (`third_party/ms-dos-4/src`)** | **654** | **5214397** |
+| **Total (`third_party/ms-dos-4/src`)** | **654** | **5214388** |
 
 ## Shipped Executables, Kernel & Device Drivers (67 Binaries)
 
@@ -36,7 +36,7 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `CMD/APPEND/APPEND.EXE` | 11154 | `2b166b708e0d1b50719ac50ce32bc0e7d04ce76e6c28850d8d0ce2bd5502578b` |
 | `CMD/ASSIGN/ASSIGN.COM` | 5753 | `edf9bb8136b4a89d06f801a1e620b7107842e06fbca1c83643ca256f74437bd2` |
 | `CMD/ATTRIB/ATTRIB.EXE` | 19592 | `4274ecd6604f3c33f67500c600a4a7aa349f980896389104ebee41428ee28bfb` |
-| `CMD/BACKUP/BACKUP.COM` | 33206 | `dad82159885a7697558f122ab6537bef20b9018ea4a6560e25e731c25698845d` |
+| `CMD/BACKUP/BACKUP.COM` | 33206 | `26a7fca1033693643baa8a9095901f8a0fcfbd4acddca492f6594fedcd1078fd` |
 | `CMD/CHKDSK/CHKDSK.COM` | 17787 | `02a683582160a16638098d9055b14d0d3e66d4ccea27a82435bebbac7f733ad3` |
 | `CMD/CHKDSK/CHKDSK.EXE` | 17648 | `292eedff34b1cd41b1a1f9d1ee2134932d6c15271bc116fad15d28c4ea38b188` |
 | `CMD/COMMAND/COMMAND.COM` | 37556 | `19ebe2e5a8e18ca5d447a3d1fc42c42e4942ff5f3ef50e39ab01374bb01d8ea9` |
@@ -66,8 +66,8 @@ description: Auto-generated directory breakdown and SHA-256 checksums for all 65
 | `CMD/PRINT/PRINT.COM` | 14131 | `7236ffee35ebe46ae1e7895245c83bea4fbd71b684220d5f71ec1140a529a0c8` |
 | `CMD/RECOVER/RECOVER.COM` | 10588 | `46bb0d3e730a7302247dbf6b1a418ec4d371d0a947ce6bbe7a7153cd4f6f7dca` |
 | `CMD/RECOVER/RECOVER.EXE` | 10449 | `05cc781a03ce1cd7db91ef1c931603defd1eb16b94b54f06477220133def0daa` |
-| `CMD/REPLACE/REPLACE.EXE` | 19722 | `95f6d1fa95f1b8ec4c044474b201662e1209ffbf0318879f950a86a8b4279ced` |
-| `CMD/RESTORE/RESTORE.COM` | 38288 | `c534c8f6bc91825580c1f64971239412dd05647151018dc7335f9b1669800fdb` |
+| `CMD/REPLACE/REPLACE.EXE` | 19722 | `ac204deb0b97d2d1c7e08776be1453422e827b52ac853f730115d272acc92f07` |
+| `CMD/RESTORE/RESTORE.COM` | 38304 | `c5018f3d54a46a0d052edccb092ec780fd126248b29ff8b331035a197655f944` |
 | `CMD/SHARE/SHARE.EXE` | 13424 | `e30e3f392da0be3f64feda5f678b69e4043a58bf4defb723d6807f38eceaec81` |
 | `CMD/SORT/SORT.EXE` | 5882 | `2f593869674cdecabdee4f64508de9d1187b5b850231ebee53a239506d963e66` |
 | `CMD/SUBST/SUBST.EXE` | 18659 | `713f5f457c04d9f3cfff0ed4b3d63ea859e2371c901cf93baf6772d05bf4c7e4` |

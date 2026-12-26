@@ -124,7 +124,7 @@
     "size": 4316
   },
   "CMD/BACKUP/BACKUP.COM": {
-    "sha256": "dad82159885a7697558f122ab6537bef20b9018ea4a6560e25e731c25698845d",
+    "sha256": "26a7fca1033693643baa8a9095901f8a0fcfbd4acddca492f6594fedcd1078fd",
     "size": 33206
   },
   "CMD/BACKUP/BACKUP.OBJ": {
@@ -1080,12 +1080,12 @@
     "size": 1320
   },
   "CMD/REPLACE/REPLACE.EXE": {
-    "sha256": "95f6d1fa95f1b8ec4c044474b201662e1209ffbf0318879f950a86a8b4279ced",
+    "sha256": "ac204deb0b97d2d1c7e08776be1453422e827b52ac853f730115d272acc92f07",
     "size": 19722
   },
   "CMD/REPLACE/REPLACE.OBJ": {
-    "sha256": "7702f7cf63126213ebbf1813233a919df91c69454f0fd7a42c737fd0bd156c22",
-    "size": 15470
+    "sha256": "216068abe379cb9cd5e092a9afd50939377739935d89d98526bde26d3ffade8e",
+    "size": 15468
   },
   "CMD/REPLACE/_MSGRET.OBJ": {
     "sha256": "e57de7ccee00be6f22a5322f9febe7dac31feb28a11bcd19f9ca6dfe0bbc2fdd",
@@ -1100,20 +1100,20 @@
     "size": 397
   },
   "CMD/RESTORE/RESTORE.COM": {
-    "sha256": "c534c8f6bc91825580c1f64971239412dd05647151018dc7335f9b1669800fdb",
-    "size": 38288
+    "sha256": "c5018f3d54a46a0d052edccb092ec780fd126248b29ff8b331035a197655f944",
+    "size": 38304
   },
   "CMD/RESTORE/RESTORE.OBJ": {
-    "sha256": "4c3e2f59ae94ca179abac1e2568bac77afbebf351ec6b7b29060b5a53802ac34",
-    "size": 1137
+    "sha256": "87960d83d2e1f8f5978efe547768f16ab04f052dcdf9ad0081773d1866151d07",
+    "size": 1121
   },
   "CMD/RESTORE/RESTPARS.OBJ": {
-    "sha256": "cb3557cde5695b4d9f7113e2b6b24818c611a9b3ab04c96d2f177be643a62935",
-    "size": 8053
+    "sha256": "7fa126e43175d1aa362c92fb9b5425e9e27ce72e7227d7075db2885fa12c33cc",
+    "size": 8061
   },
   "CMD/RESTORE/RTDO.OBJ": {
-    "sha256": "c138626580537a3e524ca645f8f13abf7356702b834e06c3845cf343b9216018",
-    "size": 2862
+    "sha256": "502534a75f9dee62b432c827de541e7a6a06a1c39489461b6a5bd12bb3083b05",
+    "size": 2847
   },
   "CMD/RESTORE/RTDO1.OBJ": {
     "sha256": "93175c7fd08e2300ac0d2ba25e503823e468eed8310e3cb3a5d405e2a4c74158",
@@ -1124,8 +1124,8 @@
     "size": 4201
   },
   "CMD/RESTORE/RTFILE1.OBJ": {
-    "sha256": "7a90c72d0804d622e5a06951f5abe2e69b13eccf9aa12b5a9e963a6c403e6bb2",
-    "size": 2243
+    "sha256": "a0758e76abf3b436b989048f9f27b14c1606a6d6753d13856f7cda408b68158b",
+    "size": 2242
   },
   "CMD/RESTORE/RTNEW.OBJ": {
     "sha256": "38cc262bd0325e60634e67f86e103b929090413e003a7a398a354dea8b22ae82",
@@ -1948,7 +1948,7 @@
     "size": 138
   },
   "MAPPER/MAPPER.LIB": {
-    "sha256": "52aba345a7dde2a7e7f1b25607fe18e387e754abffd165e18b41d7803674ba06",
+    "sha256": "8c6516eebca5edcb658d8097461b398f4aa0892254e687ce593adebb4e22c63a",
     "size": 18777
   },
   "MAPPER/MKDIR.OBJ": {
@@ -1972,8 +1972,8 @@
     "size": 472
   },
   "MAPPER/QFILEINF.OBJ": {
-    "sha256": "69fdc4bafc0cfe3c47e9250e9a6ea77ee7dad7619b456102110b0d663f22bcbd",
-    "size": 306
+    "sha256": "1a524c4f81dc37404145a9c652ee06e7f052ece9b5d66978ba9e09e79a28035c",
+    "size": 309
   },
   "MAPPER/QFILEMOD.OBJ": {
     "sha256": "adafcf7d43e88eae5f1d9d0187aaa7cb4d0094585bbd6673d9a275bc397d3cfc",
@@ -2024,8 +2024,8 @@
     "size": 210
   },
   "MAPPER/SETINT24.OBJ": {
-    "sha256": "e663c0333bd2c1b2762dcec3eba1802c177dac0729d6adf6d3c75139a24c10bc",
-    "size": 222
+    "sha256": "672cc94784ce217e240ef16d2732d4dcfd4baabb9e59879e31051c636a9f7eed",
+    "size": 220
   },
   "MAPPER/SET_TOD.OBJ": {
     "sha256": "847195d7f22aba49a22cfd33b67aa9f60dded7a19cd0c6ea56f55e1055352ef4",
