@@ -207,8 +207,8 @@ struct Segment {
         int frame_group = 0;         // group-framed offsets (OFFSET GROUP:x)
         // Code immediates carry the addend in the data (P=1); data words
         // like `dw label` zero the data and carry it here (P=0, measured
-        // off SIGHAND.OBJ).
-        long explicit_disp = -1;
+        // off SIGHAND.OBJ). Zero means none.
+        std::uint16_t explicit_disp = 0;
         // ORG can replace bytes at an existing segment offset. Associate a
         // relocation with the particular data-record run that emitted it so
         // the original and replacement records do not borrow each other's
@@ -1073,7 +1073,7 @@ class Assembler {
                                 const int loc = piece.once.size() == 4 ? 3 : 1;
                                 if (symbol->second.extern_index > 0) {
                                     note_fixup(loc, 0, symbol->second.extern_index,
-                                               false, -1);
+                                               false);
                                 } else {
                                     note_fixup(loc, symbol->second.segment + 1, 0,
                                                false, symbol->second.value);
@@ -3196,7 +3196,7 @@ class Assembler {
                     std::size_t used = 0;
                     const long value = expression(expr, &used).value;
                     note_fixup(1, 0, target->second.extern_index, false,
-                               value != 0 ? (value & 0xFFFF) : -1,
+                               value,
                                /*force_external_frame=*/true);
                     emit_word(0);
                     i += used;
@@ -3248,7 +3248,7 @@ class Assembler {
                         }
                         if (target->second.extern_index > 0) {
                             note_fixup(1, 0, target->second.extern_index, false,
-                                       value != 0 ? (value & 0xFFFF) : -1);
+                                       value);
                         } else if (target->second.segment >= 0) {
                             note_fixup(1, target->second.segment + 1, 0, false, value);
                         }
@@ -3303,7 +3303,7 @@ class Assembler {
                     if (target->second.extern_index > 0) {
                         note_fixup(unit == 4 ? 3 : 1, 0,
                                    target->second.extern_index, false,
-                                   value != 0 ? (value & 0xFFFF) : -1);
+                                   value);
                     } else {
                         note_fixup(unit == 4 ? 3 : 1,
                                    target->second.segment + 1, 0, false, value);
@@ -3382,7 +3382,7 @@ class Assembler {
                     continue;
                 }
                 if (base.extern_index > 0) {
-                    note_fixup(1, 0, base.extern_index, false, value != 0 ? (value & 0xFFFF) : -1);
+                    note_fixup(1, 0, base.extern_index, false, value);
                 } else if (base.segment >= 0) {
                     note_fixup(1, base.segment + 1, 0, false, value);
                 }
@@ -3595,6 +3595,14 @@ class Assembler {
         std::size_t at = 0;
         const Value value = parse_additive(tokens, at);
         *used = at;
+        return value;
+    }
+
+    // The terms behind a label from their sign on: `- 100h + 2` is -0feh.
+    Value signed_terms(std::vector<Token> tokens, std::size_t* used) {
+        tokens.insert(tokens.begin(), {Token::number, "0", 0});
+        const Value value = expression(tokens, used);
+        --*used;
         return value;
     }
 
@@ -4408,15 +4416,11 @@ class Assembler {
                     operand.value += field->second.value;
                     at += 2;
                 }
-                while (tokens[at].kind == Token::punct &&
-                       (tokens[at].text == "+" || tokens[at].text == "-")) {
-                    const bool minus = tokens[at].text == "-";
-                    ++at;
-                    std::vector<Token> rest(tokens.begin() + static_cast<long>(at),
-                                            tokens.end());
+                if (tokens[at].kind == Token::punct &&
+                    (tokens[at].text == "+" || tokens[at].text == "-")) {
                     std::size_t used = 0;
-                    const Value addend = expression(rest, &used);
-                    operand.value += minus ? -addend.value : addend.value;
+                    operand.value += signed_terms({tokens.begin() + static_cast<long>(at),
+                                               tokens.end()}, &used).value;
                     at += used;
                 }
                 return operand;
@@ -4680,15 +4684,11 @@ class Assembler {
                 // A trailing +n/-n rides the fixup as its target displacement
                 // (SELECT2's `M_KEYBOARD+2`, M_KEYBOARD:ABS -- disp 0002), not
                 // the zeroed data word.
-                while (tokens[at].kind == Token::punct &&
-                       (tokens[at].text == "+" || tokens[at].text == "-")) {
-                    const bool minus = tokens[at].text == "-";
-                    ++at;
-                    std::vector<Token> rest(tokens.begin() + static_cast<long>(at),
-                                            tokens.end());
+                if (tokens[at].kind == Token::punct &&
+                    (tokens[at].text == "+" || tokens[at].text == "-")) {
                     std::size_t used = 0;
-                    const Value addend = expression(rest, &used);
-                    imm.value += minus ? -addend.value : addend.value;
+                    imm.value += signed_terms({tokens.begin() + static_cast<long>(at),
+                                               tokens.end()}, &used).value;
                     at += used;
                 }
                 // A segment override, explicit PTR size, index, or field
@@ -5196,12 +5196,10 @@ class Assembler {
                     ++at;
                     continue;
                 }
-                const bool add = tokens[at].text == "+";
-                ++at;
                 // Bound the addend expression at a top-level `[` so an index
                 // register (`PRINTR-2+[SI]`, PRINTR an absolute-segment label)
                 // is left for the bracket handler, not swallowed as a group.
-                std::size_t stop = at;
+                std::size_t stop = at + 1;
                 for (int depth = 0; tokens[stop].kind != Token::end; ++stop) {
                     const Token& t = tokens[stop];
                     if (t.kind == Token::punct && t.text == "(") ++depth;
@@ -5209,7 +5207,7 @@ class Assembler {
                     else if (depth == 0 && t.kind == Token::punct &&
                              (t.text == "," || t.text == "[")) break;
                 }
-                if (stop > at && tokens[stop - 1].kind == Token::punct &&
+                if (stop > at + 1 && tokens[stop - 1].kind == Token::punct &&
                     tokens[stop - 1].text == "+") {
                     --stop;
                 }
@@ -5233,8 +5231,7 @@ class Assembler {
                     }
                 }
                 std::size_t used = 0;
-                const Value value = expression(rest, &used);
-                operand.value += add ? value.value : -value.value;
+                operand.value += signed_terms(std::move(rest), &used).value;
                 at = stop;
                 continue;
             }
@@ -5441,19 +5438,18 @@ class Assembler {
     }
 
     void note_fixup(int loc, int target_segment, int target_extern,
-                    bool self_relative, long explicit_disp = -1,
+                    bool self_relative, long displacement = 0,
                     bool force_external_frame = false) {
         if (pass_ != 2 || current_segment_ < 0) return;
         // A negative addend is a real displacement word (DELETE's
-        // `OFFSET DOSGROUP:AUXSTACK - (SIZE sf_entry)` rides 0xffc5);
-        // only the -1 sentinel means none.
-        if (explicit_disp != -1) explicit_disp &= 0xFFFF;
+        // `OFFSET DOSGROUP:AUXSTACK - (SIZE sf_entry)` rides 0xffc5).
+        auto explicit_disp = static_cast<std::uint16_t>(displacement);
         // A base fixup naming the CURRENT segment rides P=1 with no
         // displacement (MSINIT's `ADD AX,CODE` inside CODE); naming
         // another segment keeps its location counter as displacement
         // (QFSINFO's `mov ax,buffer` from DOSXXX rides 0008).
         if (loc == 2 && target_segment == current_segment_ + 1) {
-            explicit_disp = -1;
+            explicit_disp = 0;
         }
         int frame_segment = pending_frame_segment_;
         int frame_group = pending_frame_group_;
@@ -5462,9 +5458,7 @@ class Assembler {
             segment().fixups.push_back({segment().location, loc, self_relative,
                                         target_segment, target_extern, 0,
                                         frame_segment, 0,
-                                        explicit_disp != -1
-                                            ? (explicit_disp & 0xFFFF)
-                                            : explicit_disp,
+                                        explicit_disp,
                                         fixup_sequence()});
             pending_frame_group_ = 0;
             return;
@@ -5638,7 +5632,7 @@ class Assembler {
     void note_group_fixup(int loc, int group_index) {
         if (pass_ != 2 || current_segment_ < 0) return;
         segment().fixups.push_back({segment().location, loc, false, 0, 0, group_index,
-                                    0, 0, -1, fixup_sequence()});
+                                    0, 0, 0, fixup_sequence()});
     }
 
     // The declaration-time group of an EXTRN. A code-typed (NEAR)
@@ -5673,7 +5667,7 @@ class Assembler {
         // zeroed (EDLPARSE's `cmp [X],label-imm` carries disp 0025).
         note_fixup(operand.fixup_loc, operand.fixup_segment, operand.fixup_extern,
                    self_relative,
-                   operand.value != 0 ? (operand.value & 0xFFFF) : -1);
+                   operand.value);
     }
 
     static bool is_direct(const Operand& mem) {
@@ -5739,7 +5733,7 @@ class Assembler {
                 }
             }
             note_fixup(wide_address ? 9 : 1, 0, mem.fixup_extern, false,
-                       mem.value != 0 ? (mem.value & 0xFFFF) : -1);
+                       mem.value);
             if (wide_address) emit_dword(0);
             else emit_word(0);
             return;
@@ -5811,7 +5805,7 @@ class Assembler {
                 }
             }
                 note_fixup(wide_address ? 9 : 1, 0, mem.fixup_extern, false,
-                           disp != 0 ? (disp & 0xFFFF) : -1);
+                           disp);
                 if (wide_address) emit_dword(0);
                 else emit_word(0);
                 return;
@@ -5845,7 +5839,7 @@ class Assembler {
                 }
             }
             note_fixup(1, mem.fixup_segment, mem.fixup_extern, false,
-                       disp != 0 ? (disp & 0xFFFF) : -1);
+                       disp);
             emit_word(0);
             return;
         }
@@ -6161,9 +6155,7 @@ class Assembler {
                     }
                     note_fixup(operands[0].fixup_loc, operands[0].fixup_segment,
                                operands[0].fixup_extern, false,
-                               operands[0].value != 0
-                                   ? (operands[0].value & 0xFFFF)
-                                   : -1);
+                               operands[0].value);
                     emit_word(0);
                     return;
                 }
@@ -6594,7 +6586,7 @@ class Assembler {
                         pending_frame_segment_ = src.frame_segment;
                     }
                     note_fixup(src.fixup_loc, 0, src.fixup_extern, false,
-                               src.value != 0 ? (src.value & 0xFFFF) : -1);
+                               src.value);
                     emit_word(0);
                     return;
                 }
@@ -6617,7 +6609,7 @@ class Assembler {
                     // `MOV DH,utility_msg_class`, utility_msg_class:ABS).
                     pending_frame_group_ = src.frame_group;
                     note_fixup(0, 0, src.fixup_extern, false,
-                               src.value != 0 ? (src.value & 0xFFFF) : -1);
+                               src.value);
                     emit_byte(0);
                     return;
                 }
@@ -6693,7 +6685,7 @@ class Assembler {
                     // LOBYTE fixup (DCOMPPAR's `MOV EXITFL,EXPAR`).
                     pending_frame_group_ = src.frame_group;
                     note_fixup(0, 0, src.fixup_extern, false,
-                               src.value != 0 ? (src.value & 0xFFFF) : -1);
+                               src.value);
                     emit_byte(0);
                     return;
                 }
@@ -6713,7 +6705,7 @@ class Assembler {
                                    src.value);
                     } else {
                         note_fixup(1, 0, src.fixup_extern, false,
-                                   src.value != 0 ? (src.value & 0xFFFF) : -1);
+                                   src.value);
                     }
                     emit_word(0);
                     return;
@@ -6817,7 +6809,7 @@ class Assembler {
                             pending_frame_segment_ = src.frame_segment;
                         }
                         note_fixup(1, 0, src.fixup_extern, false,
-                                   src.value != 0 ? (src.value & 0xFFFF) : -1);
+                                   src.value);
                     }
                     emit_word(0);
                     return;
@@ -6844,7 +6836,7 @@ class Assembler {
                     if (src.fixup_extern != 0) {
                         pending_frame_group_ = src.frame_group;
                         note_fixup(0, 0, src.fixup_extern, false,
-                                   src.value != 0 ? (src.value & 0xFFFF) : -1);
+                                   src.value);
                         emit_byte(0);
                         return;
                     }
@@ -6866,7 +6858,7 @@ class Assembler {
                     // E_CR >` compares against the E_CR:ABS extern).
                     pending_frame_group_ = src.frame_group;
                     note_fixup(0, 0, src.fixup_extern, false,
-                               src.value != 0 ? (src.value & 0xFFFF) : -1);
+                               src.value);
                     emit_byte(0);
                     return;
                 }
@@ -6884,7 +6876,7 @@ class Assembler {
                         // LOBYTE fixup (TREEPAR's `OR FLAGS,F_SWITCH`).
                         pending_frame_group_ = src.frame_group;
                         note_fixup(0, 0, src.fixup_extern, false,
-                                   src.value != 0 ? (src.value & 0xFFFF) : -1);
+                                   src.value);
                         emit_byte(0);
                         return;
                     }

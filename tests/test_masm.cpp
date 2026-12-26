@@ -1445,3 +1445,33 @@ DOSBASE_TEST(masm_keeps_an_offset_difference_grouped_beside_a_relocation) {
         fixupp, std::string{"c4020001011301c4050001011301c4080001014901"
                             "c40b0001014901c40e0001010701"});
 }
+
+DOSBASE_TEST(masm_sign_behind_a_label_belongs_to_its_term_alone) {
+    // `x - 100h + 2` is x-0feh, not x-102h, in every operand form, and an
+    // address one below the segment's start keeps its displacement FFFFh.
+    const auto object = assemble(
+        "sign.asm",
+        "code    segment\n"
+        "        assume cs:code, ds:code\n"
+        "        org     100h\n"
+        "x:      mov     ax, offset x - 100h + 2\n"
+        "        mov     ax, word ptr x - 100h + 2\n"
+        "        mov     ax, x[bx] - 100h + 2\n"
+        "        mov     ax, offset x - 7 shr 1 - 1\n"
+        "        dw      offset x - 100h + 2\n"
+        "        mov     ax, offset x - 101h\n"
+        "        mov     ax, word ptr x - 101h\n"
+        "        dw      offset x - 101h\n"
+        "        mov     ax, offset x - 100h\n"
+        "code    ends\n"
+        "        end     x\n");
+    std::string fixupp;
+    for (const auto& record : parse_omf_records(object, 0, true)) {
+        if (record.type == 0x9C) fixupp = hex(record.body);
+    }
+    DOSBASE_TEST_EXPECT_EQ(
+        fixupp, std::string{"c4010001010200c4040001010200c4080001010200"
+                            "c40b000101fc00c40d0001010200"
+                            "c410000101ffffc413000101ffffc415000101ffff"
+                            "c418040101"});
+}
