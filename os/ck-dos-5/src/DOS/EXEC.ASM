@@ -91,6 +91,7 @@ include version.inc
 	I_Need	   Fake_Count,BYTE	     ;AN008;fake version count
 	I_Need	   A20OFF_COUNT,BYTE	     ;A20 behind the start of a program
 	I_Need	   A20OFF_PSP,WORD
+	I_Need	   MSVERS,WORD
 	I_Need	   CK_CONFIG_OPEN,BYTE	     ;INT 2Fh CE10h/CE11h still allowed
 
 IF	BUFFERFLAG
@@ -162,7 +163,8 @@ EXEC001E:
 ; AX=4B05h Set Execution State, for a program that starts another one itself:
 ; DS:DX points to the PSP (+8) and the name (+4) of that one.  It gets its
 ; version of the SETVER table and, on the return from this call, A20 off, as
-; from AL = 0.
+; from AL = 0.  An overlay (bit 1 of the type at +2) runs in the process of
+; its caller, which keeps its version.
 ;
 	CMP	AL,5
 	JNE	exec_chk_std
@@ -173,9 +175,14 @@ EXEC001E:
 	MOV	ES,[SI+8]
 	MOV	A20OFF_PSP,ES
 	MOV	WORD PTR A20OFF_COUNT,101h	; A20OFF_FIRST = 1
+	TEST	BYTE PTR [SI+2],2
+	JNZ	exec_state_set
+	MOV	AX,MSVERS
+	MOV	ES:[PDB_Version],AX
 	CALL	Reset_Version
 	CALL	Scan_Execname		; DS:SI -> basename, CX = len + 1
 	CALL	Scan_Setver_Entries
+exec_state_set:
 	XOR	AX,AX
 	Leave
 	transfer    SYS_RET_OK
