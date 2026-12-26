@@ -628,8 +628,9 @@ P_CPSW	db	0		;AN002;
 
 ;--------------------------------
 ; SWITCHES=/K /W /N /F
-; Only /K has an effect.  /W is for Windows 3.0, /N and /F (MS-DOS 6.20 and
-; above) are for startup keys and a startup delay that CK-DOS does not have.
+; /K is handled here.  /N and /F (MS-DOS 6.20 and above) act in Start_Config
+; (SYSMENU.ASM), before this line is read.  /W, for Windows 3.0, is accepted
+; without effect.
 
 Swit_Parms	label	byte	;AN019;
 	dw	Swit_Parmsx	;AN019;
@@ -639,7 +640,7 @@ Swit_Parms	label	byte	;AN019;
 
 Swit_Parmsx	label	byte	;AN019;
 	db	0,0		;AN019; No positionals
-	db	1		;AN019; 1 switch for now.
+	db	1		;AN019; one control block
 	dw	Swit_K_Ctrl	;AN019; /K control
 	db	0		;AN019; no keywords
 
@@ -652,7 +653,7 @@ Swit_K_Ctrl	label	word	;AN019;
 Swit_K		label	byte	;AN019;
 	db	'/K',0		;AN019;
 	db	'/W',0
-	db	'/N',0			; /N and /F: see Start_Config
+	db	'/N',0
 	db	'/F',0
 ;local variables
 P_Swit_K	db     0	;AN019;
