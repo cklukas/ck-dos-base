@@ -120,14 +120,11 @@ F32_Select      proc    near
 fsl_total:
         mov     f32_total, ax
         mov     f32_total+2, dx
-        sub     ax, F32_MIN_SECTORS and 0FFFFh
-        sbb     dx, F32_MIN_SECTORS shr 16
-        jc      fsl_small                       ; a diskette is not read here:
-        test    switchmap, SWITCH_FS            ; it may not be in the drive yet
+        test    switchmap, SWITCH_FS
         jnz     fsl_yes
-        mov     ax, f32_total
-        mov     dx, f32_total+2
-        sub     ax, 1
+        or      dx, dx                          ; below 65536 sectors it is not
+        jz      fsl_no                          ; FAT32.  A diskette is not read:
+        sub     ax, 1                           ; it may not be in the drive yet
         sbb     dx, 0
         cmp     dx, 0040h
         jae     fsl_yes
@@ -144,12 +141,14 @@ fsl_total:
         or      ax, word ptr f32_dpb + 53
         jz      fsl_no
 fsl_yes:
+        cmp     f32_total, F32_MIN_SECTORS and 0FFFFh
+        mov     ax, f32_total+2
+        sbb     ax, F32_MIN_SECTORS shr 16
+        jc      fsl_small
         mov     fFat32, 1
 fsl_no:
         ret
 fsl_small:
-        test    switchmap, SWITCH_FS
-        jz      fsl_no
         mov     dx, offset f32_msg_small
         mov     ah, 09h
         int     21h
