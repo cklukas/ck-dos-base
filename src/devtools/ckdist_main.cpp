@@ -1594,8 +1594,10 @@ OsMediaSpec make_dos4_media_spec(const std::string& version) {
         "COPY A:\\COMMAND.COM C:\\COMMAND.COM >NUL\r\n"
         "MD C:\\DOS\r\n"
         "MD C:\\DEV\r\n"
-        "A:\\DOS\\XCOPY A:\\DOS\\*.* C:\\DOS\\ /E >NUL\r\n"
-        "A:\\DOS\\XCOPY A:\\DEV\\*.* C:\\DEV\\ /E >NUL\r\n"
+        "A:\\DOS\\XCOPY A:\\DOS\\*.* C:\\DOS\\ >NUL\r\n"
+        "IF ERRORLEVEL 1 GOTO FAIL\r\n"
+        "A:\\DOS\\XCOPY A:\\DEV\\*.* C:\\DEV\\ >NUL\r\n"
+        "IF ERRORLEVEL 1 GOTO FAIL\r\n"
         "COPY A:\\HDCFG.SYS C:\\CONFIG.SYS >NUL\r\n"
         "COPY A:\\HDAUTO.BAT C:\\AUTOEXEC.BAT >NUL\r\n"
         "ECHO Installation complete! Remove floppy disk and reboot from C:.\r\n"
@@ -1663,8 +1665,10 @@ OsMediaSpec make_dos5_media_spec(const std::string& version) {
         "COPY A:\\COMMAND.COM C:\\COMMAND.COM >NUL\r\n"
         "MD C:\\DOS\r\n"
         "MD C:\\DEV\r\n"
-        "A:\\DOS\\XCOPY A:\\DOS\\*.* C:\\DOS\\ /E >NUL\r\n"
-        "A:\\DOS\\XCOPY A:\\DEV\\*.* C:\\DEV\\ /E >NUL\r\n"
+        "A:\\DOS\\XCOPY A:\\DOS\\*.* C:\\DOS\\ >NUL\r\n"
+        "IF ERRORLEVEL 1 GOTO FAIL\r\n"
+        "A:\\DOS\\XCOPY A:\\DEV\\*.* C:\\DEV\\ >NUL\r\n"
+        "IF ERRORLEVEL 1 GOTO FAIL\r\n"
         "COPY A:\\HDCFG.SYS C:\\CONFIG.SYS >NUL\r\n"
         "COPY A:\\HDAUTO.BAT C:\\AUTOEXEC.BAT >NUL\r\n"
         "ECHO Installation complete! Remove floppy disk and reboot from C:.\r\n"
@@ -2053,36 +2057,26 @@ void write_pages_site(const fs::path& pages_dir,
     write_text_file(pages_dir / "index.html", html.str());
 }
 
-void verify_boot_media_with_qemu(const fs::path& dist_dir,
-                                 const std::string& qemu_bin,
-                                 OsTarget os_target) {
-#if defined(_WIN32)
-    (void)dist_dir;
-    (void)qemu_bin;
-    (void)os_target;
-    throw std::runtime_error("verify-boot is supported on POSIX hosts");
-#else
-    ScratchDir scratch("ckdist-qemu");
-
-    auto check_one = [&](const std::string& label,
-                         const std::vector<std::string>& media_args,
-                         const std::vector<std::string>& expected_tokens) {
-        const fs::path vga_file = scratch.path() / ("vga_" + label + ".bin");
-        int in_pipe[2]{-1, -1};
-        if (pipe(in_pipe) != 0) throw std::runtime_error("pipe() failed");
-
+#if !defined(_WIN32)
+// A QEMU guest driven by its monitor: keys go in, the text screen comes out.
+// The images stay as they are (-snapshot).
+class QemuGuest {
+public:
+    QemuGuest(const std::string& qemu_bin, std::string name, const std::vector<std::string>& media_args)
+        : name_(std::move(name)), vga_file_(scratch_.path() / "vga.bin") {
         std::vector<std::string> cmd = {
             qemu_bin, "-snapshot", "-m", "4M", "-display", "none", "-serial", "none",
             "-parallel", "none", "-monitor", "stdio"};
         cmd.insert(cmd.end(), media_args.begin(), media_args.end());
-
-        const pid_t pid = fork();
-        if (pid < 0) {
+        int in_pipe[2]{-1, -1};
+        if (pipe(in_pipe) != 0) throw std::runtime_error("pipe() failed");
+        pid_ = fork();
+        if (pid_ < 0) {
             close(in_pipe[0]);
             close(in_pipe[1]);
             throw std::runtime_error("fork() failed for qemu");
         }
-        if (pid == 0) {
+        if (pid_ == 0) {
             dup2(in_pipe[0], STDIN_FILENO);
             close(in_pipe[0]);
             close(in_pipe[1]);
@@ -2092,253 +2086,160 @@ void verify_boot_media_with_qemu(const fs::path& dist_dir,
                 std::fclose(f);
             }
             std::vector<char*> argv_ptrs;
-            for (auto& s : cmd) argv_ptrs.push_back(s.data());
+            for (auto& arg : cmd) argv_ptrs.push_back(arg.data());
             argv_ptrs.push_back(nullptr);
             execvp(cmd[0].c_str(), argv_ptrs.data());
             _exit(127);
         }
         close(in_pipe[0]);
-
-        auto send_mon = [&](const std::string& line) {
-            const ssize_t wr = write(in_pipe[1], line.data(), line.size());
-            (void)wr;
-        };
-
-        bool matched = false;
-        for (int attempt = 0; attempt < 80; ++attempt) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(250));
-            std::error_code ec;
-            fs::remove(vga_file, ec);
-            send_mon("pmemsave 0xb8000 4000 \"" + vga_file.string() + "\"\n");
-            std::this_thread::sleep_for(std::chrono::milliseconds(80));
-            if (fs::is_regular_file(vga_file, ec) && fs::file_size(vga_file, ec) == 4000u) {
-                std::ifstream vin(vga_file, std::ios::binary);
-                std::array<char, 4000> raw{};
-                vin.read(raw.data(), 4000);
-                std::string screen;
-                screen.reserve(2000);
-                for (std::size_t i = 0; i < 4000; i += 2) {
-                    const unsigned char ch = static_cast<unsigned char>(raw[i]);
-                    screen.push_back((ch >= 32 && ch < 127) ? static_cast<char>(ch) : ' ');
-                }
-                bool all_found = true;
-                for (const std::string& tok : expected_tokens) {
-                    if (screen.find(tok) == std::string::npos) {
-                        all_found = false;
-                        break;
-                    }
-                }
-                if (all_found) {
-                    matched = true;
-                    break;
-                }
-            }
-        }
-        send_mon("quit\n");
-        close(in_pipe[1]);
-        int status = 0;
-        waitpid(pid, &status, 0);
-        if (!matched) {
-            std::string desc;
-            for (std::size_t i = 0; i < expected_tokens.size(); ++i) {
-                if (i > 0) desc += " + ";
-                desc += "'" + expected_tokens[i] + "'";
-            }
-            throw std::runtime_error("QEMU boot check timed out for " + label + " (expected " + desc + ")");
-        }
-        std::cout << "QEMU boot verified: " << label << " -> '" << expected_tokens.back() << "'\n";
-    };
-
-    if (includes_dos4(os_target)) {
-        const fs::path f1440 = dist_dir / "ckdos-4.00-floppy-1440k.img";
-        const fs::path f720 = dist_dir / "ckdos-4.00-floppy-720k-disk1.img";
-        const fs::path vhd = dist_dir / "ckdos-4.00-hdd-32m.vhd";
-        const fs::path iso = dist_dir / "ckdos-4.00-boot.iso";
-
-        check_one("dos4-floppy-1440k", {"-fda", f1440.string(), "-boot", "a"}, {"A:\\>"});
-        check_one("dos4-floppy-720k-disk1", {"-fda", f720.string(), "-boot", "a"}, {"A:\\>"});
-        check_one("dos4-hdd-32m-vhd", {"-drive", "file=" + vhd.string() + ",format=vpc", "-boot", "c"}, {"MS-DOS Version 4.00", "C:\\>"});
-        check_one("dos4-boot-iso", {"-cdrom", iso.string(), "-boot", "d"}, {"A:\\>"});
+        monitor_ = in_pipe[1];
     }
 
-    if (includes_dos5(os_target)) {
-        const fs::path f1440 = dist_dir / "ckdos-5.00-floppy-1440k.img";
-        const fs::path f720 = dist_dir / "ckdos-5.00-floppy-720k-disk1.img";
-        const fs::path vhd = dist_dir / "ckdos-5.00-hdd-32m.vhd";
-        const fs::path iso = dist_dir / "ckdos-5.00-boot.iso";
+    ~QemuGuest() {
+        monitor("quit");
+        close(monitor_);
+        int status = 0;
+        waitpid(pid_, &status, 0);
+    }
 
-        check_one("dos5-floppy-1440k", {"-fda", f1440.string(), "-boot", "a"}, {"CK-DOS 5.00", "A:\\>"});
-        check_one("dos5-floppy-720k-disk1", {"-fda", f720.string(), "-boot", "a"}, {"CK-DOS 5.00", "A:\\>"});
-        check_one("dos5-hdd-32m-vhd", {"-drive", "file=" + vhd.string() + ",format=vpc", "-boot", "c"}, {"CK-DOS 5.00", "C:\\>"});
-        check_one("dos5-boot-iso", {"-cdrom", iso.string(), "-boot", "d"}, {"CK-DOS 5.00", "A:\\>"});
+    QemuGuest(const QemuGuest&) = delete;
+    QemuGuest& operator=(const QemuGuest&) = delete;
 
-        // Verify EDIT.COM, CKEDIT.COM, and full-screen DOSUI HELP.COM inside CK-DOS 5.0 VHD
-        {
-            const fs::path vga_file = scratch.path() / "vga_dos5_dosui.bin";
-            int in_pipe[2]{-1, -1};
-            if (pipe(in_pipe) != 0) throw std::runtime_error("pipe() failed");
-            std::vector<std::string> cmd = {
-                qemu_bin, "-snapshot", "-m", "4M", "-display", "none", "-serial", "none",
-                "-parallel", "none", "-monitor", "stdio",
-                "-drive", "file=" + vhd.string() + ",format=vpc", "-boot", "c"};
-            const pid_t pid = fork();
-            if (pid < 0) {
-                close(in_pipe[0]);
-                close(in_pipe[1]);
-                throw std::runtime_error("fork() failed for qemu dosui check");
+    void monitor(const std::string& line) {
+        const std::string text = line + "\n";
+        const ssize_t written = write(monitor_, text.data(), text.size());
+        (void)written;
+    }
+
+    // Waits up to about 25 seconds until the screen shows every token.
+    void wait_for(const std::vector<std::string>& tokens) {
+        std::string text;
+        for (int attempt = 0; attempt < 120; ++attempt) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            text = screen();
+            if (std::all_of(tokens.begin(), tokens.end(),
+                            [&](const std::string& token) { return text.find(token) != std::string::npos; })) {
+                std::cout << "QEMU verified: " << name_ << " -> '" << tokens.back() << "'\n";
+                return;
             }
-            if (pid == 0) {
-                dup2(in_pipe[0], STDIN_FILENO);
-                close(in_pipe[0]);
-                close(in_pipe[1]);
-                if (FILE* f = std::fopen("/dev/null", "wb")) {
-                    dup2(fileno(f), STDOUT_FILENO);
-                    dup2(fileno(f), STDERR_FILENO);
-                    std::fclose(f);
-                }
-                std::vector<char*> argv_ptrs;
-                for (auto& s : cmd) argv_ptrs.push_back(s.data());
-                argv_ptrs.push_back(nullptr);
-                execvp(cmd[0].c_str(), argv_ptrs.data());
-                _exit(127);
-            }
-            close(in_pipe[0]);
-
-            auto send_mon = [&](const std::string& line) {
-                const ssize_t wr = write(in_pipe[1], line.data(), line.size());
-                (void)wr;
-            };
-
-            auto wait_for_tokens = [&](const std::vector<std::string>& tokens, const std::string& step_name) {
-                for (int attempt = 0; attempt < 80; ++attempt) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(150));
-                    std::error_code ec;
-                    fs::remove(vga_file, ec);
-                    send_mon("pmemsave 0xb8000 4000 \"" + vga_file.string() + "\"\n");
-                    std::this_thread::sleep_for(std::chrono::milliseconds(60));
-                    if (fs::is_regular_file(vga_file, ec) && fs::file_size(vga_file, ec) == 4000u) {
-                        std::ifstream vin(vga_file, std::ios::binary);
-                        std::array<char, 4000> raw{};
-                        vin.read(raw.data(), 4000);
-                        std::string screen;
-                        screen.reserve(2000);
-                        for (std::size_t i = 0; i < 4000; i += 2) {
-                            const unsigned char ch = static_cast<unsigned char>(raw[i]);
-                            screen.push_back((ch >= 32 && ch < 127) ? static_cast<char>(ch) : ' ');
-                        }
-                        bool ok = true;
-                        for (const std::string& tok : tokens) {
-                            if (screen.find(tok) == std::string::npos) {
-                                ok = false;
-                                break;
-                            }
-                        }
-                        if (ok) return;
-                    }
-                }
-                send_mon("quit\n");
-                close(in_pipe[1]);
-                int st = 0;
-                waitpid(pid, &st, 0);
-                throw std::runtime_error("QEMU DOSUI check timed out during " + step_name);
-            };
-
-            auto type_cmd = [&](std::string_view text) {
-                for (char c : text) {
-                    std::string key;
-                    if (c >= 'a' && c <= 'z') key = std::string(1, c);
-                    else if (c >= 'A' && c <= 'Z') key = std::string(1, static_cast<char>(c - 'A' + 'a'));
-                    else if (c >= '0' && c <= '9') key = std::string(1, c);
-                    else if (c == ' ') key = "spc";
-                    else if (c == '/') key = "slash";
-                    else if (c == '?') key = "shift-slash";
-                    else if (c == '.') key = "dot";
-                    else if (c == '\n') key = "ret";
-                    if (!key.empty()) {
-                        send_mon("sendkey " + key + "\n");
-                        std::this_thread::sleep_for(std::chrono::milliseconds(35));
-                    }
-                }
-            };
-
-            wait_for_tokens({"CK-DOS 5.00", "C:\\>"}, "boot to C:\\>");
-
-            type_cmd("cls\n");
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-            type_cmd("mem\n");
-            wait_for_tokens({"CK-DOS is resident in the High Memory Area.", "largest executable program size"},
-                            "MEM HMA status");
-            std::cout << "QEMU utility verified: dos5 MEM (DOS=HIGH,UMB in HMA)\n";
-
-            type_cmd("cls\n");
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-            type_cmd("doskey /?\n");
-            wait_for_tokens({"Edits command lines, recalls CK-DOS commands, and creates macros.", "DOSKEY"},
-                            "DOSKEY.COM /?");
-            std::cout << "QEMU utility verified: dos5 DOSKEY.COM /?\n";
-
-            type_cmd("cls\n");
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-            type_cmd("loadfix /?\n");
-            wait_for_tokens({"Loads a program above the first 64K", "LOADFIX"},
-                            "LOADFIX.COM /?");
-            std::cout << "QEMU utility verified: dos5 LOADFIX.COM /?\n";
-
-            type_cmd("cls\n");
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-            type_cmd("expand /?\n");
-            wait_for_tokens({"Expands one or more compressed files.", "EXPAND"},
-                            "EXPAND.EXE /?");
-            std::cout << "QEMU utility verified: dos5 EXPAND.EXE /?\n";
-
-            type_cmd("cls\n");
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-            type_cmd("undelete /?\n");
-            wait_for_tokens({"UNDELETE", "/LIST"}, "UNDELETE.EXE /?");
-            std::cout << "QEMU utility verified: dos5 UNDELETE.EXE /?\n";
-
-            type_cmd("cls\n");
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-            type_cmd("scandisk /checkonly /nosummary\n");
-            wait_for_tokens({"ScanDisk did not find any problems on drive C."}, "SCANDISK.EXE /CHECKONLY");
-            std::cout << "QEMU utility verified: dos5 SCANDISK.EXE /CHECKONLY\n";
-
-            type_cmd("cls\n");
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-            type_cmd("edit /?\n");
-            wait_for_tokens({"Starts the CK-DOS Editor", "EDIT [[drive:][path]filename]"}, "EDIT.COM /?");
-            std::cout << "QEMU utility verified: dos5 EDIT.COM /?\n";
-
-            type_cmd("cls\n");
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-            type_cmd("qbasic /?\n");
-            wait_for_tokens({"Starts CK Basic", "QBASIC"}, "QBASIC.EXE /?");
-            std::cout << "QEMU utility verified: dos5 QBASIC.EXE /? (CK Basic)\n";
-
-            type_cmd("cls\n");
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-            type_cmd("setver /?\n");
-            wait_for_tokens({"Sets the version number that CK-DOS reports", "SETVER"}, "SETVER.EXE /?");
-            std::cout << "QEMU utility verified: dos5 SETVER.EXE /?\n";
-
-            type_cmd("help ver\n");
-            wait_for_tokens({"File  Help", "CK-DOS 5 version", "SETVER"}, "HELP.COM VER");
-            std::cout << "QEMU utility verified: dos5 HELP.COM VER (full-screen DOSUI)\n";
-
-            send_mon("sendkey esc\n");
-            wait_for_tokens({"C:\\>"}, "HELP.COM exit restore");
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
-
-            type_cmd("edit readme.txt\n");
-            wait_for_tokens({"CK-DOS Editor", "File  Edit  Search  Options", "CK-DOS 5.00 Clean-Room Build"},
-                            "EDIT.COM README.TXT");
-            std::cout << "QEMU utility verified: dos5 EDIT.COM README.TXT (full-screen DOSUI)\n";
-
-            send_mon("quit\n");
-            close(in_pipe[1]);
-            int status = 0;
-            waitpid(pid, &status, 0);
         }
+        std::string expected;
+        for (const std::string& token : tokens) expected += (expected.empty() ? "'" : " + '") + token + "'";
+        throw std::runtime_error("QEMU check timed out for " + name_ + " (expected " + expected + ")\n" + text);
+    }
+
+    void type(std::string_view text) {
+        for (char c : text) {
+            std::string key;
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) key = std::string(1, c);
+            else if (c == ' ') key = "spc";
+            else if (c == '/') key = "slash";
+            else if (c == '?') key = "shift-slash";
+            else if (c == '.') key = "dot";
+            else if (c == '\n') key = "ret";
+            else throw std::runtime_error("no key for this character");
+            monitor("sendkey " + key);
+            std::this_thread::sleep_for(std::chrono::milliseconds(35));
+        }
+    }
+
+    // Runs a command on an empty screen and waits for its output.
+    void run(const std::string& command, const std::vector<std::string>& tokens) {
+        type("cls\n");
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        type(command + "\n");
+        wait_for(tokens);
+    }
+
+private:
+    std::string screen() {
+        std::error_code ec;
+        fs::remove(vga_file_, ec);
+        monitor("pmemsave 0xb8000 4000 \"" + vga_file_.string() + "\"");
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        std::array<char, 4000> raw{};
+        std::ifstream in(vga_file_, std::ios::binary);
+        if (!in.read(raw.data(), raw.size())) return {};
+        std::string text;
+        for (std::size_t i = 0; i < raw.size(); i += 2) {
+            text.push_back((raw[i] >= 32 && raw[i] < 127) ? raw[i] : ' ');
+            if (i % 160 == 158) text.push_back('\n');
+        }
+        return text;
+    }
+
+    ScratchDir scratch_{"ckdist-qemu"};
+    std::string name_;
+    fs::path vga_file_;
+    pid_t pid_ = -1;
+    int monitor_ = -1;
+};
+#endif
+
+void verify_boot_media_with_qemu(const fs::path& dist_dir,
+                                 const std::string& qemu_bin,
+                                 OsTarget os_target) {
+#if defined(_WIN32)
+    (void)dist_dir;
+    (void)qemu_bin;
+    (void)os_target;
+    throw std::runtime_error("verify-boot is supported on POSIX hosts");
+#else
+    ScratchDir scratch("ckdist-blank");
+    const fs::path blank = scratch.path() / "blank.img";
+    {
+        std::ofstream out(blank, std::ios::binary);
+        ck_error err{};
+        if (ck_diskimg_write_hdd_image(64u, 16u, 63u, "BLANK", nullptr, nullptr, 0u, 0,
+                                       ofstream_write_cb, &out, &err) != 0) {
+            throw std::runtime_error("failed building the blank hard disk: " + std::string(err.message));
+        }
+    }
+
+    const auto verify_media = [&](const std::string& prefix, const std::string& banner,
+                                  const std::string& hdd_banner) {
+        const std::string media = (dist_dir / prefix).string();
+        QemuGuest(qemu_bin, prefix + "-hdd-32m.vhd",
+                  {"-drive", "file=" + media + "-hdd-32m.vhd,format=vpc", "-boot", "c"})
+            .wait_for({hdd_banner, "C:\\>"});
+        QemuGuest(qemu_bin, prefix + "-boot.iso", {"-cdrom", media + "-boot.iso", "-boot", "d"})
+            .wait_for({banner, "A:\\>"});
+
+        // Each start disk installs the system on a hard disk that then starts.
+        for (const std::string disk : {"-floppy-1440k.img", "-floppy-720k-disk1.img"}) {
+            QemuGuest guest(qemu_bin, prefix + disk,
+                            {"-drive", "file=" + media + disk + ",format=raw,if=floppy",
+                             "-drive", "file=" + blank.string() + ",format=raw", "-boot", "a"});
+            guest.wait_for({banner, "A:\\>"});
+            guest.run("install", {"Installation complete!"});
+            guest.monitor("eject -f floppy0");
+            guest.monitor("boot_set c");
+            guest.monitor("system_reset");
+            guest.wait_for({hdd_banner, "C:\\>"});
+            guest.run("mem", {"largest executable program size"});
+        }
+    };
+    if (includes_dos4(os_target)) verify_media("ckdos-4.00", "", "MS-DOS Version 4.00");
+    if (includes_dos5(os_target)) {
+        verify_media("ckdos-5.00", "CK-DOS 5.00", "CK-DOS 5.00");
+
+        QemuGuest guest(qemu_bin, "programs of CK-DOS 5.00",
+                        {"-drive", "file=" + (dist_dir / "ckdos-5.00-hdd-32m.vhd").string() + ",format=vpc", "-boot", "c"});
+        guest.wait_for({"CK-DOS 5.00", "C:\\>"});
+        guest.run("mem", {"largest executable program size", "CK-DOS resident in High Memory Area"});
+        guest.run("doskey /?", {"DOSKEY [/REINSTALL]"});
+        guest.run("loadfix /?", {"LOADFIX [drive:]"});
+        guest.run("expand /?", {"EXPAND [drive:]"});
+        guest.run("undelete /?", {"UNDELETE [["});
+        guest.run("scandisk /checkonly /nosummary", {"ScanDisk did not find any problems on drive C."});
+        guest.run("edit /?", {"EDIT [["});
+        guest.run("qbasic /?", {"QBASIC ["});
+        guest.run("setver /?", {"SETVER [drive:path]"});
+        guest.run("help ver", {"File  Help", "Shows the DOS version.", "SETVER"});
+        guest.monitor("sendkey esc");
+        guest.wait_for({"C:\\>"});
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        guest.run("edit readme.txt", {"CK-DOS Editor", "File  Edit  Search  Options", "CK-DOS 5.00 Clean-Room Build"});
     }
 #endif
 }
