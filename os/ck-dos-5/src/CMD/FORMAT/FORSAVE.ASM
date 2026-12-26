@@ -14,7 +14,8 @@
 ;
 ; CK-DOS puts the image next to the trailer, where files come last, and adds a
 ; checksum of the image to the header.  The trailer is written last, and an
-; older one is erased first.
+; older one is erased first.  An empty disk keeps an older image: that may still
+; hold what the disk had before it was formatted.
 
         TITLE   FORSAVE - save the system area
         NAME    FORSAVE
@@ -72,6 +73,8 @@ data    segment public para 'DATA'
         extrn   f32_data:word, f32_clusters:word, f32_boot:byte
         extrn   msgSaving:byte, msgNoRoomForControl:byte, msgNoRoomForImage:byte
         extrn   msgCannotSave:byte, msgSaveWrite:byte, msgFormatFailure:byte
+        extrn   msgSaveKept:byte, msgSystemOverwrites:byte
+        extrn   syssiz:dword
         extrn   Extended_Error_Msg:byte
 
 sv_bpb          equ     deviceParameters.DP_BPB
@@ -81,6 +84,7 @@ sv_data         dw      0, 0            ; first sector of cluster 2
 sv_max          dw      0, 0            ; last cluster
 sv_spc          dw      0
 sv_root         dw      0, 0            ; first cluster of the root of FAT32
+sv_low          dw      0, 0            ; the image and /S stay above this cluster
 
 sv_runs         dw      0, 0, 0, 0      ; what to save: first sector, count
                 dw      0, 0, 0, 0
@@ -97,8 +101,9 @@ sv_window       dw      0, 0            ; the FAT sector at SV_FAT
 sv_sum          dw      0, 0
 sv_sp           dw      0
 
-        public  System_Start
+        public  System_Start, System_Room
 System_Start    dw      0, 0            ; where /S puts the system, 0 = first cluster
+System_Room     dw      0, 0            ; clusters there that no old file has
 
 sv_packet       dw      0, 0, 0, 0, 0   ; of INT 21h AX=7305h
 
@@ -111,7 +116,7 @@ data    ends
 code    segment public para 'CODE'
         assume  cs:code, ds:data, es:nothing
 
-        extrn   crlf:near, Proceed:near
+        extrn   crlf:near, Proceed:near, Yes?:near
         extrn   u32_div16:near, u32_mul16:near
 
 ;------------------------------------------------------------------------------
@@ -125,7 +130,13 @@ Save_Format     proc    near
         push    es
         call    sv_save
         pop     es
-        jnc     sfm_ret
+        jc      sfm_failed
+        or      ax, ax
+        jz      sfm_ret
+        Message msgSaveKept
+        clc
+        ret
+sfm_failed:
         cmp     ax, error_write_protect
         jne     sfm_ask
         push    ax
@@ -157,7 +168,39 @@ sfm_cannot:
 Save_Format     endp
 
 ;------------------------------------------------------------------------------
-; sv_save: carry set if it failed; AX is a DOS error or a message then
+; System_Harmless: may the system go on the disk?  Ask if its files, SYSSIZ
+; bytes, do not fit where they leave alone what UNFORMAT brings back.  Carry set
+; if the answer is no.
+;------------------------------------------------------------------------------
+        public  System_Harmless
+System_Harmless proc    near
+        mov     ax, word ptr syssiz
+        mov     dx, word ptr syssiz+2
+        mov     bx, 512
+        call    u32_div16
+        mov     bh, 0
+        mov     bl, sv_bpb.BPB_SECTORSPERCLUSTER
+        call    u32_div16
+        mov     bx, System_Room
+        mov     cx, System_Room+2
+        cmp     fFat32, 1               ; on FAT12 and FAT16 DOS starts with the
+        sbb     bx, ax                  ; cluster after System_Start
+        sbb     cx, dx
+        jnc     shl_ret
+        Message msgSystemOverwrites
+        call    Yes?
+        pushf
+        call    crlf
+        popf
+        jnc     shl_ret
+        mov     ExitStatus, ExitNo
+shl_ret:
+        ret
+System_Harmless endp
+
+;------------------------------------------------------------------------------
+; sv_save: carry set if it failed; AX is a DOS error or a message then.  Else AX
+; is 0, or not if the disk is empty and keeps an older image.
 ;------------------------------------------------------------------------------
 sv_save         proc    near
         mov     sv_sp, sp
@@ -166,14 +209,24 @@ sv_save         proc    near
         cmp     sv_bpb.BPB_BYTESPERSECTOR, 512
         jne     ssv_fail
         call    sv_layout
+        xor     ax, ax
+        mov     System_Room, ax
+        mov     System_Room+2, ax
+        call    sv_is_empty
+        jnc     ssv_new
+        mov     bp, offset sv_is_trailer
+        call    sv_search
+        mov     ax, 1
+        jnc     ssv_done
+ssv_new:
         call    sv_find_trailer
-        call    sv_erase_trailer
-        jc      ssv_done                ; an empty disk: keep what it has
         call    sv_find_start
+        call    sv_erase_trailer
         call    sv_write_image
         call    sv_write_header
         call    sv_write_trailer
         call    sv_find_room
+        xor     ax, ax
 ssv_done:
         clc
         ret
@@ -199,6 +252,8 @@ sv_layout       proc    near
         pop     es
         mov     sv_window, -1
         mov     sv_window+2, -1
+        mov     sv_low, 1
+        mov     sv_low+2, 0
         mov     al, sv_bpb.BPB_SECTORSPERCLUSTER
         mov     sv_spc, ax
         mov     ax, sv_bpb.BPB_RESERVEDSECTORS
@@ -274,6 +329,8 @@ sla_good:
         adc     dx, 0
         call    sv_state
         ja      sla_good                ; bad
+        mov     sv_low, ax
+        mov     sv_low+2, dx
         call    sv_sector
         mov     sv_runs+8, ax
         mov     sv_runs+10, dx
@@ -310,10 +367,71 @@ sla_heads:
 sv_layout       endp
 
 ;------------------------------------------------------------------------------
-; sv_find_trailer: the last free cluster, sv_trailer.  UNFORMAT looks through
-; the last quarter of the disk, and so does the one of MS-DOS.
+; sv_is_empty: carry set if no cluster is in use, and the root directory has
+; nothing but a label
 ;------------------------------------------------------------------------------
-sv_find_trailer proc    near
+sv_is_empty     proc    near
+        mov     ax, sv_runs+16
+        xor     dx, dx
+        mov     bp, sv_runs+20
+        cmp     fFat32, 0
+        je      sem_sector
+        mov     ax, sv_root             ; its other clusters would be in use
+        mov     dx, sv_root+2
+        call    sv_sector
+        mov     bp, sv_spc
+sem_sector:
+        mov     cx, 1
+        mov     di, SV_LIST
+        mov     si, 0
+        call    sv_io
+        mov     cx, 512 / 32
+sem_entry:
+        mov     bl, es:[di]
+        or      bl, bl
+        jz      sem_clusters            ; the end
+        cmp     bl, 0E5h
+        je      sem_next
+        test    byte ptr es:[di+11], 8  ; a label, or part of a long name
+        jz      sem_used
+sem_next:
+        add     di, 32
+        loop    sem_entry
+        add     ax, 1
+        adc     dx, 0
+        dec     bp
+        jnz     sem_sector
+
+sem_clusters:
+        mov     ax, 2
+        xor     dx, dx
+sem_cluster:
+        call    sv_state
+        jae     sem_unused
+        cmp     ax, sv_root             ; always in use
+        jne     sem_used
+        cmp     dx, sv_root+2
+        jne     sem_used
+sem_unused:
+        add     ax, 1
+        adc     dx, 0
+        cmp     dx, sv_max+2
+        jb      sem_cluster
+        cmp     ax, sv_max
+        jbe     sem_cluster
+        stc
+        ret
+sem_used:
+        clc
+        ret
+sv_is_empty     endp
+
+;------------------------------------------------------------------------------
+; sv_search: DX:AX = the last cluster for which the procedure BP sets ZF, in the
+; last quarter of the disk; carry set if there is none.  UNFORMAT looks for the
+; trailer there, and so does the one of MS-DOS.
+;------------------------------------------------------------------------------
+sv_search       proc    near
         mov     cx, sv_max              ; CX:BX = the last not to look at
         mov     bx, sv_max+2
         mov     ax, cx
@@ -327,69 +445,68 @@ sv_find_trailer proc    near
         sbb     bx, 0
         add     cx, ax
         adc     bx, dx
-sft_next:
-        call    sv_state
-        je      sft_found
+sse_next:
+        call    bp
+        clc
+        je      sse_ret
         sub     ax, 1
         sbb     dx, 0
-        cmp     dx, bx
-        ja      sft_next
-        jb      sft_none
-        cmp     ax, cx
-        ja      sft_next
-sft_none:
-        mov     ax, offset msgNoRoomForControl
-        jmp     ssv_fail
-sft_found:
+        cmp     cx, ax
+        mov     si, bx
+        sbb     si, dx
+        jc      sse_next
+        stc
+sse_ret:
+        ret
+sv_search       endp
+
+;------------------------------------------------------------------------------
+; sv_is_trailer: ZF set if cluster DX:AX holds the trailer of an older image
+;------------------------------------------------------------------------------
+sv_is_trailer   proc    near
+        call    sv_state
+        ja      sit_ret                 ; bad
+        push    ax
+        push    cx
+        push    dx
+        call    sv_sector
+        mov     cx, 1
+        mov     di, SV_LIST
+        mov     si, 0
+        call    sv_io
+        add     di, 4
+        mov     si, offset sv_sign
+        mov     cx, SV_SIGN_SIZE
+        repe    cmpsb
+        pop     dx
+        pop     cx
+        pop     ax
+sit_ret:
+        ret
+sv_is_trailer   endp
+
+;------------------------------------------------------------------------------
+; sv_find_trailer: sv_trailer, the last free cluster
+; sv_erase_trailer: what is there now may be the trailer of an older image
+;------------------------------------------------------------------------------
+sv_find_trailer proc    near
+        mov     bp, offset sv_state
+        call    sv_search
         mov     sv_trailer, ax
         mov     sv_trailer+2, dx
+        jnc     sft_ret
+        mov     ax, offset msgNoRoomForControl
+        jmp     ssv_fail
+sft_ret:
         ret
 sv_find_trailer endp
 
-;------------------------------------------------------------------------------
-; sv_erase_trailer: erase the trailer of an older image.  But if no cluster of
-; the disk is in use there is nothing to save now, while the older image may
-; still hold what the disk had before it was formatted: carry set then.
-;------------------------------------------------------------------------------
 sv_erase_trailer proc   near
         mov     di, SV_LIST
-        call    sv_trailer_sector
-        mov     si, 0
-        call    sv_io
-        push    di
-        mov     si, offset sv_sign
-        add     di, 4
-        mov     cx, SV_SIGN_SIZE
-        repe    cmpsb
-        pop     di
-        clc
-        jne     set_ret
-        mov     ax, 2
-        xor     dx, dx
-set_next:
-        call    sv_state
-        jae     set_unused
-        cmp     ax, sv_root             ; always in use
-        jne     set_used
-        cmp     dx, sv_root+2
-        jne     set_used
-set_unused:
-        add     ax, 1
-        adc     dx, 0
-        cmp     dx, sv_max+2
-        jb      set_next
-        cmp     ax, sv_max
-        jbe     set_next
-        stc
-set_ret:
-        ret
-set_used:
         call    sv_clear
         call    sv_trailer_sector
         mov     si, 1
-        call    sv_io
-        clc
-        ret
+        jmp     sv_io
 sv_erase_trailer endp
 
 ;------------------------------------------------------------------------------
@@ -414,9 +531,10 @@ sv_find_start   proc    near
 sfs_next:
         sub     ax, 1
         sbb     dx, 0
-        jnz     sfs_look
-        cmp     ax, 2
-        jb      sfs_none
+        cmp     dx, sv_low+2
+        jne     sfs_look
+        cmp     ax, sv_low
+        je      sfs_none
 sfs_look:
         call    sv_state
         jne     sfs_next
@@ -434,18 +552,17 @@ sfs_none:
 sv_find_start   endp
 
 ;------------------------------------------------------------------------------
-; sv_find_room: System_Start, the longest run of free clusters below the image:
-; the system files of /S are not to overwrite what UNFORMAT brings back
+; sv_find_room: System_Start and System_Room, the longest run of free clusters
+; below the image: the system files of /S are not to overwrite what UNFORMAT
+; brings back
 ;------------------------------------------------------------------------------
 sv_find_room    proc    near
         test    SwitchMap, SWITCH_S
         jz      sfr_ret
-        xor     bx, bx                  ; BX:CX = the longest so far,
-        xor     cx, cx                  ; SI:DI = the one at hand
-        mov     ax, 1
-        xor     dx, dx
+        mov     ax, sv_low
+        mov     dx, sv_low+2
 sfr_run:
-        xor     di, di
+        xor     di, di                  ; SI:DI = the one at hand
         xor     si, si
 sfr_next:
         add     ax, 1
@@ -459,14 +576,14 @@ sfr_look:
         jne     sfr_run
         add     di, 1
         adc     si, 0
-        cmp     si, bx
+        cmp     si, System_Room+2
         jb      sfr_next
         ja      sfr_longest
-        cmp     di, cx
+        cmp     di, System_Room
         jbe     sfr_next
 sfr_longest:
-        mov     cx, di
-        mov     bx, si
+        mov     System_Room, di
+        mov     System_Room+2, si
         push    ax
         push    dx
         sub     ax, di

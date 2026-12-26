@@ -260,7 +260,7 @@ data	segment public	para	'DATA'
 	extrn	msgCheckingFormat:byte,msgFormatDiffers:byte,msgInvalidFormat:byte
 	extrn	msgNoRoomForSystem:byte
 	extrn	fFat32:byte			; FMTFAT32.ASM
-	extrn	System_Start:word		; FORSAVE.ASM
+	extrn	System_Start:word,System_Room:word ; FORSAVE.ASM
 	extrn	msgParametersNotSupportedByDrive:byte
 	extrn	msgFormatting:byte,msgVerifying:byte,msgQuickFormatting:byte
 	extrn	msgParametersNotSupported:byte
@@ -509,7 +509,7 @@ data	ends
 ;For FORPROC module
 
 	EXTRN	FormatAnother?:near,Yes?:near,REPORT:NEAR,USER_STRING:NEAR
-	EXTRN	Save_Format:NEAR		; FORSAVE.ASM
+	EXTRN	Save_Format:NEAR,System_Harmless:NEAR ; FORSAVE.ASM
 data	segment public	para	'DATA'
 	extrn	syssiz:dword,biosiz:dword
 data	ends
@@ -861,6 +861,8 @@ Transfer_System:
 	call	AccessDisk			; note what is current logical drive
 	CALL	System_Fits
 	JC	NO_SYSTEM			;The message is out
+	CALL	System_Harmless
+	JC	NO_SYSTEM
 	CALL	WRITEDOS			;Write the BIOS & DOS
 	JNC	SYSOK
 	mov	ExitStatus, ExitFatal
@@ -2075,6 +2077,8 @@ Prepare_Disk proc near
 	mov	Keep_Bad_Marks, NO
 	mov	System_Start, 0
 	mov	System_Start+2, 0
+	mov	System_Room, -1 		; nothing to save so far
+	mov	System_Room+2, -1
 	call	Set_BPB_Info
 	call	Prompt_User_For_Disk
 	call	CheckSwitches
@@ -2128,9 +2132,14 @@ CF_Read:
 	cmp	ax,Error_Not_Ready
 	je	CF_NotReady
 	test	SwitchMap,SWITCH_Q
-	jz	CF_Format
+	jz	CF_Unusable
 	Message msgInvalidFormat
 	jmp	short CF_Ask
+
+CF_Unusable:
+	cmp	ax,FORMAT_DIFFERS
+	je	CF_Differs
+	jmp	short CF_Format
 
 CF_NotReady:
 	Extended_Message
@@ -2156,6 +2165,7 @@ CF_Compare:
 	mov	cx,BPB_HiddenSectors		; all before it describes the format
 	repe	cmpsb
 	je	CF_Same
+CF_Differs:
 	test	SwitchMap,SWITCH_U
 	jnz	CF_Format
 	Message msgFormatDiffers
@@ -2184,7 +2194,8 @@ Check_Format endp
 ;
 ;    Output:
 ;	mediaParameters
-;	Carry set if there is no format; AX = extended error, 0 if there is none
+;	Carry set if there is no format to use; AX = extended error, 0 if there
+;	is none, or FORMAT_DIFFERS
 ;
 Read_Format proc near
 

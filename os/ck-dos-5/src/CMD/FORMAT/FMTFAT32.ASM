@@ -250,8 +250,8 @@ f32_derive      endp
 
 ;------------------------------------------------------------------------------
 ; F32_Read_Format: a FAT32 volume that fills the partition keeps its layout, so
-; that its bad clusters and its data stay where they are.  Carry set and AX = 0
-; if there is none.
+; that its bad clusters and its data stay where they are.  Otherwise carry set
+; and AX = FORMAT_DIFFERS if there is another FAT volume, or 0.
 ;------------------------------------------------------------------------------
         public  F32_Read_Format
 F32_Read_Format proc    near
@@ -261,15 +261,49 @@ F32_Read_Format proc    near
         jc      frf_none
         cmp     word ptr f32_buf + 1FEh, 0AA55h
         jne     frf_none
+        push    word ptr f32_buf + 0Eh
+        call    f32_same_layout
+        pop     ax                      ; there is the FAT
+        sbb     di, di                  ; -1 if it is not the same
+        xor     dx, dx
+        call    f32_read_1
+        jc      frf_none
+        cmp     word ptr f32_buf, 0FFF8h
+        jne     frf_none
+        or      di, di
+        jnz     frf_other
+        mov     si, offset deviceParameters
+        mov     di, offset mediaParameters
+        mov     cx, DP_TrackTableEntries
+        rep     movsb
+        clc
+        ret
+frf_none:
+        call    F32_Layout
+        xor     ax, ax
+        stc
+        ret
+frf_other:
+        call    F32_Layout
+        mov     ax, FORMAT_DIFFERS
+        stc
+        ret
+F32_Read_Format endp
+
+;------------------------------------------------------------------------------
+; f32_same_layout: carry set if FORMAT would not make the volume, whose boot
+; sector is in f32_buf, but for the size of its clusters and reserved area
+;------------------------------------------------------------------------------
+f32_same_layout proc    near
         mov     al, f32_buf + 0Dh
         mov     ah, al
         dec     ah
-        js      frf_none                ; no sectors in a cluster, or over 32K
+        js      fsa_other               ; no sectors in a cluster, or over 32K
         test    ah, al
-        jnz     frf_none                ; not a power of two
+        jnz     fsa_other               ; not a power of two
         mov     bx, word ptr f32_buf + 0Eh
         cmp     bx, 8                   ; two boot sectors and FSInfo sectors
-        jb      frf_none
+        jb      fsa_ret
         mov     f32_spc, al
         mov     f32_rsvd, bx
         mov     ax, word ptr f32_buf + 24h
@@ -277,7 +311,7 @@ F32_Read_Format proc    near
         mov     ax, word ptr f32_buf + 26h
         mov     f32_fatsz+2, ax
         call    f32_derive
-        jc      frf_other
+        jc      fsa_ret
         mov     si, offset f32_track    ; these may differ
         mov     di, offset f32_buf + 18h
         mov     cx, 4
@@ -286,26 +320,12 @@ F32_Read_Format proc    near
         mov     di, offset f32_buf + 0Bh
         mov     cx, 28h + 2 - 0Bh
         repe    cmpsb
-        jne     frf_other
-        mov     ax, f32_rsvd
-        xor     dx, dx
-        call    f32_read_1
-        jc      frf_other
-        cmp     word ptr f32_buf, 0FFF8h
-        jne     frf_other
-        mov     si, offset deviceParameters
-        mov     di, offset mediaParameters
-        mov     cx, DP_TrackTableEntries
-        rep     movsb
-        clc
-        ret
-frf_other:
-        call    F32_Layout
-frf_none:
-        xor     ax, ax
+        je      fsa_ret                 ; carry clear
+fsa_other:
         stc
+fsa_ret:
         ret
-F32_Read_Format endp
+f32_same_layout endp
 
 ;------------------------------------------------------------------------------
 ; F32_Start: startSector and sectorsInRootDirectory

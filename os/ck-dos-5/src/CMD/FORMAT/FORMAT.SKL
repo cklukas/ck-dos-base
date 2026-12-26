@@ -276,5 +276,12 @@
 
 ;msgSaveWrite
 :def 75 "Drive %1 Error writing system areas.",CR,LF
+
+;msgSaveKept
+:def 76 "The disk is empty; its older UNFORMAT information is kept.",CR,LF
+
+;msgSystemOverwrites
+:def 77 CR,"WARNING: This disk cannot be unformatted if system files are transferred.",CR,LF
+"Proceed with system transfer anyway (Y/N)?"
 :end
 

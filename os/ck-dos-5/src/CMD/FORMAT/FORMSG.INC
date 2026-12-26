@@ -795,6 +795,8 @@ Create_Msg msgNoRoomForImage,69,STDOUT,Sublist_msgInsertDisk,1,Utility_Msg_Class
 Create_Msg msgNoRoomForControl,72,STDOUT,Sublist_msgInsertDisk,1,Utility_Msg_Class,No_Function,N_A
 Create_Msg msgCannotSave,74,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
 Create_Msg msgSaveWrite,75,STDOUT,Sublist_msgInsertDisk,1,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgSaveKept,76,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
+Create_Msg msgSystemOverwrites,77,STDOUT,No_Replace,N_A,Utility_Msg_Class,No_Function,N_A
 ;---------------------- 			;
 Message_Number	= 0				;				;AN000;
 Handle		= STDERR			;				;AN000;

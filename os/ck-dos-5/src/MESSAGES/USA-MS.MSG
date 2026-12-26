@@ -433,7 +433,7 @@ EXE2BIN  3f50 0008
 0012 U 0000 "File name must be specified",CR,LF
 FIND     40ba 0001
 0004 U 0000 "FIND: "
-FORMAT   40e4 0059
+FORMAT   40e4 0061
 0002 U 0000 CR,"%1 percent completed.                  ",CR
 0004 U 0003 CR,"Format complete.                        ",CR,LF
 0007 U 0000 "Insert new diskette for drive %1:",CR,LF
@@ -503,6 +503,9 @@ FORMAT   40e4 0059
 	"This disk cannot be unformatted.",CR,LF
 	"Proceed with Format (Y/N)?"
 0075 U 0000 "Drive %1 Error writing system areas.",CR,LF
+0076 U 0000 "The disk is empty; its older UNFORMAT information is kept.",CR,LF
+0077 U 0000 CR,"WARNING: This disk cannot be unformatted if system files are transferred.",CR,LF
+	"Proceed with system transfer anyway (Y/N)?"
 JOIN     4ae6 0001
 0002 U 0001 "Directory not empty",CR,LF
 MORE     4b23 0001
