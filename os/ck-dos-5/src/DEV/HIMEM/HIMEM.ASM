@@ -108,10 +108,17 @@ NEW_INT2F       PROC    FAR
         CMP     AX,4310h
         JE      I2F_ADDR
         JMP     DWORD PTR CS:[OLD_INT2F]
+; DOS first: with its code in the HMA it turns A20 on, as for every INT 2Fh.
+; That enable is the one it gives back at the next start of a program, not
+; the one of a program that gets the entry point here and then enables A20.
 I2F_INST:
+        PUSHF
+        CALL    DWORD PTR CS:[OLD_INT2F]
         MOV     AL,80h
         IRET
 I2F_ADDR:
+        PUSHF
+        CALL    DWORD PTR CS:[OLD_INT2F]
         PUSH    CS
         POP     ES
         MOV     BX,OFFSET XMS_ENTRY
