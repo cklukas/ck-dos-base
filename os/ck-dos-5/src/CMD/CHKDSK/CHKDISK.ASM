@@ -29,6 +29,7 @@ DATA	SEGMENT PUBLIC PARA 'DATA'
 	extrn	bytes_per_sector:word						;an005;bgb
 	extrn	sec_count:word, paras_per_64k:word, secs_per_64k:word		 ;an005;bgb
 	extrn	fattbl_seg:word, paras_per_fat:word		       ;an005;bgb
+commit_dpl	dw	11 dup (0)	; of this machine and process
 DATA	ENDS
 
 CODE	SEGMENT PUBLIC PARA 'CODE'
@@ -39,7 +40,7 @@ ASSUME	CS:DG,DS:DG,ES:DG,SS:DG
 	EXTRN	DOCRLF:NEAR,UNPACK:NEAR,PACK:NEAR
 	EXTRN	CHECKNOFMES:NEAR
 public read_disk, Read_once, write_disk, Write_once				;an005;bgb
-public ReadFt, seg_adj, calc_sp64k						;an005;bgb
+public ReadFt, seg_adj, calc_sp64k, Commit_Files
 	.list
 
 
@@ -289,6 +290,22 @@ procedure	calc_sp64k							;an005;bgb
 calc_sp64k	endp				;an000; 			;an005;bgb
 										;an005;bgb
 										;an005;bgb
+;****************************************************************************
+; Commit_Files: DOS writes the directory entry of every open file and its
+; buffers.  A file being written, such as the log that this output goes to,
+; has clusters in the FAT that its entry does not name before that: they
+; would be found lost.
+;****************************************************************************
+Procedure Commit_Files,NEAR
+	savereg <ax,dx>
+	mov	dx,offset dg:commit_dpl
+	mov	ax,5D01h
+	int	21h
+	DOS_Call Disk_Reset
+	restorereg <dx,ax>
+	ret
+EndProc Commit_Files
+
 	Break	<ReadFT - read in the entire fat>				;an005;bgb
 ;****************************************************************************** ;an005;bgb
 ;   ReadFt - attempt to read in the fat.  If there are errors, step to		;an005;bgb
