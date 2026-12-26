@@ -480,9 +480,12 @@ int dv_match(const char *pattern, const char *name)
 }
 
 /* ARG as D:\DIR\NAME in 8.3 names.  A long name needs the CKLFN driver, which
- * leaves the letter of a SUBST drive: INT 21h AH=60h resolves that. */
+ * leaves the letter of a SUBST drive: INT 21h AH=60h resolves that.  It gets a
+ * buffer of its own for the result: ASSIGN puts the drive letter back into the
+ * name it was given. */
 int dv_canonical(const char *arg, char *out)
 {
+    char name[128];
     union REGS r;
     struct SREGS s;
 
@@ -491,9 +494,9 @@ int dv_canonical(const char *arg, char *out)
     r.x.ax = 0x7160U;
     r.x.cx = 1;                         /* short names */
     r.x.si = (u16)arg;
-    r.x.di = (u16)out;
+    r.x.di = (u16)name;
     intdosx(&r, &r, &s);
-    if (r.x.cflag == 0 && r.x.ax != 0x7100U) arg = out;
+    if (r.x.cflag == 0 && r.x.ax != 0x7100U) arg = name;
     r.h.ah = 0x60;
     r.x.si = (u16)arg;
     r.x.di = (u16)out;
