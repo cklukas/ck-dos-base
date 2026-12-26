@@ -131,6 +131,7 @@ void	check_for_device_names(char * []);			      /*;AN000;p2591*/
 WORD chek_DBCS(char *,WORD,char);				      /*;AN005;*/
 void Get_DBCS_vector(void);					      /*;AN005;*/
 
+extern	void	help_switch(void);
 extern	void	sysloadmsg(union REGS *, union REGS *);   /*_msgret *//*;AN000;6 */
 extern	void	sysdispmsg(union REGS *, union REGS *);   /*_msgret *//*;AN000;6 */
 extern	void	parse	  (union REGS *, union REGS *);   /* _parse *//*;AN000;4 */

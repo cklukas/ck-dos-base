@@ -954,6 +954,10 @@ WRTFILE:
 	CMP	[NAMESPEC],0
 	JZ	NO_NAME_GIVEN		; Hey User, you forgot to specify a name
 
+	CALL	WILL_FIT		; Before the old file is cut
+	MOV	DX,OFFSET DG:NOSPACE_PTR
+	JC	RESTARTJMP
+
 	CALL	CREATE_A_FILE		; Create file we want to write to
 
 	JC	CHECKREADONLY		; ARR 2.4
@@ -1006,6 +1010,57 @@ CLSFLE:
 	MOV	BX,[HANDLE]
 	INT	21H
 
+	RETURN
+
+; Carry if the disk has no room for the BXSAVE:CXSAVE bytes, counting the
+; clusters that the old file gives back.
+WILL_FIT:
+	MOV	DL,BYTE PTR DS:[FCB]	; Drive of the name, 0 = current
+	MOV	AH,GET_DRIVE_FREESPACE
+	INT	21H			; BX = free clusters of AX*CX bytes
+
+	CMP	AX,-1
+	JE	WILL_FIT_RET		; No such drive: CREATE_A_FILE reports it
+
+	MUL	CX
+	MOV	CX,AX
+	CALL	OPEN_A_FILE
+	JC	NO_OLD_FILE
+
+	SAVEREG <BX,CX>
+	MOV	BX,[HANDLE]
+	MOV	AX,(LSEEK SHL 8) OR LSEEK_EOF_OPTION
+	XOR	DX,DX
+	MOV	CX,DX
+	INT	21H			; DX:AX = its size
+
+	PUSH	AX
+	CALL	CLSFLE
+	POP	AX
+	RESTOREREG <CX,BX>
+	CALL	CLUSTERS
+	ADD	BX,AX
+NO_OLD_FILE:
+	MOV	DX,[BXSAVE]
+	MOV	AX,[CXSAVE]
+	CALL	CLUSTERS
+	JC	WILL_FIT_RET
+	CMP	BX,AX
+WILL_FIT_RET:
+	RETURN
+
+; AX = clusters of CX bytes for DX:AX bytes, carry if there are more than 65535
+CLUSTERS:
+	ADD	AX,CX			; Round up
+	ADC	DX,0
+	SUB	AX,1
+	SBB	DX,0
+	CMP	DX,CX
+	CMC
+	JC	CLUSTERS_RET
+	DIV	CX
+	CLC
+CLUSTERS_RET:
 	RETURN
 
 EXELOAD:

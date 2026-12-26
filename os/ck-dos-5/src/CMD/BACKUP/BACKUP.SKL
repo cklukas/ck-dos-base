@@ -38,7 +38,7 @@
 :def 27  CR,LF,"*** Not able to backup file ***",CR,LF            ;AN000;
 :def 28  CR,LF,"Insert last backup diskette in drive %1:",CR,LF   ;AN000;
 
-:def 29  CR,LF,"Target can not be used for backup",CR,LF          ;AN000;
+:def 29  CR,LF,"Target cannot be used for backup",CR,LF          ;AN000;
 :def 30  CR,LF,"*** Last file not backed up ***",CR,LF            ;AN000;
 :def 31  CR,LF,"Fixed backup device %1: is full",CR,LF            ;AN000;
 
@@ -47,6 +47,11 @@
 :use 33  COMMON28					;AN000; ;For  "Press any key to continue . . .
 :def 34  CR,LF							  ;AN000;
 :def 35  CR,LF,"Cannot FORMAT nonremovable drive %1:",CR,LF       ;AN000;
+:def 36  CR,LF,"Do you want to continue by inserting a new disk (Y/N)? "
+:def 37  CR,LF,"Because your target drive is either ASSIGNed, JOINed, or SUBSTed",CR,LF
+	 "it is actually the same as the source drive",CR,LF
+:def 38  CR,LF,"Because your source drive is either ASSIGNed, JOINed, or SUBSTed",CR,LF
+	 "it is actually the same as the target drive",CR,LF
 
 :end								  ;AN000;
 ;==========================================================
