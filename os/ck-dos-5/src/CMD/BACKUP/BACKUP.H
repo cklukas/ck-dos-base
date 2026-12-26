@@ -391,8 +391,10 @@ struct File_Header
 	void	check_time(BYTE,BYTE,BYTE,BYTE);		      /*;AN000;4*/
 	void	clean_up_and_exit(void);
 	void	close_file(WORD);
-	void	close_out_current_target(void);
+	void	close_out_current_target(BYTE);
+	WORD	cluster_tail(DWORD);
 	void	control_break_handler(void);
+	BYTE	control_has_room(void);
 	void	create_target(void);
 	void	datetime(void);
 	void	delete(char *);

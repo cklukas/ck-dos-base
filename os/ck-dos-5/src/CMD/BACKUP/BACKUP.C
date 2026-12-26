@@ -1861,7 +1861,6 @@ void get_next_target()
 	 show_path();	  /* Display to stdout and logfile the full path from root */
 
 	put_disk_header();
-	put_new_fh();
 
 	return;
 }	/* end get_next_target */
@@ -1986,6 +1985,8 @@ void get_diskette()
 	check_same_drive();
 	target_erased = TRUE;
 	delete_files(ROOTDIR);		/* Delete all files in the root dir of target drive */
+	if (disk_free_space() == 0)	/* Its directories fill it */
+	  error_exit(INVTARGET);
 
 	create_target();		/* Create target files */
 
@@ -2542,6 +2543,13 @@ void open_source_file()
 	source_opened = FALSE;		/* Source is not opened yet */
 	file_spans_target = FALSE;	/* File does not spans diskettes */
 	span_seq_num = 1;		/* Indicate that this is the first diskette containing part of this file*/
+
+	if (!control_has_room())
+	 {
+	  close_out_current_target(FALSE);
+	  get_next_target();
+	 }
+
 	show_path();			/* Display to stdout/logfile the full path from root */
 	sprintf(file_to_be_backup,"%c:%s",src_drive_letter,dta.file_name);
 
@@ -2815,8 +2823,9 @@ WORD bytes_to_write;
 	   if (offset == bytes_to_write)
 	     return;
 
-	   close_out_current_target();			/* Update CONTROL.xxx file, close files */
+	   close_out_current_target(TRUE);		/* Update CONTROL.xxx file, close files */
 	   get_next_target();				/* Get next diskette from user */
+	   put_new_fh();
 	   part_size = (DWORD)0;
 	 }
 }	/* end write_to_target */
@@ -2841,8 +2850,7 @@ WORD begin_offset;
 	written = handle_write(handle_target,bytes_to_write,far_ptr(selector,begin_offset));
 	if (written == 0)
 	 {
-	   room = (WORD)disk_free_space();
-	   room += (WORD)-data_file_tot_len & (cluster_size - 1);
+	   room = (WORD)disk_free_space() + cluster_tail(data_file_tot_len);
 	   if (room < bytes_to_write)
 	     written = handle_write(handle_target,room,far_ptr(selector,begin_offset));
 	 }
@@ -2859,13 +2867,14 @@ WORD begin_offset;
 /*	make files READONLY, die if backing up to hardfile.
 /*
 /***************************************************/
-void close_out_current_target()
+void close_out_current_target(within_file)
+BYTE within_file;			/* The last header is for a file that does not fit */
 {
 	BYTE   last = LAST_TARGET;	/*;AN011;*/
 
 	disk_full = TRUE;		/* Yes, the disk is full */
 
-	if (part_size != 0)		/* If we wrote something...*/
+	if (within_file && part_size != 0) /* If we wrote something...*/
 	{
 	   file_spans_target = TRUE;	/* Say "Hey, this file spans diskettes !" */
 	   files_backed_up++;		/* Increment number files backed up on this target */
@@ -2874,7 +2883,8 @@ void close_out_current_target()
 	if (files_backed_up > 0)	/* If we backed up something */
 	 update_db_entries(files_backed_up);	/* Increment Num_Entries field in directory block and NextDB field */
 
-	update_fh_entries();		/* Update the fields in file header */
+	if (within_file)
+	 update_fh_entries();		/* Update the fields in file header */
 
 	if (!target_removable)					/*;AN011;*/
 	{							/*;AN011;*/
@@ -3231,6 +3241,34 @@ unsigned short len;
 
 	return;
 }	/* end write_to_control_file */
+
+/*************************************************/
+/*
+/* SUBROUTINE NAME:	control_has_room
+/*
+/* FUNCTION:
+/*	Does the control file have room for the header of
+/*	another file? BACKUP.xxx may have taken all of the
+/*	disk. MS-DOS does not look, and leaves a set that
+/*	RESTORE cannot read.
+/*
+/***************************************************/
+BYTE control_has_room()
+{
+	WORD	need = FHLENGTH;
+
+	if (new_directory)
+	  need += DBLENGTH;
+
+	return((BYTE)(disk_free_space() != 0 || need <= cluster_tail(ctl_file_tot_len)));
+}	/* end control_has_room */
+
+/* Room in the last cluster of a file of that length */
+WORD cluster_tail(length)
+DWORD length;
+{
+	return((WORD)-length & (cluster_size - 1));
+}
 
 /*************************************************/
 /*
