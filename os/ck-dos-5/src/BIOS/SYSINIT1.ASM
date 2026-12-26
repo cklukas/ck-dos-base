@@ -155,9 +155,6 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	extrn	DeviceParameters:byte
 	extrn	DevMark_Addr:word
 	extrn	SetDevMarkFlag:byte
-	extrn	PathString:byte 			;AN021;
-	extrn	LShare:byte				;AN021;
-	extrn	ShareWarnMsg:byte			;AN021;
 
 	EXTRN	INT24:NEAR,MEM_ERR:NEAR
 	EXTRN	DOCONF:NEAR
@@ -189,7 +186,6 @@ ASSUME	CS:SYSINITSEG,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	PUBLIC	SYSINIT
 	PUBLIC	CNTRYFILEHANDLE
 	PUBLIC	COMMAND_LINE,COMMAND_END
-	public	Big_Media_Flag				;AN021;Set by IBMINIT
 
 	IF	STACKSW
  ;Internal Stack Information
@@ -261,7 +257,6 @@ SYSI_Country		LABEL	DWORD		;J.K. 5/29/86 Pointer to
 
 Fake_Floppy_Drv 	db	0		;AN001;Set to 1 if this machine
 						;does not have any floppies!!!
-Big_Media_Flag		db	0		;AN021;Set by IBMINIT if > 32 MB fixed media exist.
 ;
 ;Variables for Stack Initialization Program.
 	IF	STACKSW
@@ -318,7 +313,6 @@ Multi_Pass_Id		db	0	;AN024;AN027;
 Install_Flag		dw	0	;AN000;
    HAVE_INSTALL_CMD	 equ	 00000001b ;AN019; CONFIG.SYS has INSTALL= commands
    HAS_INSTALLED	 equ	 00000010b ;AN019; SYSINIT_BASE installed.
-   SHARE_INSTALL	 equ	 00000100b ;AN021; Used to install SHARE.EXE
 
 Config_Size		dw	0	;AN000; size of config.sys file. Set by SYSCONF.ASM
 Sysinit_Base_Ptr	dd	0	;AN000; pointer to SYSINIT_BASE
@@ -626,17 +620,9 @@ ASSUME	DS:NOTHING
 	STI				; INTs OK
 	CLD				; MAKE SURE
 ; DOSINIT has set up a default "process" (PHP) at DS:0. We will move it out
-; of the way by putting it just below SYSINIT at end of memory.
+; of the way by putting it just below the temporary DOS.
 	MOV	BX,CS:[Temp_Dos_Seg_Save]
-	SUB	BX,10H
-	MOV	ES,BX
-	XOR	SI,SI
-	MOV	DI,SI
-	MOV	CX,80H
-	REP	MOVSW
-	MOV	WORD PTR ES:[PDB_JFN_Pointer + 2],ES	; Relocate
-	MOV	AH,SET_CURRENT_PDB
-	INT	21H			; Tell DOS we moved it
+	CALL	Move_PHP
 	PUSH	DS
 	PUSH	CS
 	POP	DS
@@ -815,6 +801,16 @@ CCC	ENDP
 ; assumption that the file being loaded is a .COM file.  It is close enough to
 ; correctness to be usable.
 
+; The PHP goes from below the temporary DOS, whose memory is free now, to the
+; place just below SYSINIT that the check assumes.
+	PUSH	DS
+	MOV	AX,[Temp_Dos_Seg_Save]
+	SUB	AX,10H
+	MOV	DS,AX
+	MOV	BX,CS
+	CALL	Move_PHP
+	POP	DS
+
 RETRY_COM:
 	PUSH	DX			; Save pointer to name
 
@@ -897,6 +893,22 @@ COMERR:
 	JE	STALL
 	JMP	RETRY_COM
 STALL:	JMP	STALL
+
+; Move_PHP: the process (PHP) at DS:0 goes just below segment BX.
+; Destroys AX, BX, CX, SI, DI, ES.
+Move_PHP proc near
+	SUB	BX,10H
+	MOV	ES,BX
+	XOR	SI,SI
+	MOV	DI,SI
+	MOV	CX,80H
+	CLD
+	REP	MOVSW
+	MOV	WORD PTR ES:[PDB_JFN_Pointer + 2],ES	; Relocate
+	MOV	AH,SET_CURRENT_PDB
+	INT	21H			; Tell DOS we moved it
+	RET
+Move_PHP endp
 
 	PUBLIC	TEMPCDS
 TEMPCDS:
@@ -1034,7 +1046,6 @@ MulTrk_Flag_Done:			    ;AN002;
 
 	PUSH	CS
 	POP	DS
-	CALL	Try_Relocate_DOS_To_HMA
 	INVOKE	ROUND
 	MOV	AL,[FILES]
 	SUB	AL,5
@@ -1694,12 +1705,11 @@ Set_Sysinit_Base:
 ;is displayed by SYSINIT_BASE.
 ;------------------------------------------------------------------------------
 ;
-; A DOS that does not go to the HMA is moved down to [MEMHI] here, before the
-; size of the permanent system block is recorded: DoLast shrinks the block to
-; Impossible_owner_size to drop SYSINIT_BASE, and everything placed after
-; that point is released to the first program.
+; Everything that stays in memory must be placed by now: DoLast shrinks the
+; permanent system block to Impossible_owner_size to drop SYSINIT_BASE, and
+; what lies behind it is released to the first program.
 ;
-	CALL	Finalize_DOS_And_Arena_Top
+	CALL	Set_Arena_Top
 	INVOKE	ROUND
 	push	ax				 ;AN013; Set DEVMARK for MEM command
 	mov	ax, [memhi]			 ;AN013;
@@ -1875,15 +1885,11 @@ SYSINITPTR:					;AN000; returning far address from SYSINIT_BASE
 	pop	es				;AN000;
 	pop	ds				;AN000; now ds - sysinitseg, es - confbot
 	jnc	Exec_Exit_Code
-	test	cs:Install_Flag, SHARE_INSTALL	;AN021; Called by LoadShare proc?
-	jnz	Install_Error_Exit		;AN021; Just exit with carry set.
 	push	si				;AN000; Error in loading the file for INSTALL=.
 	call	BadLoad 			;AN000; ES:SI-> path,filename,0.
 	pop	si				;AN000;
 	jmp	Install_Exit_Ret
 Exec_Exit_Code:
-	test	cs:Install_Flag, SHARE_INSTALL	;AN021; Called by LoadShare proc?
-	jnz	Install_Exit_Ret		;AN021; Just exit.
 	mov	ah, 4dh 			;AN017;
 	int	21h				;AN017;
 	cmp	ah, 3				;AN017;Only accept "Stay Resident" prog.
@@ -1891,7 +1897,6 @@ Exec_Exit_Code:
 	call	Dos_620 			; MS-DOS 6.22 takes any program
 	jnc	Install_Exit_Ret
 	call	Error_Line			;AN017;Inform the user
-Install_Error_Exit:				;AN021;
 	stc					;AN021;
 Install_Exit_Ret:
 	ret
@@ -2136,10 +2141,6 @@ Try_Relocate_DOS_To_HMA proc near
 	pop	ds
 	assume	ds:SYSINITSEG
 
-	cmp	[Dos_In_HMA], 0 	; placed already?
-	jne	TRH_No_HMA
-	cmp	byte ptr [Dos_Low_Placed], 0
-	jne	TRH_No_HMA
 	cmp	[Dos_High_Flag], 0
 	je	TRH_No_HMA
 	cmp	word ptr [Xms_Entry_Ptr+2], 0
@@ -2369,29 +2370,23 @@ Try_Alloc_Buffers_In_HMA endp
 ; WIN386 refuses a DOS whose INT 21h AH=52h pointer is not below 64 KB
 ; linear.  With DOS=HIGH and an XMS driver Try_Relocate_DOS_To_HMA moves
 ; only the DOS code to the HMA and leaves the data here; otherwise (or when
-; the HMA is refused) Relocate_DOS_Low places code and data together.
+; the HMA is refused) Relocate_DOS_Low places code and data together.  The
+; temporary DOS and the parked BIOS code are free memory after it.
 ; ---------------------------------------------------------------------------
 Place_DOS_Low_Early proc near
 	push	ds
 	push	cs
 	pop	ds
 	assume	ds:SYSINITSEG
-	cmp	[Dos_High_Flag], 0
-	je	PDLE_Place
-	cmp	word ptr [Xms_Entry_Ptr+2], 0
-	je	PDLE_Place
-	call	Try_Relocate_DOS_To_HMA ; code to the HMA, data to [MEMHI]
+	call	Try_Relocate_DOS_To_HMA
 	cmp	[Dos_In_HMA], 0
-	jne	PDLE_Done		; else the HMA was refused: all of it low
-PDLE_Place:
+	jne	PDLE_Done
 	call	Relocate_DOS_Low
 PDLE_Done:
 	pop	ds
 	assume	ds:nothing
 	ret
 Place_DOS_Low_Early endp
-
-Dos_Low_Placed	db	0
 
 ; ---------------------------------------------------------------------------
 ; Place_Bios_Code: the resident BIOS code goes to [MEMHI], inside the
@@ -2496,7 +2491,6 @@ RDL_Low_End:
 	mov	[MEMLO], cx
 	or	[SetDevMarkFlag], FOR_DEVMARK
 	call	ROUND
-	mov	[Dos_Low_Placed], 1
 
 	pop	es
 	pop	ds
@@ -2511,14 +2505,13 @@ RDL_Low_End:
 Relocate_DOS_Low endp
 
 ; ---------------------------------------------------------------------------
-; Finalize_DOS_And_Arena_Top:
-;   - If DOS was not moved to HMA, moves DOSGROUP from Temp_Dos_Seg_Save down
-;     to [MEMHI] and advances [MEMHI].
+; Set_Arena_Top:
+;   - Tells the user if the HMA was refused.
 ;   - Initializes CONV_END_ARENA bridge MCB at 9FFFh if UMBs exist.
 ;   - Expands [AREA] MCB size up to conventional memory top so all temporary
 ;     high DOSGROUP space is reclaimed into the main free conventional block.
 ; ---------------------------------------------------------------------------
-Finalize_DOS_And_Arena_Top proc near
+Set_Arena_Top proc near
 	push	ax
 	push	bx
 	push	cx
@@ -2532,26 +2525,16 @@ Finalize_DOS_And_Arena_Top proc near
 	pop	ds
 	assume	ds:SYSINITSEG
 
-	cmp	[Dos_In_HMA], 0
-	jne	FDAT_Fix_Arena
-	cmp	[Dos_Low_Placed], 0
-	jne	FDAT_Fix_Arena
-
-	; DOS=HIGH was asked for but the HMA was not granted: DOSGROUP goes
-	; down to [MEMHI] now, behind the device drivers.
-	call	Relocate_DOS_Low
-
-FDAT_Fix_Arena:
 	cmp	[Dos_High_Flag], 0
-	je	FDAT_Arena
+	je	SAT_Arena
 	cmp	[Dos_In_HMA], 0
-	jne	FDAT_Arena
+	jne	SAT_Arena
 	mov	dx, offset NOHMA
 	invoke	PRINT
-FDAT_Arena:
+SAT_Arena:
 	mov	dx, [MEMORY_SIZE]
 	cmp	[Conv_End_Seg], 0
-	je	FDAT_Expand_Area
+	je	SAT_Expand_Area
 
 	; Initialize CONV_END_ARENA bridge MCB at 9FFFh ('Z' until AX=5803h BX=1)
 	mov	dx, [Conv_End_Seg]
@@ -2567,7 +2550,7 @@ FDAT_Arena:
 	mov	word ptr es:[12], 0
 	mov	word ptr es:[14], 0
 
-FDAT_Expand_Area:
+SAT_Expand_Area:
 	mov	ax, [AREA]
 	dec	ax
 	mov	es, ax				; ES = [AREA] MCB header
@@ -2575,10 +2558,10 @@ FDAT_Expand_Area:
 	sub	bx, [AREA]			; new size up to DX (A000h or 9FFFh)
 	mov	es:[arena_size], bx
 	cmp	[Conv_End_Seg], 0
-	je	FDAT_Done
+	je	SAT_Done
 	mov	byte ptr es:[arena_signature], 'M' ; 9FFFh holds the 'Z' block!
 
-FDAT_Done:
+SAT_Done:
 	pop	es
 	pop	ds
 	pop	di
@@ -2588,7 +2571,7 @@ FDAT_Done:
 	pop	bx
 	pop	ax
 	ret
-Finalize_DOS_And_Arena_Top endp
+Set_Arena_Top endp
 
 	assume	ds:nothing
 
@@ -2646,69 +2629,6 @@ SetDevMark	proc
 	inc	cs:[memhi]			;AN005;
 	ret					;AN005;
 SetDevMark	endp
-
-;*******************************************************************************
-;Function: Load  SHARE.EXE, if Big_Media_Flag = 1 and SHARE.EXE has not been   *
-;	   loaded yet.							       *
-;	   This routine will use the same path for SHELL= command.	       *
-;	   If SHELL= command has not been entered, then default to the root    *
-;	   directory.							       *
-;	   If load fails, then issue message "Warning: SHARE.EXE not loaded"   *
-;									       *
-;Input:    Big_Media_Flag, COMMND					       *
-;Output:   Share.exe loaded if necessary.				       *
-;									       *
-;*******************************************************************************
-LoadShare	proc	near			;AN021;
-	cmp	Big_Media_Flag, 1		;AN021;
-	jne	LShare_Ret			;AN021;
-;Check if SHARE is already loaded.
-	mov	ax, 1000h			;AN021;multShare installation check
-	int	2fh				;AN021;
-	cmp	al, 0ffh			;AN021;
-	jz	LShare_Ret			;AN021;Share already loaded!
-;SHARE not loaded.
-	push	cs				;AN021;
-	pop	ds				;AN021;
-	push	cs				;AN021;
-	pop	es				;AN021;
-	mov	si, offset COMMND		;AN021;
-	mov	di, offset PathString		;AN021;
-LShare_String:					;AN021;
-	movsb					;AN021;
-	cmp	byte ptr [di-1], 0		;AN021;reached to the end?
-	jne	LShare_string			;AN021;
-	mov	si, offset PathString		;AN021;SI= start of PathString
-LShare_Tail:					;AN021;
-	dec	di				;AN021;
-	cmp	byte ptr [di], "\"		;AN021;
-	je	LShare_Got_Tail 		;AN021;
-	cmp	byte ptr [di], ":"		;AN021;
-	je	LShare_Got_Tail 		;AN021;
-	cmp	di, si				;AN021;No path case (e.g. SHELL=command.com)
-	je	LShare_Got_Tail_0		;AN021;
-	jmp	LShare_Tail			;AN021;
-LShare_Got_Tail:				;AN021;di -> "\" or ":"
-	inc	di				;AN021;
-LShare_Got_Tail_0:				;AN021;
-	mov	si, offset LShare		;AN021;
-LShare_Set_Filename:				;AN021;
-	movsb					;AN021;Tag "SHARE.EXE",0,0Ah to the path.
-	cmp	byte ptr [di-1], 0Ah		;AN021;Line feed?
-	jne	LShare_Set_Filename		;AN021;
-;Now, we got a path,filename with no parameters for SHARE.EXE
-	mov	si, offset PathString		;AN021;
-	or	Install_Flag, SHARE_INSTALL	;AN021;Signals Do_Install_Exec that this is for SHARE.EXE.
-	call	Do_Install_Exec 		;AN021;execute it.
-	jnc	LShare_Ret			;AN021;No problem
-;Load/Exec failed.  Show "Warning: SHARE should be loaded for large media"
-	push	cs				;AN021;
-	pop	ds				;AN021;
-	mov	dx, offset ShareWarnMsg 	;AN021;WARNING! SHARE should be loaded...
-	invoke	Print				;AN021;
-LShare_Ret:					;AN021;
-	ret					;AN021;
-LoadShare	endp				;AN021;
 
 SYSINITSEG	ENDS
 	   END
