@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 87 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`b3121933bf0d`, 87 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`c1818ec81e5d`, 87 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 The summary, the syntax, the parameters and the remarks below them are what the command prints with `/?`. `HELP [topic]` shows the whole topic in the full-screen **CK Help** (`HELP.COM`). Lines marked with a version are shown only when `VERSION=` selects one, see [DOS Versions](dos-versions.md).
 
@@ -1562,7 +1562,7 @@ SETVER [drive:path]
 - `/DELETE`: Removes the program from the list. /D does the same.
 - `/QUIET`: With /DELETE, prints nothing.
 
-Without a file name SETVER shows the list. Changes work after a restart, and only with DEVICE=C:\DOS\SETVER.EXE in CONFIG.SYS.
+Without a file name SETVER shows the list. On a started DOS, changes work after a restart, and only with DEVICE=C:\DOS\SETVER.EXE in CONFIG.SYS. At the CK-DOS/VM prompt they work at once.
 
 VERSION= in CONFIG.SYS sets the version for all programs.
 

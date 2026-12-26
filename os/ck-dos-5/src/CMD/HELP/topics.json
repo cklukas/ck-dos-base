@@ -1614,7 +1614,7 @@
         ["/QUIET", "With /DELETE, prints nothing."]
       ],
       "notes": [
-        "Without a file name SETVER shows the list. Changes work after a restart, and only with DEVICE=C:\\DOS\\SETVER.EXE in CONFIG.SYS."
+        "Without a file name SETVER shows the list. On a started DOS, changes work after a restart, and only with DEVICE=C:\\DOS\\SETVER.EXE in CONFIG.SYS. At the CK-DOS/VM prompt they work at once."
       ],
       "details": [
         "VERSION= in CONFIG.SYS sets the version for all programs.",
