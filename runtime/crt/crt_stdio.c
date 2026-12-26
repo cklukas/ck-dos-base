@@ -7,6 +7,7 @@ extern int read(int fd, void *buf, unsigned int count);
 extern int write(int fd, const void *buf, unsigned int count);
 extern long lseek(int fd, long offset, int origin);
 extern unsigned int strlen(const char *s);
+extern int _dos_exec(const char *prog, const char *tail);
 extern void *malloc(unsigned int size);
 extern void free(void *ptr);
 extern void *memcpy(void *dst, const void *src, unsigned int count);
@@ -370,9 +371,26 @@ void (*signal(int sig, void (*func)(int)))(int) {
     return func;
 }
 
+/* Waits for the program (P_WAIT); cmd is its full path. */
 int spawnlp(int mode, const char *cmd, const char *arg0, ...) {
-    (void)mode;
-    (void)cmd;
-    (void)arg0;
-    return -1;
+    char tail[126];
+    const char **arg = &arg0;
+    unsigned int n = 0;
+    unsigned int len;
+    if (mode != 0) {
+        return -1;
+    }
+    while (*++arg != (char *)0) {
+        len = strlen(*arg);
+        if (n + len + 1 >= sizeof(tail)) {
+            return -1;
+        }
+        if (n != 0) {
+            tail[n++] = ' ';
+        }
+        memcpy(tail + n, *arg, len);
+        n += len;
+    }
+    tail[n] = '\0';
+    return _dos_exec(cmd, tail);
 }

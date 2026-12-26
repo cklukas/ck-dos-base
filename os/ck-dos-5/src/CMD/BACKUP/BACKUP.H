@@ -177,7 +177,10 @@
 #define LOGFILE_TARGET_FULL  32 	/*;AN000;6*/
 #define PRESS_ANY_KEY	     33 	/*;AN000;6*/
 #define CRLF		     34 	/*;AN000;6*/
-#define CANT_FORMAT_HARDFILE 35 	/*;AN000;/*
+#define CANT_FORMAT_HARDFILE 35 	/*;AN000;*/
+#define ASK_NEW_DISK	     36
+#define TGT_IS_SRC	     37
+#define SRC_IS_TGT	     38
 
 /*------------------------------------*/
 /*-	   MESSAGE CLASSES	     -*/
@@ -188,6 +191,7 @@
 
 #define NOWAIT	0			/*;AN000;6*/
 #define WAIT	0xc8			/*;AN000;6*/
+#define ONE_KEY 0xc1			/* Like WAIT, and show the key */
 
 
 /*-------------------------------------------------------------*/
@@ -383,6 +387,7 @@ struct File_Header
 	void	check_for_device_names(char * []);		      /*;AN000;p2592*/
 	void	check_last_target(void);
 	void	check_path_validity(char * []);
+	void	check_same_drive(void);
 	void	check_time(BYTE,BYTE,BYTE,BYTE);		      /*;AN000;4*/
 	void	clean_up_and_exit(void);
 	void	close_file(WORD);
@@ -413,7 +418,7 @@ struct File_Header
 	void	find_next_file(void);
 	void	find_the_first(void);
 	void	find_the_next(void);
-	void	format_target(void);
+	BYTE	format_target(void);
 	void	free_seg(unsigned);
 	WORD	get_attribute(char  *);
 	void	get_current_dir(WORD,char *);
@@ -476,6 +481,7 @@ struct File_Header
 	void	write_to_target(WORD);
 	void	xlat(char *,char *);				/*;AN000;*/
 
+extern	void	parse_help(void);
 extern	void	sysloadmsg(union REGS *, union REGS *); 	/*;AN000;6*/
 extern	void	update_logfile(union REGS *, union REGS *);	/*;AN000;9*/
 extern	void	sysdispmsg(union REGS *, union REGS *); 	/*;AN000;6*/

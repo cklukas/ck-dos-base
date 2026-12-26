@@ -3,6 +3,7 @@
 
 _DATA   SEGMENT WORD PUBLIC 'DATA'
         EXTRN   _errno:WORD
+        EXTRN   __psp:WORD
 _DATA   ENDS
 DGROUP  GROUP   _DATA
 
@@ -737,7 +738,7 @@ exec_tail_done:
         mov     [bx+2], di
         mov     [bx+4], ds
         mov     WORD PTR [bx+6], 5Ch
-        mov     ax, ds
+        mov     ax, __psp
         mov     [bx+8], ax
         mov     WORD PTR [bx+10], 6Ch
         mov     [bx+12], ax

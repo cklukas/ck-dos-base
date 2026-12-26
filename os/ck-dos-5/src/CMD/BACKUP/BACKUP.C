@@ -183,7 +183,7 @@
 	BYTE	target_opened = FALSE;		/* Indicates if file opened or not */
 
 	BYTE	doing_first_target = TRUE;	/* Indicates that first target is being processed */
-	BYTE	got_first_target = FALSE;	/* Indicates that first target is being processed */
+	BYTE	target_erased = FALSE;		/* The files on the current target are ours: an empty backup is removed */
 
 	BYTE	source_removable;		/* Indicates if the source drive is removable */
 	BYTE	target_removable;		/* Indicates if the target drive is removable */
@@ -192,7 +192,6 @@
 	BYTE	disk_full = FALSE;		/* Flag indicating the disk is full */
 	BYTE	logfile_on_target = FALSE;	/*;AN000;7 Flag telling if user wants logfile on target drive */
 	BYTE	got_path_validity = FALSE;	/*;AN000;4 Flag indicating we have not verified input path*/
-	BYTE	checking_target = FALSE;	/*;AN007;  Indicates if we are checking target diskette to determine if it is formatted */
 
 	BYTE	new_directory = TRUE;		/* Indicates that file to be backed up is in a different directory */
 	BYTE	found_a_file = FALSE;		/* Indicates if a file was found to be backed up */
@@ -219,6 +218,7 @@
 
 	WORD	data_file_alloc_size = 0xffff;	/* Number of paragraphs to initially try to allocate for data file */
 
+	WORD	cluster_size;			/* Bytes in a cluster of the target, set by disk_free_space */
 	DWORD	data_file_tot_len = 0;		/* Storage area for data file current length */
 	DWORD	ctl_file_tot_len = 0;		/* Storage area for control file current length on the disk */
 
@@ -247,6 +247,7 @@ char	*argv[];
 {
 	init(); 				/*;AN000;6 Mundane initializization of data structures, */
 						/*	   check DOS version,preload messages */
+	parse_help();				/* "/?" anywhere: show the help and end */
 	def_drive = get_current_drive();	/* Save default drive number*/
 	check_drive_validity(argc,argv);	/* Check for validity of input drive(s) */
 	get_drive_types();			/* Find out if source and target are removable */
@@ -833,12 +834,15 @@ char * tgt;							     /*;AN000;*/
 char * src;							     /*;AN000;*/
 {								     /*;AN000;*/
 	union	REGS xregs;
+	struct	SREGS sregs;
 
 	xregs.x.ax = 0x6000;		     /* Name Xlat*/	     /*;AN000;*/
 	xregs.x.bx = 0; 		     /* Drive*/ 	     /*;AN000;*/
 	xregs.x.si = (WORD)src; 	     /* Source*/	     /*;AN000;*/
 	xregs.x.di = (WORD)tgt; 	     /* Target*/	     /*;AN000;*/
-	intdos(&xregs,&xregs);		     /* Blammo!*/	     /*;AN000;*/
+	segread(&sregs);
+	sregs.es = sregs.ds;		     /* DOS stores at ES:DI */
+	intdosx(&xregs,&xregs,&sregs);
 
 	return; 						     /*;AN000;*/
 }								     /*;AN000;*/
@@ -1955,13 +1959,9 @@ void get_diskette()
 {
 	union REGS qregs;					      /*;AN000;8*/
 
-	if (!do_add)
+	do				/* Until there is a disk that can be used */
 	 {
-	   display_msg(INSERTTARGET);
-	   display_msg(ERASEMSG);
-	 }
-	 else
-	   if (doing_first_target)
+	   if (do_add && doing_first_target)
 	     display_msg(LASTDISKMSG);
 	    else
 	     {
@@ -1969,18 +1969,13 @@ void get_diskette()
 	       display_msg(ERASEMSG);
 	     }
 
-	got_first_target = TRUE;	/*;AN000;*/
-
-      /*wait_for_keystroke();		/* Let user "Strike any key when ready" */
-
 				/* If single drive system, eliminates double prompting */
 				/* for user to "Insert diskette for drive %1" */
-	qregs.x.ax = SETLOGICALDRIVE;				      /*;AN000;8*/
-	qregs.h.bl = tgt_drive_letter - 'A' + 1;                      /*;AN000;8*/
-	intdos(&qregs,&qregs);					      /*;AN000;8*/
-
-	if (target_removable)					      /*;AN000;d177*/
-	 format_target();
+	   qregs.x.ax = SETLOGICALDRIVE;			      /*;AN000;8*/
+	   qregs.h.bl = tgt_drive_letter - 'A' + 1;                   /*;AN000;8*/
+	   intdos(&qregs,&qregs);				      /*;AN000;8*/
+	 }
+	while (!format_target());
 
 	if (do_add)			/* If we are adding files */
 	 if (doing_first_target)	/* and if its the first target */
@@ -1988,6 +1983,8 @@ void get_diskette()
 
 	display_msg(BUDISKMSG);
 	display_msg(SEQUENCEMSG);
+	check_same_drive();
+	target_erased = TRUE;
 	delete_files(ROOTDIR);		/* Delete all files in the root dir of target drive */
 
 	create_target();		/* Create target files */
@@ -2007,29 +2004,57 @@ void get_diskette()
 void get_hardfile()
 {
 	char	dirname[15];
+	BYTE	dir_exists;
 
 	sprintf(dirname,"%c:\\BACKUP\\*.*",tgt_drive_letter);
-	if (exist(&dirname[0]))
-	  {
-	   if (!do_add)
-	    {
-	     display_msg(FERASEMSG);
-	   /*wait_for_keystroke();	/* Let user "Strike any key when ready" */
-	    }
-	   delete_files(BACKUPDIR);	/* Delete \BACKUP\*.* of target drive if not do_add */
-	  }
+	dir_exists = (BYTE)exist(dirname);
+	if (dir_exists && !do_add)
+	  display_msg(FERASEMSG);
+
+	display_msg(BUDISKMSG);
+	check_same_drive();
+	target_erased = TRUE;
+
+	if (dir_exists)
+	  delete_files(BACKUPDIR);	/* Delete \BACKUP\*.* of target drive if not do_add */
 	 else
 	  {
 	   sprintf(dirname,"%c:\\BACKUP",tgt_drive_letter);
 	   mkdir(dirname);
 	  }
 
-	display_msg(BUDISKMSG);
 	create_target();
 
 	return;
 }	/* end get_hardfile */
 
+/*************************************************/
+/*
+/* SUBROUTINE NAME:	check_same_drive
+/*
+/* FUNCTION:
+/*	End if one drive letter leads to the drive of
+/*	the other through SUBST or ASSIGN. MS-DOS looks
+/*	only after it has erased the target.
+/*
+/***************************************************/
+void check_same_drive()
+{
+	char	root[4];
+	char	path[130];		/* Not ROOT again: ASSIGN puts the letter back there */
+
+	sprintf(root,"%c:\\",tgt_drive_letter);
+	xlat(path,root);
+	if (path[0] == src_drive_letter)
+	  error_exit(TGT_IS_SRC);
+
+	root[0] = src_drive_letter;
+	xlat(path,root);
+	if (path[0] == tgt_drive_letter)
+	  error_exit(SRC_IS_TGT);
+
+	return;
+}	/* end check_same_drive */
 
 /*************************************************/
 /*
@@ -2117,62 +2142,67 @@ void check_last_target()
 /*
 /* FUNCTION:
 /*	See if the target is formatted. If not, try
-/*	to format it.
+/*	to format it. Returns FALSE if that failed and
+/*	the user wants to insert another diskette.
 /*
 /***************************************************/
-void format_target()
+BYTE format_target()
 {
 #define HOOK	0
 #define UNHOOK	1
+#define CHECK_YES_NO	0x6523
+#define YES		1
 
-	WORD	bfree;
 	char	format_parms[35];      /*;AC000;8*/
 	WORD	temp_rc;	       /*;AN000;p2631 Return code from DOS calls */
+	union	REGS qregs;
 
 	if (do_add)
 	 if (doing_first_target)
-	  return;
+	  return(TRUE);
 
 				/**********************************/
 				/* See if diskette is unformatted */
 				/**********************************/
 	do_dos_error(HOOK);		/* Replace hard error handler */
-	rc = NOERROR;			/* Reset return code */
-	checking_target = TRUE; 	/*;AN007;*/
-	bfree = (WORD)disk_free_space();/* If this generates hard error, then format target */
-	checking_target = FALSE;	/*;AN007;*/
-
+	disk_free_space();		/* If this generates hard error, then format target */
 	temp_rc = rc;			/*;AN000;p2631*/
 	do_dos_error(UNHOOK);		/*;AN000;p2631 Unhook hard error handler */
-	rc = temp_rc;			/*;AN000;p2631*/
 
-	if (rc != NOERROR)		/* If there was a hard error... */
-	 {				/* Then FORMAT the target */
-	   display_msg(CRLF);
+	if (temp_rc == NOERROR)
+	  return(TRUE);
 
-	   sprintf(format_parms,"%c:",tgt_drive_letter);
+	display_msg(CRLF);
 
-	   if (do_format_parms) 			/*;AN001;DCR 434*/
-	    if (format_size[0] != NUL)			/*;AN001;DCR 434*/
-	     strcat(format_parms,format_size);		/*;AN001;DCR 434*/
+	sprintf(format_parms,"%c:",tgt_drive_letter);
 
-	   strcat(format_parms," /BACKUP /V:BACKUP");   /*;AN000;8*/
+	if (do_format_parms) 			/*;AN001;DCR 434*/
+	 if (format_size[0] != NUL)		/*;AN001;DCR 434*/
+	  strcat(format_parms,format_size);	/*;AN001;DCR 434*/
 
-	   if (spawnlp(P_WAIT,format_path,"FORMAT",format_parms,NUL) == NOERROR) /*;AC000;d178*/
-	     {
-	      display_msg(CRLF);			/* Skip a line */
-	     }
-	    else
-	     {
-	      display_msg(ERR_EXEC_FORMAT);		/* Display "Error executing FORMAT" */
-	      display_msg(INSERTTARGET);		/* And give another chance */
-	      display_msg(ERASEMSG);
-	    /*wait_for_keystroke(); */
-	     }
+	strcat(format_parms," /BACKUP /V:BACKUP");   /*;AN000;8*/
 
+	if (spawnlp(P_WAIT,format_path,"FORMAT",format_parms,NUL) == NOERROR) /*;AC000;d178*/
+	  {
+	   display_msg(CRLF);			/* Skip a line */
+	   return(TRUE);
+	  }
+
+	display_msg(ERR_EXEC_FORMAT);		/* Display "Error executing FORMAT" */
+	display_msg(INVTARGET);
+	display_msg(ASK_NEW_DISK);
+	qregs.x.ax = CHECK_YES_NO;
+	qregs.x.dx = outregs.h.al;		/* The key */
+	intdos(&qregs,&qregs);
+	display_msg(CRLF);
+
+	if (qregs.x.ax != YES)
+	 {
+	   return_code = RETCODE_ERROR;
+	   clean_up_and_exit();
 	 }
 
-	return;
+	return(FALSE);
 }	/* end format_target */
 
 /*************************************************/
@@ -2771,36 +2801,24 @@ char *path_addr;
 void write_to_target(bytes_to_write)
 WORD bytes_to_write;
 {
-	WORD	bytes_written;
+	WORD	offset = 0;				/* Bytes of the buffer that are on a target */
 	WORD	written;
 
-	bytes_written = handle_write(handle_target,bytes_to_write,far_ptr(selector,0));
-	written = bytes_written;
+	for (;;)
+	 {
+	   written = write_till_target_full(bytes_to_write-offset,offset);
+	   offset += written;
+	   part_size += (DWORD)written; 		/* Update size of this part. */
+	   cumul_part_size += (DWORD)written;		/* Update size of all parts. */
+	   data_file_tot_len += (DWORD)written; 	/* Update length of BACKUP.xxx file */
 
-	if (bytes_written == bytes_to_write)		/* If we wrote it all... */
-	  {
-	   part_size += (DWORD)written; 		/* Update size of this part. */
-	   cumul_part_size += (DWORD)written;		/* Update size of this part. */
-	   data_file_tot_len += (DWORD)written; 	/* Update length of BACKUP.xxx file */
-	  }
-	 else
-	  {
-	   written = write_till_target_full(bytes_to_write,0); /* Fill up current target */
-	   bytes_written += written;			/* Update # bytes written */
-	   part_size += (DWORD)written; 		/* Update size of this part. */
-	   cumul_part_size += (DWORD)written;		/* Update size of this part. */
-	   data_file_tot_len += (DWORD)written; 	/* Update length of BACKUP.xxx file */
+	   if (offset == bytes_to_write)
+	     return;
+
 	   close_out_current_target();			/* Update CONTROL.xxx file, close files */
-	   get_next_target();				/* Get next diskette from user *
-							/* Write rest of buffer */
-	   written = handle_write(handle_target,bytes_to_write-bytes_written,far_ptr(selector,bytes_written));
-	   bytes_written += written;			/* Update # bytes written */
-	   part_size = (DWORD)written;			/* Update size of this part. */
-	   cumul_part_size += (DWORD)written;		/* Update size of this part. */
-	   data_file_tot_len += (DWORD)written; 	/* Update length of BACKUP.xxx file */
-	  }
-
-	return;
+	   get_next_target();				/* Get next diskette from user */
+	   part_size = (DWORD)0;
+	 }
 }	/* end write_to_target */
 
 /*************************************************/
@@ -2808,8 +2826,9 @@ WORD bytes_to_write;
 /* SUBROUTINE NAME:	write_till_target_full
 /*
 /* FUNCTION:
-/*	Find out how much space is left on the disk,
-/*	and use it all up.
+/*	Write to the target.  DOS writes nothing if the
+/*	disk is too full for all of it: then use up what
+/*	is left, with the end of the file's last cluster.
 /*
 /***************************************************/
 WORD write_till_target_full(bytes_to_write,begin_offset)
@@ -2817,10 +2836,16 @@ WORD bytes_to_write;
 WORD begin_offset;
 {
 	WORD written;
-	WORD bfree;
+	WORD room;
 
-	bfree = (unsigned) disk_free_space();
-	written = handle_write(handle_target,bfree,far_ptr(selector,begin_offset));
+	written = handle_write(handle_target,bytes_to_write,far_ptr(selector,begin_offset));
+	if (written == 0)
+	 {
+	   room = (WORD)disk_free_space();
+	   room += (WORD)-data_file_tot_len & (cluster_size - 1);
+	   if (room < bytes_to_write)
+	     written = handle_write(handle_target,room,far_ptr(selector,begin_offset));
+	 }
 
 	return(written);
 }	/* end write_till_target_full */
@@ -2886,6 +2911,7 @@ void close_out_current_target()
 	   error_exit(FDISKFULLMSG);	/*  then give error message and quit */
 	}
 
+	target_erased = FALSE;
 	diskettes_complete++;		/* Increment number of diskettes complete */
 	return;
 }	/* end close_out_current_target */
@@ -3309,6 +3335,8 @@ int msg_num;
      case INV_DRIVE	   :							   /*;AN000;6*/
      case CANT_OPEN_LOGFILE:							   /*;AN000;6*/
      case INVTARGET	   :							   /*;AN000;6*/
+     case TGT_IS_SRC	   :
+     case SRC_IS_TGT	   :
      case NOTLASTMSG	   :							   /*;AN000;6*/
      case CONFLICTMSG	   :							   /*;AN000;6*/
      case CRLF		   :
@@ -3317,6 +3345,8 @@ int msg_num;
 			      display_it (msg_num,STDERR,0,NOWAIT,(BYTE)UTIL_MSG); /*;AN000;6*/
 			      break;						   /*;AN000;6*/
 			    }							   /*;AN000;6*/
+
+     case ASK_NEW_DISK	   : { display_it (msg_num,STDERR,0,ONE_KEY,(BYTE)UTIL_MSG); break; }
 
      case LOGFILE_TARGET_FULL:{
 			       display_it (msg_num,STDERR,0,NOWAIT,(BYTE)UTIL_MSG);/*;AN000;6*/
@@ -3513,11 +3543,11 @@ void clean_up_and_exit()
 	  logfile_opened = FALSE;
 	 }
 
-	if (files_backed_up == 0  &&  !checking_target) 		/*;AN000;p2652*//*;AN007;*/
+	if (files_backed_up == 0  &&  target_erased) 			/*;AN000;p2652*/
 	 {								/*;AN005;*/
 	   if (!do_add) 						/*;AN000;p2652*/
 	    {								/*;AN000;p2652*/
-	      if (target_removable  &&	got_first_target)		/*;AN000;p2652*/
+	      if (target_removable)					/*;AN000;p2652*/
 		{							/*;AN005;*/
 		  build_ext(diskettes_complete + 1);			/*;AN005;*/
 		  sprintf(name,"%c:\\BACKUP.%s",tgt_drive_letter,ext);  /*;AN005;*/
@@ -3667,7 +3697,7 @@ WORD	handle;
 WORD	length;
 char	far *address;
 {
-	WORD written;
+	WORD written = 0;
 
 #if defined(DEBUG)
 	printf("\nDOSWRITE HANDLE=%04Xh, BYTES=%04Xh, ADDR(off:seg)=%04X:%04X...",handle,length,address);
@@ -3683,10 +3713,7 @@ char	far *address;
 	     (unsigned far *)&written
 	    );
 	else
-	 {
-	  written = 0;
 	  rc = NOERROR;
-	 }
 
 #if defined(DEBUG)
 	 if (rc == NOERROR)
@@ -3987,6 +4014,7 @@ long disk_free_space()
 	    printf("ERROR, RC=%04Xh",rc);
 #endif
 
+	cluster_size = (WORD)fsa.sec_per_unit * (WORD)fsa.bytes_sec;
 	return((DWORD)(fsa.sec_per_unit * fsa.avail_units * fsa.bytes_sec));
 }
 /*************************************************/
