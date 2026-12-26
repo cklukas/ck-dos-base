@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* The copy: a trailer in the last quarter of the disk tells where the header
@@ -65,6 +66,7 @@ static u16 sum[2];
 #define MORE_MAX   1000U
 #define SHARED_MAX 500U
 #define DEPTH_MAX  64U
+#define NUMBER_MAX 999U                 /* of SUBDIR.n */
 
 static u32 roots[ROOTS_MAX];            /* directories of the root */
 static u16 root_count;
@@ -87,7 +89,10 @@ static struct dv_pos lfn_pos;           /* the long name before the entry */
 static u16 has_lfn;
 static char path[DV_PATH];
 static u16 opt_list, opt_test, printer;
-static u32 clusters_used, last_used;
+static u32 last_used;
+static u16 root_files, root_dirs;       /* what the root directory has now, */
+static u16 root_entries;                /* how many entries that takes, */
+static u16 last_number;                 /* and the highest of its SUBDIR.n */
 static char line[200];
 
 static const char usage[] =
@@ -258,6 +263,23 @@ static int first_pair(u32 header)
     return 1;
 }
 
+static u32 volume_sectors(const u8 *boot)
+{
+    return *(u16 *)(boot + 19) != 0 ? (u32)*(u16 *)(boot + 19) : *(u32 *)(boot + 32);
+}
+
+/* Does the saved boot sector describe this volume?  It may have been smaller:
+ * FORMAT makes one that fills the partition.  One without a BPB, as DOS 1
+ * made them, says nothing: then only a checksum proves that it is the right one. */
+static int boot_fits(const u8 *boot, int with_sum)
+{
+    if (*(u16 *)(boot + 11) != SECTOR || boot[13] != (u8)dv.cluster_secs
+        || *(u16 *)(boot + 14) != dv.fat_start || boot[16] != (u8)dv.fats
+        || *(u16 *)(boot + 17) != dv.root_secs * (SECTOR / sizeof(struct dv_entry))
+        || (*(u16 *)(boot + 22) != 0 ? *(u16 *)(boot + 22) : *(u32 *)(boot + 36)) != dv.fat_secs) return with_sum;
+    return volume_sectors(boot) <= volume_sectors((u8 *)disk_buf);
+}
+
 /* Is there a header of this volume at SEC, and is what it saved still whole?
  * That is certain with a checksum, which only the FORMAT of CK-DOS makes. */
 static int check_header(u32 sec)
@@ -278,12 +300,7 @@ static int check_header(u32 sec)
         if (with_sum || list_n <= 2) {
             if (!load(pair_copy, copy_buf)) return HD_DAMAGED;
             add_sum(copy_buf);
-            /* the boot sector has to describe this volume, and the FAT follows */
-            if (list_n == 1 && (*(u16 *)(boot + 11) != SECTOR || boot[13] != (u8)dv.cluster_secs
-                                || *(u16 *)(boot + 14) != dv.fat_start || boot[16] != (u8)dv.fats
-                                || *(u16 *)(boot + 17) != dv.root_secs * (SECTOR / sizeof(struct dv_entry))
-                                || (*(u16 *)(boot + 22) != 0 ? *(u16 *)(boot + 22) : *(u32 *)(boot + 36)) != dv.fat_secs))
-                return HD_DAMAGED;
+            if (list_n == 1 && !boot_fits(boot, with_sum)) return HD_DAMAGED;     /* the FAT follows */
             if (list_n == 2 && dv.fat_type != 32 && (boot[0] != dv.media || boot[1] != 0xFF)) return HD_DAMAGED;
         }
     if (list_n != count) return HD_DAMAGED;
@@ -309,6 +326,37 @@ static int agrees(void)
     return 1;
 }
 
+/* The parameters of the drive, INT 21h AX=440Dh. */
+static int device_params(u16 function, u8 *params)
+{
+    union REGS r;
+
+    r.x.ax = 0x440DU;
+    r.x.bx = dv.drive;
+    r.x.cx = function;
+    r.x.dx = (u16)params;
+    intdos(&r, &r);
+    return r.x.cflag == 0;
+}
+
+/* The driver and DOS must learn from FAT32's new boot sector where the root
+ * directory is.  All that comes before in the BPB is still the same. */
+static void tell_dos(void)
+{
+    static u8 params[320];              /* the BPB is at 7 */
+    u8 *bpb = params + 7;
+
+    if (!device_params(0x4860, params) || !load(0, copy_buf)) return;
+    memcpy(bpb + 0x1D, (u8 *)copy_buf + 0x28, 12);
+    *(u16 *)(bpb + 53) = 0;             /* no table of a track's sectors */
+    params[0] = 5;                      /* this BPB from now on, */
+    device_params(0x4840, params);
+    params[0] = 4;                      /* and no formatting */
+    device_params(0x4840, params);
+    dv_set_dpb(1, 0, (u32)(void __far *)bpb);
+    dv_set_dpb(2, 0, 0);
+}
+
 /* The copy stays where it is: after an interruption this can be done again. */
 static int restore(void)
 {
@@ -323,6 +371,7 @@ static int restore(void)
             for (i = 1; i < dv.fats; ++i) dv_write(pair_sec + i * dv.fat_secs, 1, (void __far *)copy_buf);
     }
     dv_sync(DV_UNKNOWN, DV_UNKNOWN);
+    if (dv.fat_type == 32) tell_dos();
     return dv_error == 0;
 }
 
@@ -384,7 +433,8 @@ static int find_copy(int check_only)
         }
         switch (check_header(c == 'L' ? t.header : prior)) {
         case HD_GOOD: return USE_COPY;
-        case HD_DAMAGED: dv_print("\nThe MIRROR image file is damaged: the disk was used after it was saved.\n");
+        case HD_DAMAGED: dv_print("\nThe MIRROR image file does not fit: after it was saved the disk was used, or\n"
+                                  "its size was changed.\n");
         }
     }
     if (choose("\nUnable to find the MIRROR control file. If you want to search for the\n"
@@ -398,14 +448,14 @@ static int find_copy(int check_only)
 
 static void copy_mode(int check_only)
 {
-    sprintf(line, "\nThe MIRROR image file has been validated.\n");
-    dv_print(line);
+    dv_print("\nThe MIRROR image file has been validated.\n");
     if (check_only) {
-        if (agrees())
+        if (agrees()) {
             sprintf(line, "\nThe system area of drive %c has been verified to agree with the\nMIRROR image file.\n", path[0]);
-        else
-            sprintf(line, "\nThe system area does not agree with the\nMIRROR image file.\n");
-        dv_print(line);
+            dv_print(line);
+        } else {
+            dv_print("\nThe system area does not agree with the\nMIRROR image file.\n");
+        }
         return;
     }
     sprintf(line, "\nAre you sure you want to update the system area of your drive %c (Y/N)? ", path[0]);
@@ -581,20 +631,61 @@ static void link_directory(u32 dir)
     }
 }
 
-/* Finds all directories.  The FAT only tells the bad clusters. */
+/* An entry of the root directory that stays there. */
+static int stays(const struct dv_entry *e)
+{
+    return !dv_is_free(e) && is_entry(e);
+}
+
+/* What was written to the disk since it was formatted: files and directories of
+ * the root directory. */
+static void look_at_root(void)
+{
+    struct dv_pos pos;
+    const struct dv_entry *e;
+    char name[14];
+
+    dv_dir_first(&pos, 0);
+    do {
+        e = dv_dir_entry(&pos);
+        if (e->name[0] == '\0') return;
+        if (!stays(e)) continue;
+        ++root_entries;
+        if (e->attr & DA_LABEL) continue;               /* or a long name */
+        ++*(e->attr & DA_DIR ? &root_dirs : &root_files);
+        dv_name(e, name);
+        if (memcmp(name, "SUBDIR.", 7) == 0 && atoi(name + 7) > last_number) last_number = atoi(name + 7);
+    } while (dv_dir_next(&pos));
+}
+
+/* What the FAT has in use belongs to them, and stays as it is.  Without any, it
+ * belongs to nobody. */
+static int in_use(u32 clus)
+{
+    u32 value;
+
+    if (root_files + root_dirs == 0) return 0;
+    value = dv_fat(clus);
+    return value != 0 && value != DV_BAD;
+}
+
+/* Finds all directories that are not in use. */
 static u16 search_disk(void)
 {
     u32 clus, parent;
     u16 found = 0, percent, shown = 101, limit = ROOTS_MAX;
 
     if (dv.root_clus != 0) marked(dv.root_clus, 1);
-    else if (dv.root_secs < ROOTS_MAX / (SECTOR / sizeof(struct dv_entry)))
-        limit = dv.root_secs * (SECTOR / sizeof(struct dv_entry));
+    else if (dv.root_secs * (SECTOR / sizeof(struct dv_entry)) - root_entries < limit)
+        limit = dv.root_secs * (SECTOR / sizeof(struct dv_entry)) - root_entries;
+    if (last_number + limit > NUMBER_MAX) limit = NUMBER_MAX - last_number;
     dv_print("\nSearching disk...\n");
     for (clus = 2; clus <= dv.max_clus; ++clus) {
         percent = (u16)(clus / (dv.max_clus / 100 + 1));
         if (clus == dv.max_clus) percent = 100;
-        if (dv_fat(clus) != DV_BAD && clus != dv.root_clus) {
+        if (in_use(clus)) {
+            marked(clus, 1);
+        } else if (dv_fat(clus) != DV_BAD && clus != dv.root_clus) {
             parent = parent_of(clus);
             if (parent != DV_UNKNOWN) {
                 ++found;
@@ -629,6 +720,7 @@ static int owns_start(u32 clus, int second)
         else too_many = 1;
         return 0;
     }
+    if (in_use(clus)) return 0;
     for (i = 0; i < shared_count && shared[i].clus != clus; ++i) {}
     if (i == shared_count) return 1;
     return parent_of(clus) == DV_UNKNOWN && !is_more(clus) && !shared[i].given++;
@@ -637,7 +729,6 @@ static int owns_start(u32 clus, int second)
 static void take(u32 clus, u32 next)
 {
     if (!opt_test) dv_fat_set(clus, next);
-    ++clusters_used;
     last_used = clus;
 }
 
@@ -724,7 +815,6 @@ static int recover(struct dv_entry *e)
             while (!opt_test && got-- != 0) {
                 clus = dv_fat(start);
                 dv_fat_set(start, 0);
-                --clusters_used;
                 start = clus;
             }
             remove_entry();
@@ -818,7 +908,7 @@ static u16 walk(int second)
 
     show_path();
     for (i = 0; i < root_count; ++i) {
-        sprintf(path + 3, "SUBDIR.%u\\", i + 1);
+        sprintf(path + 3, "SUBDIR.%u\\", last_number + i + 1);
         enter(roots[i], second);
         while (depth != 0) {
             end = dv_dir_entry(&stack[depth - 1])->name[0] == '\0';
@@ -832,11 +922,12 @@ static u16 walk(int second)
     return files;
 }
 
-/* An empty FAT but for the bad clusters. */
+/* An empty FAT but for the bad clusters, if nothing is to stay. */
 static void clear_fat(void)
 {
     u32 clus, value;
 
+    if (root_files + root_dirs != 0) return;
     for (clus = 2; clus <= dv.max_clus; ++clus) {
         value = dv_fat(clus);
         if (value != 0 && value != DV_BAD) dv_fat_set(clus, 0);
@@ -844,36 +935,40 @@ static void clear_fat(void)
     if (dv.root_clus != 0) take(dv.root_clus, DV_EOC);
 }
 
-/* The new root directory: SUBDIR.1 and so on.  On FAT32 it may need more than
- * its one cluster. */
+/* Adds SUBDIR.1 and so on to the root directory.  On FAT32 it may need another
+ * cluster. */
 static void write_root(void)
 {
     struct dv_pos pos;
     struct dv_entry *e;
     char number[6];
     u32 clus = dv.max_clus;
-    u16 i, date, time;
+    u16 i = 0, end = 0, date, time;
 
     dv_now(&date, &time);
     dv_dir_first(&pos, 0);
-    for (i = 0;; ++i) {
+    for (;;) {
         e = dv_dir_entry(&pos);
-        memset(e, 0, sizeof *e);
-        if (i < root_count) {
-            sprintf(number, "%u", i + 1);
-            memcpy(e->name, "SUBDIR     ", 11);
-            memcpy(e->name + 8, number, strlen(number));
-            e->attr = DA_DIR;
-            e->date = date;
-            dv_set_first(e, roots[i]);
+        if (e->name[0] == '\0') end = 1;                /* nothing counts from here on */
+        if (end || !stays(e)) {
+            memset(e, 0, sizeof *e);
+            if (i < root_count) {
+                sprintf(number, "%u", last_number + i + 1);
+                memcpy(e->name, "SUBDIR     ", 11);
+                memcpy(e->name + 8, number, strlen(number));
+                e->attr = DA_DIR;
+                e->date = date;
+                dv_set_first(e, roots[i++]);
+            } else if (!end) {
+                e->name[0] = (char)DV_DELETED;
+            }
+            dv_dir_changed();
         }
-        dv_dir_changed();
         if (dv_dir_next(&pos)) continue;
-        if (i + 1 >= root_count) return;
+        if (i == root_count) return;
         while (clus >= 2 && (dv_fat(clus) == DV_BAD || marked(clus, 1))) --clus;
         if (clus < 2) return;
         take(pos.clus, clus);
-        --clusters_used;
         take(clus, DV_EOC);
         dv_dir_next(&pos);
     }
@@ -881,13 +976,14 @@ static void write_root(void)
 
 static void directory_mode(void)
 {
-    u32 clus, bad = 0;
+    u32 clus, free = 0;
     u16 files;
 
     dv_print("\n  CAUTION !!\n"
              "This looks for directories on the whole disk and rebuilds the disk from them.\n"
-             "Files of the root directory cannot be found this way, and a file that was\n"
-             "not in one piece cannot be recovered completely.\n\n"
+             "Files that the root directory had before cannot be found this way, and a\n"
+             "file that was not in one piece cannot be recovered completely. What the root\n"
+             "directory has now stays there.\n\n"
              "The search does not change the disk. You will be asked again before\n"
              "anything is written.\n\n");
     if (printer != 0) dv_print("Printout will be sent to LPT1.\n");
@@ -899,14 +995,16 @@ static void directory_mode(void)
         dv_print("\nThere is not enough memory for a disk with that many clusters.\nNo action taken.\n");
         return;
     }
+    look_at_root();
     search_disk();
+    sprintf(line, "\nFiles found in the root: %u\nSubdirectories found in the root: %u\n\n",
+            root_files, root_dirs + root_count);
+    dv_print(line);
     if (root_count == 0) {
-        dv_print("\nNo files or subdirectories found for the root.\n\nNo action taken.\n");
+        dv_print("No lost subdirectories found.\n\nNo action taken.\n");
         return;
     }
-    sprintf(line, "\nFiles found in the root: 0\nSubdirectories found in the root: %u\n\n"
-                  "Walking the directory tree to locate all files...\n", root_count);
-    dv_print(line);
+    dv_print("Walking the directory tree to locate all files...\n");
     files = walk(0);
     sprintf(line, "\nFiles found: %u\n\n", files);
     dv_print(line);
@@ -921,8 +1019,8 @@ static void directory_mode(void)
     if (!opt_test) {
         write_root();
         for (clus = 2; clus <= dv.max_clus; ++clus)
-            if (dv_fat(clus) == DV_BAD) ++bad;
-        dv_sync(dv.max_clus - 1 - bad - clusters_used, last_used);
+            if (dv_fat(clus) == 0) ++free;
+        dv_sync(free, last_used);
         if (dv_error != 0) dv_print("\nParts of the disk could not be read or written.\n");
     }
     sprintf(line, "\n%u files recovered.\n\nOperation completed.\n", files);

@@ -80,6 +80,7 @@ int dv_open(u16 drive);                 /* 0, or a DOS error */
 void dv_reload(void);                   /* DOS may have written: read everything again */
 void dv_flush(void);
 void dv_sync(u32 free, u32 next);       /* flush, and DOS does not go on with old sectors */
+void dv_set_dpb(u16 func, u32 a, u32 b);        /* FAT32: INT 21h AX=7304h */
 int dv_windows(void);
 int dv_read(u32 sec, u16 count, void __far *buf);
 int dv_write(u32 sec, u16 count, const void __far *buf);

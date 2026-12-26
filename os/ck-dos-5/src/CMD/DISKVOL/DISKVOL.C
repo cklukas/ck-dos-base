@@ -238,33 +238,38 @@ void dv_flush(void)
     dir_flush();
 }
 
-/* INT 21h AX=7304h function 0 takes FAT32's free count and next free cluster.
- * Function 2, a changed medium, would cost the files that are open there. */
-void dv_sync(u32 free, u32 next)
+/* What DOS knows of a FAT32 drive: INT 21h AX=7304h. */
+void dv_set_dpb(u16 func, u32 a, u32 b)
 {
     struct {
         u16 size, level;
-        u32 func, free, next, more[2];
+        u32 func, a, b, more[2];
     } set;
     union REGS r;
     struct SREGS s;
 
-    dv_flush();
-    dos_flush();
-    if (dv.fat_type != 32) return;
     segread(&s);
     s.es = s.ds;
     set.size = sizeof set;
     set.level = 0;
-    set.func = 0;
-    set.free = free;
-    set.next = next;
+    set.func = func;
+    set.a = a;
+    set.b = b;
     r.x.ax = 0x7304U;
     r.x.cx = sizeof set;
     r.x.dx = dv.drive;
     r.x.di = (u16)&set;
     intdosx(&r, &r, &s);
     dos_flush();
+}
+
+/* Function 0 takes the free count and the next free cluster.  Function 2, a
+ * changed medium, would cost the files that are open there. */
+void dv_sync(u32 free, u32 next)
+{
+    dv_flush();
+    dos_flush();
+    if (dv.fat_type == 32) dv_set_dpb(0, free, next);
 }
 
 /* Windows keeps its own idea of the disk: nothing may write below it. */
