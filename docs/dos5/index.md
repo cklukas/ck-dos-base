@@ -5,7 +5,7 @@ description: Clean-room 16-bit DOS with up to 623 KB free conventional RAM, EMM3
 hero:
   name: CK-DOS 5.0
   text: High-Memory 16-Bit DOS with FAT32, LBA, EMM386 & Long Filenames
-  tagline: Up to 623 KB (638,384 bytes) free conventional RAM, clean-room EMM386.EXE, native pure-8086 FAT32 & LBA (>8.4 GB), optional 0-byte-low-RAM Long Filenames (CKLFN), CK Basic, CK Edit, and CK Help — built 100% from C and assembly source under the MIT License.
+  tagline: Up to 623 KB (638,352 bytes) free conventional RAM, clean-room EMM386.EXE, native pure-8086 FAT32 & LBA (>8.4 GB), optional 0-byte-low-RAM Long Filenames (CKLFN), CK Basic, CK Edit, and CK Help — built 100% from C and assembly source under the MIT License.
   image:
     src: ../images/hero-dos5.jpg
     alt: CK-DOS 5.0 workstation running CK Basic IDE with DOS=HIGH and high free conventional memory
@@ -35,11 +35,14 @@ features:
   - title: Hybrid VFAT Long Filenames (CKLFN)
     details: Load LH CKLFN.COM into Upper Memory (0 B conventional RAM) for 255-char filenames with spaces in COMMAND.COM and DOS 7 apps, backed by kernel cache hooks and 8.3 orphan cleanup.
     link: storage-and-lfn.md
+  - title: Check, Repair & Recover
+    details: SCANDISK checks and repairs FAT12, FAT16 and FAT32 drives, UNDELETE brings back deleted files with their long names, UNFORMAT a formatted disk.
+    link: storage-and-lfn.md
   - title: Plain-English CONFIG.SYS Recipes
-    details: Ready-to-copy CONFIG.SYS and AUTOEXEC.BAT templates for everyday work, FAT32+LFN, DOS gaming (EMS/VCPI), Windows 3.1/WfW 3.11, and vintage 8086 PCs.
+    details: Ready-to-copy CONFIG.SYS and AUTOEXEC.BAT templates for everyday work, FAT32+LFN, DOS gaming (EMS/VCPI), Windows 3.1/WfW 3.11, vintage 8086 PCs, and a start menu that offers several setups.
     link: configuration-recipes.md
   - title: MS-DOS 5, 6.22 or Windows 95 Behaviour
-    details: Commands behave like MS-DOS 5 by default. VERSION=6.22 or VERSION=7.10 in CONFIG.SYS chooses the overwrite questions of MS-DOS 6.22 or the DIR of Windows 95.
+    details: Commands behave like MS-DOS 5 by default. VERSION=6.22 or VERSION=7.10 in CONFIG.SYS chooses the commands of MS-DOS 6.22 or the DIR of Windows 95. One page lists the differences.
     link: dos-versions.md
   - title: CK Basic, CK Edit, CK Help & 100% Source Build
     details: Full-screen QBASIC.EXE, EDIT.COM, HELP.COM, and DOSSHELL — zero prebuilt binaries and zero proprietary MS-DOS 5/6/7 or QBasic code.
@@ -48,7 +51,7 @@ features:
 
 ## Architecture at a Glance
 
-`CK-DOS 5.0` (`os/ck-dos-5/`) combines a slimmed, DOS 5.0-ABI-aligned evolution of the MIT-licensed MS-DOS 4.00 kernel with clean-room, first-party 16-bit memory managers, storage engines, and full-screen applications (`Copyright (c) 2026 C. Klukas`). For drop-in compatibility with classic DOS scripts, books, and tools, executables use standard filenames (`HIMEM.SYS`, `EMM386.EXE`, `QBASIC.EXE`, `EDIT.COM`, `HELP.COM`, `DOSKEY.COM`, `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`, plus `CKLFN.COM`).
+`CK-DOS 5.0` (`os/ck-dos-5/`) combines a slimmed, DOS 5.0-ABI-aligned evolution of the MIT-licensed MS-DOS 4.00 kernel with clean-room, first-party 16-bit memory managers, storage engines, and full-screen applications (`Copyright (c) 2026 C. Klukas`). For drop-in compatibility with classic DOS scripts, books, and tools, executables use standard filenames (`HIMEM.SYS`, `EMM386.EXE`, `QBASIC.EXE`, `EDIT.COM`, `HELP.COM`, `DOSKEY.COM`, `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`, `MOVE.EXE`, `SCANDISK.EXE`, `UNDELETE.EXE`, plus `CKLFN.COM`).
 
 ```mermaid
 flowchart LR

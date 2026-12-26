@@ -98,10 +98,12 @@ target_link_libraries(my_target PRIVATE dosbase::devtools)
 
 ## MS-DOS 5, MS-DOS 6.22 or Windows 95 Behaviour
 
-CK-DOS 5.0 behaves like MS-DOS 5. `VERSION=6.22` in `CONFIG.SYS` chooses MS-DOS
-6.22 (`COPY` and `XCOPY` ask before they overwrite a file), `VERSION=7.10` also
-the `DIR` of Windows 95. [DOS Versions Compared](docs/dos5/dos-versions.md)
-lists every difference.
+CK-DOS 5.0 behaves like MS-DOS 5. `VERSION=6.22` in `CONFIG.SYS` chooses the
+commands and the start of MS-DOS 6.22 (for example, `COPY` and `XCOPY` ask before
+they overwrite a file), `VERSION=7.10` also the `DIR` of Windows 95.
+[DOS Versions Compared](docs/dos5/dos-versions.md) lists what changes, which
+additions of MS-DOS 6.22 work in every version, and where CK-DOS differs from
+MS-DOS on purpose.
 
 ## Documentation Portal (`ckdocs`) & Auto-Generated Reference
 

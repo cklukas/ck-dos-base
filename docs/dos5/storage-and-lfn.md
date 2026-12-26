@@ -1,6 +1,6 @@
 ---
 title: Disks, FAT32 & Long Filenames
-description: Plain-English guide to CK-DOS 5.0's BIOS LBA (>8.4 GB disks), native pure-8086 FAT32 file system, disk utilities (FDISK, FORMAT, SYS, CHKDSK, ckmkimg), and hybrid VFAT Long Filenames (CKLFN.COM).
+description: Plain-English guide to CK-DOS 5.0's BIOS LBA (>8.4 GB disks), native pure-8086 FAT32 file system, disk utilities (FDISK, FORMAT, SYS, CHKDSK, SCANDISK, UNDELETE, UNFORMAT, ckmkimg), and hybrid VFAT Long Filenames (CKLFN.COM).
 ---
 # Disks, FAT32 & Long Filenames
 
@@ -36,7 +36,7 @@ Every formatted disk keeps an index table (the **File Allocation Table**) tracki
 
 ## 2. Partitioning, Formatting & Checking FAT32 Disks
 
-All four core disk tools in `CK-DOS 5.0` understand LBA hard disks (>8.4 GB) and native FAT32:
+All disk tools of `CK-DOS 5.0` understand LBA hard disks (>8.4 GB) and native FAT32:
 
 ### Quick Workflow on a Blank Hard Disk Inside DOS
 1. **Check disks & drive letters:**
@@ -54,17 +54,66 @@ All four core disk tools in `CK-DOS 5.0` understand LBA hard disks (>8.4 GB) and
    - Partitions larger than **2 GB** format as FAT32 automatically; `/FS:FAT32` forces FAT32 on smaller partitions (33 MB+).
    - `/S` installs the clean-room 2-stage FAT32 boot loader (`MSBOOT32`) and copies `IO.SYS`, `MSDOS.SYS`, and `COMMAND.COM` so `C:` boots directly.
    - `/Q` performs an instant Quick Format on an existing FAT32 volume.
+   - Without `/U`, `FORMAT` first saves what `UNFORMAT` needs to bring the old files back, see [below](#get-files-back-undelete-and-unformat).
 4. **Make an already-formatted FAT32 drive bootable:**
    ```dos
    SYS C: D:
    ```
    Writes the FAT32 boot loader (`MSBOOT32`) while preserving the drive's BPB, FSInfo sector, and existing files, and copies `IO.SYS`, `MSDOS.SYS`, and `COMMAND.COM`.
-5. **Check & repair a FAT32 drive:**
+5. **Check it:**
    ```dos
-   CHKDSK C:
-   CHKDSK C: /F
+   SCANDISK C:
    ```
-   Walks 28-bit FAT32 cluster chains, verifies VFAT long-filename entries, detects cross-linked files, lost clusters or out-of-sync FSInfo free-space counters, and repairs them with `/F`. As MS-DOS 5 CHKDSK does, it names each damaged file by its full path (`C:\SUB\B.TXT`), lists cross-linked files after the lost chains, and asks its questions (convert lost chains to `FILEnnnn.CHK` files, convert a damaged directory to a file) on the screen and only under `/F`.
+
+### Check and Repair: `SCANDISK` and `CHKDSK`
+
+Both programs check FAT12, FAT16 and FAT32 drives, with or without long filenames.
+
+| | `SCANDISK` | `CHKDSK` |
+|---|---|---|
+| Look only | `SCANDISK C: /CHECKONLY` | `CHKDSK C:` |
+| Repair | `SCANDISK C:` asks at each error, `/AUTOFIX` does not ask | `CHKDSK C: /F` |
+| Search for damaged places | yes, asks at the end or with `/SURFACE` | no |
+| Files in pieces | `SCANDISK /FRAGMENT C:\DATA\*.*` | `CHKDSK C:\DATA\*.*` |
+| Shows disk space and free memory | no | yes |
+
+- Lost clusters, parts of files that belong to no file any more, become files named `FILE0000.CHK` and so on in the root directory, or free space. Both programs ask; with `/AUTOFIX` add `/NOSAVE` to free them without asking.
+- `SCANDISK` keeps no undo disk: a repair cannot be taken back. Use `/CHECKONLY` first if the disk matters to you.
+- Do not repair a disk while Windows runs.
+
+### Get Files Back: `UNDELETE` and `UNFORMAT`
+
+**A deleted file.** Use `UNDELETE` at once, because any new file can take the place of the deleted one:
+
+```dos
+UNDELETE /LIST
+UNDELETE
+UNDELETE C:\LETTERS\*.TXT /ALL
+```
+
+The first line shows the deleted files of the current directory, the second asks for each one whether you want it back. DOS keeps the name without its first letter, so `UNDELETE` asks for that letter. `/ALL` does not ask; the letter becomes `#`, as in `#ETTER.TXT`. A file that had a long name gets it back with its first letter, also without a question about it.
+
+A file that was stored in several pieces may come back with wrong contents, so look at it before you rely on it.
+
+**A formatted disk.** `FORMAT` without `/U` saves the boot sector, the FAT and the root directory in free space at the end of the disk. As long as you have written nothing new to it, `UNFORMAT` brings all files back to their old places, with their long names:
+
+```dos
+FORMAT A: /Q
+UNFORMAT A: /J
+UNFORMAT A:
+```
+
+`UNFORMAT A: /J` checks what `FORMAT` saved and writes nothing. `UNFORMAT A:` asks and then restores the disk.
+
+| Situation | What happens |
+|---|---|
+| `FORMAT /U` was used | nothing is saved, and everything on a diskette is overwritten |
+| There is not enough free space for the saved data | `FORMAT` says that the disk cannot be unformatted and asks whether to go on |
+| `FORMAT /S`, and the system files do not fit beside the old files | `FORMAT` asks before it copies them |
+| The empty disk is formatted once more | the older data is kept, and `UNFORMAT` still brings the files back |
+| No saved data | `UNFORMAT A: /U` searches the disk for folders. Those of the root directory come back as `SUBDIR.1`, `SUBDIR.2` and so on; files of the root directory are not found, and files in several pieces can be cut off or deleted after a question. Try it with `/TEST` first, which writes nothing |
+
+`UNFORMAT` also understands the data of `FORMAT` and `MIRROR` of MS-DOS 5 and 6, and their `UNFORMAT` that of CK-DOS on FAT12 and FAT16 disks. It does not restore partition tables.
 
 ### Creating Ready-to-Boot FAT32 Disk Images on Your Host Computer (`ckmkimg`)
 You can build a bootable FAT32 hard-disk image directly on macOS, Linux, Windows (or inside DOS with `CKMKIMG.EXE`) — no loopback mounts or root privileges required:
@@ -135,6 +184,16 @@ DIR /B
 DEL "Final Configuration Document.txt"
 ```
 
+`MOVE` and `DELTREE` take long names too. `MOVE` puts files into another folder or gives a folder a new name; `DELTREE` deletes a folder with everything in it:
+
+```dos
+CD \
+COPY C:\CONFIG.SYS "Old Configuration.txt"
+MOVE "Old Configuration.txt" "My Project Notes"
+MOVE "My Project Notes" "Finished Project"
+DELTREE "Finished Project"
+```
+
 Sample `DIR` output: the MS-DOS 5 listing (exact free space beyond 4 GB on FAT32), each entry with its 8.3 alias and its full Long Filename:
 
 ```text
@@ -158,6 +217,8 @@ With `CKLFN` loaded:
 - New names follow Windows 95: dots and blanks at the end are dropped (`MD notes.` makes `notes`), and `" * : < > ? |`, control characters or a name of a device (`REN A.TXT con`) are refused. A path longer than 259 characters is an error, never cut.
 - `DEL` of a long wildcard asks for each file with `/P`, showing its full long path. Without `/P` it skips read-only files and reports `Access denied` only when nothing could be deleted, as the MS-DOS 5 FCB delete does.
 - `COPY A+B dest`, `COPY`, `REN` and `MD` keep a lower-case or mixed-case 8.3 name as typed (`readme.txt` beside the alias `README.TXT`), as Windows 95 does; `REN readme.txt README.TXT` gives the upper-case name again. Without `CKLFN` names are upper-cased as in MS-DOS 5.
+- `ATTRIB`, `COMP` and `FC` take long names in quotes; `UNDELETE` and `UNFORMAT` bring them back.
+- `XCOPY`, `REPLACE`, `BACKUP`, `FIND` and `PRINT` work with the 8.3 names. `XCOPY` and `BACKUP` do not keep long names.
 - `COPY` into a folder keeps the long name of every file, also with wildcards (`COPY *.txt D:\BACKUP`). A wildcard in the destination works on the 8.3 names: `COPY *.txt *.bak` turns `My letter.txt` into `MYLETT~1.BAK`. The messages of `COPY` and its overwrite question show 8.3 names. A `COPY` that fails before it writes leaves no empty file behind.
 
 ---
@@ -170,13 +231,13 @@ Add `VERSION=7.10` to `C:\CONFIG.SYS` only when a third-party DOS 7 utility expl
 
 | Software / Environment | Recommended `VERSION=` | Notes |
 |---|---|---|
-| **Built-in CK-DOS 5 utilities** (`DIR`, `FORMAT`, `CHKDSK`, `SYS`, `FDISK`, `CKLFN`, `EDIT`, `QBASIC`) | Either `5.00` or `7.10` | All native utilities accept `5.00–7.10`. |
+| **All programs of CK-DOS 5** | Any from `5.00` to `7.10` | The version changes how some of them behave, see below. |
 | **Windows 3.1 / WfW 3.11** | Keep default (`5.00`) | Keep `C:\WINDOWS` on FAT16 and use `FILES=`; `EMM386.EXE` is optional. |
 | **DOS 7 / Win9x FAT32 & LFN tools** (e.g., DJGPP / GCC, 4DOS, Volkov/DOS Navigator, DOS zip tools) | `VERSION=7.10` + `LH CKLFN` | `INT 21h AH=30h` reports `7.10`; `AX=3306h` keeps the true version `5.00`, as in MS-DOS 5. |
 | **Vintage DOS 3.3 / 4.0 tools** | Default (`5.00`) + `SETVER` | Use `SETVER TOOL.EXE 4.00` for per-program version spoofing. |
 | **Host macOS / Linux / Windows / Windows 95–98 dual-boot** | Any | Standard `FATGEN103` FAT32 + VFAT UCS-2 LFNs; passes `/sbin/fsck_msdos -n` with 0 errors. |
 
-`VERSION=` also chooses how `COPY`, `XCOPY` and `DIR` behave (MS-DOS 5, MS-DOS 6.22 or Windows 95), and `CKLFN` changes which files `*` and `?` match. [DOS Versions Compared](dos-versions.md) explains both.
+`VERSION=` also chooses how `COPY`, `XCOPY`, `DIR`, `FORMAT`, `CHKDSK` and other commands behave (MS-DOS 5, MS-DOS 6.22 or Windows 95), and `CKLFN` changes which files `*` and `?` match. [DOS Versions Compared](dos-versions.md) explains both.
 
 ---
 

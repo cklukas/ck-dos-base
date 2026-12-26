@@ -63,13 +63,18 @@ driver, and full-screen utility added under `os/ck-dos-5` — including **CK Edi
 `EMM386.EXE` (EMS 4.0/UMB/VCPI/VDS), BIOS EDD LBA & native pure-8086
 FAT32 (`MSBOOT32`, kernel `73xxh`/`440Dh 48xxh`, `SYS`/`FORMAT`/`CHKDSK`/`FDISK`),
 hybrid VFAT Long Filenames (`CKLFN.COM`, kernel `INT 2Fh CEh` hook, `COMMAND`
-LFN), `VERSION=x.yy`, `DOSKEY.COM`, `SETVER.EXE`, `LOADFIX.COM`, and
-`EXPAND.EXE`, all `Copyright (c) 2026 C. Klukas` — is an original clean-room
+LFN), `VERSION=x.yy`, `DOSKEY.COM`, `SETVER.EXE`, `LOADFIX.COM`, `EXPAND.EXE`,
+`MOVE.EXE`, `DELTREE.EXE`, `CHOICE.COM`, `SCANDISK.EXE`, `UNDELETE.EXE`, and
+`UNFORMAT.EXE`, all `Copyright (c) 2026 C. Klukas` — is an original clean-room
 implementation authored from public IBM PC BIOS, Phoenix EDD, LIM EMS 4.0, XMS
 3.0, VCPI 1.0, VDS, Microsoft `FATGEN103`, RBIL, and QuickBASIC specifications,
 shipped under classic compatible executable filenames for DOS batch and CLI
 interoperability. Zero Microsoft MS-DOS 5.0/6.x/7.x/Win9x or QBasic source code,
 disassembly, help text, FreeDOS, EDR-DOS, JEMM, DOSLFN, or binary code is used.
+How the commands behave (messages, errorlevels, results on disk) was learned
+by running MS-DOS 5.00, MS-DOS 6.22 and Windows 95 and comparing what they do.
+Their programs were not disassembled, and no text or code was taken from their
+files.
 Licensing is recorded in `os/ck-dos-5/LICENSE`.
 
 ## Clean public boundary

@@ -5,7 +5,7 @@ description: Auto-generated encyclopedia of all 87 CK-DOS 5.0 commands, full-scr
 # CK-DOS 5.0 Command Reference
 
 > [!NOTE]
-> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`265da9078023`, 87 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
+> Auto-generated deterministically by `ckdist gen-docs` from `os/ck-dos-5/src/CMD/HELP/topics.json` (`b3121933bf0d`, 87 topics). Run `ckdist gen-docs --check` in CI to verify synchronization.
 
 The summary, the syntax, the parameters and the remarks below them are what the command prints with `/?`. `HELP [topic]` shows the whole topic in the full-screen **CK Help** (`HELP.COM`). Lines marked with a version are shown only when `VERSION=` selects one, see [DOS Versions](dos-versions.md).
 
@@ -300,7 +300,7 @@ Without /F CHKDSK changes nothing. With /F it asks whether lost clusters become 
 
 Do not repair a disk while Windows runs. SCANDISK can do more, and shows what it does.
 
-Errorlevel: 0; with VERSION=6.20 or higher 255 when errors were found and are not repaired.
+Errorlevel: 0; with VERSION=6.20 or higher 255 if errors were found, also if /F repaired them, but 0 if /F only freed lost clusters.
 
 **See also:** [`FDISK`](#fdisk) · [`FORMAT`](#format) · [`MEM`](#mem) · [`RECOVER`](#recover) · [`SCANDISK`](#scandisk)
 
@@ -1073,7 +1073,7 @@ KEYB [xx[,[nnn][,[drive:][path]filename]]] [/E]
 
 Without parameters KEYB shows the layout and the code page. Ctrl+Alt+F1 switches to the U.S. layout, Ctrl+Alt+F2 back.
 
-GR is Germany, SP Spain, SV Sweden, SU Finland, SF and SG French and German Switzerland, CF Canada, LA Latin America, PO Portugal, YU former Yugoslavia, SL Slovakia. Example: LH KEYB GR,,C:\DOS\KEYBOARD.SYS
+GR is Germany, SP Spain, SV Sweden, SU Finland, SF and SG French and German Switzerland, CF Canada, LA Latin America, PO Portugal, YU former Yugoslavia, SL Slovakia. Name the directory that holds KEYBOARD.SYS, as in LH KEYB GR,,C:\DEV\KEYBOARD.SYS
 
 **See also:** [`CHCP`](#chcp) · [`MODE`](#mode) · [`NLSFUNC`](#nlsfunc)
 

@@ -220,7 +220,7 @@
       "details": [
         "Without /F CHKDSK changes nothing. With /F it asks whether lost clusters become files, named FILE0000.CHK and so on, or free space.",
         "Do not repair a disk while Windows runs. SCANDISK can do more, and shows what it does.",
-        "Errorlevel: 0; with VERSION=6.20 or higher 255 when errors were found and are not repaired."
+        "Errorlevel: 0; with VERSION=6.20 or higher 255 if errors were found, also if /F repaired them, but 0 if /F only freed lost clusters."
       ],
       "see_also": ["FDISK", "FORMAT", "MEM", "RECOVER", "SCANDISK"]
     },
@@ -1069,7 +1069,7 @@
         "Without parameters KEYB shows the layout and the code page. Ctrl+Alt+F1 switches to the U.S. layout, Ctrl+Alt+F2 back."
       ],
       "details": [
-        "GR is Germany, SP Spain, SV Sweden, SU Finland, SF and SG French and German Switzerland, CF Canada, LA Latin America, PO Portugal, YU former Yugoslavia, SL Slovakia. Example: LH KEYB GR,,C:\\DOS\\KEYBOARD.SYS"
+        "GR is Germany, SP Spain, SV Sweden, SU Finland, SF and SG French and German Switzerland, CF Canada, LA Latin America, PO Portugal, YU former Yugoslavia, SL Slovakia. Name the directory that holds KEYBOARD.SYS, as in LH KEYB GR,,C:\\DEV\\KEYBOARD.SYS"
       ],
       "errorlevel": ["1"],
       "see_also": ["CHCP", "MODE", "NLSFUNC"]

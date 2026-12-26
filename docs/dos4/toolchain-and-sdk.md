@@ -17,7 +17,7 @@ description: Reference manual for ckcl, ckmasm, cklink, cklib, cknmake, ckexe2bi
 | `ckexe2bin` | Flat binary converter | Converts relocatable/ORG `100h` `MZ` images into flat `.COM` executables and `.SYS` device drivers. |
 | `cknmake` | Build planner & executor | Evaluates MS-DOS `MAKEFILE` macros, inference rules, inline response blocks, and recipes (`/N` dry-run or live execution). |
 | `ckmkimg` | Disk & archive packager | Writes bootable FAT12 floppies (`360k`, `720k`, `1200k`, `1440k`), MBR-partitioned Fixed `.VHD` hard disks, El-Torito bootable `.ISO` images, and `.ZIP` archives. |
-| `ckdist` | Release & verification driver | Orchestrates `verify-build`, `release`, `stage-vm`, `build-dos-tools`, `verify-boot`, and `gen-docs` across `--os dos4|dos5|all`. |
+| `ckdist` | Release & verification driver | Orchestrates `verify-build`, `release`, `stage-vm`, `build-dos-tools`, `verify-boot`, and `gen-docs` across `--os dos4\|dos5\|all`. |
 | `ckbuildmsg`, `cknosrvbld`, `ckbuildidx`, `ckdbof`, `ckmenubld`, `ckasc2hlp`, `ckcompress`, `ckconvert`, `ckexefix` | DOS 4/5 message & resource builders | Clean-room native implementations of all specialized MS-DOS message, codepage, and `SELECT` resource compilers. |
 | `ckmzdump`, `ckomfdump`, `cklibdump` | Binary inspectors | Deterministic JSON/text dumpers for `MZ` headers/relocations, OMF records, and `.LIB` symbol tables. |
 
