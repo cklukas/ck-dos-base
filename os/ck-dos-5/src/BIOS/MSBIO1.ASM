@@ -424,42 +424,16 @@ ENTRY_GO:
 DSK$IN	ENDP
 
 ;
-; EnsureA20: with the BIOS code in the HMA, turns A20 on through the XMS
-; driver (local enable) when it is off, which the wrap of FFFF:0090 onto
-; 0000:0080 shows.  Preserves all registers and flags.
+; EnsureA20: with the BIOS code in the HMA, turns A20 on when it is off,
+; through the low stub of MSDOS.SYS (LS_ENSURE_A20, DOS/MSINIT.ASM).
+; Preserves all registers and flags.
 ;
 	PUBLIC	EnsureA20
 EnsureA20 PROC	NEAR
 	PUSHF
 	CMP	CS:[BCodeHigh],0
 	JE	EA20_RET
-	PUSH	CX
-	PUSH	SI
-	PUSH	DI
-	PUSH	DS
-	PUSH	ES
-	XOR	SI,SI
-	MOV	DS,SI
-	DEC	SI
-	MOV	ES,SI
-	MOV	SI,80H
-	MOV	DI,90H
-	MOV	CX,8			; 8 words, as MS-DOS 5's IO.SYS
-	CLD
-	REPE	CMPSW
-	JNE	EA20_POP
-	PUSH	AX
-	PUSH	BX
-	MOV	AH,5			;XMS LOCAL ENABLE A20
-	CALL	CS:[BXmsEntry]
-	POP	BX
-	POP	AX
-EA20_POP:
-	POP	ES
-	POP	DS
-	POP	DI
-	POP	SI
-	POP	CX
+	CALL	CS:[BDosA20]
 EA20_RET:
 	POPF
 	RET
@@ -499,19 +473,19 @@ TTT_LOW ENDP
 ;
 ; BCODE_PTRS: the far pointers into Bios_Code.  SYSINIT sets their
 ; segments whenever it moves the code; BCodeHigh is 1 while the code is in
-; the HMA, BXmsEntry and BDosDataSeg then hold the XMS driver and the
-; segment of the DOS data.
+; the HMA, BDosA20 and BDosDataSeg then hold the A20 routine of MSDOS.SYS
+; and the segment of the DOS data.
 ;
 	EVENB
 	PUBLIC	BCODE_PTRS,BCODE_PTRS_END,BCP_ENTRY,BCP_INT13,BCP_2F08,BCP_TTT
-	PUBLIC	BCodeHigh,BXmsEntry,BDosDataSeg
+	PUBLIC	BCodeHigh,BDosA20,BDosDataSeg
 BCODE_PTRS LABEL DWORD
 BCP_ENTRY	DD	BC_ENTRY
 BCP_INT13	DD	BLOCK13
 BCP_2F08	DD	INT2F_DISK
 BCP_TTT 	DD	TTT_FAR
 BCODE_PTRS_END LABEL DWORD
-BXmsEntry	DD	0
+BDosA20 	DD	0
 BDosDataSeg	DW	0
 BCodeHigh	DB	0
 

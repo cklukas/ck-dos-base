@@ -69,8 +69,6 @@ INSTALLED_OK    DB      0
 IN_V86_MODE     DB      0
 VIRT_A20        DB      1
 KBC_CMD         DB      0               ; last 8042 command (D0h/D1h pending)
-A20_GLOB_FLAG   DB      1
-A20_LOCAL_CNT   DW      0
 VDS_BUF_BUSY    DB      0
 
 OPT_UMB_EN      DB      0

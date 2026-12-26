@@ -83,6 +83,7 @@ if debug
 	I_need	BugTyp,WORD
 include bugtyp.asm
 endif
+	EXTRN	LowInt23:DWORD,LowInt24:DWORD,LowInt28:DWORD
 IF	BUFFERFLAG
 	extrn	restore_user_map:near
 ENDIF
@@ -180,7 +181,7 @@ procedure   SPOOLINT,NEAR
 ; at this time.  We MUST preserve IdleInt across this.
 ;
 	PUSH	WORD PTR IdleInt
-	INT	int_spooler
+	CALL	CS:[LowInt28]		; INT 28h
 	POP	WORD PTR IdleInt
 POPFRET:
 	POPF
@@ -302,7 +303,8 @@ ASSUME	DS:NOTHING
 	DosData <MOV	BYTE PTR DS:[ERRORMODE],0>
 	DosData <MOV	DS:[ConC_spsave],SP>	; save his SP (as it is inside DosData)
 	CLC
-	INT	int_ctrl_c		; Execute user Ctrl-C handler
+	JMP	CS:[LowInt23]		; INT 23h, the user's Ctrl-C handler
+	entry	CtrlCBack
 ;
 ; The user has returned to us.	The circumstances we allow are:
 ;
@@ -533,7 +535,8 @@ i24yes: 				      ;AN000;
 	MOV	SS,[user_SS]
 ASSUME	SS:NOTHING
 	MOV	SP,ES:[user_SP] 	; User stack pointer restored
-	INT	int_fatal_abort 	; Fatal error interrupt vector, must preserve ES
+	JMP	CS:[LowInt24]		; INT 24h, the fatal error handler,
+	entry	Int24Back		; must preserve ES
 	MOV	ES:[user_SP],SP 	; restore our stack
 	MOV	ES:[user_SS],SS
 	MOV	BP,ES

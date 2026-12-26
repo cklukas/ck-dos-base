@@ -695,10 +695,6 @@ GP_HC_DISPATCH:
         CMP     WORD PTR SS:[BP+FR_EIP], OFFSET INT4B_V86_TRAP + 2
         JE      HC_DO_VDS
         MOV     AL,BYTE PTR SS:[BP+FR_EAX]
-        CMP     AL,HC_SET_A20
-        JE      HC_DO_SET_A20
-        CMP     AL,HC_GET_A20
-        JE      HC_DO_GET_A20
         CMP     AL,HC_EXIT_REAL
         JE      HC_DO_EXIT_REAL
         CMP     AL,HC_INT67_CHAIN
@@ -707,16 +703,6 @@ GP_HC_DISPATCH:
 
 HC_DO_VDS:
         JMP     PM_VDS_DISPATCH
-
-HC_DO_SET_A20:
-        MOV     AL,BYTE PTR SS:[BP+FR_EBX]
-        CALL    PM_SET_A20
-        JMP     V86_RETURN
-
-HC_DO_GET_A20:
-        MOV     AL,[VIRT_A20]
-        MOV     BYTE PTR SS:[BP+FR_EAX],AL
-        JMP     V86_RETURN
 
 HC_DO_EXIT_REAL:
         CALL    PM_BUILD_IMPORT

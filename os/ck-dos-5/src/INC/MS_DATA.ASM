@@ -193,6 +193,10 @@ IBMPATCH    label byte
       I_am     ALLOC_ORIG_LO,WORD,<0>
       I_am     ALLOC_ORIG_HI,WORD,<0>
       I_am     ALLOC_WRAP,BYTE,<0>
+; A20 behind a program start (LEAVEDOS in DISP.ASM); 1 or 0 each
+      I_am     A20OFF_COUNT,BYTE,<0>    ; the next exit to A20OFF_PSP is with A20 off
+      I_am     A20OFF_FIRST,BYTE,<0>    ; a program starts: no call made yet
+      I_am     A20OFF_PSP,WORD,<0>      ; that program
       EVEN
  
  

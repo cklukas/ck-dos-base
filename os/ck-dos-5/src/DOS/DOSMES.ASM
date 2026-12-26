@@ -126,6 +126,27 @@ UCASE_TAB    label   byte
 		    db	240,241,242,243,244,245,246,247
 		    db	248,249,250,251,252,253,254,255
 
+;CASE MAPPER ROUTINE FOR 80H-FFH character range, DOS 3.3
+;     ENTRY: AL = Character to map
+;     EXIT:  AL = The converted character
+; Alters no registers except AL and flags.
+; The routine should do nothing to chars below 80H.
+;
+; Programs call it through the far pointer of AH=38h, whatever A20 is: it
+; stays with its table in the DOS data, in conventional memory.
+;
+ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
+Procedure   MAP_CASE,FAR
+	CMP	AL,80H
+	JB	L_RET		;Map no chars below 80H ever
+	SUB	AL,80H		;Turn into index value
+	PUSH	BX
+	MOV	BX,OFFSET DOSGROUP:UCASE_TAB + 2
+	XLAT	CS:[BX] 	;Get upper case character
+	POP	BX
+L_RET:	RET
+EndProc MAP_CASE
+
 ;
 ; file upper case table
 ;
@@ -218,31 +239,6 @@ TABLE		ENDS
 
 CODE		SEGMENT BYTE PUBLIC 'CODE'
 ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
-
-;CASE MAPPER ROUTINE FOR 80H-FFH character range, DOS 3.3
-;     ENTRY: AL = Character to map
-;     EXIT:  AL = The converted character
-; Alters no registers except AL and flags.
-; The routine should do nothing to chars below 80H.
-;
-; Example:
-
-Procedure   MAP_CASE,FAR
-	CMP	AL,80H
-	JAE	Map1		;Map no chars below 80H ever
-	RET
-Map1:
-	SUB	AL,80H		;Turn into index value
-	PUSH	DS
-	PUSH	BX
-	MOV	BX,OFFSET DOSGROUP:UCASE_TAB + 2
-FINISH:
-	getdseg <DS>		; DOS data segment
-	XLAT	ds:[bx] 	;Get upper case character
-	POP	BX
-	POP	DS
-L_RET:	RET
-EndProc MAP_CASE
 
 SUBTTL EDIT FUNCTION ASSIGNMENTS AND HEADERS
 PAGE

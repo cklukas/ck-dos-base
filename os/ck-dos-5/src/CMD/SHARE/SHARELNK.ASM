@@ -100,6 +100,14 @@ procedure   DIVOV,FAR
         NOP
 endproc     DIVOV,FAR
 
+procedure   CTRLCBACK,FAR
+        NOP
+endproc     CTRLCBACK,FAR
+
+procedure   INT24BACK,FAR
+        NOP
+endproc     INT24BACK,FAR
+
 procedure   STAY_RESIDENT,FAR
         NOP
 endproc     STAY_RESIDENT,FAR

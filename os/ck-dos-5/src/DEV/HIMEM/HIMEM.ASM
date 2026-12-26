@@ -47,7 +47,7 @@ HMA_EXISTS      DB      0
 HMA_USED        DB      0
 GLOBAL_A20      DB      0
 INSTALLED_OK    DB      0
-LOCAL_A20_CNT   DW      0
+A20_COUNT       DW      0               ; enables of A20 not yet cancelled
 ; Extended memory is counted in KB above 1 MB (the BIOS reports up to 65535)
 POOL_BASE_KB    DW      64              ; behind the HMA
 POOL_END_KB     DW      64              ; end of extended memory
@@ -108,10 +108,17 @@ NEW_INT2F       PROC    FAR
         CMP     AX,4310h
         JE      I2F_ADDR
         JMP     DWORD PTR CS:[OLD_INT2F]
+; DOS first: with its code in the HMA it turns A20 on, as for every INT 2Fh.
+; That enable is the one it gives back at the next start of a program, not
+; the one of a program that gets the entry point here and then enables A20.
 I2F_INST:
+        PUSHF
+        CALL    DWORD PTR CS:[OLD_INT2F]
         MOV     AL,80h
         IRET
 I2F_ADDR:
+        PUSHF
+        CALL    DWORD PTR CS:[OLD_INT2F]
         PUSH    CS
         POP     ES
         MOV     BX,OFFSET XMS_ENTRY
@@ -237,44 +244,37 @@ HMA_NOT_ALLOC:
         RET
 
 ; --- AH=03h..07h: A20 Management ---
+; As in Microsoft's HIMEM one count holds A20 on, and the global enable is one
+; more use of it: a second global enable changes nothing, and a disable
+; without an enable before it fails.
 FN_GLOB_EN_A20:
-        MOV     BYTE PTR CS:[GLOBAL_A20],1
-        CALL    ENABLE_A20
+        CMP     BYTE PTR CS:[GLOBAL_A20],0
+        JNE     A20_DONE
+        INC     BYTE PTR CS:[GLOBAL_A20]
+FN_LOC_EN_A20:
+        CALL    ENABLE_A20              ; even with a count: a program may
+        INC     WORD PTR CS:[A20_COUNT] ; have turned it off itself
+A20_DONE:
         MOV     AX,1
         XOR     BL,BL
         RET
 
 FN_GLOB_DIS_A20:
-        MOV     BYTE PTR CS:[GLOBAL_A20],0
-        CMP     WORD PTR CS:[LOCAL_A20_CNT],0
-        JNE     A20_STILL_EN
-        CALL    DISABLE_A20
-        MOV     AX,1
-        XOR     BL,BL
-        RET
-A20_STILL_EN:
-        XOR     AX,AX
-        MOV     BL,94h
-        RET
-
-FN_LOC_EN_A20:
-        CALL    ENABLE_A20              ; even with a count: a program may
-        INC     WORD PTR CS:[LOCAL_A20_CNT] ; have turned it off itself
-        MOV     AX,1
-        XOR     BL,BL
-        RET
-
-FN_LOC_DIS_A20:
-        CMP     WORD PTR CS:[LOCAL_A20_CNT],0
-        JE      LOC_DIS_DONE
-        DEC     WORD PTR CS:[LOCAL_A20_CNT]
-        JNZ     LOC_DIS_DONE
         CMP     BYTE PTR CS:[GLOBAL_A20],0
-        JNE     LOC_DIS_DONE
+        JE      A20_DONE
+        CMP     WORD PTR CS:[A20_COUNT],0
+        JE      A20_FAIL
+        DEC     BYTE PTR CS:[GLOBAL_A20]
+FN_LOC_DIS_A20:
+        CMP     WORD PTR CS:[A20_COUNT],0
+        JE      A20_FAIL
+        DEC     WORD PTR CS:[A20_COUNT]
+        JNZ     A20_DONE
         CALL    DISABLE_A20
-LOC_DIS_DONE:
-        MOV     AX,1
-        XOR     BL,BL
+        JMP     SHORT A20_DONE
+A20_FAIL:
+        XOR     AX,AX
+        MOV     BL,82h
         RET
 
 FN_QUERY_A20:
@@ -915,9 +915,8 @@ MV_GOT_CHUNK:
         JC      MV_FINISH
 
         ; Re-assert A20 if it was enabled before BIOS INT 15h AH=87h
-        MOV     AL,CS:[GLOBAL_A20]
-        OR      AX,CS:[LOCAL_A20_CNT]
-        JZ      MV_ADV
+        CMP     WORD PTR CS:[A20_COUNT],0
+        JE      MV_ADV
         CALL    ENABLE_A20
 
 MV_ADV:

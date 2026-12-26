@@ -20,7 +20,7 @@ CODE    SEGMENT BYTE PUBLIC 'CODE'
 ; DosDSeg (MSINIT.ASM) holds the segment of the DOS data; the code reaches
 ; its data through it (getdseg, DosData in DOSMAC.INC) and never through CS.
 ;
-	EXTRN	DosDSeg:WORD
+	EXTRN	DosDSeg:WORD,LowA20Iret:DWORD
 
         I_need  CurrentPDB,WORD
         I_need  CntCFlag,BYTE
@@ -33,6 +33,9 @@ CODE    SEGMENT BYTE PUBLIC 'CODE'
         I_need  SaveDS,WORD
         I_need  SaveBX,WORD
         I_need  INDOS,BYTE
+        I_need  A20OFF_COUNT,BYTE
+        I_need  A20OFF_FIRST,BYTE
+        I_need  A20OFF_PSP,WORD
         I_need  User_ID,WORD
         I_need  WIN386_FLAGS,BYTE
         I_need  Proc_ID,WORD
@@ -304,6 +307,17 @@ keep_user_id:
         MOV     [user_SP],SP
         MOV     [user_SS],SS
 ;
+; A program that has just started may set an interrupt vector before it
+; unpacks itself, as the start code of some compilers does: as in MS-DOS 5,
+; its first call leaves A20 off if it is AH=25h.  No other call does.
+;
+        XOR     BL,BL
+        XCHG    BL,[A20OFF_FIRST]
+        CMP     AH,Set_Interrupt_Vector
+        JNE     a20_entry_done
+        OR      [A20OFF_COUNT],BL
+a20_entry_done:
+;
 ; save user stack in his area for later returns (possibly from EXEC)
 ;
         MOV     DS,[CurrentPDB]
@@ -438,7 +452,16 @@ ASSUME	DS:DOSGROUP
         MOV     DS:[user_SP],AX
         MOV     AX,DS:[NSS]
         MOV     DS:[user_SS],AX
+        CMP     DS:[A20OFF_COUNT],0
+        JE      a20_stays
+        MOV     AX,DS:[CurrentPDB]
+        CMP     AX,DS:[A20OFF_PSP]
+        JNE     a20_stays
+        MOV     DS:[A20OFF_COUNT],0
 ASSUME	DS:NOTHING
+        CALL    restore_world
+        JMP     CS:[LowA20Iret]
+a20_stays:
         CALL    restore_world
         IRET
 EndProc SYSTEM_CALL

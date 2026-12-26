@@ -347,7 +347,9 @@ $$IF22:
 
 ;dcl Jan 8, 87 Compensate for RAM Carving - End
 
-	mov	ax,[mem_size]	     ;Find out about memory
+	int	12h			; the memory of the machine, 1K blocks:
+	mov	dx,64			; the block of this program ends below
+	mul	dx			; it when upper memory is linked
 	add	ax,bx			; dcl Jan 8, 87 Compensate for RAM Carving
 	mov	dx,16			;Mul to convert kbytes to bytes
 	mul	dx

@@ -1,21 +1,19 @@
 ; Copyright (c) 2026 C. Klukas
 ; SPDX-License-Identifier: MIT
 ;
-; UMB_VDS.INC — Clean-room XMS UMB & Virtual A20 Hook (AH=03h..07h, 10h, 11h)
-;               and Virtual DMA Services (VDS: INT 4Bh AX=8102h..810Ch).
+; UMB_VDS.INC — Clean-room XMS UMB Hook (AH=10h, 11h) and Virtual DMA
+;               Services (VDS: INT 4Bh AX=8102h..810Ch).
 
 ; ---------------------------------------------------------------------------
 ; XMS Hook Entry Point (installed by patching HIMEM.SYS's 5-byte JMP SHORT)
 ; Intercepts:
-;   AH=03h/04h Global Enable/Disable A20 -> virtual A20 via Ring-0 PTEs
-;   AH=05h/06h Local  Enable/Disable A20 -> virtual A20 via Ring-0 PTEs
-;   AH=07h     Query A20 State           -> virtual A20 state
 ;   AH=10h     Request UMB               -> EMM386 paged UMB table
 ;   AH=11h     Release UMB               -> EMM386 paged UMB table
-; Chains all other XMS functions (00h..02h, 08h..0Fh, 88h/89h) to HIMEM.SYS,
-; and A20 too while Windows has EMM386 off.  Upper memory never chains:
-; HIMEM's own UMBs (D000h..DFFFh) are in the upper memory EMM386 manages
-; (the page frame defaults there), so while it is off there is none.
+; Chains all other XMS functions to HIMEM.SYS.  That keeps the count of the
+; A20 enables in one place; the INT 15h, port 92h and 8042 accesses HIMEM
+; switches A20 with reach the virtual A20 (MONITOR.INC).  Upper memory never
+; chains: HIMEM's own UMBs (D000h..DFFFh) are in the upper memory EMM386
+; manages (the page frame defaults there), so while it is off there is none.
 ; ---------------------------------------------------------------------------
 XMS_HOOK_ENTRY  PROC    FAR
         JMP     SHORT XMS_HK_DISP
@@ -27,61 +25,7 @@ XMS_HK_DISP:
         JE      XMS_HK_REQ_UMB
         CMP     AH,11h
         JE      XMS_HK_REL_UMB
-        CMP     BYTE PTR CS:[IN_V86_MODE],0
-        JE      XMS_HK_CHAIN
-        CMP     AH,03h
-        JB      XMS_HK_CHAIN
-        CMP     AH,07h
-        JBE     XMS_HK_A20
-XMS_HK_CHAIN:
         JMP     DWORD PTR CS:[OLD_XMS_NEXT]
-
-; --- Virtual A20 via Ring-0 Hypercall (HC_SET_A20 / HC_GET_A20) ---
-XMS_HK_A20:
-        CMP     AH,07h
-        JE      XMS_A20_QUERY
-        CMP     AH,03h
-        JE      XMS_A20_GEN
-        CMP     AH,04h
-        JE      XMS_A20_GDIS
-        CMP     AH,05h
-        JE      XMS_A20_LEN
-        ; AH=06h: Local Disable A20
-        CMP     WORD PTR CS:[A20_LOCAL_CNT],0
-        JE      XMS_A20_OK
-        DEC     WORD PTR CS:[A20_LOCAL_CNT]
-        JMP     SHORT XMS_A20_APPLY
-XMS_A20_LEN:
-        INC     WORD PTR CS:[A20_LOCAL_CNT]
-        JMP     SHORT XMS_A20_APPLY
-XMS_A20_GEN:
-        MOV     BYTE PTR CS:[A20_GLOB_FLAG],1
-        JMP     SHORT XMS_A20_APPLY
-XMS_A20_GDIS:
-        MOV     BYTE PTR CS:[A20_GLOB_FLAG],0
-XMS_A20_APPLY:
-        PUSH    BX
-        XOR     BL,BL
-        CMP     BYTE PTR CS:[A20_GLOB_FLAG],0
-        JNE     XMS_A20_ON
-        CMP     WORD PTR CS:[A20_LOCAL_CNT],0
-        JE      XMS_A20_CALL
-XMS_A20_ON:
-        MOV     BL,1
-XMS_A20_CALL:
-        MOV     AL,HC_SET_A20
-        DB      0Fh, 0Bh                ; UD2 -> Ring-0 hypercall
-        POP     BX
-XMS_A20_OK:
-        MOV     AX,1
-        XOR     BL,BL
-        RET
-XMS_A20_QUERY:
-        MOV     AL,HC_GET_A20
-        DB      0Fh, 0Bh                ; UD2 -> AL = virtual A20 (0/1)
-        XOR     AH,AH
-        XOR     BL,BL
-        RET
 
 ; --- AH=10h: Request UMB (DX = size in paragraphs) ---
 ; Output: AX=1, BX=seg, DX=actual paras; or AX=0, BL=B0h/B1h, DX=largest
