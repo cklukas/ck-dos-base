@@ -499,6 +499,7 @@ RFC_Loop:
 	mov	di, bp
 	call	Disk_Read
 	add	bp, cs:Size_Cluster
+	jz	RFC_Done			; a cluster of 64K: both are 0
 	cmp	bp, offset Total_Length
 	jae	RFC_Done
 	call	Get_Next_Fat_Entry
