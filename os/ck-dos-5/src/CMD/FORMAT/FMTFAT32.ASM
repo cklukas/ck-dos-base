@@ -120,8 +120,13 @@ F32_Select      proc    near
 fsl_total:
         mov     f32_total, ax
         mov     f32_total+2, dx
-        test    switchmap, SWITCH_FS
+        sub     ax, F32_MIN_SECTORS and 0FFFFh
+        sbb     dx, F32_MIN_SECTORS shr 16
+        jc      fsl_small                       ; a diskette is not read here:
+        test    switchmap, SWITCH_FS            ; it may not be in the drive yet
         jnz     fsl_yes
+        mov     ax, f32_total
+        mov     dx, f32_total+2
         sub     ax, 1
         sbb     dx, 0
         cmp     dx, 0040h
@@ -139,20 +144,16 @@ fsl_total:
         or      ax, word ptr f32_dpb + 53
         jz      fsl_no
 fsl_yes:
-        cmp     f32_total+2, F32_MIN_SECTORS shr 16
-        ja      fsl_big
-        jb      fsl_small
-        cmp     f32_total, F32_MIN_SECTORS and 0FFFFh
-        jae     fsl_big
+        mov     fFat32, 1
+fsl_no:
+        ret
 fsl_small:
+        test    switchmap, SWITCH_FS
+        jz      fsl_no
         mov     dx, offset f32_msg_small
         mov     ah, 09h
         int     21h
         jmp     FEXIT
-fsl_big:
-        mov     fFat32, 1
-fsl_no:
-        ret
 F32_Select      endp
 
 ;------------------------------------------------------------------------------
