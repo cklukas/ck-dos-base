@@ -405,7 +405,7 @@ goodh:
 	JZ	okokok			;AN000;;IFS.
 	jmp	ioctl_bad_fun		; Cannot do this over net.
 okokok:
-	TEST	[DI.sf_flags],sf_isnet	;AN000;IFS.; local IFS
+	TEST	ES:[DI.sf_flags],sf_isnet ;AN000;IFS.; local IFS
 	JNZ	callifs 		;AN000;IFS.; yes
 
 
